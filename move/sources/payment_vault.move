@@ -70,7 +70,8 @@ module ranvier::payment_vault {
         nonce_max: u64,
         allowed_recipients: vector<address>,
         revoked: bool,
-        used_nonces: Table<u64, bool>,
+        // The value identifies the last grant that consumed this nonce.
+        used_nonces: Table<u64, u64>,
     }
 
     /// Record returned to the calling script. It is a plain struct with drop and
@@ -223,7 +224,7 @@ module ranvier::payment_vault {
             nonce_max,
             allowed_recipients,
             revoked: false,
-            used_nonces: table::new<u64, bool>(),
+            used_nonces: table::new<u64, u64>(),
         };
         table::add(&mut vault.capabilities, agent, capability);
 
@@ -262,8 +263,8 @@ module ranvier::payment_vault {
     /// Renew or replace a capability after expiration, revocation, or budget
     /// exhaustion.
     ///
-    /// The owner keeps the capability id and the agent, resets the spent budget and
-    /// the nonce table, and grants a fresh window. Renewal is an explicit owner
+    /// The owner keeps the agent and gives the new grant a fresh id, budget, and
+    /// nonce window. Previously authorized scripts cannot spend against it. Renewal is an explicit owner
     /// action: it is the only path that clears a revocation, so an agent cannot
     /// recover its own access.
     public entry fun renew_capability<CoinType>(
@@ -284,8 +285,11 @@ module ranvier::payment_vault {
 
         let vault = borrow_global_mut<Vault<CoinType>>(owner_address);
         assert!(table::contains(&vault.capabilities, agent), E_UNKNOWN_CAPABILITY);
+        let capability_id = vault.next_capability_id;
+        vault.next_capability_id = capability_id + 1;
         let capability = table::borrow_mut(&mut vault.capabilities, agent);
 
+        capability.capability_id = capability_id;
         capability.budget_total = budget_total;
         capability.budget_spent = 0;
         capability.expires_at_secs = expires_at_secs;
@@ -293,17 +297,6 @@ module ranvier::payment_vault {
         capability.nonce_max = nonce_max;
         capability.allowed_recipients = allowed_recipients;
         capability.revoked = false;
-
-        // The nonce table is cleared so the new window starts fresh. Removing the
-        // keys keeps the table itself allocated, which avoids a storage refund on a
-        // capability that is expected to stay in use.
-        let used = table::keys(&capability.used_nonces);
-        let index = 0;
-        let count = vector::length(&used);
-        while (index < count) {
-            table::remove(&mut capability.used_nonces, *vector::borrow(&used, index));
-            index = index + 1;
-        };
 
         event::emit(CapabilityRenewed {
             capability_id: capability.capability_id,
@@ -345,17 +338,17 @@ module ranvier::payment_vault {
         assert!(!capability.revoked, E_CAPABILITY_REVOKED);
         assert!(timestamp::now_seconds() <= capability.expires_at_secs, E_CAPABILITY_EXPIRED);
         assert!(nonce >= capability.nonce_min && nonce < capability.nonce_max, E_NONCE_OUT_OF_RANGE);
-        assert!(!table::contains(&capability.used_nonces, nonce), E_NONCE_REPLAY);
+        assert!(!nonce_consumed(capability, nonce), E_NONCE_REPLAY);
         assert!(vector::contains(&capability.allowed_recipients, &recipient), E_RECIPIENT_NOT_ALLOWED);
         assert!(
-            capability.budget_spent + amount <= capability.budget_total,
+            amount <= capability.budget_total - capability.budget_spent,
             E_BUDGET_EXCEEDED
         );
 
         let vault_balance = coin::value(&vault.custody);
         assert!(vault_balance >= amount, E_INSUFFICIENT_FUNDS);
 
-        table::add(&mut capability.used_nonces, nonce, true);
+        table::upsert(&mut capability.used_nonces, nonce, capability_id);
         capability.budget_spent = capability.budget_spent + amount;
         let spent = capability.budget_spent;
         let remaining = capability.budget_total - spent;
@@ -434,7 +427,11 @@ module ranvier::payment_vault {
             return false
         };
         let capability = table::borrow(&vault.capabilities, agent);
-        table::contains(&capability.used_nonces, nonce)
+        nonce_consumed(capability, nonce)
+    }
+
+    fun nonce_consumed(capability: &SpendCapability, nonce: u64): bool {
+        *table::borrow_with_default(&capability.used_nonces, nonce, &0) == capability.capability_id
     }
 
     #[view]
@@ -711,6 +708,112 @@ module ranvier::payment_vault {
         teardown(fixture);
     }
 
+    #[test_only]
+    fun renew_default(fixture: &Fixture) {
+        renew_capability<AptosCoin>(&fixture.owner, @0x2000, 50, 3_000,
+            0, 2, vector[@0x3000]);
+        assert!(!is_nonce_used<AptosCoin>(@0x1000, @0x2000, 0), 1);
+        let receipt = execute_payment<AptosCoin>(&fixture.agent, @0x1000, 2, 0,
+            @0x3000, 50, b"renewed");
+        assert!(receipt.budget_remaining == 0 && receipt.capability_id == 2, 2);
+    }
+
+    #[test]
+    fun owner_can_renew_exhausted_grant_and_reuse_its_nonce() {
+        let fixture = setup();
+        issue_default(&fixture);
+        execute_payment<AptosCoin>(&fixture.agent, @0x1000, 1, 0, @0x3000, 300, b"exhaust");
+        renew_default(&fixture);
+        teardown(fixture);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = E_UNKNOWN_CAPABILITY, location = Self)]
+    fun old_grant_id_cannot_pay_after_renewal() {
+        let fixture = setup();
+        issue_default(&fixture);
+        renew_default(&fixture);
+        execute_payment<AptosCoin>(&fixture.agent, @0x1000, 1, 1, @0x3000, 10, b"old");
+        teardown(fixture);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = E_VAULT_NOT_FOUND, location = Self)]
+    fun agent_cannot_renew_owner_grant() {
+        let fixture = setup();
+        issue_default(&fixture);
+        renew_capability<AptosCoin>(&fixture.agent, @0x2000, 1_000, 3_000,
+            0, 2, vector[@0x3000]);
+        teardown(fixture);
+    }
+
+    #[test]
+    fun composable_funding_adds_exact_coin_value() {
+        let fixture = setup();
+        fund_vault_coin(@0x1000, coin::mint<AptosCoin>(80, &fixture.mint_cap));
+        assert!(vault_balance<AptosCoin>(@0x1000) == 1_080, 1);
+        teardown(fixture);
+    }
+
+    #[test]
+    fun owner_as_agent_and_recipient_conserves_coins() {
+        let fixture = setup();
+        issue_capability<AptosCoin>(&fixture.owner, @0x1000, 300, 2_000,
+            0, 2, vector[@0x1000]);
+        execute_payment<AptosCoin>(&fixture.owner, @0x1000, 1, 0, @0x1000, 120, b"self");
+        assert!(vault_balance<AptosCoin>(@0x1000) == 880, 1);
+        assert!(coin::balance<AptosCoin>(@0x1000) == 120, 2);
+        teardown(fixture);
+    }
+
+    #[test]
+    fun agent_as_recipient_conserves_coins() {
+        let fixture = setup();
+        issue_capability<AptosCoin>(&fixture.owner, @0x2000, 300, 2_000,
+            0, 2, vector[@0x2000]);
+        execute_payment<AptosCoin>(&fixture.agent, @0x1000, 1, 0, @0x2000, 120, b"self");
+        assert!(vault_balance<AptosCoin>(@0x1000) == 880, 1);
+        assert!(coin::balance<AptosCoin>(@0x2000) == 120, 2);
+        teardown(fixture);
+    }
+
+    #[test]
+    fun lifecycle_records_module_events() {
+        let fixture = setup();
+        issue_default(&fixture);
+        execute_payment<AptosCoin>(&fixture.agent, @0x1000, 1, 0, @0x3000, 120, b"event");
+        revoke_capability<AptosCoin>(&fixture.owner, @0x2000);
+        let issued = event::emitted_events<CapabilityIssued>();
+        let paid = event::emitted_events<PaymentExecuted>();
+        let revoked = event::emitted_events<CapabilityRevoked>();
+        assert!(vector::length(&issued) == 1 && issued[0].agent == @0x2000, 1);
+        assert!(vector::length(&paid) == 1 && paid[0].budget_remaining == 180, 2);
+        assert!(vector::length(&revoked) == 1 && revoked[0].budget_spent == 120, 3);
+        teardown(fixture);
+    }
+
+    #[test]
+    fun funding_debits_only_the_requested_amount() {
+        let fixture = setup();
+        let owner = signer::address_of(&fixture.owner);
+        coin::deposit(owner, coin::mint<AptosCoin>(80, &fixture.mint_cap));
+        fund_vault<AptosCoin>(&fixture.owner, @0x1000, 30);
+        assert!(coin::balance<AptosCoin>(owner) == 50, 1);
+        assert!(vault_balance<AptosCoin>(owner) == 1_030, 2);
+        teardown(fixture);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = E_BUDGET_EXCEEDED, location = Self)]
+    fun maximum_amount_after_spending_reports_budget_abort() {
+        let fixture = setup();
+        issue_default(&fixture);
+        execute_payment<AptosCoin>(&fixture.agent, @0x1000, 1, 0, @0x3000, 1, b"first");
+        execute_payment<AptosCoin>(&fixture.agent, @0x1000, 1, 1, @0x3000,
+            0xffffffffffffffff, b"over-budget");
+        teardown(fixture);
+    }
+
     #[test]
     fun owner_can_withdraw_unspent_custody() {
         let fixture = setup();
@@ -738,9 +841,9 @@ module ranvier::payment_vault {
             vector<address>[signer::address_of(&fixture.recipient)],
         );
         assert!(capability_budget_remaining<AptosCoin>(@0x1000, signer::address_of(&fixture.agent)) == 300, 1);
-        // The nonce table was cleared, so the first nonce is usable again.
+        // A fresh grant id makes the first nonce usable again.
         assert!(!is_nonce_used<AptosCoin>(@0x1000, signer::address_of(&fixture.agent), 0), 2);
-        execute_payment<AptosCoin>(&fixture.agent, @0x1000, 1, 0, recipient, 100, b"second");
+        execute_payment<AptosCoin>(&fixture.agent, @0x1000, 2, 0, recipient, 100, b"second");
         assert!(capability_budget_remaining<AptosCoin>(@0x1000, signer::address_of(&fixture.agent)) == 200, 3);
         teardown(fixture);
     }
@@ -762,7 +865,7 @@ module ranvier::payment_vault {
         let receipt = execute_payment<AptosCoin>(
             &fixture.agent,
             @0x1000,
-            1,
+            2,
             0,
             signer::address_of(&fixture.recipient),
             50,
