@@ -516,6 +516,10 @@ impl Validator {
 
         let mut working = snapshot.clone();
         let mut results: Vec<Option<TransactionResult>> = vec![None; manifest.transactions.len()];
+        // Authoritative observed traces, one per transaction, in manifest order.
+        // The schedule check below derives the conflict free schedule from what
+        // actually happened during this replay, not from what the miner claimed.
+        let mut observed_traces: Vec<TransactionTrace> = Vec::with_capacity(manifest.transactions.len());
 
         for (position, wave) in hint.waves.iter().enumerate() {
             for index in wave {
@@ -536,6 +540,7 @@ impl Validator {
                 mismatches.push(error.message);
                 hint_verified = false;
             }
+            observed_traces.extend(observed);
             // Every write in a conflict free wave addresses a key no other member
             // touches, so the wave is applied in one state update. Applying per
             // transaction would clone the state once per member, which is the cost
@@ -567,6 +572,45 @@ impl Validator {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+
+        // Order invariant, checked against the authoritative observed traces.
+        //
+        // `build_waves` derives, from the access sets this replay actually
+        // produced, the earliest schedule on which wave ordered execution is
+        // provably equivalent to serial execution: a transaction may only run
+        // once every earlier transaction whose writes it depends on has
+        // completed. If the miner published a different schedule, the waves this
+        // replay executed do not carry that guarantee, and a receipt rebuilt
+        // under them can silently diverge from serial semantics (for example a
+        // budget check that reads a pre-spend value because its transaction was
+        // scheduled ahead of the spend). Fail closed: report the mismatch and
+        // fall back to the verified serial receipt as the comparison baseline,
+        // so the outcome is always judged against serial semantics and the
+        // batch is rejected regardless of whether the submitted receipt
+        // happens to match the mis-scheduled replay.
+        observed_traces.sort_by_key(|trace| trace.index);
+        let canonical = crate::hint::build_waves(&observed_traces);
+        if canonical != hint.waves {
+            mismatches.push(
+                "hint: the published schedule is not the conflict free schedule derived from the observed access sets; parallel replay cannot prove serial equivalence and fails closed".to_string(),
+            );
+            hint_verified = false;
+            let serial = self
+                .backend
+                .execute(manifest, snapshot, Mode::SequentialOnly)
+                .map_err(Error::from)?;
+            return Ok((
+                serial.receipt,
+                ReplaySummary {
+                    mode: ReplayMode::Parallel { workers }.as_str().to_string(),
+                    workers: workers as i64,
+                    waves: hint.wave_count() as i64,
+                    max_wave_size: hint.max_wave_size() as i64,
+                    hint_verified,
+                },
+            ));
+        }
+
         let total_gas_used = transactions.iter().map(|result| result.gas_used).sum();
         let receipt = ResultReceipt {
             manifest_digest: manifest.digest(),

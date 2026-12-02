@@ -87,6 +87,35 @@ fn field<'a>(object: &'a BTreeMap<String, Json>, key: &str) -> ModelResult<&'a J
         .ok_or_else(|| ModelError::new(format!("missing field '{}'", key)))
 }
 
+fn require_fields<'a>(
+    value: &'a Json,
+    name: &str,
+    allowed: &[&str],
+) -> ModelResult<&'a BTreeMap<String, Json>> {
+    let object = require_object(value, name)?;
+    if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
+        return Err(ModelError::new(format!(
+            "{}: unknown field '{}'", name, key
+        )));
+    }
+    Ok(object)
+}
+
+fn require_text<'a>(value: &'a Json, name: &str) -> ModelResult<&'a str> {
+    value
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ModelError::new(format!("{}: expected a nonempty string", name)))
+}
+
+fn require_bounded_int(value: &Json, name: &str, minimum: i64) -> ModelResult<i64> {
+    let number = require_int(value, name)?;
+    if !(minimum..=crate::json::MAX_SAFE_INTEGER).contains(&number) {
+        return Err(ModelError::new(format!("{}: integer out of range", name)));
+    }
+    Ok(number)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct GasParameters {
     pub max_gas_per_tx: i64,
@@ -135,15 +164,23 @@ impl Transaction {
     }
 
     pub fn from_json(value: &Json) -> ModelResult<Self> {
-        let object = require_object(value, "transaction")?;
+        let object = require_fields(
+            value,
+            "transaction",
+            &["index", "sender", "sequence_number", "payload"],
+        )?;
+        let payload = field(object, "payload")?;
+        let properties = require_object(payload, "transaction.payload")?;
+        require_text(field(properties, "kind")?, "transaction.payload.kind")?;
         Ok(Self {
-            index: require_int(field(object, "index")?, "transaction.index")?,
-            sender: require_str(field(object, "sender")?, "transaction.sender")?,
-            sequence_number: require_int(
+            index: require_bounded_int(field(object, "index")?, "transaction.index", 0)?,
+            sender: require_text(field(object, "sender")?, "transaction.sender")?.to_owned(),
+            sequence_number: require_bounded_int(
                 field(object, "sequence_number")?,
                 "transaction.sequence_number",
+                0,
             )?,
-            payload: field(object, "payload")?.clone(),
+            payload: payload.clone(),
         })
     }
 
@@ -219,11 +256,38 @@ impl InputManifest {
     }
 
     pub fn from_json(value: &Json) -> ModelResult<Self> {
-        let object = require_object(value, "manifest")?;
-        let gas = require_object(field(object, "gas_parameters")?, "gas_parameters")?;
-        let vm = require_object(field(object, "vm")?, "vm")?;
-        let policy = require_object(field(object, "policy_module")?, "policy_module")?;
-        let block = require_object(field(object, "block_context")?, "block_context")?;
+        let object = require_fields(
+            value,
+            "manifest",
+            &[
+                "version",
+                "network_domain",
+                "epoch",
+                "round",
+                "parent_state_root",
+                "gas_parameters",
+                "vm",
+                "policy_module",
+                "block_context",
+                "transactions",
+            ],
+        )?;
+        let gas = require_fields(
+            field(object, "gas_parameters")?,
+            "gas_parameters",
+            &["max_gas_per_tx", "gas_unit_price"],
+        )?;
+        let vm = require_fields(field(object, "vm")?, "vm", &["name", "version"])?;
+        let policy = require_fields(
+            field(object, "policy_module")?,
+            "policy_module",
+            &["address", "module", "version"],
+        )?;
+        let block = require_fields(
+            field(object, "block_context")?,
+            "block_context",
+            &["height", "hash", "timestamp_secs"],
+        )?;
         let transactions = require_array(field(object, "transactions")?, "transactions")?
             .iter()
             .map(Transaction::from_json)
@@ -239,36 +303,43 @@ impl InputManifest {
         }
 
         Ok(Self {
-            version: require_int(field(object, "version")?, "version")?,
-            network_domain: require_str(field(object, "network_domain")?, "network_domain")?,
-            epoch: require_int(field(object, "epoch")?, "epoch")?,
-            round: require_int(field(object, "round")?, "round")?,
+            version: require_bounded_int(field(object, "version")?, "version", 1)?,
+            network_domain: require_text(field(object, "network_domain")?, "network_domain")?
+                .to_owned(),
+            epoch: require_bounded_int(field(object, "epoch")?, "epoch", 0)?,
+            round: require_bounded_int(field(object, "round")?, "round", 0)?,
             parent_state_root: require_digest(
                 field(object, "parent_state_root")?,
                 "parent_state_root",
             )?,
             gas_parameters: GasParameters {
-                max_gas_per_tx: require_int(
+                max_gas_per_tx: require_bounded_int(
                     field(gas, "max_gas_per_tx")?,
                     "gas.max_gas_per_tx",
+                    0,
                 )?,
-                gas_unit_price: require_int(field(gas, "gas_unit_price")?, "gas.gas_unit_price")?,
+                gas_unit_price: require_bounded_int(
+                    field(gas, "gas_unit_price")?,
+                    "gas.gas_unit_price",
+                    0,
+                )?,
             },
             vm: VmDescriptor {
-                name: require_str(field(vm, "name")?, "vm.name")?,
-                version: require_str(field(vm, "version")?, "vm.version")?,
+                name: require_text(field(vm, "name")?, "vm.name")?.to_owned(),
+                version: require_text(field(vm, "version")?, "vm.version")?.to_owned(),
             },
             policy_module: PolicyModuleDescriptor {
-                address: require_str(field(policy, "address")?, "policy.address")?,
-                module: require_str(field(policy, "module")?, "policy.module")?,
-                version: require_int(field(policy, "version")?, "policy.version")?,
+                address: require_text(field(policy, "address")?, "policy.address")?.to_owned(),
+                module: require_text(field(policy, "module")?, "policy.module")?.to_owned(),
+                version: require_bounded_int(field(policy, "version")?, "policy.version", 0)?,
             },
             block_context: BlockContext {
-                height: require_int(field(block, "height")?, "block.height")?,
+                height: require_bounded_int(field(block, "height")?, "block.height", 0)?,
                 hash: require_digest(field(block, "hash")?, "block.hash")?,
-                timestamp_secs: require_int(
+                timestamp_secs: require_bounded_int(
                     field(block, "timestamp_secs")?,
                     "block.timestamp_secs",
+                    0,
                 )?,
             },
             transactions,
@@ -583,7 +654,7 @@ mod tests {
                 index: 0,
                 sender: "alice".to_string(),
                 sequence_number: 0,
-                payload: Json::Object(BTreeMap::new()),
+                payload: Json::Object(BTreeMap::from([("kind".into(), Json::Str("read".into()))])),
             }],
         }
     }

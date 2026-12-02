@@ -507,6 +507,10 @@ class ReferenceExecutor:
         sender = transaction.sender
 
         if sender not in state.get("accounts", {}):
+            # Keep the read set complete: `accounts/{sender}` exists exactly once a
+            # transaction writes `accounts/{sender}/balance`, so the membership
+            # check depends on that key. Mirrors the Rust executor trace.
+            reads.add(balance_key(sender))
             return (
                 self._abort(transaction, ABORT_CODE["UNKNOWN_ACCOUNT"], _gas(0, 0, 0), state, sender),
                 reads,

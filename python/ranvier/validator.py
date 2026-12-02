@@ -546,7 +546,7 @@ class Validator:
         receipt is the only part of the exchange the miner controls end to end.
         """
 
-        if latency_ms is None:
+        if type(latency_ms) is not int or latency_ms < 0:
             raise ValidationError(
                 "validator: latency_ms must be measured by the validator over the request"
             )
