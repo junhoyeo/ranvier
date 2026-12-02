@@ -1451,6 +1451,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ranvier-legacy-production-meter"
+version = "0.1.0"
+dependencies = [
+ "aptos-gas-algebra",
+ "aptos-gas-schedule",
+ "bcs",
+ "move-binary-format",
+ "move-core-types",
+ "move-vm-types",
+ "ranvier-authenticated-module-read",
+ "ranvier-authenticated-signer-gas",
+ "ranvier-native-config",
+ "ranvier-signed-account-precheck",
+ "sp1-zkvm",
+]
+
+[[package]]
 name = "ranvier-native-config"
 version = "0.1.0"
 dependencies = [
@@ -1497,6 +1514,7 @@ dependencies = [
 name = "ranvier-signed-transaction-prologue"
 version = "0.1.0"
 dependencies = [
+ "aptos-gas-algebra",
  "aptos-gas-schedule",
  "aptos-native-interface",
  "bcs",
@@ -1509,11 +1527,13 @@ dependencies = [
  "once_cell",
  "ranvier-authenticated-module-read",
  "ranvier-authenticated-signer-gas",
+ "ranvier-legacy-production-meter",
  "ranvier-native-config",
  "ranvier-object-native",
  "ranvier-signed-account-precheck",
  "ranvier-signer-native-factory",
  "ranvier-sp1-move-core-session",
+ "ranvier-table-native",
  "serde",
  "smallvec",
  "sp1-zkvm",
@@ -1555,6 +1575,27 @@ dependencies = [
  "serde",
  "sha3",
  "sp1-zkvm",
+]
+
+[[package]]
+name = "ranvier-table-native"
+version = "0.1.0"
+dependencies = [
+ "aptos-gas-schedule",
+ "aptos-native-interface",
+ "bcs",
+ "better_any",
+ "bytes",
+ "move-binary-format",
+ "move-core-types",
+ "move-table-extension",
+ "move-vm-runtime",
+ "move-vm-types",
+ "ranvier-native-config",
+ "sha3",
+ "smallvec",
+ "sp1-zkvm",
+ "triomphe",
 ]
 
 [[package]]

@@ -9,13 +9,26 @@ mod permissioned_signer;
 #[rustfmt::skip]
 #[path="upstream/prod_configs.rs"]
 mod prod_configs;
+use aptos_gas_algebra::Gas;
 use aptos_native_interface::SafeNativeBuilder;
 use as_move_value::AsMoveValue;
-use aptos_gas_algebra::Gas;
-use ranvier_legacy_production_meter::{fresh_meter,AptosGasMeter,GasAlgebra};
-use ranvier_table_native::{table_natives,NativeTableContext,SessionPhase,sequence_script_session_hash};
+use ranvier_legacy_production_meter::{fresh_meter, AptosGasMeter, GasAlgebra};
+use ranvier_table_native::{
+    sequence_script_session_hash, table_natives, NativeTableContext, SessionPhase,
+};
 #[derive(serde::Serialize)]
-enum BodyOutcome { MoveAbort{id:ModuleId,code:u64}, Returned{resource_writes:u64,created_tables:u64,removed_tables:u64,table_writes:u64} }
+enum BodyOutcome {
+    MoveAbort {
+        id: ModuleId,
+        code: u64,
+    },
+    Returned {
+        resource_writes: u64,
+        created_tables: u64,
+        removed_tables: u64,
+        table_writes: u64,
+    },
+}
 use move_core_types::{
     account_address::AccountAddress,
     ident_str,
@@ -30,7 +43,8 @@ use move_vm_runtime::{
     move_vm::MoveVM,
     native_extensions::NativeContextExtensions,
     native_functions::make_table_from_iter,
-    AsUnsyncCodeStorage, AsFunctionValueExtension, ScriptLoader, InstantiatedFunctionLoader, LegacyLoaderConfig, RuntimeEnvironment,
+    AsFunctionValueExtension, AsUnsyncCodeStorage, InstantiatedFunctionLoader, LegacyLoaderConfig,
+    RuntimeEnvironment, ScriptLoader,
 };
 use move_vm_test_utils::InMemoryStorage;
 use move_vm_types::gas::UnmeteredGasMeter;
@@ -108,7 +122,10 @@ struct Report {
     proven_balance: u64,
 }
 
-pub enum Stage<'a> { Prologue, PaymentBody(&'a [u8]) }
+pub enum Stage<'a> {
+    Prologue,
+    PaymentBody(&'a [u8]),
+}
 
 pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
     let i: Inputs = bcs::from_bytes(encoded).expect("input BCS");
@@ -142,9 +159,13 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
     let group: StateReadWitness = bcs::from_bytes(i.fee_group).expect("ObjectGroup witness");
     let fee = check_apt_fee(&tx, &features_w, &group).expect("fee coverage");
     // Initialize before system validation, as AptosVM does. Legacy signature auth is not a metered Move call.
-    let payload_meter=match stage {
-        Stage::Prologue=>None,
-        Stage::PaymentBody(_)=>Some(fresh_meter(&tx,gas,i.approved,features).expect("production meter").0),
+    let payload_meter = match stage {
+        Stage::Prologue => None,
+        Stage::PaymentBody(_) => Some(
+            fresh_meter(&tx, gas, i.approved, features)
+                .expect("production meter")
+                .0,
+        ),
     };
     let config = verified_config(root, i.factory);
     assert!(
@@ -159,7 +180,6 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
         &config.timed,
         prod_configs::aptos_prod_ty_builder(config.version, &config.params),
     );
-    let constructors=config.features.is_enabled(aptos_types::on_chain_config::FeatureFlag::STRUCT_CONSTRUCTORS);
     let delayed = config.features.is_aggregator_v2_delayed_fields_enabled();
     let mut native_builder = SafeNativeBuilder::new(
         config.version,
@@ -176,8 +196,8 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             .map(|(n, f)| ("permissioned_signer".to_owned(), n, f))
             .chain(object::make_all(&native_builder).map(|(n, f)| ("object".to_owned(), n, f))),
     ));
-    if matches!(stage,Stage::PaymentBody(_)) {
-        natives.extend(table_natives(AccountAddress::ONE,&mut native_builder));
+    if matches!(stage, Stage::PaymentBody(_)) {
+        natives.extend(table_natives(AccountAddress::ONE, &mut native_builder));
     }
     let mut env = RuntimeEnvironment::new_with_config(natives, vm_config);
     if delayed {
@@ -219,7 +239,7 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
     );
     // At gas version 43 Aptos flushes the user resource cache and releases group size accounting
     // after the prologue. Preserve the code storage & traversal, but rebuild the read-only resolver.
-    let proven_system_rows=bcs::to_bytes(&rows).unwrap();
+    let proven_system_rows = bcs::to_bytes(&rows).unwrap();
     let resolver = PaymentResolver::new(&catalog, rows).expect("resource resolver");
     let modules = storage.as_unsync_code_storage();
     let traversal = TraversalStorage::new();
@@ -233,8 +253,8 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
         AccountAddress::ONE,
         ident_str!("transaction_validation").to_owned(),
     );
-    let system_args=prologue_args(&tx);
-    let serialized_sender=system_args[0].clone();
+    let system_args = prologue_args(&tx);
+    let serialized_sender = system_args[0].clone();
     let result = dispatch_loader!(&modules, loader, {
         let func = loader
             .load_instantiated_function(
@@ -266,45 +286,133 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             .is_empty(),
         "unexpected prologue writes"
     );
-    if let Stage::PaymentBody(payload_rows)=stage {
-        let mut meter=payload_meter.expect("meter constructed before validation");
+    if let Stage::PaymentBody(payload_rows) = stage {
+        let mut meter = payload_meter.expect("meter constructed before validation");
         // The validated fixture took the AA-enabled branch. Non-abstract validation spent 0 user gas.
         let cap = meter.vm_gas_params().txn.max_aa_gas;
-        let max: Gas=tx.max_gas_amount.into();
-        if cap<max {meter.inject_balance(max.checked_sub(cap).unwrap()).expect("post-validation gas injection");}
-        assert_eq!(u64::from(meter.balance()),tx.max_gas_amount,"legacy authentication unexpectedly consumed user gas");
-        meter.charge_intrinsic_gas_for_transaction(tx.raw_transaction_size.into()).expect("intrinsic gas");
-        let mut rows: Witnesses=bcs::from_bytes(&proven_system_rows).unwrap();
-        let user: Witnesses=bcs::from_bytes(payload_rows).expect("user state witness directory");
-        for (k,v) in user.resources {assert!(rows.resources.insert(k,v).is_none(),"duplicate resource witness");}
-        for (k,v) in user.tables {assert!(rows.tables.insert(k,v).is_none(),"duplicate table witness");}
-        let resolver=PaymentResolver::new(&catalog,rows).expect("user state resolver");
-        let mut cache=TransactionDataCache::empty();
-        let mut extensions=NativeContextExtensions::default();
+        let max: Gas = tx.max_gas_amount.into();
+        if cap < max {
+            meter
+                .inject_balance(max.checked_sub(cap).unwrap())
+                .expect("post-validation gas injection");
+        }
+        assert_eq!(
+            u64::from(meter.balance()),
+            tx.max_gas_amount,
+            "legacy authentication unexpectedly consumed user gas"
+        );
+        meter
+            .charge_intrinsic_gas_for_transaction(tx.raw_transaction_size.into())
+            .expect("intrinsic gas");
+        let mut rows: Witnesses = bcs::from_bytes(&proven_system_rows).unwrap();
+        let user: Witnesses = bcs::from_bytes(payload_rows).expect("user state witness directory");
+        for (k, v) in user.resources {
+            assert!(
+                rows.resources.insert(k, v).is_none(),
+                "duplicate resource witness"
+            );
+        }
+        for (k, v) in user.tables {
+            assert!(
+                rows.tables.insert(k, v).is_none(),
+                "duplicate table witness"
+            );
+        }
+        let resolver = PaymentResolver::new(&catalog, rows).expect("user state resolver");
+        let mut cache = TransactionDataCache::empty();
+        let mut extensions = NativeContextExtensions::default();
         extensions.add(object::NativeObjectContext::default());
-        let session_hash=sequence_script_session_hash(SessionPhase::Txn,tx.sender,tx.sequence_number,&tx.script.code);
-        extensions.add(NativeTableContext::new(session_hash,&resolver));
-        let result=dispatch_loader!(&modules,loader,{
-            let func=loader.load_script(&LegacyLoaderConfig{charge_for_dependencies:true,charge_for_ty_tag_dependencies:true},&mut meter,&mut context,&tx.script.code,&tx.script.ty_args).expect("metered script load");
-            let args=ranvier_signed_transaction_prologue::validate_payment_entry(&tx,&serialized_sender,&loader,&func,&mut meter,&mut context).expect("entry args");
-            MoveVM::execute_loaded_function(func,args,&mut MoveVmDataCacheAdapter::new(&mut cache,&resolver,&loader), &mut meter,&mut context,&mut extensions,&loader)
+        let session_hash = sequence_script_session_hash(
+            SessionPhase::Txn,
+            tx.sender,
+            tx.sequence_number,
+            &tx.script.code,
+        );
+        extensions.add(NativeTableContext::new(session_hash, &resolver));
+        let result = dispatch_loader!(&modules, loader, {
+            let func = loader
+                .load_script(
+                    &LegacyLoaderConfig {
+                        charge_for_dependencies: true,
+                        charge_for_ty_tag_dependencies: true,
+                    },
+                    &mut meter,
+                    &mut context,
+                    &tx.script.code,
+                    &tx.script.ty_args,
+                )
+                .expect("metered script load");
+            let args = crate::validate_payment_entry(
+                &tx,
+                &serialized_sender,
+                &loader,
+                &func,
+                &mut meter,
+                &mut context,
+            )
+            .expect("entry args");
+            MoveVM::execute_loaded_function(
+                func,
+                args,
+                &mut MoveVmDataCacheAdapter::new(&mut cache, &resolver, &loader),
+                &mut meter,
+                &mut context,
+                &mut extensions,
+                &loader,
+            )
         });
-        let outcome=match result {
-            Err(e) if e.major_status()==move_core_types::vm_status::StatusCode::ABORTED => {
-                let move_binary_format::errors::Location::Module(id)=e.location() else {panic!("unsupported abort location: {e:?}");};
-                BodyOutcome::MoveAbort{id:id.clone(),code:e.sub_status().expect("abort code")}
-            },
-            Err(e)=>panic!("payment body not qualified: {e:?}"),
-            Ok(values)=>{
-                assert!(values.return_values.is_empty()&&values.mutable_reference_outputs.is_empty());
-                let changes=cache.into_effects(&modules).expect("body resource changes");
-                let tables=extensions.remove::<NativeTableContext>().into_change_set(&modules.as_function_value_extension()).expect("body table changes");
-                BodyOutcome::Returned{resource_writes:changes.accounts().values().map(|a|a.resources().len() as u64).sum(), created_tables:tables.new_tables.len() as u64,removed_tables:tables.removed_tables.len() as u64,table_writes:tables.changes.values().map(|c|c.entries.len() as u64).sum()}
+        let outcome = match result {
+            Err(e) if e.major_status() == move_core_types::vm_status::StatusCode::ABORTED => {
+                let move_binary_format::errors::Location::Module(id) = e.location() else {
+                    panic!("unsupported abort location: {e:?}");
+                };
+                BodyOutcome::MoveAbort {
+                    id: id.clone(),
+                    code: e.sub_status().expect("abort code"),
+                }
+            }
+            Err(e) => panic!("payment body not qualified: {e:?}"),
+            Ok(values) => {
+                assert!(
+                    values.return_values.is_empty() && values.mutable_reference_outputs.is_empty()
+                );
+                let changes = cache.into_effects(&modules).expect("body resource changes");
+                let tables = extensions
+                    .remove::<NativeTableContext>()
+                    .into_change_set(&modules.as_function_value_extension())
+                    .expect("body table changes");
+                BodyOutcome::Returned {
+                    resource_writes: changes
+                        .accounts()
+                        .values()
+                        .map(|a| a.resources().len() as u64)
+                        .sum(),
+                    created_tables: tables.new_tables.len() as u64,
+                    removed_tables: tables.removed_tables.len() as u64,
+                    table_writes: tables
+                        .changes
+                        .values()
+                        .map(|c| c.entries.len() as u64)
+                        .sum(),
+                }
             }
         };
-        meter.algebra().check_consistency().expect("meter consistency");
-        return bcs::to_bytes(&(b"RVMBOD01",root,tx.signed_bcs_sha3,tx.sender,session_hash,outcome,
-            u64::from(meter.algebra().balance_internal()),u64::from(meter.algebra().execution_gas_used()),u64::from(meter.algebra().io_gas_used()))).unwrap();
+        meter
+            .algebra()
+            .check_consistency()
+            .expect("meter consistency");
+        return bcs::to_bytes(&(
+            b"RVMBOD01",
+            root,
+            tx.signed_bcs_sha3,
+            tx.sender,
+            session_hash,
+            outcome,
+            u64::from(meter.algebra().balance_internal()),
+            u64::from(meter.algebra().execution_gas_used()),
+            u64::from(meter.algebra().io_gas_used()),
+        ))
+        .unwrap();
     }
     bcs::to_bytes(&Report {
         domain: *b"RVPRLG01",
