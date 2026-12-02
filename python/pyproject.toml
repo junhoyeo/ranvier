@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-bittensor = ["bittensor>=9.0"]
+bittensor = ["bittensor>=11.3.7,<12"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

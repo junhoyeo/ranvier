@@ -42,8 +42,9 @@ def test_full_pipeline_over_http(archive) -> None:
     hotkey = Ed25519Hotkey.from_seed_hex("44" * 32)
     miner = Miner(archive, InProcessWorker(), hotkey)
     with SignedHttpServer(miner) as server:
+        client = SignedHttpClient(server.url, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
         start = time.perf_counter_ns()
-        signed = SignedHttpClient(server.url).execute_batch(manifest, workload.state)
+        signed = client.execute_batch(manifest, workload.state)
         elapsed_ms = (time.perf_counter_ns() - start) // 1_000_000
 
     assert signed.verify()

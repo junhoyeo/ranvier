@@ -7,6 +7,7 @@ import pytest
 from helpers import base_state, chain, compile_batch, transfer, vault_pay
 from ranvier import (
     CheckpointPublisher,
+    ContentAddressedArchive,
     Ed25519Hotkey,
     InProcessWorker,
     Miner,
@@ -72,6 +73,16 @@ def test_honest_receipt_is_accepted(archive, hotkey) -> None:
     assert outcome.accepted
     assert outcome.mismatches == ()
     assert outcome.expected_digest == signed.receipt.digest
+
+
+def test_unavailable_local_state_is_not_a_miner_rejection(archive, hotkey, tmp_path) -> None:
+    manifest, _, signed = honest(archive, hotkey, [transfer("alice", "bob", 10)])
+    validator = Validator(ContentAddressedArchive(tmp_path / "validator"))
+    with pytest.raises(ValidatorError, match=manifest.parent_state_root) as error:
+        validator.verify(signed, manifest)
+    assert isinstance(error.value.__cause__, KeyError)
+    with pytest.raises(ValidatorError, match="parent state hashes to"):
+        validator.verify(signed, manifest, {})
 
 
 def test_gas_inflation_is_detected(archive, hotkey) -> None:
