@@ -532,14 +532,16 @@ class Validator:
         manifest: InputManifest,
         *,
         profile: str = "unknown",
-        latency_ms: int | None = None,
+        observed_latency_ms: int,
         state: Mapping[str, Any] | None = None,
     ) -> BatchScore:
+        """Score using elapsed time measured by the caller, never miner telemetry."""
+        if observed_latency_ms < 0:
+            raise ValidationError("observed_latency_ms: must not be negative")
         outcome = self.verify(signed, manifest, state)
-        measured = signed.latency_ms if latency_ms is None else latency_ms
         return self.score(
             outcome,
-            measured,
+            observed_latency_ms,
             hotkey=signed.hotkey,
             profile=profile,
             manifest_digest=manifest.digest,
