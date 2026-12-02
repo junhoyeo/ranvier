@@ -1,7 +1,7 @@
 //! Command line surface.
 //!
 //! ```text
-//! ranvier-node coordinator --data DIR --listen 127.0.0.1:8091 [--miner URL]
+//! ranvier-node coordinator --data DIR --listen 127.0.0.1:8091
 //! ranvier-node miner       --data DIR --listen 127.0.0.1:8090 [--mode MODE]
 //! ranvier-node validator   --miner URL --rounds 3 --size 8 [--subtensor-rpc URL]
 //! ranvier-node benchmark   --rounds 2 --size 16 --output DIR
@@ -53,7 +53,7 @@ flags
   --scheme NAME          ed25519 or sr25519 (default: ed25519)
   --state FILE           genesis state JSON for the coordinator
   --mode NAME            sequential_only, parallel_only, or both_comparison
-  --miner URL            miner endpoint the coordinator or validator uses
+  --miner URL            miner endpoint for validator requests
   --callers HEXLIST      comma separated caller public keys the miner accepts
   --rounds N             validator or benchmark rounds (default: 1)
   --size N               transactions per batch (default: 8)
@@ -271,6 +271,11 @@ fn print_json(value: &Json) {
 // -- commands ---------------------------------------------------------------
 
 pub async fn coordinator_command(arguments: Arguments) -> Result<()> {
+    if arguments.value("miner").is_some() || arguments.switch("miner") {
+        return Err(Error::validation(
+            "coordinator: --miner is unsupported; remote execution receipts are not commits",
+        ));
+    }
     let root = data_root(&arguments);
     let archive = Arc::new(Archive::open(&root)?);
     let hotkey = hotkey(&arguments)?;
@@ -287,13 +292,7 @@ pub async fn coordinator_command(arguments: Arguments) -> Result<()> {
     let genesis = genesis_state(&arguments)?;
     let head = coordinator.initialize(&genesis)?;
 
-    let mut service = CoordinatorService::new(coordinator.clone());
-    if let Some(miner) = arguments.value("miner") {
-        service = service.with_miner(miner);
-    }
-    if arguments.value("hotkey-seed").is_some() {
-        service = service.with_caller(Arc::new(hotkey.clone()));
-    }
+    let service = CoordinatorService::new(coordinator.clone());
     let address = listen(&arguments, "127.0.0.1:8091")?;
     let server = CoordinatorHttpServer::start(Arc::new(service), address).await?;
 
@@ -670,6 +669,17 @@ mod tests {
         let parsed = arguments(&["--state", path.to_str().unwrap()]);
         let value = genesis_state(&parsed).unwrap();
         assert!(value.get("accounts").is_some());
+    }
+
+    #[tokio::test]
+    async fn coordinator_rejects_remote_miner_before_creating_an_archive() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let root = directory.path().join("archive");
+        let args = arguments(&["--data", root.to_str().unwrap(), "--miner", "http://127.0.0.1:8090"]);
+        let err = coordinator_command(args).await.unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::Validation);
+        assert!(err.message.contains("--miner"));
+        assert!(!root.exists());
     }
 
     #[test]
