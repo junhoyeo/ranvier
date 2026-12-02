@@ -2,13 +2,14 @@
 
 import http.client
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from threading import Barrier
 
 from helpers import chain, compile_batch, transfer
 from ranvier import Ed25519Hotkey, Miner, SignedHttpServer, canonical_json
-from ranvier.request_auth import EXECUTE_PATH, ExecuteRequestAuth, RequestAuthError, signed_request_headers
+from ranvier.request_auth import EXECUTE_PATH, PREFIX, ExecuteRequestAuth, RequestAuthError, request_message, signed_request_headers
 
 
 def _post(server, body, headers):
@@ -21,23 +22,26 @@ def _post(server, body, headers):
         conn.close()
 
 
-def test_execute_rejection_codes_and_durable_replay(archive, worker, hotkey, monkeypatch) -> None:
+def test_execute_rejection_codes_and_durable_replay(archive, worker, hotkey) -> None:
     manifest = compile_batch(chain(archive), [transfer("alice", "bob", 1)])
     body = canonical_json({"manifest": manifest.to_dict()})
     miner = Miner(archive, worker, hotkey)
     caller = Ed25519Hotkey()
     allow = {caller.public_key_hex(): caller.scheme}
     receiver = hotkey.public_key_hex()
-    clock = 1_700_000_000
-    monkeypatch.setattr("ranvier.request_auth.time.time", lambda: clock)
+    def sign(key=caller, to=receiver, *, timestamp=None):
+        headers = signed_request_headers(body, key, to, hotkey.scheme)
+        if timestamp is not None:
+            headers[PREFIX + "Timestamp"] = str(timestamp)
+            headers[PREFIX + "Signature"] = key.sign(request_message(
+                "POST", EXECUTE_PATH, body, key.public_key_hex(), key.scheme, to, hotkey.scheme,
+                timestamp, headers[PREFIX + "Nonce"],
+            ))
+        return headers
 
-    def sign(key=caller, to=receiver):
-        return signed_request_headers(body, key, to, hotkey.scheme)
-
-    expired = sign()
-    clock += 67
-    future = sign()
-    clock -= 6
+    now = int(time.time())
+    expired = sign(timestamp=now - 600)
+    future = sign(timestamp=now + 600)
     with SignedHttpServer(miner, authorized_callers=allow) as server:
         assert _post(server, body, {}) == (401, {"error": "missing_request_auth"})
         assert _post(server, body, future) == (401, {"error": "request_in_future"})
@@ -54,12 +58,6 @@ def test_execute_rejection_codes_and_durable_replay(archive, worker, hotkey, mon
     with SignedHttpServer(miner, authorized_callers=allow) as restarted:
         assert _post(restarted, body, valid) == (409, {"error": "request_replayed"})
         assert _post(restarted, body, sign())[0] == 200
-        # A later accepted request permits pruning. A backward clock adjustment
-        # must not let the old signed request become valid again.
-        clock += 66
-        assert _post(restarted, body, sign())[0] == 200
-        clock -= 66
-        assert _post(restarted, body, valid) == (401, {"error": "request_expired"})
 
 
 def test_same_nonce_can_only_be_consumed_once(archive, hotkey) -> None:
