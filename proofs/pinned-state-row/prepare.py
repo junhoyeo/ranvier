@@ -34,6 +34,11 @@ def replace(s, a, b):
 hashes=read("crates/aptos-crypto/src/hash.rs")
 hashes=cut(hashes,"use rand::{", "use serde::")
 hashes=cut(hashes,"    /// Create a cryptographically random instance.","    /// Convenience function")
+# Rustdoc compiles examples as external callers; use the projected crate's real name.
+for prefix in ("//!", "///"):
+    hashes=hashes.replace(f"{prefix} use aptos_crypto::", f"{prefix} # use ranvier_pinned_state_row as aptos_crypto;\n{prefix} use aptos_crypto::")
+# The derive-only doctest also needs its generated references to the crate in scope.
+hashes=hashes.replace("//! use aptos_crypto_derive::CryptoHasher;", "//! # use ranvier_pinned_state_row as aptos_crypto;\n//! use aptos_crypto_derive::CryptoHasher;")
 emit("hash.rs",cut(hashes,"impl Distribution<HashValue>","/// Parse error"))
 base="types/src/"
 emit("timestamp.rs",read(base+"on_chain_config/timestamp.rs").replace("use crate::on_chain_config::OnChainConfig;", "").split("impl OnChainConfig")[0])
