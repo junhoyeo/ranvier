@@ -65,6 +65,8 @@ can call `encode_parent` and `encode_batch`; neither encoder signs a request.
 
 ## What the benchmark measures
 
+See the [matched vault benchmark and measured results](../../docs/benchmarks/aptos-node.md) for equal-size distinct- and shared-vault workloads.
+
 The benchmark prepares the parent, signed input and Rayon pool once per process.
 Each round runs a sequential pass (concurrency one) and a Block-STM pass on the
 same parent, alternating which goes first. Warmup pairs are excluded. All
