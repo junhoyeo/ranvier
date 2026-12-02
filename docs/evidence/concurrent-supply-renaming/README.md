@@ -43,6 +43,17 @@ Here is why the permitted operations do not by themselves expose that index as a
 * Events and table values can internally carry serialized ID bytes **with an associated layout**; data equality is only required after complete exchange. Table keys do not use delayed serde. A lost layout, opaque serialization, event payload that bypasses exchange, unqualified native, or an unverified prior cache invalidates the argument. It is not enough to search the result for a literal ID byte sequence.
 * The pinned size visitors treat a delayed ID as a fixed size, not its index; group member and resource length and first/repeat accounting must still agree. Host CPU cycles, hash table bucket placement and log text need not agree and cannot be used to decide or price a transaction. The fee calculation, final statuses, events and metadata are consensus observables, not ignorable debugging differences.
 
+## Check the actual Move branches
+
+The [bytecode check](../../../proofs/move-core-session/examples/check_supply_branches.rs) opens the two reviewed compiled modules and the `0xa` metadata group at the **same supplied root**. It requires the pinned module hashes, a present `ConcurrentSupply` and no plain `Supply`. Run it from `proofs/move-core-session` with the [native exporter’s full module witness bundle](../../../proofs/authenticated-module-catalog/README.md):
+
+```sh
+cargo +1.97.1 run --locked --example check_supply_branches -- \
+  fixture/payment-loader/parent-root.bin "$MODULE_WITNESSES" fixture/group-loader/apt-metadata-group.bcs
+```
+
+For nonzero amounts on this present-resource branch, both compiled methods perform `Exists<ConcurrentSupply>` at offset 11. At offsets 14–18 they borrow the global, borrow `current`, take the **ordinary** amount argument, cast it to `u128` and call the native `try_add<u128>` or `try_sub<u128>` directly. No intervening instruction examines the borrowed carrier, writes it to another place, serializes it, hashes it or returns it. The branch at 19 consumes the boolean: return at 20, or `error::out_of_range` with method-specific constant at 21–23 and abort. The zero-amount return and the plain-supply fallback are not part of the delayed update. This pins a local instruction sequence and its callees, not all downstream executor operations or all bytecode that can use this struct in another transaction.
+
 ## What is machine-checked
 
 From this directory run `uv run --script check_lemmas.py`; it uses Z3 4.13.4 locally with no prover or chain connection. `unsat` means the SMT encoding found **no counterexample to the stated model lemma**. The checker uses arbitrary valid 32-bit counter windows (with unbounded integers and explicit non-overflow), bit-exact fixed-width encoding/decoding, arbitrary `u128` balances/maxima/amounts, and separately initialized maps with arbitrary off-domain entries. It checks translation/inverse/order, typed serialization and lookup, success and kept-abort update sequences, and the single-slot exchange selection/metadata-source choice. It also requires `sat` for two negative specifications: raw temporary bytes can differ; range/width alone cannot guarantee the same logical value. It has no production allocator or ID-generation API.
