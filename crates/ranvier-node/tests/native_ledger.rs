@@ -129,6 +129,21 @@ fn real_native_ledger_lifecycle() -> Result<()> {
     let mut wrong = anchor.clone();
     wrong.domain.push('!');
     assert!(Ledger::open(&db, &wrong).is_err());
+    // Identical state roots alone do not authorize reuse across domains.
+    let other = Ledger::initialize(&temp.path().join("other.sqlite"), &wrong, &original)?;
+    let pinned = l.pinned_snapshot()?;
+    assert_eq!(pinned.head(), &g);
+    assert_eq!(pinned.bytes(), &original);
+    assert!(other
+        .prepare_from_snapshot(
+            "a",
+            &g,
+            pinned,
+            &read(&dir, "a.bcs")?,
+            Mode::SequentialOnly,
+            1
+        )
+        .is_err());
     let a_batch = read(&dir, "a.bcs")?;
     let b_batch = read(&dir, "b.bcs")?;
 

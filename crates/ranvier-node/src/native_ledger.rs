@@ -52,6 +52,22 @@ impl Prepared {
     }
 }
 
+/// Verified parent retained for a single coordinator request. Peers can read
+/// the encoded image; only this module can associate it with an anchor/head.
+pub struct PinnedSnapshot {
+    anchor: Anchor,
+    head: Head,
+    parent: wire::PinnedParent,
+}
+impl PinnedSnapshot {
+    pub fn head(&self) -> &Head {
+        &self.head
+    }
+    pub fn bytes(&self) -> &[u8] {
+        self.parent.bytes()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Ledger {
     path: PathBuf,
@@ -172,7 +188,7 @@ impl Ledger {
 
     /// Read a single SQLite snapshot. Release the transaction before hashing
     /// or executing; neither a network wait nor VM work holds the writer lock.
-    pub fn snapshot(&self) -> Result<(Head, Vec<u8>)> {
+    pub fn pinned_snapshot(&self) -> Result<PinnedSnapshot> {
         let mut c = connection(&self.path, false)?;
         let tx = c.transaction()?;
         let head = self.read_head(&tx)?;
@@ -184,8 +200,17 @@ impl Ledger {
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
         tx.commit()?;
-        let parent = wire::encode_snapshot_rows(head.version, entries, &head.state_root)?;
-        Ok((head, parent))
+        let parent = wire::pin_snapshot_rows(head.version, entries, &head.state_root)?;
+        Ok(PinnedSnapshot {
+            anchor: self.anchor.clone(),
+            head,
+            parent,
+        })
+    }
+
+    pub fn snapshot(&self) -> Result<(Head, Vec<u8>)> {
+        let snapshot = self.pinned_snapshot()?;
+        Ok((snapshot.head, snapshot.parent.into_bytes()))
     }
 
     /// Retries return their original outcome even after the head advances.
@@ -206,10 +231,26 @@ impl Ledger {
         mode: Mode,
         workers: usize,
     ) -> Result<Prepared> {
+        self.prepare_from_snapshot(key, expected, self.pinned_snapshot()?, batch, mode, workers)
+    }
+
+    pub fn prepare_from_snapshot(
+        &self,
+        key: &str,
+        expected: &Head,
+        snapshot: PinnedSnapshot,
+        batch: &[u8],
+        mode: Mode,
+        workers: usize,
+    ) -> Result<Prepared> {
         ensure!(!key.is_empty(), "empty idempotency key");
-        let (parent, image) = self.snapshot()?;
+        ensure!(
+            snapshot.anchor == self.anchor,
+            "native snapshot trust anchor mismatch"
+        );
+        let parent = snapshot.head;
         ensure!(parent == *expected, "stale native parent");
-        let out = wire::execute_native(&image, batch, mode, workers)?;
+        let out = snapshot.parent.execute(batch, mode, workers)?;
         ensure!(
             out.chain_id == self.anchor.chain_id,
             "wrong chain for ledger"
