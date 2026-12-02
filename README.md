@@ -266,11 +266,11 @@ Install the Python package and run the suite.
     python3 -m pip install -e ".[dev]"
     python3 -m pytest
 
-Run a miner, then a coordinator that hands batches to it.
+Run a miner for validator requests and a separate local coordinator for commits.
 
     ./target/release/ranvier-node miner --data ./data/miner --listen 127.0.0.1:8090
     ./target/release/ranvier-node coordinator --data ./data/coordinator \
-        --listen 127.0.0.1:8091 --miner http://127.0.0.1:8090
+        --listen 127.0.0.1:8091
 
 Run validation rounds against that miner. The validator measures the exchange, so
 the latency it scores is its own measurement.
@@ -298,7 +298,11 @@ Compile and test the Move package with the Aptos CLI.
   the miner runs. The default is `sequential_only`.
 - `--no-hint` stops the miner from publishing execution hints. A validator that is
   asked for a parallel replay then refuses the receipt instead of guessing.
-- `--miner URL` points the coordinator or the validator at a miner endpoint.
+- `--miner URL` points the validator at a miner. A miner receipt is not a coordinator
+  commit. The coordinator rejects `--miner`; its `/v1/submit` executes in process
+  and returns a submission only after the coordinator commits. This endpoint is
+  unsigned and binds only to loopback. Use it on a trusted local host; do not
+  expose it through a proxy or port forwarding.
 - `--callers HEXLIST` makes a miner require signed requests from the listed caller
   public keys.
 - `--caller-seed HEX` lets the validator sign its requests with a known hotkey.
