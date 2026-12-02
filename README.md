@@ -1,55 +1,20 @@
 # Ranvier
 
-Ranvier is a verifiable off-chain execution subnet for autonomous AI agents on
-Bittensor. It pairs the Move virtual machine with the Block-STM optimistic parallel
-execution engine, verifies every state transition through deterministic validator
-replay, and publishes cryptographic checkpoints to Subtensor through native
-commitments. Agents get deterministic, low latency settlement for API micropayments
-and treasury operations while asset custody stays behind a capability scoped Move
-policy that a compromised agent cannot escape.
+Ranvier is a prototype for agent payments with scoped spending authority. The Rust node orders, executes and replays payment batches against a local model. A receipt records the model’s output. It does not establish that a transfer settled on Bittensor. **Do not deposit TAO or subnet alpha into this prototype.** See the [comparison of Gamma, x402 and Ranvier](docs/bittensor-payment-comparison.md) for the distinction between a payment and a service credit.
 
-This repository contains the Move payment vault, the protocol core, a single Rust
-node that runs the coordinator, the miner, the validator, and the benchmark, the
-Python reference implementation and orchestration layer, the content addressed
-archive, the Subtensor client, and the test suites that cover all of it.
+## Implementation status
 
-## Status
-
-Verified in this repository:
-
-- 177 Rust tests pass with `cargo test --workspace`, covering the SHA-256 vectors,
-  the canonical JSON profile, the models, the state machine, the reference executor,
-  traced execution, the execution hint scheduler, the coordinator including crash
-  recovery, the signed HTTP transport including request authentication, parallel
-  hinted replay, the Subtensor call and extrinsic encoding, the JSON-RPC worker, and
-  cross language parity with the Python engine.
-- 131 Python tests pass with `pytest`, covering canonical encoding, the archive, the
-  coordinator, the miner transport, validator replay, weight commitments,
-  checkpoints, the benchmark harness, and the end to end pipeline.
-- The compiled Rust node and the Python coordinator produce identical receipt
-  commitments over the same batch, and the parity fixture pins that agreement.
-- The single Rust binary runs all four roles against the real archive, the real
-  signed transport, and an offline Subtensor transport that records the exact
-  extrinsics it would submit.
-
-Not verified in this container:
-
-- The `crates/ranvier-aptos-executor` backend has not been compiled. The integration
-  container has no C toolchain and cannot materialize cargo git checkouts on its
-  network filesystem, while the pinned revision needs a C toolchain, cmake, and
-  roughly 3 GB of build artifacts. The crate carries the exact dependency pins and
-  the parity harness, and it is the first item of the remaining work below.
-- The Move module has not been compiled with the Aptos CLI for the same reason. The
-  module follows the framework APIs of the pinned revision `e33e3c1`, including
-  module events, `coin::withdraw`, and `timestamp::set_time_has_started_for_testing`.
-- The Subtensor client has not submitted to a live chain from this container. The
-  pallet indices, call indices, and argument encodings were read from the runtime
-  source at `opentensor/subtensor@24e1fc7`, and the offline transport exercises the
-  exact bytes that a signed extrinsic would carry.
+| Component | What the implementation does | What this does not establish |
+| --- | --- | --- |
+| Rust node | `ranvier-node` provides coordinator, miner, validator and benchmark roles. It calls `ranvier-core` in process. | The node does not execute its payment batches as signed Aptos transactions. A proof guest and L1 verifier are not part of this path. |
+| Worker and Python | `ranvier-worker` exposes the reference executor over JSON-RPC on stdio. The Python package also provides orchestration and reference execution. | Agreement on shared fixtures tests the model. It is not a proof of VM equivalence. |
+| Move and Aptos | `move/` contains a vault and payment script. The separate `ranvier-aptos-executor` crate pins upstream Aptos dependencies. | Workspace tests do not compile the Move package or run upstream Block-STM. [Issue #1](https://github.com/junhoyeo/ranvier/issues/1) tracks those gates separately. |
+| Subtensor | The Rust client signs SCALE extrinsics and supports offline and HTTP RPC transports. The benchmark uses the offline transport. | Local checkpoints and submission hashes do not prove inclusion or finality. A live result requires a network, NetUID, finalized block and storage readback. |
+| Custody and exits | The Move source defines spending controls for assets in an Aptos vault. | It provides no TAO escrow, enforceable withdrawal claim, forced inclusion or terminal exit on Subtensor. |
 
 ## Architecture
 
-One binary, one process, one commitment encoder:
+One Rust binary provides four roles. The miner and coordinator examples below run as separate processes:
 
     +----------------------------------------------------------------------+
     |                          ranvier-node                                |
@@ -71,12 +36,9 @@ The execution boundary is a trait. `ExecutionBackend` takes a manifest, a state
 snapshot, and a mode, and returns an execution outcome. `InProcessBackend`
 implements it by calling `ranvier-core` directly through an `Arc`, so a batch never
 crosses a process boundary and never pays for JSON serialization between the
-coordinator and the executor. The Move Block-STM backend implements the same trait,
-which is the only change a production backend needs.
+coordinator and the executor. The default backend runs reference algorithms. The `parallel_only` execution mode and the validator's threaded hinted replay are distinct paths; neither invokes Aptos Block-STM.
 
-All roles share one archive. Every manifest, state snapshot, receipt, checkpoint,
-and submitted extrinsic is stored under the SHA-256 digest of its canonical
-encoding, and every read re-hashes the bytes before an executor sees them.
+Each role uses a local archive. A party with the manifest, parent snapshot and receipt can replay a batch. Posting a digest does not make those bytes available to other parties. The miner signs the manifest and result digests. This attestation is distinct from a user's transaction signature, subnet registration or L1 proof.
 
 ### Roles
 
@@ -114,11 +76,7 @@ A validator that replays in parallel checks the hint three ways:
    receipt on status, abort code, state writes, events, gas, sequence numbers, total
    gas, and the final state root.
 
-Waves are executed across worker threads with one state update per wave. A narrow
-wave runs on the calling thread, because thread startup costs more than the work a
-handful of transactions needs. A parallel replay therefore accepts a batch only when
-it is identical to what serial execution would have produced, and a miner that
-publishes a schedule that is not conflict free is rejected instead of trusted.
+Waves can run across worker threads with one state update per wave. A narrow wave runs on the calling thread. Comparing a hinted replay against an independent serial execution tests whether the schedule preserved transaction order. A check for conflicts within a wave alone does not establish that property.
 
 Parallel replay pays off where the schedule has width. With the current workload
 generator the width is bounded by the number of distinct senders, because two
@@ -158,20 +116,11 @@ five controls.
   replayed script aborts with `E_NONCE_REPLAY`.
 - A revocation flag that takes effect immediately.
 
-`execute_payment` performs the transfer inside the module boundary and returns an
-`ExecutionReceipt` record with no coins. A single use script
-`move/scripts/agent_pay.move` calls that function. The transfer happens after every
-policy check and inside the module, so a prompt injection that edits the recipient
-or the amount is rejected by the module, and the agent never holds a signer with
-unrestricted coin access.
+`move/scripts/agent_pay.move` calls `execute_payment`, which checks the grant and transfers funds to the recipient inside the module. The script bytecode is reusable; the nonce belongs to the grant. A grant limits what the signer can spend from this vault. It does not determine whether an allowed payment matches the owner’s intent.
 
-The module emits its events with the Aptos Move event attribute and
-`event::emit`, so a payment raises `PaymentExecuted` on the module itself. The
-earlier handle based design required writable publisher state on every payment,
-which both failed the friend visibility rule for the event struct and turned
-independent vaults into one shared write hot spot.
+The module emits `PaymentExecuted` with `event::emit`. This removes the shared publisher event handle. It does not imply that payments from independent vaults have disjoint VM write sets.
 
-Funding has two entry points. `fund_vault_coin` accepts an already withdrawn
+The funding API has two forms. `fund_vault_coin` accepts an already withdrawn
 `Coin<CoinType>` and merges it into the named vault, which composes with swaps and
 coin splits. `fund_vault` withdraws from the signer balance and funds the named
 vault in one call, which lets an operational account top up a treasury vault.
@@ -182,7 +131,7 @@ resets the spent budget and the nonce table, and grants a new window. Renewal is
 explicit owner action and it is the only path that clears a revocation, so an agent
 cannot recover its own access.
 
-The reference executor in Rust and Python models the same rules with documented
+The Rust and Python reference executors model bounded spending with documented
 abort codes, and a self transfer or a vault payment to the vault itself now nets to
 zero instead of crediting the destination without debiting the source.
 
@@ -205,7 +154,7 @@ rule, in Python as well.
    the stored receipt instead of a stale error.
 4. Validator measured latency and request authentication. The validator scores with
    a latency it measured, and the signed receipt claim is recorded only for audit. A
-   signed HTTP request binds the receiver hotkey, the request key, the input digest,
+   signed HTTP request, when the miner has a caller allowlist, binds the receiver hotkey, the request key, the input digest,
    a timestamp, and a nonce, and the server refuses stale timestamps, repeated
    nonces, requests signed for another miner, and callers outside its allowlist.
 5. Move vault events, funding, and renewal, as described in the section above.
@@ -220,7 +169,7 @@ rule, in Python as well.
       ranvier-core/                   canonical encoding, models, state, executor, trace
       ranvier-node/                   coordinator, miner, validator, transport, Subtensor
       ranvier-worker/                 worker binary speaking JSON-RPC on stdio
-      ranvier-aptos-executor/         Block-STM backend with pinned aptos-core deps
+      ranvier-aptos-executor/         standalone adapter with pinned aptos-core dependencies
     python/
       pyproject.toml
       ranvier/                        models, archive, state, worker, coordinator,
@@ -254,8 +203,7 @@ The node crate is organized as follows.
 
 ## Getting started
 
-Build and test the Rust workspace. A standard toolchain with a linker is enough
-because the protocol core has no dependencies.
+From the repository root, build and test the Rust workspace. The standalone Aptos adapter is excluded.
 
     cargo test --workspace
     cargo build --release
@@ -266,7 +214,7 @@ Install the Python package and run the suite.
     python3 -m pip install -e ".[dev]"
     python3 -m pytest
 
-Run a miner, then a coordinator that hands batches to it.
+Run a miner, then a coordinator that requests signed receipts from it. On this branch the remote submission path returns the receipt without local replay or a canonical head update.
 
     ./target/release/ranvier-node miner --data ./data/miner --listen 127.0.0.1:8090
     ./target/release/ranvier-node coordinator --data ./data/coordinator \
@@ -323,7 +271,7 @@ over the real subprocess protocol.
 
 ## Benchmark
 
-The following numbers come from one release build in this container with 256
+The following are historical measurements from the Rust reference node benchmark with 256
 transactions per batch over three rounds, one batch per profile per round, fifteen
 batches in total. Every batch was accepted by both replay modes.
 
@@ -333,10 +281,12 @@ batches in total. Every batch was accepted by both replay modes.
 | Serial replay | 6.796 ms | 6.516 ms |
 | Parallel replay | 7.455 ms | 6.934 ms |
 | Coordinator only baseline | 5.615 ms | 5.731 ms |
-| Checkpoint publication | 270.218 ms | 237.222 ms |
+| Checkpoint publication (offline) | 270.218 ms | 237.222 ms |
+
+These times do not measure Aptos execution, Subtensor inclusion or L1 finality. The Python benchmark labels its L1 inclusion and finality intervals as simulated.
 
 The miner call, which includes receipt signing and the durable archive write,
-averages 93.762 ms on this filesystem. The archive write dominates that figure, and
+averaged 93.762 ms in that run. The archive write dominates that figure, and
 the in process execution above is the number to compare with the baseline.
 
 Per profile, parallel replay is faster on read heavy queries and on policy traps,
@@ -351,10 +301,8 @@ serial and parallel replay both verify the same receipt.
 
 ## Remaining work
 
-- Compile `crates/ranvier-aptos-executor` with the pinned revision and run the parity
-  harness on a host with a C toolchain. The node already routes every execution
-  through the backend trait, so the switch is a feature flag and a settings change.
-- Compile the Move package with the Aptos CLI and run its unit tests.
+- Integrate and verify a real Aptos execution backend before reporting VM throughput. Compare signed Move transactions at concurrency 1 and N through upstream Block-STM, including writes, events, fees and final state commitments. The existing reference backend does not turn into Block-STM through a configuration change.
+- Build and test the Move package against its pinned framework, then execute the generated script in the VM. These are distinct from Rust/Python model tests.
 - Extend the Subtensor transport with TLS and WebSocket support so the node can reach
   a public endpoint without a local terminator, and refresh the pallet and call
   indices when a runtime upgrade changes them. The indices are a configuration

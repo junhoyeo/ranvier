@@ -1,0 +1,45 @@
+{
+  "recorded_utc": "2026-12-02",
+  "reviewed_source": "24e1fc7b12ea7ce9d390925dac602ba961997824",
+  "scope": "Read-only; no Ranvier subnet, position, transfer, or burn tested.",
+  "methods": {
+    "substrate": "chain_getFinalizedHead; chain_getHeader, state_getRuntimeVersion, state_getStorageHash(0x3a636f6465), state_getMetadata at that hash; chain_getBlockHash(0). SHA-256 over decoded SCALE metadata bytes.",
+    "evm": "eth_chainId (endpoint), eth_getBlockByNumber, eth_getCode(0x0805), eth_call(addressMapping(0x0805) at 0x080c), eth_call(getRejectLockedAlpha(mapped staking address) at 0x0805). EVM reads use the recorded height."
+  },
+  "networks": [
+    {
+      "endpoint": "https://test.finney.opentensor.ai:443",
+      "finalized_substrate_number": 8573794,
+      "finalized_substrate_hash": "0x9bccecd49cbb1964bebea27494795d7c08a2529d169f8365200f6b41979af07e",
+      "genesis_hash": "0x8f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd978263105",
+      "spec_name": "node-subtensor",
+      "spec_version": 497,
+      "transaction_version": 2,
+      "runtime_code_hash": "0x1ef826aebed0d77300b7da09d4e3b23ad507317d72c8c01d827537643dbf2c15",
+      "scale_metadata_sha256": "d54cab26911b8c2d840b5bc0534945e43d43cf7be23266d5100f9c0c64ecdd4e",
+      "evm_chain_id": 945,
+      "evm_block_number": "0x82d362",
+      "evm_block_hash": "0x6659d282dadf7080886f2417b41b44b571b824b7cddf112909bd22ad19eda953",
+      "staking_precompile_code": "0x",
+      "mapping_of_staking_h160": "0xf388485910db179a75df29ede3e35327dc12778687f208928d76ee4eda92f2f6",
+      "get_reject_locked_alpha_for_staking_precompile_account": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "endpoint": "https://entrypoint-finney.opentensor.ai:443",
+      "finalized_substrate_number": 9635313,
+      "finalized_substrate_hash": "0x0b02bc657dc5409ae8a8f55a335abbefd2acc07def3a9f3ee3d6dc4c64f933e8",
+      "genesis_hash": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+      "spec_name": "node-subtensor",
+      "spec_version": 497,
+      "transaction_version": 2,
+      "runtime_code_hash": "0x1ef826aebed0d77300b7da09d4e3b23ad507317d72c8c01d827537643dbf2c15",
+      "scale_metadata_sha256": "d54cab26911b8c2d840b5bc0534945e43d43cf7be23266d5100f9c0c64ecdd4e",
+      "evm_chain_id": 964,
+      "evm_block_number": "0x9305f1",
+      "evm_block_hash": "0x248e60a84faa12e6bf86353e8be4a38a3add35d74e019d22dfcbac112d0ad9b9",
+      "staking_precompile_code": "0x",
+      "mapping_of_staking_h160": "0xf388485910db179a75df29ede3e35327dc12778687f208928d76ee4eda92f2f6",
+      "get_reject_locked_alpha_for_staking_precompile_account": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  ]
+}
