@@ -27,7 +27,6 @@ from ranvier.models import (
     TransactionResult,
 )
 from ranvier.validator import PROFILES, ValidatorError
-from ranvier.state import state_root
 
 
 def honest(archive, hotkey, transactions, state=None, timestamp=1_000):

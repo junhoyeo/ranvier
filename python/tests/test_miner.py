@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from helpers import base_state, chain, compile_batch, transfer
+from helpers import chain, compile_batch, transfer
 from ranvier import (
     ContentAddressedArchive,
     Ed25519Hotkey,

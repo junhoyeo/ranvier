@@ -30,15 +30,14 @@ import json
 import statistics
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 from .archive import ContentAddressedArchive
 from .coordinator import Coordinator
-from .miner import Ed25519Hotkey, Miner, SignedReceipt
-from .models import InputManifest, canonical_json
-from .state import ReferenceExecutor, state_root
+from .miner import Ed25519Hotkey, Miner
+from .state import state_root
 from .validator import (
     DEFAULT_DEADLINE_MS,
     DEFAULT_TAU_MS,

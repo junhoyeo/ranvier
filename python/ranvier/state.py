@@ -34,7 +34,6 @@ from .models import (
     TransactionResult,
     canonical_json,
     digest_hex,
-    frozendict,
     sha256_hex,
     ValidationError,
 )

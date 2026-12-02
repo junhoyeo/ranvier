@@ -22,8 +22,8 @@ from __future__ import annotations
 import hashlib
 import random
 import time
-from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Protocol, Sequence
+from dataclasses import dataclass
+from typing import Any, Mapping, Protocol, Sequence
 
 from .archive import ContentAddressedArchive
 from .models import (
@@ -32,8 +32,6 @@ from .models import (
     InputManifest,
     RanvierError,
     ResultReceipt,
-    Transaction,
-    TransactionResult,
     ValidationError,
     ZERO_DIGEST,
     canonical_json,

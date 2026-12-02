@@ -21,7 +21,6 @@ import threading
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
-from . import models
 from .models import (
     CheckpointManifest,
     InputManifest,

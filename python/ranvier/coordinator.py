@@ -28,7 +28,7 @@ import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from .archive import ContentAddressedArchive
 from .models import (
@@ -45,7 +45,6 @@ from .models import (
     VmDescriptor,
     ZERO_DIGEST,
     canonical_json,
-    digest_hex,
 )
 from .state import (
     ReferenceExecutor,

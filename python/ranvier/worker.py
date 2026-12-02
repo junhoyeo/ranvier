@@ -29,7 +29,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
 from .models import (
-    ExecutionDivergenceError,
     InputManifest,
     ResultReceipt,
     ValidationError,

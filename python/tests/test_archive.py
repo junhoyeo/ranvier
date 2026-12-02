@@ -8,7 +8,6 @@ import pytest
 
 from helpers import base_state, compile_batch, chain, transfer
 from ranvier import ContentAddressedArchive, IntegrityError
-from ranvier.miner import Miner
 from ranvier.state import state_root
 
 

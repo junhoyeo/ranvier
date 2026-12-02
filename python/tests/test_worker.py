@@ -11,7 +11,6 @@ from helpers import base_state, chain, compile_batch, transfer
 from ranvier.worker import (
     InProcessWorker,
     SubprocessWorker,
-    WorkerClient,
     WorkerError,
     WorkerProtocolError,
     WorkerTimeout,
