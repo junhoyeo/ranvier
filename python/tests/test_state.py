@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import pytest
+
+import dataclasses
 
 from helpers import base_state, chain, compile_batch, transfer, vault_pay
 from ranvier import ReferenceExecutor
-from ranvier.models import MAX_SAFE_INTEGER, ValidationError, STATUS_ABORT, STATUS_DISCARD, STATUS_SUCCESS, ExecutionDivergenceError, StateWrite
+from ranvier.models import (
+    MAX_SAFE_INTEGER,
+    ValidationError,
+    STATUS_ABORT,
+    STATUS_DISCARD,
+    STATUS_SUCCESS,
+    ExecutionDivergenceError,
+    GasParameters,
+    StateWrite,
+)
 from ranvier.state import ABORT_CODE, GAS_BASE, GAS_PER_EVENT, GAS_PER_READ, GAS_PER_WRITE, apply_writes, state_root
 
 
@@ -101,7 +110,7 @@ def test_transfer_gas_follows_the_analytical_schedule(archive) -> None:
 def execute_with_gas_cap(archive, txs, cap):
     state = base_state()
     manifest = compile_batch(chain(archive, state), txs)
-    manifest = replace(manifest, gas_parameters=replace(manifest.gas_parameters, max_gas_per_tx=cap))
+    manifest = dataclasses.replace(manifest, gas_parameters=dataclasses.replace(manifest.gas_parameters, max_gas_per_tx=cap))
     return ReferenceExecutor().execute(manifest, state, mode="both_comparison")
 
 
@@ -371,3 +380,87 @@ def test_apply_writes_creates_dotted_paths_and_prunes(archive) -> None:
     removed = apply_writes(updated, [StateWrite("objects/obj:2", deleted=True)])
     assert "obj:2" not in removed["objects"]
     assert "accounts" in removed
+
+
+def test_self_transfer_conserves_the_balance(archive) -> None:
+    outcome = execute(archive, [transfer("alice", "alice", 100)])
+    result = outcome.receipt.transactions[0]
+    assert result.status == STATUS_SUCCESS
+    assert outcome.final_state["accounts"]["alice"]["balance"] == 1_000
+    assert outcome.final_state["sequences"]["alice"] == 1
+    # One sequence write, one transfer event, two reads.
+    assert len(result.writes) == 1
+    assert result.gas_used == GAS_BASE + GAS_PER_WRITE + GAS_PER_EVENT + 2 * GAS_PER_READ
+
+
+def test_self_transfer_in_a_batch_conserves_the_balance(archive) -> None:
+    state = base_state()
+    outcome = execute(
+        archive,
+        [transfer("alice", "alice", 100), transfer("alice", "alice", 400, sequence=1)],
+        state=state,
+    )
+    assert outcome.final_state["accounts"]["alice"]["balance"] == 1_000
+    assert outcome.final_state["accounts"]["bob"]["balance"] == 500
+    parallel = execute(
+        archive,
+        [transfer("alice", "alice", 100), transfer("alice", "alice", 400, sequence=1)],
+        state=base_state(),
+        mode="both_comparison",
+    )
+    assert parallel.receipt.digest == outcome.receipt.digest
+
+
+def test_a_transaction_above_the_gas_limit_aborts_out_of_gas(archive) -> None:
+    state = base_state()
+    coordinator = chain(archive, state)
+    manifest = compile_batch(coordinator, [transfer("alice", "bob", 100)])
+    limited = dataclasses.replace(
+        manifest,
+        gas_parameters=GasParameters(max_gas_per_tx=1, gas_unit_price=100),
+    )
+    outcome = ReferenceExecutor().execute(limited, state, mode="sequential_only")
+    result = outcome.receipt.transactions[0]
+    assert result.status == STATUS_ABORT
+    assert result.abort_code == ABORT_CODE["OUT_OF_GAS"]
+    assert result.gas_used == 1
+    assert result.writes == ()
+    assert outcome.final_state["accounts"]["alice"]["balance"] == 1_000
+    assert outcome.final_state["sequences"]["alice"] == 0
+
+
+def test_a_gas_limit_at_the_cost_does_not_change_a_transaction(archive) -> None:
+    state = base_state()
+    coordinator = chain(archive, state)
+    manifest = compile_batch(coordinator, [transfer("alice", "bob", 100)])
+    baseline = ReferenceExecutor().execute(manifest, state, mode="sequential_only")
+    exact = dataclasses.replace(
+        manifest,
+        gas_parameters=GasParameters(
+            max_gas_per_tx=baseline.receipt.transactions[0].gas_used,
+            gas_unit_price=100,
+        ),
+    )
+    limited = ReferenceExecutor().execute(exact, state, mode="sequential_only")
+    assert limited.receipt.transactions == baseline.receipt.transactions
+    assert limited.receipt.final_state_root == baseline.receipt.final_state_root
+
+
+def test_the_gas_limit_applies_to_parallel_execution_too(archive) -> None:
+    state = base_state()
+    coordinator = chain(archive, state)
+    manifest = compile_batch(
+        coordinator,
+        [transfer("alice", "bob", 10), transfer("carol", "bob", 10)],
+    )
+    limited = dataclasses.replace(
+        manifest,
+        gas_parameters=GasParameters(max_gas_per_tx=1, gas_unit_price=100),
+    )
+    executor = ReferenceExecutor()
+    serial = executor.execute(limited, state, mode="sequential_only")
+    parallel = executor.execute(limited, state, mode="parallel_only")
+    assert serial.receipt.digest == parallel.receipt.digest
+    for result in serial.receipt.transactions:
+        assert result.status == STATUS_ABORT
+        assert result.abort_code == ABORT_CODE["OUT_OF_GAS"]
