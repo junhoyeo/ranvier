@@ -435,16 +435,30 @@ class Validator:
         if signed.output_digest != signed.receipt.digest:
             mismatches.append("output digest does not match the receipt commitment")
 
-        authoritative = snapshot_state(state) if state is not None else self.archive.get_state(manifest.parent_state_root)
-        if state_root(authoritative) != manifest.parent_state_root:
-            mismatches.append("parent state snapshot does not hash to the manifest parent state root")
+        if signed.receipt.parent_state_root != manifest.parent_state_root:
+            mismatches.append("receipt parent state root does not match the requested manifest")
+        if mismatches:
             return VerificationOutcome(False, tuple(mismatches), None, observed)
 
+        # A validator without the right replay inputs cannot grade a miner.
+        try:
+            authoritative = snapshot_state(state) if state is not None else self.archive.get_state(manifest.parent_state_root)
+            actual_root = state_root(authoritative)
+        except (KeyError, OSError, RanvierError, ValueError, TypeError, AttributeError) as exc:
+            raise ValidatorError(f"validator: cannot load parent state {manifest.parent_state_root}: {exc}") from exc
+        if actual_root != manifest.parent_state_root:
+            raise ValidatorError(f"validator: parent state hashes to {actual_root}, expected {manifest.parent_state_root}")
+
         started = time.perf_counter()
-        replay = self.executor.execute(manifest, authoritative, mode="sequential_only")
+        try:
+            replay = self.executor.execute(manifest, authoritative, mode="sequential_only")
+        except (RanvierError, ValueError, TypeError, KeyError) as exc:
+            raise ValidatorError(f"validator: cannot replay manifest {manifest.digest}: {exc}") from exc
         replay_ms = int(round((time.perf_counter() - started) * 1000))
 
         mismatches.extend(self._compare(replay.receipt, signed.receipt))
+        if not mismatches and replay.receipt.digest != observed:
+            mismatches.append("replayed receipt commitment differs from the miner commitment")
         accepted = not mismatches
         if accepted:
             self._verified[manifest.digest] = 1
@@ -546,7 +560,7 @@ class Validator:
         receipt is the only part of the exchange the miner controls end to end.
         """
 
-        if latency_ms is None:
+        if type(latency_ms) is not int or latency_ms < 0:
             raise ValidationError(
                 "validator: latency_ms must be measured by the validator over the request"
             )
