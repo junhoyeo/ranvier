@@ -6,7 +6,7 @@ import pytest
 
 from helpers import base_state, chain, compile_batch, transfer, vault_pay
 from ranvier import ReferenceExecutor
-from ranvier.models import STATUS_ABORT, STATUS_DISCARD, STATUS_SUCCESS, ExecutionDivergenceError, StateWrite
+from ranvier.models import MAX_SAFE_INTEGER, ValidationError, STATUS_ABORT, STATUS_DISCARD, STATUS_SUCCESS, ExecutionDivergenceError, StateWrite
 from ranvier.state import ABORT_CODE, GAS_BASE, GAS_PER_EVENT, GAS_PER_READ, GAS_PER_WRITE, apply_writes, state_root
 
 
@@ -27,6 +27,66 @@ def test_transfer_updates_balances_and_sequence(archive) -> None:
     assert outcome.final_state["sequences"]["alice"] == 1
     assert receipt.transactions[0].events[0].type == "0x1::coin::TransferEvent"
     assert receipt.final_state_root == state_root(outcome.final_state)
+
+
+@pytest.mark.parametrize("vault", [False, True], ids=["transfer", "vault_pay"])
+@pytest.mark.parametrize("case", ["self", "self_unfunded", "at_limit", "overflow", "sequence_exhausted"])
+def test_payment_balance_invariants(archive, vault, case) -> None:
+    state = base_state()
+    source = "vault:alice" if vault else "alice"
+    sender = "agent:00" if vault else source
+    recipient = source if case.startswith("self") else "bob"
+    amount = 1
+    sequence = MAX_SAFE_INTEGER if case == "sequence_exhausted" else 0
+    state["sequences"][sender] = sequence
+    state["accounts"][source]["balance"] = 0 if case == "self_unfunded" else MAX_SAFE_INTEGER
+    if recipient != source:
+        state["accounts"][recipient]["balance"] = MAX_SAFE_INTEGER if case == "overflow" else MAX_SAFE_INTEGER - amount
+    state["capabilities"]["cap:1"]["allowed_recipients"] = [recipient]
+    tx = (vault_pay(sender, "cap:1", 0, recipient, amount, sequence) if vault
+          else transfer(sender, recipient, amount, sequence))
+    outcome = execute(archive, [tx], state=state, mode="both_comparison")
+    result, = outcome.receipt.transactions
+    expected_failures = {
+        "self_unfunded": (STATUS_ABORT, "INSUFFICIENT_FUNDS"),
+        "overflow": (STATUS_ABORT, "BALANCE_OVERFLOW"),
+        "sequence_exhausted": (STATUS_DISCARD, "SEQUENCE_EXHAUSTED"),
+    }
+    if case in expected_failures:
+        status, code = expected_failures[case]
+        assert (result.status, result.abort_code) == (status, ABORT_CODE[code])
+        assert not result.writes and not result.events
+        assert outcome.final_state == state
+    else:
+        assert result.status == STATUS_SUCCESS
+        assert len({write.key for write in result.writes}) == len(result.writes)
+        assert len(result.events) == 1
+        accounts = outcome.final_state["accounts"]
+        if source == recipient:
+            assert accounts == state["accounts"]
+        else:
+            assert accounts[source]["balance"] == MAX_SAFE_INTEGER - amount
+            assert accounts[recipient]["balance"] == MAX_SAFE_INTEGER
+        assert outcome.final_state["sequences"][sender] == sequence + 1
+        if vault:
+            cap = outcome.final_state["capabilities"]["cap:1"]
+            assert cap["budget_spent"] == amount and cap["nonces"] == [0]
+
+
+def test_transfer_source_must_be_a_string(archive) -> None:
+    tx = transfer("alice", "bob", 1)
+    tx["payload"]["from"] = None
+    state = base_state()
+    outcome = execute(archive, [tx], state=state, mode="both_comparison")
+    assert outcome.receipt.transactions[0].abort_code == ABORT_CODE["PAYLOAD_MALFORMED"]
+    assert outcome.final_state == state
+
+
+def test_snapshot_entry_ids_must_be_single_path_segments(archive) -> None:
+    state = base_state()
+    state["accounts"]["group/member"] = {"balance": 0}
+    with pytest.raises(ValidationError, match="entry identifiers"):
+        execute(archive, [transfer("alice", "bob", 1)], state=state)
 
 
 def test_transfer_gas_follows_the_analytical_schedule(archive) -> None:

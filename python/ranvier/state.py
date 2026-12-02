@@ -25,6 +25,7 @@ from .models import (
     EventRecord,
     ExecutionDivergenceError,
     InputManifest,
+    MAX_SAFE_INTEGER,
     ResultReceipt,
     StateWrite,
     STATUS_ABORT,
@@ -73,6 +74,8 @@ ABORT_CODE = {
     "OBJECT_UNDERFLOW": 6,
     "PAYLOAD_MALFORMED": 7,
     "TRANSFER_SOURCE_MISMATCH": 8,
+    "BALANCE_OVERFLOW": 9,
+    "SEQUENCE_EXHAUSTED": 10,
     "VAULT_UNKNOWN_CAPABILITY": 201,
     "VAULT_RECIPIENT_NOT_ALLOWED": 202,
     "VAULT_CAPABILITY_EXPIRED": 203,
@@ -169,6 +172,21 @@ def _get_balance(state: Mapping[str, Any], address: str) -> int | None:
     if account is None:
         return None
     return int(account.get("balance", 0))
+
+
+def _payment_writes(
+    source: str, destination: str, debit_balance: int, credit_balance: int, amount: int,
+) -> tuple[list[StateWrite], int | None]:
+    if debit_balance < amount:
+        return [], ABORT_CODE["INSUFFICIENT_FUNDS"]
+    if source == destination:
+        return [], None
+    if credit_balance + amount > MAX_SAFE_INTEGER:
+        return [], ABORT_CODE["BALANCE_OVERFLOW"]
+    return [
+        StateWrite(balance_key(source), debit_balance - amount),
+        StateWrite(balance_key(destination), credit_balance + amount),
+    ], None
 
 
 def _sequence(state: Mapping[str, Any], address: str) -> int | None:
@@ -280,6 +298,8 @@ class ReferenceExecutor:
                 "cannot claim"
             )
         normalized = _normalize_state(state)
+        if any("/" in key for section in normalized.values() for key in section):
+            raise ValidationError("state: entry identifiers cannot contain the write path separator '/'")
         if state_root(normalized) != manifest.parent_state_root:
             raise ValidationError(
                 "state: the provided snapshot does not hash to the parent state root of the manifest"
@@ -459,6 +479,9 @@ class ReferenceExecutor:
                 reads,
             )
 
+        if current_sequence == MAX_SAFE_INTEGER:
+            return (self._discard(transaction, ABORT_CODE["SEQUENCE_EXHAUSTED"], state), reads)
+
         if kind == "transfer":
             return self._transfer(context, transaction, state, reads)
         if kind == "vault_pay":
@@ -485,7 +508,7 @@ class ReferenceExecutor:
         destination = payload.get("to")
         amount = payload.get("amount")
 
-        if not isinstance(destination, str) or not isinstance(amount, int) or isinstance(amount, bool):
+        if not isinstance(source, str) or not isinstance(destination, str) or type(amount) is not int:
             return (self._abort(transaction, ABORT_CODE["PAYLOAD_MALFORMED"], _gas(0, 0, 0), state, sender), reads)
         if amount <= 0:
             return (self._abort(transaction, ABORT_CODE["INVALID_AMOUNT"], _gas(0, 0, 0), state, sender), reads)
@@ -502,17 +525,10 @@ class ReferenceExecutor:
                 self._abort(transaction, ABORT_CODE["TRANSFER_SOURCE_MISMATCH"], _gas(0, 0, 0), state, sender),
                 reads,
             )
-        if source_balance < amount:
-            return (
-                self._abort(transaction, ABORT_CODE["INSUFFICIENT_FUNDS"], _gas(0, 0, 2), state, sender),
-                reads,
-            )
-
-        writes = [
-            StateWrite(balance_key(source), source_balance - amount),
-            StateWrite(balance_key(destination), destination_balance + amount),
-            StateWrite(sequence_key(sender), transaction.sequence_number + 1),
-        ]
+        writes, error = _payment_writes(source, destination, source_balance, destination_balance, amount)
+        if error is not None:
+            return (self._abort(transaction, error, _gas(0, 0, 2), state, sender), reads)
+        writes.append(StateWrite(sequence_key(sender), transaction.sequence_number + 1))
         events = [
             EventRecord(
                 "0x1::coin::TransferEvent",
@@ -629,23 +645,17 @@ class ReferenceExecutor:
                 self._abort(transaction, ABORT_CODE["UNKNOWN_ACCOUNT"], _gas(0, 0, 2), state, sender),
                 reads,
             )
-        if vault_balance < amount:
-            return (
-                self._abort(transaction, ABORT_CODE["INSUFFICIENT_FUNDS"], _gas(0, 0, 2), state, sender),
-                reads,
-            )
+        writes, error = _payment_writes(vault_address, recipient, vault_balance, recipient_balance, amount)
+        if error is not None:
+            return (self._abort(transaction, error, _gas(0, 0, 2), state, sender), reads)
 
         new_spent = budget_spent + amount
         capability_after = dict(capability)
         capability_after["budget_spent"] = new_spent
         capability_after["nonces"] = sorted(list(used_nonces) + [nonce])
 
-        writes = [
-            StateWrite(balance_key(vault_address), vault_balance - amount),
-            StateWrite(balance_key(recipient), recipient_balance + amount),
-            StateWrite(budget_key(capability_id), capability_after),
-            StateWrite(sequence_key(sender), transaction.sequence_number + 1),
-        ]
+        writes.append(StateWrite(budget_key(capability_id), capability_after))
+        writes.append(StateWrite(sequence_key(sender), transaction.sequence_number + 1))
         events = [
             EventRecord(
                 "0xranvier::payment_vault::PaymentExecuted",

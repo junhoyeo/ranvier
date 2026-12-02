@@ -6,7 +6,7 @@
 //! Python orchestrator. The production worker replaces this engine with the Move
 //! VM through the aptos executor crate; the protocol surface stays the same.
 
-use crate::json::Json;
+use crate::json::{Json, MAX_SAFE_INTEGER};
 use crate::models::{
     digest_of, BlockContext, EventRecord, InputManifest, ModelError, ResultReceipt, StateWrite,
     Transaction, TransactionResult, STATUS_ABORT, STATUS_DISCARD, STATUS_SUCCESS,
@@ -30,6 +30,8 @@ pub mod abort {
     pub const OBJECT_UNDERFLOW: i64 = 6;
     pub const PAYLOAD_MALFORMED: i64 = 7;
     pub const TRANSFER_SOURCE_MISMATCH: i64 = 8;
+    pub const BALANCE_OVERFLOW: i64 = 9;
+    pub const SEQUENCE_EXHAUSTED: i64 = 10;
 
     pub const VAULT_UNKNOWN_CAPABILITY: i64 = 201;
     pub const VAULT_RECIPIENT_NOT_ALLOWED: i64 = 202;
@@ -177,6 +179,13 @@ impl ReferenceExecutor {
     }
 
     fn check_parent_state(&self, manifest: &InputManifest, state: &Json) -> Result<(), ExecError> {
+        for section in state::SECTIONS {
+            if let Some(entries) = state.get(section).and_then(Json::as_object) {
+                if entries.keys().any(|key| key.contains('/')) {
+                    return Err(ExecError::new("state: entry identifiers cannot contain the write path separator '/'"));
+                }
+            }
+        }
         let root = state::state_root(state);
         if root != manifest.parent_state_root {
             return Err(ExecError::new(format!(
@@ -330,6 +339,9 @@ impl ReferenceExecutor {
             Some(value) if value != transaction.sequence_number => {
                 return (discard_result(transaction, abort::SEQUENCE_MISMATCH, value), reads)
             }
+            Some(MAX_SAFE_INTEGER) => {
+                return (discard_result(transaction, abort::SEQUENCE_EXHAUSTED, MAX_SAFE_INTEGER), reads)
+            }
             Some(_) => {}
         }
 
@@ -360,7 +372,16 @@ impl ReferenceExecutor {
         let payload = &transaction.payload;
         let sender = transaction.sender.as_str();
         let current = sequence_or_zero(state, sender);
-        let source = string_at(payload, "from").unwrap_or_else(|| sender.to_string());
+        let source = match payload.get("from") {
+            None => sender.to_string(),
+            Some(Json::Str(source)) => source.clone(),
+            Some(_) => {
+                return (
+                    abort_result(transaction, abort::PAYLOAD_MALFORMED, gas(0, 0, 0), current),
+                    reads,
+                )
+            }
+        };
         let destination = string_at(payload, "to");
         let amount = int_at(payload, "amount");
 
@@ -406,29 +427,11 @@ impl ReferenceExecutor {
                 reads,
             );
         }
-        if source_balance < amount {
-            return (
-                abort_result(
-                    transaction,
-                    abort::INSUFFICIENT_FUNDS,
-                    gas(0, 0, 2),
-                    current,
-                ),
-                reads,
-            );
-        }
-
-        let writes = vec![
-            StateWrite::put(state::balance_key(&source), Json::Int(source_balance - amount)),
-            StateWrite::put(
-                state::balance_key(&destination),
-                Json::Int(destination_balance + amount),
-            ),
-            StateWrite::put(
-                state::sequence_key(sender),
-                Json::Int(transaction.sequence_number + 1),
-            ),
-        ];
+        let mut writes = match payment_writes(&source, &destination, source_balance, destination_balance, amount) {
+            Ok(writes) => writes,
+            Err(code) => return (abort_result(transaction, code, gas(0, 0, 2), current), reads),
+        };
+        writes.push(StateWrite::put(state::sequence_key(sender), Json::Int(current + 1)));
         let events = vec![EventRecord::new(
             "0x1::coin::TransferEvent",
             object(vec![
@@ -665,17 +668,10 @@ impl ReferenceExecutor {
                 )
             }
         };
-        if vault_balance < amount {
-            return (
-                abort_result(
-                    transaction,
-                    abort::INSUFFICIENT_FUNDS,
-                    gas(0, 0, 2),
-                    current,
-                ),
-                reads,
-            );
-        }
+        let mut writes = match payment_writes(&vault_address, &recipient, vault_balance, recipient_balance, amount) {
+            Ok(writes) => writes,
+            Err(code) => return (abort_result(transaction, code, gas(0, 0, 2), current), reads),
+        };
 
         let new_spent = budget_spent + amount;
         let mut nonces: Vec<i64> = used_nonces;
@@ -692,24 +688,8 @@ impl ReferenceExecutor {
             );
         }
 
-        let writes = vec![
-            StateWrite::put(
-                state::balance_key(&vault_address),
-                Json::Int(vault_balance - amount),
-            ),
-            StateWrite::put(
-                state::balance_key(&recipient),
-                Json::Int(recipient_balance + amount),
-            ),
-            StateWrite::put(
-                state::capability_key(&capability_id),
-                capability_after,
-            ),
-            StateWrite::put(
-                state::sequence_key(sender),
-                Json::Int(transaction.sequence_number + 1),
-            ),
-        ];
+        writes.push(StateWrite::put(state::capability_key(&capability_id), capability_after));
+        writes.push(StateWrite::put(state::sequence_key(sender), Json::Int(current + 1)));
         let owner = capability.get("owner").cloned().unwrap_or(Json::Null);
         let events = vec![EventRecord::new(
             "0xranvier::payment_vault::PaymentExecuted",
@@ -876,6 +856,24 @@ fn lookup(state: &Json, key: &str) -> Json {
     cursor.clone()
 }
 
+fn payment_writes(
+    source: &str, destination: &str, debit_balance: i64, credit_balance: i64, amount: i64,
+) -> Result<Vec<StateWrite>, i64> {
+    if debit_balance < amount {
+        return Err(abort::INSUFFICIENT_FUNDS);
+    }
+    if source == destination {
+        return Ok(Vec::new());
+    }
+    let credit = credit_balance.checked_add(amount)
+        .filter(|value| *value <= MAX_SAFE_INTEGER)
+        .ok_or(abort::BALANCE_OVERFLOW)?;
+    Ok(vec![
+        StateWrite::put(state::balance_key(source), Json::Int(debit_balance - amount)),
+        StateWrite::put(state::balance_key(destination), Json::Int(credit)),
+    ])
+}
+
 fn sequence_or_zero(state: &Json, address: &str) -> i64 {
     state::sequence(state, address).unwrap_or(0)
 }
@@ -1038,6 +1036,73 @@ mod tests {
         assert_eq!(state::sequence(&outcome.final_state, "alice"), Some(1));
         assert_eq!(outcome.receipt.transactions[0].status, STATUS_SUCCESS);
         assert_eq!(outcome.receipt.transactions[0].gas_used, 99);
+    }
+
+    #[test]
+    fn payments_conserve_balances_at_the_canonical_limit() {
+        for vault in [false, true] {
+            let source = if vault { "vault:alice" } else { "alice" };
+            let sender = if vault { "agent:00" } else { source };
+            for (recipient, balance, sequence, error) in [
+                (source, MAX_SAFE_INTEGER, 0, None),
+                (source, 0, 0, Some(abort::INSUFFICIENT_FUNDS)),
+                ("bob", MAX_SAFE_INTEGER - 1, 0, None),
+                ("bob", MAX_SAFE_INTEGER, 0, Some(abort::BALANCE_OVERFLOW)),
+                ("bob", 0, MAX_SAFE_INTEGER, Some(abort::SEQUENCE_EXHAUSTED)),
+            ] {
+                let mut state = state_fixture();
+                state::set_path(&mut state, &["accounts", recipient, "balance"], Json::Int(balance)).unwrap();
+                state::set_path(&mut state, &["sequences", sender], Json::Int(sequence)).unwrap();
+                let payload = if vault {
+                    state::set_path(&mut state, &["capabilities", "cap:1", "allowed_recipients"],
+                        Json::Array(vec![Json::Str(recipient.into())])).unwrap();
+                    vault_payload("cap:1", 0, recipient, 1)
+                } else {
+                    transfer_payload(recipient, 1)
+                };
+                let manifest = manifest_for(&state, vec![(sender, sequence, payload)]);
+                let outcome = ReferenceExecutor::default().execute(&manifest, &state, Mode::BothComparison).unwrap();
+                let result = &outcome.receipt.transactions[0];
+                assert_eq!(result.abort_code, error);
+                if error.is_some() {
+                    assert!(result.writes.is_empty() && result.events.is_empty());
+                    assert_eq!(outcome.final_state, state);
+                } else {
+                    assert_eq!(result.status, STATUS_SUCCESS);
+                    assert_eq!(result.events.len(), 1);
+                    assert_eq!(state::sequence(&outcome.final_state, sender), Some(sequence + 1));
+                    if source == recipient {
+                        assert_eq!(outcome.final_state.get("accounts"), state.get("accounts"));
+                    } else {
+                        assert_eq!(state::balance(&outcome.final_state, recipient), Some(MAX_SAFE_INTEGER));
+                        assert_eq!(state::balance(&outcome.final_state, source), state::balance(&state, source).map(|b| b - 1));
+                    }
+                    if vault {
+                        assert_eq!(state::get_int(&outcome.final_state, &["capabilities", "cap:1", "budget_spent"]), Some(1));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn transfer_source_must_be_a_string() {
+        let state = state_fixture();
+        let mut payload = transfer_payload("bob", 1);
+        payload.as_object_mut().unwrap().insert("from".into(), Json::Null);
+        let manifest = manifest_for(&state, vec![("alice", 0, payload)]);
+        let outcome = ReferenceExecutor::default().execute(&manifest, &state, Mode::BothComparison).unwrap();
+        assert_eq!(outcome.receipt.transactions[0].abort_code, Some(abort::PAYLOAD_MALFORMED));
+        assert_eq!(outcome.final_state, state);
+    }
+
+    #[test]
+    fn snapshot_entry_ids_must_be_single_path_segments() {
+        let mut state = state_fixture();
+        state::set_path(&mut state, &["accounts", "group/member", "balance"], Json::Int(0)).unwrap();
+        let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
+        let error = ReferenceExecutor::default().execute(&manifest, &state, Mode::SequentialOnly).unwrap_err();
+        assert!(error.to_string().contains("entry identifiers"));
     }
 
     #[test]
