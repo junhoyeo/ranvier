@@ -1,0 +1,244 @@
+//! Publish and exercise the compiled Ranvier package on in-memory test genesis.
+use anyhow::{ensure, Context, Result};
+use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
+use aptos_types::{
+    account_config::{primary_apt_store, AccountResource, CoinInfoResource, ObjectGroupResource},
+    state_store::state_key::StateKey,
+    transaction::{EntryFunction, ExecutionStatus, Script, TransactionStatus},
+    AptosCoinType, CoinType,
+};
+use move_core_types::move_resource::MoveStructType;
+use move_core_types::{
+    account_address::AccountAddress,
+    identifier::Identifier,
+    language_storage::{ModuleId, TypeTag},
+    transaction_argument::TransactionArgument as Arg,
+};
+use ranvier_aptos_executor::{apply_outputs, state_commitment, AptosExecutor, ExecutionSettings};
+use ranvier_core::Mode;
+use std::collections::BTreeSet;
+use std::{fs, path::PathBuf};
+
+fn main() -> Result<()> {
+    let package = PathBuf::from(
+        std::env::args_os()
+            .nth(1)
+            .context("expected path to build/Ranvier")?,
+    );
+    let metadata = fs::read(package.join("package-metadata.bcs"))?;
+    let module = fs::read(package.join("bytecode_modules/payment_vault.mv"))?;
+    let code = fs::read(package.join("bytecode_scripts/agent_pay.mv"))?;
+    let state = InMemoryStateStore::from_head_genesis();
+    let owner = Account::new_genesis_account(AccountAddress::from_hex_literal("0xa11ce")?);
+    let mut keys = aptos_keygen::KeyGen::from_seed([17; 32]);
+    let other = Account::new_from_seed(&mut keys);
+    let agents = [
+        Account::new_from_seed(&mut keys),
+        Account::new_from_seed(&mut keys),
+    ];
+    let recipients = [
+        Account::new_from_seed(&mut keys),
+        Account::new_from_seed(&mut keys),
+    ];
+    for account in [
+        &owner,
+        &other,
+        &agents[0],
+        &agents[1],
+        &recipients[0],
+        &recipients[1],
+    ] {
+        state.store_and_fund_account(account.clone(), 1_000_000_000, 0)?;
+    }
+    let vm = AptosExecutor::new(ExecutionSettings {
+        concurrency_level: 2,
+        ..Default::default()
+    })?;
+    let success = TransactionStatus::Keep(ExecutionStatus::Success);
+    let exec_entry = |signer: &Account, seq, module, name, types, args| -> Result<()> {
+        let entry = EntryFunction::new(module, Identifier::new(name)?, types, args);
+        let tx = signer
+            .transaction()
+            .sequence_number(seq)
+            .gas_unit_price(100)
+            .entry_function(entry)
+            .sign();
+        let outputs = vm.execute(&state, vec![tx], Mode::SequentialOnly)?;
+        let out = &outputs[0];
+        ensure!(out.status() == &success, "{name}: {:?}", out.status());
+        state.apply_write_set(out.write_set())
+    };
+    exec_entry(
+        &owner,
+        0,
+        "0x1::code".parse::<ModuleId>()?,
+        "publish_package_txn",
+        vec![],
+        vec![bcs::to_bytes(&metadata)?, bcs::to_bytes(&vec![module])?],
+    )?;
+    let vault = "0xa11ce::payment_vault".parse::<ModuleId>()?;
+    let coin = vec!["0x1::aptos_coin::AptosCoin".parse::<TypeTag>()?];
+    let owners = [&owner, &other];
+    for (i, &signer) in owners.iter().enumerate() {
+        let seq = if i == 0 { 1 } else { 0 };
+        exec_entry(
+            signer,
+            seq,
+            vault.clone(),
+            "create_vault",
+            coin.clone(),
+            vec![],
+        )?;
+        exec_entry(
+            signer,
+            seq + 1,
+            vault.clone(),
+            "fund_vault",
+            coin.clone(),
+            vec![bcs::to_bytes(&100u64)?],
+        )?;
+        exec_entry(
+            signer,
+            seq + 2,
+            vault.clone(),
+            "issue_capability",
+            coin.clone(),
+            vec![
+                bcs::to_bytes(agents[i].address())?,
+                bcs::to_bytes(&100u64)?,
+                bcs::to_bytes(&u64::MAX)?,
+                bcs::to_bytes(&0u64)?,
+                bcs::to_bytes(&2u64)?,
+                bcs::to_bytes(&vec![recipients[i].address()])?,
+            ],
+        )?;
+        println!(
+            "vault {i}: owner={} agent={} recipient={} custody=100 budget=100 nonce_window=[0,2)",
+            signer.address(),
+            agents[i].address(),
+            recipients[i].address()
+        );
+    }
+    let payment = |i: usize, seq| {
+        agents[i]
+            .transaction()
+            .sequence_number(seq)
+            .gas_unit_price(100)
+            .script(Script::new(
+                code.clone(),
+                vec![],
+                vec![
+                    Arg::Address(*owners[i].address()),
+                    Arg::U64(1),
+                    Arg::U64(0),
+                    Arg::Address(*recipients[i].address()),
+                    Arg::U64(17),
+                    Arg::U8Vector(vec![42]),
+                ],
+            ))
+            .sign()
+    };
+    let batch = vec![payment(0, 0), payment(1, 0), payment(0, 1)];
+    let script_hash = aptos_crypto::HashValue::sha3_256_of(&code);
+    for tx in &batch {
+        tx.verify_signature().context("invalid smoke signature")?;
+        println!(
+            "signed sender={} sequence={} script_sha3={:x}",
+            tx.sender(),
+            tx.sequence_number(),
+            script_hash
+        );
+    }
+    let parent = state.to_btree_map();
+    let parent_root = state_commitment(&parent)?;
+    let serial = vm.execute(&state, batch.clone(), Mode::SequentialOnly)?;
+    let outputs = vm.execute(&state, batch.clone(), Mode::ParallelOnly)?;
+    ensure!(
+        outputs == vm.execute(&state, batch, Mode::BothComparison)?,
+        "comparison mode diverged"
+    );
+    ensure!(serial == outputs, "VM outputs diverged");
+    let mut serial_state = parent.clone();
+    let mut parallel_state = parent;
+    apply_outputs(&mut serial_state, &serial);
+    apply_outputs(&mut parallel_state, &outputs);
+    let serial_root = state_commitment(&serial_state)?;
+    let parallel_root = state_commitment(&parallel_state)?;
+    ensure!(
+        serial_root == parallel_root && serial_root != parent_root,
+        "state roots mismatch or unchanged"
+    );
+    println!(
+        "backend={} parent={:x} sequential={:x} block_stm={:x}",
+        AptosExecutor::BACKEND,
+        parent_root,
+        serial_root,
+        parallel_root
+    );
+    ensure!(
+        outputs[0].status() == &success && outputs[1].status() == &success,
+        "expected two settlements"
+    );
+    ensure!(
+        matches!(
+            outputs[2].status(),
+            TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 205, .. })
+        ),
+        "nonce replay: {:?}",
+        outputs[2].status()
+    );
+    let key_sets: Vec<BTreeSet<_>> = outputs
+        .iter()
+        .map(|o| o.write_set().write_op_iter().map(|(key, _)| key).collect())
+        .collect();
+    for (i, out) in outputs.iter().enumerate() {
+        println!(
+            "tx {i}: {:?} gas={} events={} writes={} keys={:?}",
+            out.status(),
+            out.gas_used(),
+            out.events().len(),
+            key_sets[i].len(),
+            key_sets[i]
+        );
+        state.apply_write_set(out.write_set())?;
+    }
+    let object_group =
+        |address| StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
+    let apt_metadata = object_group(AccountAddress::TEN);
+    let coin_info = state
+        .get_resource::<CoinInfoResource<AptosCoinType>>(AptosCoinType::coin_info_address())?
+        .context("missing CoinInfo")?;
+    let supply = coin_info.supply_aggregator_state_key();
+    let shared: BTreeSet<_> = key_sets[0].intersection(&key_sets[1]).copied().collect();
+    println!("shared write keys for distinct vaults: {shared:?}");
+    ensure!(
+        shared.is_subset(&BTreeSet::from([&apt_metadata, &supply])),
+        "unexpected shared keys"
+    );
+    let account_key = StateKey::resource_typed::<AccountResource>(agents[0].address())?;
+    let gas_store = object_group(primary_apt_store(*agents[0].address()));
+    ensure!(
+        key_sets[2] == BTreeSet::from([&apt_metadata, &gas_store, &account_key]),
+        "kept abort wrote unexpected state"
+    );
+    for (i, agent) in agents.iter().enumerate() {
+        let sequence = state
+            .get_resource::<AccountResource>(*agent.address())?
+            .context("missing account")?
+            .sequence_number();
+        let expected_sequence = if i == 0 { 2 } else { 1 };
+        ensure!(
+            sequence == expected_sequence,
+            "unexpected sender sequence {sequence}"
+        );
+    }
+    for recipient in recipients {
+        let balance = state.get_apt_balance(*recipient.address())?;
+        ensure!(
+            balance == 1_000_000_017,
+            "unexpected recipient balance {balance}"
+        );
+    }
+    println!("Both recipients gained exactly 17; replay did not transfer assets.");
+    Ok(())
+}
