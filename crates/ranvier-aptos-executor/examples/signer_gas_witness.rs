@@ -24,13 +24,14 @@ fn read<T: OnChainConfig>(parent: &str, root: &str) -> Result<(T, Vec<u8>)> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [parent, root, out] = args.as_slice() else {
-        anyhow::bail!("usage: signer_gas_witness PARENT.bcs ROOT NEW_GAS_WITNESS.bcs")
+    let [parent, root, out, rest @ ..] = args.as_slice() else {
+        anyhow::bail!("usage: signer_gas_witness PARENT.bcs ROOT NEW_GAS_WITNESS.bcs [NEW_FACTORY_INPUTS.bcs]")
     };
+    ensure!(rest.len() <= 1, "too many paths");
     let (sched, witness) = read::<GasScheduleV2>(parent, root)?;
-    let (features, _) = read::<Features>(parent, root)?;
-    let (chain, _) = read::<ChainId>(parent, root)?;
-    let (config, _) = read::<ConfigurationResource>(parent, root)?;
+    let (features, feature_witness) = read::<Features>(parent, root)?;
+    let (chain, chain_witness) = read::<ChainId>(parent, root)?;
+    let (config, config_witness) = read::<ConfigurationResource>(parent, root)?;
     let timed = TimedFeaturesBuilder::new(chain, config.last_reconfiguration_time_micros()).build();
     let version = sched.feature_version;
     let params = AptosGasParameters::from_on_chain_gas_schedule(&sched.into_btree_map(), version)
@@ -59,5 +60,19 @@ fn main() -> Result<()> {
     );
     eprintln!("registered 0x1::signer::borrow_address; gas_feature_version={version} base_internal_gas={cost}");
     fs::File::create_new(out)?.write_all(&witness)?;
+    if let [bundle] = rest {
+        let (_, signer_module_witness) = read_witness::make(
+            parent,
+            root,
+            StateKey::module(&AccountAddress::ONE, move_core_types::ident_str!("signer")),
+        )?;
+        fs::File::create_new(bundle)?.write_all(&bcs::to_bytes(&(
+            witness,
+            feature_witness,
+            chain_witness,
+            config_witness,
+            signer_module_witness,
+        ))?)?;
+    }
     Ok(())
 }
