@@ -4,7 +4,7 @@
 
 | Process | Trust and state |
 |---|---|
-| Coordinator | Accepts the configured submitter’s signed `(key, expected head, ordered batch.bcs)`. Opens the initialized SQLite ledger and supplies an immutable full parent snapshot. Requires signed results from both configured peers. It then prepares the local transition, compares the native output BCS, batch and output digests and final state root, and commits through the ledger’s head compare-and-swap. No remote write set is accepted. |
+| Coordinator | Accepts the configured submitter’s signed `(key, expected head, ordered batch.bcs)`. Opens the initialized SQLite ledger and supplies an immutable full parent snapshot. Requires signed results from both configured peers. It keeps the same authenticated local snapshot while awaiting the peers, then prepares the local transition without rereading SQLite, compares the native output BCS, batch and output digests and final state root, and commits through the ledger’s head compare-and-swap. No remote write set is accepted. |
 | Miner | Accepts work signed by the configured coordinator and addressed to its own key. Executes the ordered signed transactions with native Block-STM. Has no ledger path. |
 | Validator | Accepts the same authenticated snapshot and batch independently. Runs the pinned native VM with one worker. Never receives the miner’s result. Has no ledger path. |
 
