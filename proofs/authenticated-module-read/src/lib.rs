@@ -1,9 +1,15 @@
-//! Inclusion-only reads of Aptos modules and account resources at a caller-selected root.
+//! Authenticated reads from an Aptos state root selected by the caller.
 mod account;
+mod read_witness;
+mod state_read;
+#[cfg(test)]
+mod state_read_tests;
 pub use account::{verify_account_read, AccountAuthorization};
 use move_core_types::{account_address::AccountAddress, language_storage::ModuleId};
+pub use read_witness::StateReadWitness;
 use serde::Deserialize;
 use sha3::{Digest, Sha3_256};
+pub use state_read::{verify_state_read, ReadKey};
 
 /// PersistedStateValue and PersistedStateValueMetadata layouts at the Aptos pin.
 #[derive(Deserialize)]
@@ -53,17 +59,15 @@ pub fn verify_module_read<'a>(
     verify_value(parent_root, key, persisted_value, siblings)
 }
 
-fn verify_value<'a>(
+fn verify_root(
     parent_root: &Hash,
     key: Hash,
-    persisted_value: &'a [u8],
+    mut node: Hash,
     siblings: &[Hash],
-) -> Result<&'a [u8], &'static str> {
+) -> Result<(), &'static str> {
     if siblings.len() > 256 {
         return Err("too many siblings");
     }
-    let value = hash(b"APTOS::StateValue", &[persisted_value]);
-    let mut node = hash(b"APTOS::SparseMerkleLeafNode", &[&key, &value]);
     for (depth, sibling) in siblings.iter().enumerate().rev() {
         let bit = key[depth / 8] & (0x80 >> (depth % 8));
         let (left, right) = if bit == 0 {
@@ -74,8 +78,20 @@ fn verify_value<'a>(
         node = hash(b"APTOS::SparseMerkleInternal", &[left, right]);
     }
     if node != *parent_root {
-        return Err("state inclusion root mismatch");
+        return Err("state root mismatch");
     }
+    Ok(())
+}
+
+fn verify_value<'a>(
+    parent_root: &Hash,
+    key: Hash,
+    persisted_value: &'a [u8],
+    siblings: &[Hash],
+) -> Result<&'a [u8], &'static str> {
+    let value = hash(b"APTOS::StateValue", &[persisted_value]);
+    let leaf = hash(b"APTOS::SparseMerkleLeafNode", &[&key, &value]);
+    verify_root(parent_root, key, leaf, siblings)?;
     match bcs::from_bytes(persisted_value).map_err(|_| "invalid persisted StateValue BCS")? {
         // Aptos normalizes V1 with zero byte deposit to V0 before hashing.
         StateValue::WithMetadata(
