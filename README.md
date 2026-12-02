@@ -289,7 +289,7 @@ batches in total. Every batch was accepted by both replay modes.
 | Coordinator only baseline | 5.615 ms | 5.731 ms |
 | Checkpoint publication (offline) | 270.218 ms | 237.222 ms |
 
-These times do not measure Aptos execution, Subtensor inclusion or L1 finality. The Python benchmark labels its L1 inclusion and finality intervals as simulated.
+These times do not measure Aptos execution, Subtensor inclusion or L1 finality. The Python benchmark measures local checkpoint archival. It does not submit chain transactions or report inclusion or finality intervals.
 
 The miner call, which includes receipt signing and the durable archive write,
 averaged 93.762 ms in that run. The archive write dominates that figure, and
