@@ -17,6 +17,12 @@ path = "src/bin/check-script-context.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "check-signed-apt-fee"
+path = "src/bin/check-signed-apt-fee.rs"
+test = false
+bench = false
+
 [dependencies]
 ranvier-authenticated-module-read = { path = "../authenticated-module-read" }
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }

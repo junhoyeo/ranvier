@@ -8,6 +8,8 @@ The guest decodes the canonical full signed bytes: only payload variant 0 (`Scri
 
 This is conditional on an **independently trusted parent root**. The root is public output, not an assertion that a particular chain finalized it. SP1 inputs in order are `root[32]`, full signed transaction BCS, and BCS `(Vec<u8> persisted_state_value, Vec<[u8;32]> top_down_siblings)`. On acceptance the public bytes are exactly `root || SHA3-256(signed_bcs)`. This is not the Aptos transaction hash or a post-state root. It does not check the chain-ID or expiration fields against state, features, transaction size or gas schedule, payer balance, or other prologue rules. It does not update the sequence, meter fees, create a Move signer, execute a script or produce a proof. Do not register it as a settlement verifier. No account-abstraction, keyless, multi-agent, sponsored, orderless or missing-account fallback is provided.
 
+For the separate signed APT fee-coverage check and its narrower supported state, see [APT fee balance](APT_FEE.md).
+
 ## Differential on the synthetic after-A native state
 
 Root: `cdd3d5ced976e70e6a69d8a0a6523ea3f4e012f0bc306da954fb89868356288a`. The signed `agent_pay` bytes and native typed projection are documented in [PR #69](https://github.com/junhoyeo/ranvier/pull/69). Aptos's native witness exporter validated both account witnesses. The native [fixture generator](../../crates/ranvier-aptos-executor/examples/signed_account_controls.rs) signs its two controls only with Aptos's public simulation genesis key. No wallet access is involved.
