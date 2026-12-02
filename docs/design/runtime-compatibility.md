@@ -32,11 +32,32 @@ A monitor may alert or prevent an operator's **local** private test from startin
 
 Run `python3 docs/design/check_runtime_compatibility.py -v`. The local state-transition tests start with unequal deposits, one unconsumed deposit, a paid and an unpaid leaf, and free and locked balances. They exercise refusal, recovery registration, the terminal deadline, preservation by ID/owner/amount, and rejection of repeat activation. The model uses no compatibility boolean, verifier or native adapter. It does **not** demonstrate on-chain detection of an upgrade, validation of rights by a proof, or eventual payment.
 
+## A real private upgrade with synthetic rights
+
+A second experiment executed a **real v497 → v498 upgrade**. A deliberately unfunded [EVM fixture](../../contracts/alpha/qualification/upgrade/UnfundedRights.sol) had three stored records: an unconsumed deposit (`A1`, 7 units), an unpaid claim (`B2`, 3 units), and a represented balance (`A1`, 5 units). These are initialized storage records, not stake, minted balances, or a proof-accepted head.
+
+| Private block | Measured result |
+|---|---|
+| 1, v497 | The signed deployment succeeded. Read all four raw storage slots, contract code and owner/amount getters at its canonical EVM hash. `deposit()`, `finalize()` and `claim()` each returned `NoAuthenticatedGuard` under `eth_call`; the freeze deadline had not elapsed. |
+| 2, upgrade | The genesis `Sudo.Key` matched public dev `//Alice`. Its signed `Sudo.sudo(System.set_code(v498))` was included. The same extrinsic emitted `System.CodeUpdated` and `Sudo.Sudid(Ok)`; the code storage digest changed to the pinned v498 digest. |
+| 3, child of the upgrade block | The successor ran on the upgraded parent. The owner/amount and frozen slots, code hash, and three refusal results matched block 1. The deadline for permissionless freeze was now due. |
+| 4, v498 | A signed, zero-value `freeze()` succeeded. All three rights stayed byte-identical; only the frozen slot changed to one. `eth_call` refused a second freeze. |
+
+[Measured calls, events, receipts, release digests and block hashes](../evidence/alpha-runtime-upgrade-private-497-498.json). The three denials are intentionally **unconditional on both releases**. They demonstrate the unfunded policy, **not** detection of the runtime change from Solidity, a funded automatic pause, or redemption. Host checks trust this isolated node and do not establish public finality. No native staking operation ran in this test.
+
+**Reproduce locally:** use the published `subtensor.wasm` from releases [v497](https://github.com/RaoFoundation/subtensor/releases/tag/v497) and [v498](https://github.com/RaoFoundation/subtensor/releases/tag/v498), solc 0.8.30, and the already-cached ARM64 image named in the report. The harness never pulls an image; it starts and removes its own `--network none` container and never accepts an RPC URL or an operator key. The public dev gas and sudo key belong only to that ephemeral chain.
+
+```sh
+uv run --script contracts/alpha/qualification/upgrade/rehearse.py \
+  --wasm497 /path/to/v497/subtensor.wasm --wasm498 /path/to/v498/subtensor.wasm \
+  --solc /path/to/solc-0.8.30 --output /tmp/ranvier-upgrade-run.json
+```
+
 ## Dependency for a future funded design
 
 An immutable instance must bind its network genesis, EVM chain ID, qualified executing-runtime digest, adapter/verifier ABI and exact position/incarnation. Require a consensus-supported interface that returns the digest of the **currently executing** runtime, with documented activation semantics, in the same EVM transaction. Alternatively a native operation could accept the expected digest and atomically reject mismatches before any side effects; native-only guards still leave proof finalization needing an authenticated current identity. A registry operated by the vault owner is not such an interface. Runtime identity is necessary but insufficient: verifier identity, proof authorization, asset incarnation, enablement, locks, exact debit/credit, coverage and rollback checks remain mandatory. This trusts the base chain to implement its contract; it cannot defend a contract against governance that arbitrarily rewrites EVM state or lies about the executing code.
 
-Before funding, run a private **real upgrade** with outstanding rights on both sides of the activation boundary. Show refusal of every value-bearing operation, unchanged native and accepted state, and permissionless terminal activation. In terminal mode, paid markers may advance **only** with an authorized exact payout and only if the original immutable compatibility predicate is again satisfied. Never resume an advancing head. An unqualified upgrade may leave old rights recorded but permanently unpayable. A new deployment under a new pinned runtime does not acquire old collateral or cancel old rights.
+Before funding, repeat the private upgrade with an actual authenticated guard and proof-bound outstanding rights on both sides of the activation boundary. Show refusal of every value-bearing operation, unchanged native and accepted state, and permissionless terminal activation. In terminal mode, paid markers may advance **only** with an authorized exact payout and only if the original immutable compatibility predicate is again satisfied. Never resume an advancing head. An unqualified upgrade may leave old rights recorded but permanently unpayable. A new deployment under a new pinned runtime does not acquire old collateral or cancel old rights.
 
 [set]: https://github.com/RaoFoundation/subtensor/blob/24df82f16984c684f0380344c27c3715995cb1dd/precompiles/src/lib.rs
 [config]: https://github.com/RaoFoundation/subtensor/blob/24df82f16984c684f0380344c27c3715995cb1dd/precompiles/src/runtime_configuration.rs
