@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -136,6 +137,10 @@ class Coordinator:
         self.policy = policy
         self.gas_parameters = gas_parameters
         self.head_path = archive.root / "head.json"
+        # A single writer. Every head transition and its idempotency record happen
+        # under this lock, which is what makes the parent root a compare and swap
+        # value instead of a value two submissions can pass at once.
+        self._commit_lock = threading.RLock()
 
     # -- genesis and head ---------------------------------------------------
 
@@ -275,6 +280,10 @@ class Coordinator:
             raise
 
     def submit(self, manifest: InputManifest, *, mode: str = "sequential_only") -> Submission:
+        with self._commit_lock:
+            return self._submit_locked(manifest, mode=mode)
+
+    def _submit_locked(self, manifest: InputManifest, *, mode: str) -> Submission:
         head = self.head
         key = self.request_key(manifest)
         record = self._read_idempotency(key.key)
@@ -297,6 +306,9 @@ class Coordinator:
             )
 
         if manifest.parent_state_root != head.state_root:
+            repaired = self._repair_committed_submission(manifest)
+            if repaired is not None:
+                return repaired
             raise StaleManifestError(
                 f"coordinator: manifest parent state {manifest.parent_state_root} "
                 f"is not the current head state {head.state_root}"
@@ -344,6 +356,46 @@ class Coordinator:
             receipt_digest=receipt_digest,
             request_key=key.key,
             replayed=False,
+            committed=True,
+        )
+
+    def _repair_committed_submission(self, manifest: InputManifest) -> Submission | None:
+        """Recover the window between the head write and the idempotency write.
+
+        The head is the authority. When it already points at a receipt for exactly
+        this manifest, the batch committed and only the request record is missing, so
+        the record is rewritten from the head instead of rejecting the retry as stale.
+        """
+
+        head = self.head
+        if head.receipt_digest == ZERO_DIGEST:
+            return None
+        try:
+            receipt = self.archive.get_receipt(head.receipt_digest)
+        except KeyError:
+            return None
+        if receipt.manifest_digest != manifest.digest:
+            return None
+        if receipt.parent_state_root != manifest.parent_state_root:
+            return None
+        key = self.request_key(manifest)
+        if self._read_idempotency(key.key) is None:
+            self._write_idempotency(
+                key.key,
+                {
+                    "key": key.key,
+                    "manifest_digest": manifest.digest,
+                    "receipt_digest": head.receipt_digest,
+                    "resulting_state_root": receipt.final_state_root,
+                    "height_after": head.height,
+                    "recovered": True,
+                },
+            )
+        return Submission(
+            receipt=receipt,
+            receipt_digest=head.receipt_digest,
+            request_key=key.key,
+            replayed=True,
             committed=True,
         )
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
@@ -194,3 +195,94 @@ def test_submit_supports_both_comparison_mode(archive) -> None:
     submission = coordinator.submit(manifest, mode="both_comparison")
     assert submission.receipt.mode == "sequential_only"
     assert submission.receipt.final_state_root == coordinator.head.state_root
+
+
+def test_two_submissions_from_one_parent_commit_exactly_once(archive) -> None:
+    coordinator = chain(archive)
+    state = base_state()
+    parent = coordinator.head.state_root
+    results: list[object] = []
+    barrier = threading.Barrier(2)
+
+    def submit_first() -> None:
+        manifest = coordinator.compile_manifest(
+            [transfer("alice", "bob", 10)],
+            height=1,
+            block_hash="ab" * 32,
+            timestamp_secs=1_000,
+            round=0,
+            parent_state_root=parent,
+        )
+        barrier.wait()
+        try:
+            results.append(coordinator.submit(manifest))
+        except StaleManifestError as error:
+            results.append(error)
+
+    def submit_second() -> None:
+        manifest = coordinator.compile_manifest(
+            [transfer("alice", "carol", 20)],
+            height=1,
+            block_hash="ab" * 32,
+            timestamp_secs=1_000,
+            round=0,
+            parent_state_root=parent,
+        )
+        barrier.wait()
+        try:
+            results.append(coordinator.submit(manifest))
+        except StaleManifestError as error:
+            results.append(error)
+
+    threads = [threading.Thread(target=submit_first), threading.Thread(target=submit_second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    committed = [item for item in results if hasattr(item, "committed") and item.committed]
+    stale = [item for item in results if isinstance(item, StaleManifestError)]
+    assert len(committed) == 1, "exactly one submission owns the parent root"
+    assert len(stale) == 1
+    assert coordinator.head.height == 1, "the head advanced once"
+    assert state
+
+
+def test_a_crash_between_head_and_idempotency_is_repaired(archive) -> None:
+    coordinator = chain(archive)
+    manifest = compile_batch(coordinator, [transfer("alice", "bob", 10)])
+    first = coordinator.submit(manifest)
+    key = coordinator.request_key(manifest)
+    coordinator._idempotency_path(key.key).unlink()
+    retry = coordinator.submit(manifest)
+    assert retry.replayed is True
+    assert retry.committed is True
+    assert retry.receipt_digest == first.receipt_digest
+    assert coordinator.head.height == 1
+    record = json.loads(coordinator._idempotency_path(key.key).read_text(encoding="utf-8"))
+    assert record["recovered"] is True
+    assert record["receipt_digest"] == first.receipt_digest
+
+
+def test_a_manifest_authored_against_an_old_parent_is_still_stale(archive) -> None:
+    coordinator = chain(archive)
+    parent = coordinator.head.state_root
+    first = coordinator.compile_manifest(
+        [transfer("alice", "bob", 10)],
+        height=1,
+        block_hash="ab" * 32,
+        timestamp_secs=1_000,
+        round=0,
+        parent_state_root=parent,
+    )
+    coordinator.submit(first)
+    other = coordinator.compile_manifest(
+        [transfer("alice", "bob", 11)],
+        height=2,
+        block_hash="ab" * 32,
+        timestamp_secs=1_000,
+        round=0,
+        parent_state_root=parent,
+    )
+    with pytest.raises(StaleManifestError):
+        coordinator.submit(other)

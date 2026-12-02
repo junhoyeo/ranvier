@@ -1,6 +1,6 @@
 //! Protocol models and their canonical commitments.
 
-use crate::json::{self, Json};
+use crate::json::Json;
 use crate::sha256::sha256_hex;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -663,7 +663,7 @@ mod tests {
     fn manifest_round_trip_is_stable() {
         let manifest = sample_manifest();
         let encoded = manifest.to_json().encode();
-        let parsed = json::parse(&encoded).unwrap();
+        let parsed = crate::json::parse(&encoded).unwrap();
         let restored = InputManifest::from_json(&parsed).unwrap();
         assert_eq!(restored, manifest);
         assert_eq!(restored.digest(), manifest.digest());
@@ -673,7 +673,8 @@ mod tests {
     fn manifest_rejects_out_of_order_transactions() {
         let mut manifest = sample_manifest();
         manifest.transactions[0].index = 3;
-        let error = InputManifest::from_json(&json::parse(&manifest.to_json().encode()).unwrap())
+        let error =
+            InputManifest::from_json(&crate::json::parse(&manifest.to_json().encode()).unwrap())
             .unwrap_err();
         assert!(error.to_string().contains("positionally"));
     }
