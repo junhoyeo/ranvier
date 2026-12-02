@@ -28,7 +28,7 @@ use std::{
     net::SocketAddr,
     path::PathBuf,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     net::{TcpListener, TcpStream},
@@ -158,6 +158,12 @@ fn check(
         &signature(h)?,
     )?)
 }
+async fn timed<F: std::future::Future>(f: F) -> (F::Output, u128) {
+    let start = Instant::now();
+    let result = f.await;
+    (result, start.elapsed().as_micros())
+}
+
 async fn call<T: serde::de::DeserializeOwned>(
     local: &SigningKey,
     peer: &Peer,
@@ -231,6 +237,7 @@ struct Service {
     key: SigningKey,
     domain: [u8; 32],
     database: Option<PathBuf>,
+    timings: bool,
     slots: Arc<Semaphore>,
 }
 impl Service {
@@ -352,13 +359,18 @@ impl Service {
             submission.batch.len() <= 4 * 1024 * 1024,
             "native batch exceeds 4 MiB"
         );
+        let started = Instant::now();
         let db = self.ledger()?;
         if let Some(r) = db.lookup(&submission.key, &submission.parent, &submission.batch)? {
             return Ok(r);
         }
+        let lookup_us = started.elapsed().as_micros();
+        let t = Instant::now();
         let (head, snapshot) = db.snapshot().context(ServiceFailure::ParentUnavailable)?;
         ensure!(head == submission.parent, ServiceFailure::StaleParent);
         drop(db);
+        let snapshot_us = t.elapsed().as_micros();
+        let snapshot_bytes = snapshot.len();
         let work = Work {
             submission,
             snapshot,
@@ -367,24 +379,27 @@ impl Service {
             issued: now()?,
             data: &work,
         })?);
-        let (miner, validator) = tokio::join!(
-            call::<Evidence>(
+        let work_bytes = request.len();
+        let peers_start = Instant::now();
+        let ((miner, miner_rtt_us), (validator, validator_rtt_us)) = tokio::join!(
+            timed(call::<Evidence>(
                 &self.key,
                 &self.config.miner,
                 &self.domain,
                 Purpose::Mine,
                 Purpose::MinerReceipt,
                 request.clone()
-            ),
-            call::<Evidence>(
+            )),
+            timed(call::<Evidence>(
                 &self.key,
                 &self.config.validator,
                 &self.domain,
                 Purpose::Validate,
                 Purpose::ValidatorReceipt,
                 request
-            )
+            ))
         );
+        let peers_wall_us = peers_start.elapsed().as_micros();
         let miner = miner.context(ServiceFailure::PeersUnavailable)?;
         let validator = validator.context(ServiceFailure::PeersUnavailable)?;
         ensure!(
@@ -393,9 +408,12 @@ impl Service {
         );
         let c = self.clone();
         tokio::task::spawn_blocking(move || {
+            let t = Instant::now();
             let db = c.ledger()?;
             let s = work.submission;
             let prepared = db.prepare(&s.key, &s.parent, &s.batch, Mode::SequentialOnly, 1)?;
+            let prepare_us = t.elapsed().as_micros();
+            let vm_us = prepared.execution_us;
             let r = prepared.receipt();
             ensure!(
                 r.head.state_root == miner.final_root
@@ -413,7 +431,16 @@ impl Service {
                     <= MAX_MESSAGE,
                 "commit receipt exceeds HTTP limit"
             );
-            db.commit(prepared)
+            let t = Instant::now();
+            let receipt = db.commit(prepared)?;
+            if c.timings {
+                eprintln!("{}", serde_json::json!({"kind":"native_commit_timings", "sequence":receipt.head.sequence,
+                    "snapshot_bytes":snapshot_bytes, "work_bytes":work_bytes, "lookup_us":lookup_us,
+                    "snapshot_us":snapshot_us, "miner_rtt_us":miner_rtt_us, "validator_rtt_us":validator_rtt_us,
+                    "peers_wall_us":peers_wall_us, "prepare_us":prepare_us, "vm_us":vm_us,
+                    "commit_us":t.elapsed().as_micros(), "submit_us":started.elapsed().as_micros()}));
+            }
+            Ok(receipt)
         })
         .await?
     }
@@ -470,7 +497,7 @@ fn generate(path: &str) -> Result<()> {
     println!("{}", hex(key.verifying_key().as_bytes()));
     Ok(())
 }
-async fn serve(cfg: Config, role: Role, key: SigningKey, db: Option<PathBuf>) -> Result<()> {
+async fn serve(cfg: Config, role: Role, key: SigningKey, db: Option<PathBuf>, timings: bool) -> Result<()> {
     let peer = match role {
         Role::Miner => &cfg.miner,
         Role::Validator => &cfg.validator,
@@ -487,6 +514,7 @@ async fn serve(cfg: Config, role: Role, key: SigningKey, db: Option<PathBuf>) ->
         key,
         role,
         database: db,
+        timings,
         slots: Arc::new(Semaphore::new(1)),
     };
     if matches!(role, Role::Coordinator) {
@@ -505,14 +533,14 @@ async fn main() -> Result<()> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
         ["keygen", path] => generate(path),
-        ["serve", "coordinator", config, key, db] => {
-            serve(Config::load(config)?, Role::Coordinator, secret(key)?, Some(PathBuf::from(db))).await
+        ["serve", "coordinator", config, key, db, opts @ ..] if opts.is_empty() || *opts == ["--timings"] => {
+            serve(Config::load(config)?, Role::Coordinator, secret(key)?, Some(PathBuf::from(db)), !opts.is_empty()).await
         }
         ["serve", "miner", config, key] => {
-            serve(Config::load(config)?, Role::Miner, secret(key)?, None).await
+            serve(Config::load(config)?, Role::Miner, secret(key)?, None, false).await
         }
         ["serve", "validator", config, key] => {
-            serve(Config::load(config)?, Role::Validator, secret(key)?, None).await
+            serve(Config::load(config)?, Role::Validator, secret(key)?, None, false).await
         }
         ["submit", config, key, request_key, expected_head, batch] => {
             let cfg = Config::load(config)?;
@@ -529,7 +557,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         _ => bail!(concat!(
-            "usage: ranvier-native-http keygen FILE | serve coordinator CONFIG KEY DB | ",
+            "usage: ranvier-native-http keygen FILE | serve coordinator CONFIG KEY DB [--timings] | ",
             "serve miner|validator CONFIG KEY | submit CONFIG CLIENT_KEY REQUEST_KEY HEAD.json BATCH.bcs"
         )),
     }

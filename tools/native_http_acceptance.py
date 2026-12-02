@@ -21,8 +21,10 @@ def run(*cmd, check=True):
 
 
 @contextlib.contextmanager
-def service(binary, role, config, key, db=None):
+def service(binary, role, config, key, db=None, *, timings=False):
     cmd = [binary, "serve", role, config, key] + ([db] if db else [])
+    if timings:
+        cmd.append("--timings")
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as p:
         try:
             with selectors.DefaultSelector() as selector:
