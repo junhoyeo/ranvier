@@ -268,7 +268,7 @@ class Benchmark:
         miner = Miner(archive, InProcessWorker(), hotkey)
         request_started = time.perf_counter_ns()
         signed = miner.execute_batch(manifest, workload.state)
-        observed_latency_ms = (time.perf_counter_ns() - request_started) // 1_000_000
+        elapsed_ms = (time.perf_counter_ns() - request_started) // 1_000_000
 
         validator = Validator(
             archive,
@@ -279,10 +279,11 @@ class Benchmark:
         outcome = validator.verify(signed, manifest, workload.state)
         score = validator.score(
             outcome,
-            observed_latency_ms,
+            elapsed_ms,
             hotkey=signed.hotkey,
             profile=profile,
             manifest_digest=manifest.digest,
+            claimed_latency_ms=signed.latency_ms,
         )
 
         publisher = CheckpointPublisher(archive, subtensor, netuid=self.config.netuid)
