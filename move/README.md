@@ -32,3 +32,25 @@ spend against the new one. A nonce keeps the ID of the last grant to consume
 it; replacement reuses the existing nonce table. `CapabilityIssued`,
 `CapabilityRevoked`, and `PaymentExecuted` are module events. Their emission
 does not write a publisher-owned event counter.
+
+## Execute the compiled script in a local VM
+
+After running `compile-script` above, run from the repository root:
+
+```sh
+python3 move/verify_vm.py --aptos /path/to/aptos-7.11.1
+```
+
+This local-only fixture creates new signing keys, provisions the fixed publisher
+address in an isolated CLI genesis, and publishes a copy of the package. It forks
+the same initial state into two directories to compare payments from independent
+vaults. It also checks the custody, grant, nonce, receipt count and recipient
+balance after rejected scripts. A kept abort still advances the sender sequence
+and charges gas. The runner prints its evidence directory. It retains the raw
+write sets, events and a `report.json`, not the temporary private keys.
+
+On the pinned VM, independent successful payments each write eight keys, with
+two Aptos supply keys in common. No vault, grant, nonce or publisher event
+counter is shared. Use `--require-disjoint` to make a nonempty intersection
+fail the run. This measures local VM state changes, not network finality or
+parallel throughput.
