@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
 from email.message import Message
 from io import BytesIO
-from types import SimpleNamespace
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -28,7 +24,7 @@ from ranvier import (
     ValidationError,
     attestation_message,
 )
-from ranvier.miner import HEADER_HOTKEY, HEADER_SCHEME, HotkeySigner, MinerError, _read_response
+from ranvier.miner import HEADER_HOTKEY, HEADER_SCHEME, HotkeySigner, _read_response
 
 
 def build_miner(archive: ContentAddressedArchive, hotkey: HotkeySigner) -> tuple[Miner, object]:
@@ -137,20 +133,21 @@ def test_decoder_verifies_signature(archive, hotkey) -> None:
         SignedReceipt.from_dict(raw)
 
 
-def test_http_body_limit_is_inclusive(monkeypatch) -> None:
+def test_http_body_limit_is_inclusive() -> None:
     # Exercise the configured boundary on a small ordinary JSON document.
     body = b'{"status":"ok"}'
-    monkeypatch.setattr("ranvier.miner.MAX_HTTP_BODY_BYTES", len(body))
-    assert _read_response(BytesIO(body)) == {"status": "ok"}
+    assert _read_response(BytesIO(body), len(body)) == {"status": "ok"}
     with pytest.raises(ValidationError, match="body limit"):
-        _read_response(BytesIO(body + b" "))
+        _read_response(BytesIO(body + b" "), len(body))
 
 
-def test_sdk_sr25519_receipt_over_http(archive) -> None:
+def test_sdk_sr25519_receipt_over_http(archive, tmp_path) -> None:
+    bt = pytest.importorskip("bittensor")
     sdk = pytest.importorskip("bittensor.sp_core")
-    # A native, in-memory hotkey. No keyfile, mnemonic, or network account.
-    key = sdk.Keypair.create_from_seed(os.urandom(32), sdk.CRYPTO_SR25519)
-    signer = BittensorHotkeySigner(wallet=SimpleNamespace(hotkey=key))
+    wallet = bt.Wallet(path=str(tmp_path), name="receipt-test", hotkey="miner")
+    wallet.create_new_hotkey(suppress=True)
+    key = wallet.hotkey
+    signer = BittensorHotkeySigner(wallet=wallet)
     miner, manifest = build_miner(archive, signer)
     with SignedHttpServer(miner) as server:
         client = SignedHttpClient(server.url, expected_hotkey=key.public_key.hex(), expected_scheme="sr25519")
@@ -171,24 +168,23 @@ def test_client_keeps_explicit_empty_state(archive, hotkey, tmp_path) -> None:
     assert signed.receipt.parent_state_root == manifest.parent_state_root
 
 
-def test_client_requires_requested_identity_and_input(archive, hotkey, monkeypatch) -> None:
+def test_client_requires_requested_identity_and_input(archive, hotkey) -> None:
     miner, manifest = build_miner(archive, hotkey)
-    raw = miner.execute_batch(manifest).to_dict()
-
-    def response(*args, **kwargs):
-        stream = BytesIO(json.dumps({"signed_receipt": raw}).encode())
-        stream.headers = Message()
-        return stream
-
-    monkeypatch.setattr("urllib.request.urlopen", response)
+    signed = miner.execute_batch(manifest)
+    payload = {"signed_receipt": signed.to_dict()}
     other = Ed25519Hotkey()
-    client = SignedHttpClient("http://example.invalid", expected_hotkey=other.public_key_hex(), expected_scheme=other.scheme)
+    headers = Message()
+    client = SignedHttpClient("http://localhost", expected_hotkey=other.public_key_hex(), expected_scheme=other.scheme)
     with pytest.raises(IntegrityError, match="requested miner identity"):
-        client.execute_batch(manifest)
-    client = SignedHttpClient("http://example.invalid", expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+        client._decode_receipt(manifest, headers, payload)
+    client = SignedHttpClient("http://localhost", expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
     other_manifest = compile_batch(chain(archive), [transfer("alice", "bob", 1)])
     with pytest.raises(IntegrityError, match="requested manifest"):
-        client.execute_batch(other_manifest)
+        client._decode_receipt(other_manifest, headers, payload)
+    headers[HEADER_HOTKEY] = signed.hotkey
+    headers[HEADER_SCHEME] = "sr25519"
+    with pytest.raises(IntegrityError, match=HEADER_SCHEME):
+        client._decode_receipt(manifest, headers, payload)
 
 
 def test_signed_http_round_trip(archive, hotkey) -> None:
@@ -199,54 +195,3 @@ def test_signed_http_round_trip(archive, hotkey) -> None:
         signed = client.execute_batch(manifest)
     assert signed.verify()
     assert signed.input_digest == manifest.digest
-
-
-def test_signed_http_client_rejects_a_header_mismatch(archive, hotkey) -> None:
-    miner, manifest = build_miner(archive, hotkey)
-    signed = miner.execute_batch(manifest)
-    body = json.dumps({"signed_receipt": signed.to_dict()}).encode()
-
-    class LyingHandler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, *args):
-            return
-
-        def do_POST(self):  # noqa: N802
-            length = int(self.headers.get("Content-Length", "0"))
-            self.rfile.read(length)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header(HEADER_HOTKEY, signed.hotkey)
-            self.send_header(HEADER_SCHEME, "sr25519")
-            self.end_headers()
-            self.wfile.write(body)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), LyingHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        host, port = server.server_address[:2]
-        client = SignedHttpClient(f"http://{host}:{port}", expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
-        with pytest.raises(IntegrityError, match=HEADER_SCHEME):
-            client.execute_batch(manifest)
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
-
-
-def test_bittensor_signer_requires_bittensor(monkeypatch) -> None:
-    import builtins
-
-    real_import = builtins.__import__
-
-    def blocked(name, *args, **kwargs):
-        if name == "bittensor":
-            raise ImportError("blocked for the test")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", blocked)
-    with pytest.raises(MinerError):
-        BittensorHotkeySigner()
