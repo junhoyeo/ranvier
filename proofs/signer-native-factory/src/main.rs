@@ -1,70 +1,29 @@
 #![cfg_attr(target_os = "zkvm", no_main)]
-#[rustfmt::skip]
-#[path = "upstream/signer.rs"]
-mod signer;
 use aptos_gas_algebra::GasExpression;
-use aptos_gas_schedule::{
-    gas_params::natives::move_stdlib::SIGNER_BORROW_ADDRESS_BASE, AptosGasParameters,
-    FromOnChainGasSchedule,
-};
+use aptos_gas_schedule::gas_params::natives::move_stdlib::SIGNER_BORROW_ADDRESS_BASE;
 use aptos_native_interface::SafeNativeBuilder;
-use move_core_types::{
-    account_address::AccountAddress,
-    ident_str,
-    language_storage::{ModuleId, StructTag},
-};
+use move_core_types::{account_address::AccountAddress, ident_str, language_storage::ModuleId};
 use move_vm_runtime::{
     dispatch_loader,
     module_traversal::{TraversalContext, TraversalStorage},
-    native_functions::make_table_from_iter,
     AsUnsyncModuleStorage, InstantiatedFunctionLoader, LegacyLoaderConfig, RuntimeEnvironment,
 };
 use move_vm_test_utils::{
     gas_schedule::{Gas, GasStatus, INITIAL_COST_SCHEDULE},
     InMemoryStorage,
 };
-use ranvier_authenticated_module_read::{verify_module_read, verify_resource_inclusion};
-use ranvier_native_config::{
-    chain_id::ChainId,
-    on_chain_config::{Features, TimedFeaturesBuilder},
-};
-
-type Witness<'a> = (&'a [u8], Vec<[u8; 32]>);
-fn config<'a>(root: &[u8; 32], tag: &str, witness: &'a [u8]) -> &'a [u8] {
-    let (v, s): Witness = bcs::from_bytes(witness).expect("config witness BCS");
-    let tag: StructTag = tag.parse().expect("config type");
-    verify_resource_inclusion(root, &AccountAddress::ONE, &tag, v, &s)
-        .expect("invalid config inclusion")
-}
-
+use ranvier_signer_native_factory::{signer_natives, verified_config, VerifiedConfig};
 fn resolve(root: [u8; 32], input: &[u8]) -> Vec<u8> {
-    let (gas, features, chain, reconfiguration, signer_module): (
-        &[u8],
-        &[u8],
-        &[u8],
-        &[u8],
-        &[u8],
-    ) = bcs::from_bytes(input).expect("five serialized native witnesses");
-    let (version, entries): (u64, Vec<(String, u64)>) =
-        bcs::from_bytes(config(&root, "0x1::gas_schedule::GasScheduleV2", gas)).unwrap();
-    let features: Features =
-        bcs::from_bytes(config(&root, "0x1::features::Features", features)).unwrap();
-    let chain: ChainId = bcs::from_bytes(config(&root, "0x1::chain_id::ChainId", chain)).unwrap();
-    // ConfigurationResource: epoch, last_reconfiguration_time, EventHandle{count,key}.
-    let (_, last_reconfiguration_time, _): (u64, u64, (u64, (u64, AccountAddress))) =
-        bcs::from_bytes(config(
-            &root,
-            "0x1::reconfiguration::Configuration",
-            reconfiguration,
-        ))
-        .unwrap();
-    let params =
-        AptosGasParameters::from_on_chain_gas_schedule(&entries.into_iter().collect(), version)
-            .expect("full gas schedule");
+    let VerifiedConfig {
+        version,
+        params,
+        timed,
+        features,
+        signer_module: bytes,
+    } = verified_config(root, input);
     let base_cost: u64 = SIGNER_BORROW_ADDRESS_BASE
         .evaluate(version, &params.natives)
         .into();
-    let timed = TimedFeaturesBuilder::new(chain, last_reconfiguration_time).build();
     let mut builder = SafeNativeBuilder::new(
         version,
         params.natives,
@@ -73,18 +32,9 @@ fn resolve(root: [u8; 32], input: &[u8]) -> Vec<u8> {
         features,
         None,
     );
-    // The stdlib registers this native inside the same incremental-charging scope.
-    let table = builder.with_incremental_gas_charging(false, |builder| {
-        make_table_from_iter(
-            AccountAddress::ONE,
-            signer::make_all(builder).map(|(name, f)| ("signer".to_owned(), name, f)),
-        )
-    });
+    let table = signer_natives(&mut builder);
     let mut storage = InMemoryStorage::new_with_runtime_environment(RuntimeEnvironment::new(table));
     let id = ModuleId::new(AccountAddress::ONE, ident_str!("signer").to_owned());
-    let (value, path): Witness = bcs::from_bytes(signer_module).expect("signer module witness BCS");
-    let bytes =
-        verify_module_read(&root, &id, value, &path).expect("invalid signer module inclusion");
     storage.add_module_bytes(id.address(), id.name(), bytes.to_vec().into());
     let code = storage.as_unsync_module_storage();
     let traversal = TraversalStorage::new();

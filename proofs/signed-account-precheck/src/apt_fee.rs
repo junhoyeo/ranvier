@@ -1,5 +1,5 @@
 //! Fee coverage for the legacy, single-payer, plain APT store path only.
-use crate::precheck_signed_script;
+use crate::{precheck_signed_script, PrecheckedScript};
 use move_core_types::{account_address::AccountAddress, language_storage::StructTag};
 use ranvier_authenticated_module_read::{
     verify_state_read, ReadKey, StateReadWitness, VerifiedObjectGroup,
@@ -52,6 +52,16 @@ pub fn check_signed_apt_fee(
     group: &StateReadWitness,
 ) -> Result<CoveredAptFee, &'static str> {
     let txn = precheck_signed_script(root, signed_bcs, account_bcs)?;
+    check_apt_fee(&txn, features, group)
+}
+
+/// Reuse an opaque signed/account precheck; the parent and sender cannot be supplied separately.
+pub fn check_apt_fee(
+    txn: &PrecheckedScript,
+    features: &StateReadWitness,
+    group: &StateReadWitness,
+) -> Result<CoveredAptFee, &'static str> {
+    let root = &txn.parent_root;
     let feature_tag = "0x1::features::Features"
         .parse()
         .expect("fixed Features tag");
