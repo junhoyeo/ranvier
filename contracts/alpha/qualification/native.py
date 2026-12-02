@@ -84,7 +84,7 @@ def safe_float(shares):
     )
 
 
-def seed(spec, shifted):
+def seed(spec, shifted, epoch=False):
     # Keep the single genesis pool's 10^9 shares. Split between its original holder,
     # the disposable EVM owner, and an already-staked native recipient. No wallet storage.
     top = spec["genesis"]["raw"]["top"]
@@ -96,6 +96,27 @@ def seed(spec, shifted):
         top[share_key(cold)] = safe_float(shares)
         top[key("StakingHotkeys", blake_concat(cold))] = "0x04" + HOT.hex()
     top[key("SubtokenEnabled", N)] = "0x01"
+    if epoch:
+        # Start emission eligibility and schedule an epoch at 6. Do not initialize
+        # pending dividends, accrued emissions, or any stake differently from baseline.
+        def le(n, size=8):
+            return n.to_bytes(size, "little")
+
+        top[key("FirstEmissionBlockNumber", N)] = "0x" + le(1).hex()
+        top[key("SubnetState", N)] = "0x01"  # Started
+        # The registered owner hotkey is immune from miner incentives: only
+        # pro-rata validator dividends revalue this pool during the epoch.
+        top[key("SubnetOwnerHotkey", N)] = "0x" + HOT.hex()
+        top[key("SubnetEpochConsensus", N)] = (
+            "0x01"  # stake-proportional Null dividends
+        )
+        top[key("PendingEpochAt", N)] = "0x" + le(6).hex()
+        # Separate pool appreciation from minting new shares to the subnet owner or delegate.
+        half = ((1 << 64) - 1) // 2
+        top[key("SubnetEmissionWeights", N)] = (
+            "0x14" + b"".join(le(x) for x in (0, 0, 0, half, half + 1)).hex()
+        )
+        top[key("Delegates", blake_concat(HOT))] = "0x0000"
     if shifted:
         # Model a change of pool value without a change of shares, not an executed epoch.
         for name, suffix in [
@@ -286,7 +307,96 @@ class Node:
         return state
 
 
-def cases(node, genesis_evm, shifted):
+def epoch_case(node, vault, vcold, rows):
+    def observe():
+        # All reads occur without concurrent sealing or another producer.
+        head = node.rpc("chain_getBlockHash")
+        height = int(node.rpc("chain_getHeader", head)["number"], 16)
+        for _ in range(100):
+            if int(node.rpc("eth_blockNumber"), 16) == height:
+                break
+            time.sleep(0.05)
+        check(
+            int(node.rpc("eth_blockNumber"), 16) == height,
+            "Ethereum index behind sealed block",
+        )
+        state = node.state(vault, vcold)
+        counters = {}
+        for name, suffix in [
+            ("SubnetEpochIndex", N),
+            ("LastEpochBlock", N),
+            ("SubnetAlphaOutEmission", N),
+            ("PendingValidatorEmission", N),
+            ("AlphaDividendsPerSubnet", N + blake_concat(HOT)),
+        ]:
+            raw = node.rpc("state_getStorage", key(name, suffix), head)
+            counters[name] = (
+                int.from_bytes(bytes.fromhex(raw[2:]), "little") if raw else 0
+            )
+        rows.append(
+            dict(height=height, substrate_block=head, state=state, counters=counters)
+        )
+        return state, counters
+
+    amount = 1_000_000
+    node.tx(vault, data("pull(uint64,bool)", amount, False), True, "pull before epoch")
+    initial, c0 = observe()
+    check(initial["book"] == initial["vault"] == amount, initial)
+    for _ in range(8):
+        node.rpc("engine_createBlock", True, True, None)
+        after, c1 = observe()
+        if (
+            c1["SubnetEpochIndex"] > c0["SubnetEpochIndex"]
+            and c1["AlphaDividendsPerSubnet"] > 0
+            and after["pool"] > initial["pool"]
+        ):
+            break
+    check(
+        c1["SubnetEpochIndex"] > c0["SubnetEpochIndex"]
+        and c1["AlphaDividendsPerSubnet"] > 0,
+        "no observed epoch dividend to this hotkey",
+    )
+    check(
+        c0["PendingValidatorEmission"] > 0
+        and c1["PendingValidatorEmission"] == 0
+        and c1["LastEpochBlock"] == rows[-1]["height"],
+        "expected epoch to drain pending dividends",
+    )
+    check(
+        after["pool"] - initial["pool"] == c1["AlphaDividendsPerSubnet"]
+        and after["vault"] > initial["vault"],
+        "appreciation does not match credited dividend",
+    )
+    for name in [
+        "owner_shares",
+        "vault_shares",
+        "recipient_shares",
+        "other_shares",
+        "pool_shares",
+        "allowance",
+        "book",
+        "count",
+        "exit0",
+    ]:
+        check(after[name] == initial[name], ("changed before payout", name))
+    node.tx(vault, data("pay(uint256,bool)", 0, False), True, "pay following epoch")
+    paid, _ = observe()
+    node.rows[-1].update(before=after, after=paid)
+    check(
+        after["vault"] - paid["vault"]
+        == paid["recipient"] - after["recipient"]
+        == amount,
+        paid,
+    )
+    check(
+        paid["book"] == 0
+        and paid["exit0"] == (amount, True)
+        and paid["allowance"] == after["allowance"],
+        paid,
+    )
+
+
+def cases(node, genesis_evm, shifted, epoch_report=None):
     artifact = json.loads(
         (ROOT / "out/LocalPositionFixture.sol/LocalPositionFixture.json").read_text()
     )
@@ -316,6 +426,9 @@ def cases(node, genesis_evm, shifted):
         initial["recipient"] > 0 and initial["other"] > 0 and initial["reject_locked"],
         initial,
     )
+    if epoch_report is not None:
+        epoch_case(node, vault, vcold, epoch_report)
+        return vault
     forced = data("AfterExactMovement()")
     if shifted:
         # The quote does not move by exactly 100,000 at this share price. Assert a real
@@ -501,7 +614,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("wasm", type=Path)
     ap.add_argument("report", type=Path)
-    ap.add_argument("--shifted", action="store_true")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--shifted", action="store_true")
+    group.add_argument("--epoch", action="store_true")
     args = ap.parse_args()
     wasm = args.wasm.resolve()
     check(hashlib.sha256(wasm.read_bytes()).hexdigest() == SHA256, "wrong Wasm")
@@ -554,7 +669,7 @@ def main():
                 == SHA256,
                 "spec code mismatch",
             )
-            seed(spec, args.shifted)
+            seed(spec, args.shifted, args.epoch)
             path = Path(tmp) / "qual.json"
             path.write_text(json.dumps(spec))
             run(
@@ -618,7 +733,10 @@ def main():
                 peers=0,
             )
             node.ready = True
-            report["vault"] = cases(node, evm, args.shifted)
+            epoch_report = None
+            if args.epoch:
+                epoch_report = report["epoch"] = []
+            report["vault"] = cases(node, evm, args.shifted, epoch_report)
             report["outcome"] = "pass"
     except Exception as exc:
         report.update(outcome="failed", error=str(exc))
