@@ -174,7 +174,7 @@ rule, in Python as well.
       pyproject.toml
       ranvier/                        models, archive, state, worker, coordinator,
                                       miner, validator, benchmark
-      tests/                          pytest suite and the fake worker
+      tests/                          pytest suite and compiled-worker integration tests
     fixtures/parity_batch.json        cross language parity fixture
     tools/generate_parity_fixture.py  fixture generator
     LICENSE
@@ -272,8 +272,8 @@ recovery, unsigned Subtensor call encoding, and the full coordinator to miner
 to validator to checkpoint flow.
 
 The Python suite covers the same protocol rules in the reference implementation,
-including the self transfer and gas limit regressions, and it drives a fake worker
-over the real subprocess protocol.
+including the self transfer and gas limit regressions, and it builds `ranvier-worker` with Cargo and compares the Rust binary’s receipts
+with Python over the real subprocess protocol.
 
 ## Benchmark
 
