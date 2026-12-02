@@ -18,6 +18,17 @@ the pinned VM. Build output is ignored by Git. These commands test the vault
 and compile the script; they do not publish the module or submit a transaction.
 
 `fund_vault<CoinType>(&owner, amount)` withdraws `amount` from the signing
-owner and adds it to that owner's vault. The payment script accepts the agent
+owner and adds it to that owner's vault. Move callers that already hold a
+`Coin<CoinType>` can pass it to `fund_vault_with_coin(&owner, funds)` instead.
+
+The payment script accepts the agent
 signer, vault owner address, capability ID, nonce, recipient address, amount,
 and statement digest, in that order.
+
+Only the owner can replace a grant. Call `replace_capability` with the current
+ID and the new policy. The vault assigns a fresh ID, resets the spent budget,
+and accepts nonces in the new window. Transactions naming the old grant cannot
+spend against the new one. A nonce keeps the ID of the last grant to consume
+it; replacement reuses the existing nonce table. `CapabilityIssued`,
+`CapabilityRevoked`, and `PaymentExecuted` are module events. Their emission
+does not write a publisher-owned event counter.
