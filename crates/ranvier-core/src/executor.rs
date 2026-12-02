@@ -299,19 +299,29 @@ impl ReferenceExecutor {
         transaction: &Transaction,
         state: &Json,
     ) -> Result<(TransactionResult, TransactionTrace), ExecError> {
+        Ok(self.prepare_wave(manifest, state)?(transaction))
+    }
+
+    /// Check one immutable wave snapshot and its manifest before sharing it with
+    /// workers. The returned runner borrows exactly this snapshot, so it cannot
+    /// be reused after a wave's writes are applied.
+    pub fn prepare_wave<'a>(
+        &'a self,
+        manifest: &'a InputManifest,
+        state: &'a Json,
+    ) -> Result<impl Fn(&Transaction) -> (TransactionResult, TransactionTrace) + Sync + 'a, ExecError> {
         self.check_manifest(manifest)?;
-        let context = Context {
-            manifest,
-            block: &manifest.block_context,
-        };
         check_entry_ids(state)?;
-        let (result, reads) = self.execute_one(&context, transaction, state);
-        let trace = TransactionTrace {
-            index: result.index,
-            reads: reads.iter().cloned().collect(),
-            writes: result.writes.iter().map(|write| write.key.clone()).collect(),
-        };
-        Ok((result, trace))
+        let context = Context { manifest, block: &manifest.block_context };
+        Ok(move |transaction: &Transaction| {
+            let (result, reads) = self.execute_one(&context, transaction, state);
+            let trace = TransactionTrace {
+                index: result.index,
+                reads: reads.into_iter().collect(),
+                writes: result.writes.iter().map(|write| write.key.clone()).collect(),
+            };
+            (result, trace)
+        })
     }
 
     fn run_sequential_traced(

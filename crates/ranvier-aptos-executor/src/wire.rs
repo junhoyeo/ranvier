@@ -1,4 +1,5 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
+mod ledger;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };
@@ -12,6 +13,10 @@ use aptos_types::{
         StateViewResult, TStateView,
     },
     transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus},
+};
+pub use ledger::{
+    batch_digest, decode_snapshot, execute_native, pin_snapshot_rows, NativeOutput, PinnedParent,
+    SnapshotRows,
 };
 use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};
@@ -97,6 +102,17 @@ impl Prepared {
             parent_bytes.starts_with(&PARENT_V1),
             "not a native Aptos parent v1"
         );
+        let batch = Self::decode_batch(batch_bytes)?;
+        let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid Aptos snapshot BCS")?;
+        ensure!(
+            bcs::to_bytes(&parent)? == parent_bytes,
+            "noncanonical Aptos snapshot bytes"
+        );
+        let root = state_commitment(&parent.values)?;
+        Self::from_verified(parent, root, batch, batch_bytes, workers)
+    }
+
+    fn decode_batch(batch_bytes: &[u8]) -> Result<Batch> {
         ensure!(
             batch_bytes.starts_with(&BATCH_V1),
             "not a native Aptos batch v1"
@@ -107,16 +123,20 @@ impl Prepared {
             batch.chain_id > 1,
             "offline node execution requires a non-mainnet chain id"
         );
-        let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid Aptos snapshot BCS")?;
-        ensure!(
-            bcs::to_bytes(&parent)? == parent_bytes,
-            "noncanonical Aptos snapshot bytes"
-        );
+        Ok(batch)
+    }
+
+    fn from_verified(
+        parent: Parent,
+        root: HashValue,
+        batch: Batch,
+        batch_bytes: &[u8],
+        workers: usize,
+    ) -> Result<Self> {
         ensure!(
             parent.version < u64::MAX && parent.version == batch.parent_version,
             "Aptos parent version mismatch or exhausted"
         );
-        let root = state_commitment(&parent.values)?;
         ensure!(
             root == batch.parent_root,
             "Aptos parent state root mismatch"

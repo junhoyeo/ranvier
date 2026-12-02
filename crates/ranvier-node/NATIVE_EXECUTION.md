@@ -4,8 +4,9 @@ The node has two offline execution commands. `execute --backend reference`
 reads a reference JSON manifest and state. `execute --backend aptos` and
 `benchmark --backend aptos` read canonical BCS inputs and run the pinned Aptos
 VM inside the node process. Neither command reads the network, signs new
-transactions, or writes a canonical head. The HTTP roles (`miner`, `validator`,
-`coordinator`) and the legacy worker still speak the reference protocol. They
+transactions, or writes a canonical head. The existing `ranvier-node` HTTP roles (`miner`, `validator`, `coordinator`)
+and the legacy worker still speak the reference protocol. Native signed HTTP uses
+[the separate local `ranvier-native-http` service](NATIVE_HTTP.md). They
 do not support this native input format. The node rejects an explicit Aptos
 selection for those roles rather than running Reference.
 
@@ -64,6 +65,8 @@ can call `encode_parent` and `encode_batch`; neither encoder signs a request.
   are not reference JSON receipt hashes or L1 confirmations.
 
 ## What the benchmark measures
+
+See the [matched vault benchmark and measured results](../../docs/benchmarks/aptos-node.md) for equal-size distinct- and shared-vault workloads.
 
 The benchmark prepares the parent, signed input and Rayon pool once per process.
 Each round runs a sequential pass (concurrency one) and a Block-STM pass on the

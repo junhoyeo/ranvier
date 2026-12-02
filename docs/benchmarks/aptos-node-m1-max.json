@@ -1,0 +1,578 @@
+{
+  "node_sha256": "023a398c10c694de566c3e335021b3e97c77d8c6d3dfc87c5c6e42dbbf3b93bd",
+  "parent_bcs_sha256": "4d1f402af1c90c81aae47920dca08ba18b8a756c5301eff4e859db61a2dd6fd9",
+  "platform": "Darwin-25.2.0-arm64-arm-64bit-Mach-O",
+  "logical_cpus": 10,
+  "workloads": {
+    "distinct": {
+      "batch_bcs_sha256": "932622654b52efda829aa1a2fa044fef87fde842bfc58a173d9d4c80feb32755",
+      "argv_basenames": [
+        "ranvier-node",
+        "benchmark",
+        "--backend",
+        "aptos",
+        "--state",
+        "parent.bcs",
+        "--input",
+        "distinct.bcs",
+        "--workers",
+        "4",
+        "--rounds",
+        "10",
+        "--warmup",
+        "2"
+      ],
+      "cli_wall_us": 820140,
+      "raw": {
+        "backend": "Aptos",
+        "aptos_pin": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+        "parent_version": 131,
+        "chain_id": 4,
+        "timestamp_us": 0,
+        "parent_state_root": "9e71b39914860a21c3c242255628415da0c8228e844525d60b8120fcba1b5bca",
+        "batch_digest": "eedd87753823c4c7e223c673bb952bcc7ddc33ff33c8db046968c393f29674bb",
+        "outputs_digest": "da69f402ee314e30d6f6b52cdf8a535075380cb48ab74672f65d55f8be655a92",
+        "final_state_root": "07eb7a33ae66b3d279bac3120c8b3d34bde50b8d39d70d8a936a5b9fdd39ffdb",
+        "transaction_count": 32,
+        "statuses": [
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success"
+        ],
+        "preparation_us": 5663,
+        "rounds": 10,
+        "warmup": 2,
+        "workers": 4,
+        "samples": [
+          {
+            "round": 0,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 36253,
+            "transaction_count": 32
+          },
+          {
+            "round": 0,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 31378,
+            "transaction_count": 32
+          },
+          {
+            "round": 1,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 30498,
+            "transaction_count": 32
+          },
+          {
+            "round": 1,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35055,
+            "transaction_count": 32
+          },
+          {
+            "round": 2,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 34876,
+            "transaction_count": 32
+          },
+          {
+            "round": 2,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 30999,
+            "transaction_count": 32
+          },
+          {
+            "round": 3,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 30152,
+            "transaction_count": 32
+          },
+          {
+            "round": 3,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 34503,
+            "transaction_count": 32
+          },
+          {
+            "round": 4,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35336,
+            "transaction_count": 32
+          },
+          {
+            "round": 4,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 29551,
+            "transaction_count": 32
+          },
+          {
+            "round": 5,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 30090,
+            "transaction_count": 32
+          },
+          {
+            "round": 5,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35604,
+            "transaction_count": 32
+          },
+          {
+            "round": 6,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35685,
+            "transaction_count": 32
+          },
+          {
+            "round": 6,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 32185,
+            "transaction_count": 32
+          },
+          {
+            "round": 7,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 29892,
+            "transaction_count": 32
+          },
+          {
+            "round": 7,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35120,
+            "transaction_count": 32
+          },
+          {
+            "round": 8,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35826,
+            "transaction_count": 32
+          },
+          {
+            "round": 8,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 29958,
+            "transaction_count": 32
+          },
+          {
+            "round": 9,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 29756,
+            "transaction_count": 32
+          },
+          {
+            "round": 9,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35337,
+            "transaction_count": 32
+          }
+        ]
+      },
+      "summary": {
+        "sequential_only": {
+          "median_execution_us": 35336.5,
+          "min_execution_us": 34503,
+          "max_execution_us": 36253,
+          "payments_per_vm_second": 905.5792169569709
+        },
+        "parallel_only": {
+          "median_execution_us": 30121.0,
+          "min_execution_us": 29551,
+          "max_execution_us": 32185,
+          "payments_per_vm_second": 1062.381727034295
+        },
+        "sequential_over_parallel_vm_time": 1.1731516217921052
+      },
+      "independent_sequential_replay": {
+        "argv_basenames": [
+          "ranvier-node",
+          "execute",
+          "--backend",
+          "aptos",
+          "--state",
+          "parent.bcs",
+          "--input",
+          "distinct.bcs",
+          "--mode",
+          "sequential_only",
+          "--workers",
+          "4"
+        ],
+        "samples": [
+          {
+            "execution_us": 38991,
+            "cli_wall_us": 57547
+          },
+          {
+            "execution_us": 38461,
+            "cli_wall_us": 55782
+          },
+          {
+            "execution_us": 39666,
+            "cli_wall_us": 57746
+          },
+          {
+            "execution_us": 39373,
+            "cli_wall_us": 56684
+          },
+          {
+            "execution_us": 39676,
+            "cli_wall_us": 59760
+          },
+          {
+            "execution_us": 39374,
+            "cli_wall_us": 57861
+          },
+          {
+            "execution_us": 37426,
+            "cli_wall_us": 54831
+          },
+          {
+            "execution_us": 38552,
+            "cli_wall_us": 56367
+          },
+          {
+            "execution_us": 38358,
+            "cli_wall_us": 56037
+          },
+          {
+            "execution_us": 38244,
+            "cli_wall_us": 56004
+          }
+        ]
+      }
+    },
+    "shared": {
+      "batch_bcs_sha256": "e02c1dc99e89807e3f32f5836515c14a002e2bc368cee9652195c9c3c6034f8b",
+      "argv_basenames": [
+        "ranvier-node",
+        "benchmark",
+        "--backend",
+        "aptos",
+        "--state",
+        "parent.bcs",
+        "--input",
+        "shared.bcs",
+        "--workers",
+        "4",
+        "--rounds",
+        "10",
+        "--warmup",
+        "2"
+      ],
+      "cli_wall_us": 953966,
+      "raw": {
+        "backend": "Aptos",
+        "aptos_pin": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+        "parent_version": 131,
+        "chain_id": 4,
+        "timestamp_us": 0,
+        "parent_state_root": "9e71b39914860a21c3c242255628415da0c8228e844525d60b8120fcba1b5bca",
+        "batch_digest": "c1884b53919a4560792995aafbd8fab16704047ef720f9a67512a197568b9408",
+        "outputs_digest": "39b8d11584a06ca56fe28ee642a782755d885589c54ec46bf106e6e148fa1692",
+        "final_state_root": "61b2d5f879b00321189f75524b36a2a14c5b4e46f80fc9cb6838ff0d541f38d6",
+        "transaction_count": 32,
+        "statuses": [
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success"
+        ],
+        "preparation_us": 5557,
+        "rounds": 10,
+        "warmup": 2,
+        "workers": 4,
+        "samples": [
+          {
+            "round": 0,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 37251,
+            "transaction_count": 32
+          },
+          {
+            "round": 0,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 49000,
+            "transaction_count": 32
+          },
+          {
+            "round": 1,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 49062,
+            "transaction_count": 32
+          },
+          {
+            "round": 1,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35638,
+            "transaction_count": 32
+          },
+          {
+            "round": 2,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35536,
+            "transaction_count": 32
+          },
+          {
+            "round": 2,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 42013,
+            "transaction_count": 32
+          },
+          {
+            "round": 3,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 42792,
+            "transaction_count": 32
+          },
+          {
+            "round": 3,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 36097,
+            "transaction_count": 32
+          },
+          {
+            "round": 4,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35314,
+            "transaction_count": 32
+          },
+          {
+            "round": 4,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 39971,
+            "transaction_count": 32
+          },
+          {
+            "round": 5,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 37721,
+            "transaction_count": 32
+          },
+          {
+            "round": 5,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35853,
+            "transaction_count": 32
+          },
+          {
+            "round": 6,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 34851,
+            "transaction_count": 32
+          },
+          {
+            "round": 6,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 36965,
+            "transaction_count": 32
+          },
+          {
+            "round": 7,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 38048,
+            "transaction_count": 32
+          },
+          {
+            "round": 7,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 35312,
+            "transaction_count": 32
+          },
+          {
+            "round": 8,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 34779,
+            "transaction_count": 32
+          },
+          {
+            "round": 8,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 38113,
+            "transaction_count": 32
+          },
+          {
+            "round": 9,
+            "mode": "parallel_only",
+            "workers": 4,
+            "execution_us": 37790,
+            "transaction_count": 32
+          },
+          {
+            "round": 9,
+            "mode": "sequential_only",
+            "workers": 1,
+            "execution_us": 34956,
+            "transaction_count": 32
+          }
+        ]
+      },
+      "summary": {
+        "sequential_only": {
+          "median_execution_us": 35425.0,
+          "min_execution_us": 34779,
+          "max_execution_us": 37251,
+          "payments_per_vm_second": 903.316866619619
+        },
+        "parallel_only": {
+          "median_execution_us": 39042.0,
+          "min_execution_us": 36965,
+          "max_execution_us": 49062,
+          "payments_per_vm_second": 819.6301418984683
+        },
+        "sequential_over_parallel_vm_time": 0.9073561805235387
+      },
+      "independent_sequential_replay": {
+        "argv_basenames": [
+          "ranvier-node",
+          "execute",
+          "--backend",
+          "aptos",
+          "--state",
+          "parent.bcs",
+          "--input",
+          "shared.bcs",
+          "--mode",
+          "sequential_only",
+          "--workers",
+          "4"
+        ],
+        "samples": [
+          {
+            "execution_us": 39082,
+            "cli_wall_us": 57145
+          },
+          {
+            "execution_us": 39792,
+            "cli_wall_us": 57430
+          },
+          {
+            "execution_us": 39464,
+            "cli_wall_us": 56637
+          },
+          {
+            "execution_us": 39026,
+            "cli_wall_us": 56188
+          },
+          {
+            "execution_us": 38813,
+            "cli_wall_us": 56262
+          },
+          {
+            "execution_us": 38904,
+            "cli_wall_us": 56362
+          },
+          {
+            "execution_us": 40312,
+            "cli_wall_us": 58916
+          },
+          {
+            "execution_us": 40132,
+            "cli_wall_us": 58794
+          },
+          {
+            "execution_us": 38604,
+            "cli_wall_us": 55412
+          },
+          {
+            "execution_us": 39869,
+            "cli_wall_us": 57332
+          }
+        ]
+      }
+    }
+  }
+}
