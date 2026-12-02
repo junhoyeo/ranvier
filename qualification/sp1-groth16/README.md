@@ -1,6 +1,6 @@
 # Local control: an upstream Fibonacci proof on Subtensor spec 498
 
-The same genuine SP1 **v6.0.0 circuit** proof verifies on a standard Foundry EVM and in a read-only call to an isolated Subtensor spec 498 runtime. On both, changing one bit of the public values or program key rejects the proof. The public values are the ABI words `20`, `6765`, `10946`. This is an upstream verifier control, **not** a Ranvier Move proof, SP1 v6.1.0 qualification, permanent deployment, accepted head, or authorization to move funds.
+The same genuine SP1 **v6.0.0 circuit** proof verifies on a standard Foundry EVM and on an isolated Subtensor spec 498 runtime, both with temporary code and with a deployed no-custody verifier. On both, changing one bit of the public values or program key rejects the proof. The public values are the ABI words `20`, `6765`, `10946`. This is an upstream verifier control, **not** a Ranvier Move proof, SP1 v6.1.0 qualification, public deployment, accepted head, or authorization to move funds.
 
 ## Replay the standard control
 
@@ -53,4 +53,19 @@ The runner rejects other genesis, runtime code, chain ID, image or network mode.
 | Foundry trace, verifier call only | 219,135 gas; includes five ECADD/ECMUL pairs and one four-pair pairing check |
 | Target, one positive call | 223,555 EVM gas around `staticcall`, including call and meter overhead; 1,000,000 outer gas limit |
 
-The two gas figures use different measurement boundaries. The target figure is **not** a transaction receipt, fee, total extrinsic gas, storage deposit, runtime weight or PoV size. None of those were measured. No block was authored for this test. One proof is not an audit of the port. A transition proof with a pinned Ranvier guest, application statement and matching verifier/circuit, and an acceptance test against a persisted no-value head, are still needed.
+The two figures above use different measurement boundaries. Neither is total transaction gas. The code-override test did not author a block. One proof is not an audit of the port.
+
+## Separate local deployment and receipt
+
+In a second run with a fresh copy of the **same isolated dev genesis and runtime**, we deployed the target verifier and verified the genuine proof in a transaction. Neither transaction involved a vault, signer from a wallet, real assets, payment or application state. Only the upstream test genesis's publicly documented [Alith dev signer](https://github.com/RaoFoundation/subtensor/blob/24df82f16984c684f0380344c27c3715995cb1dd/vendor/frontier/ts-tests/tests/util.ts) paid local synthetic gas. The node was stopped after the run. The read-only runner above **does not** sign or send these transactions.
+
+| Local receipt (both status `0x1`, value zero) | EVM gas used | Runtime `ref_time` | Runtime `proof_size` |
+|---|---:|---:|---:|
+| Block 1: create verifier | 1,545,432 | 61,817,280,000 | 10,506 |
+| Block 2: `verifyProof` | 246,731 | 9,869,240,000 | 15,131 |
+
+[Local receipts, hashes, inputs and SCALE event bytes](local-deployment.json). To reconstruct these two EIP-155 legacy transactions on a disposable network-isolated dev chain, use Alith's nonce `0` with the target init code (`SP1Verifier.json` → `bytecode.object` from the port build). For nonce `1`, use the fixture's ABI-encoded `verifyProof(bytes32,bytes,bytes)` calldata and the address in the first receipt. The artifact records the chain ID, gas limits, price and zero values. Seal one local block per transaction. EVM block hashes may change with the timestamp.
+
+At block 1 `eth_getCode` at `0xc01ee7f10ea4af4673cfff62710e1d7792aba8f3` matched all 6,910 bytes of the rebuilt target runtime code. Ordinary `eth_call`, **without any override**, accepted the genuine proof and returned `ProofInvalid()` for either changed input. The separate block 2 receipt gives full verification transaction gas, including intrinsic gas. Both Substrate blocks ended with `System.ExtrinsicSuccess` for extrinsic index 2. The recorded SCALE tails encode the post-dispatch [weight including the base extrinsic weight](https://github.com/RaoFoundation/polkadot-sdk/blob/cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a/substrate/frame/system/src/lib.rs#L2243-L2256): two [compact unsigned fields](https://github.com/RaoFoundation/polkadot-sdk/blob/cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a/substrate/primitives/weights/src/weight_v2.rs#L39-L46). The `proof_size` weight component is not a measured block PoV payload or the Groth16 proof length. No block witness was collected.
+
+A transition proof with a pinned Ranvier guest, application statement and matching verifier/circuit, and an acceptance test against a persisted no-value head, are still needed.
