@@ -17,21 +17,25 @@ script hash. The CLI defaults to Move 2.2 and emits bytecode v8, supported by
 the pinned VM. Build output is ignored by Git. These commands test the vault
 and compile the script; they do not publish the module or submit a transaction.
 
-`fund_vault<CoinType>(&owner, amount)` withdraws `amount` from the signing
-owner and adds it to that owner's vault. Move callers that already hold a
-`Coin<CoinType>` can pass it to `fund_vault_with_coin(&owner, funds)` instead.
+`fund_vault<CoinType>(&funder, vault_addr, amount)` withdraws `amount` from
+the signer and adds it to the named vault. Funding does not grant withdrawal
+or policy rights. Move callers that already hold a
+`Coin<CoinType>` can pass it to `fund_vault_coin(vault_addr, funds)` instead.
 
 The payment script accepts the agent
 signer, vault owner address, capability ID, nonce, recipient address, amount,
 and statement digest, in that order.
 
-Only the owner can replace a grant. Call `replace_capability` with the current
-ID and the new policy. The vault assigns a fresh ID, resets the spent budget,
+Only the owner can renew a grant. Call `renew_capability` with the agent
+address and the new policy. The vault assigns a fresh ID, resets the spent budget,
 and accepts nonces in the new window. Transactions naming the old grant cannot
 spend against the new one. A nonce keeps the ID of the last grant to consume
-it; replacement reuses the existing nonce table. `CapabilityIssued`,
+it; renewal reuses the existing nonce table. `CapabilityIssued`, `CapabilityRenewed`,
 `CapabilityRevoked`, and `PaymentExecuted` are module events. Their emission
 does not write a publisher-owned event counter.
+
+This package is tested on fresh state. It does not migrate older vaults
+whose nonce tables store boolean values rather than grant IDs.
 
 ## Execute the compiled script in a local VM
 
@@ -44,7 +48,8 @@ python3 move/verify_vm.py --aptos /path/to/aptos-7.11.1
 This local-only fixture creates new signing keys, provisions the fixed publisher
 address in an isolated CLI genesis, and publishes a copy of the package. It forks
 the same initial state into two directories to compare payments from independent
-vaults. It also checks the custody, grant, nonce, receipt count and recipient
+vaults. It also compares an old grant payment at the same agent sequence before
+and after owner renewal; the CLI signs each envelope separately. It also checks the custody, grant, nonce, receipt count and recipient
 balance after rejected scripts. A kept abort still advances the sender sequence
 and charges gas. The runner prints its evidence directory. It retains the raw
 write sets, events and a `report.json`, not the temporary private keys.

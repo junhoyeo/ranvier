@@ -102,13 +102,17 @@ def main():
         report["transactions"][label] = {**result, "artifacts": str(directory.relative_to(out))}
         return directory
 
-    def entry(label, account, function, *values):
+    def entry(label, account, function, *values, abort=None):
         return tx(label, account, "run", "--function-id", f"{MODULE}::{function}", "--type-args", COIN,
-                  *(["--args", *values] if values else []))
+                  *(["--args", *values] if values else []), abort=abort)
 
     def view(function, *values):
         return json.loads(cli("move", "view", "--session", session, "--function-id", function,
                               "--type-args", COIN, "--args", *values))["Result"][0]
+
+    def event_address(role):
+        # The simulation event decoder omits the 0x prefix and leading zeros.
+        return format(int(signers[role][1], 16), "x")
 
     def addr(role):
         return "address:" + signers[role][1]
@@ -129,6 +133,26 @@ def main():
             "receipt_count": view(f"{MODULE}::receipts_issued", owner),
             "recipient_balance": view("0x1::coin::balance", addr("recipient_a")),
         }
+
+    def fork(source, name):
+        dest = out / name
+        dest.mkdir()
+        for file in ("config.json", "delta.json"):
+            shutil.copy2(source / file, dest)
+        return dest
+
+    def verify_rollback(reason, code, directory, signer, before):
+        after = policy_state()
+        check(before == after, f"{reason}: policy or recipient balance changed")
+        aborted_writes = read(directory / "write_set.json")
+        sender = bytes.fromhex(signers[signer][1][2:])
+        primary = digest(sender + (10).to_bytes(32, "big") + b"\xfc")
+        fee_keys = {SUPPLY_KEY, f"resource::0x{sender.hex()}::0x1::account::Account",
+                    f"resource_group::0x{primary}::0x1::object::ObjectGroup"}
+        check(set(aborted_writes) == fee_keys, f"{reason}: unexpected writes: {aborted_writes.keys()}")
+        check(not any(MODULE in str(e) for e in read(directory / "events.json")), f"{reason}: payment event survived")
+        report["rejections"][reason] = {"abort_code": code, "before": before, "after": after,
+                                        "write_keys": sorted(aborted_writes)}
 
     def supply(writes):
         return writes[SUPPLY_KEY]["modify"]["data"]["0x1::fungible_asset::ConcurrentSupply"]["current"]["value"]
@@ -164,7 +188,15 @@ def main():
                 tx(f"seed_{role}", "publisher", "run", "--function-id", "0x1::aptos_account::transfer",
                    "--args", addr(role), "u64:10000000")
             entry(f"create_{lane}", owner, "create_vault")
-            funded = entry(f"fund_{lane}", owner, "fund_vault", "u64:1000")
+            # First fund an owned vault; then an operational account tops up another owner's vault.
+            funder = "owner_a"
+            prior = int(view("0x1::coin::balance", addr(funder)))
+            label = f"fund_{lane}"
+            funded = entry(label, funder, "fund_vault", addr(owner), "u64:1000")
+            cost = report["transactions"][label]
+            check(int(view("0x1::coin::balance", addr(funder))) == prior - 1000 - cost["gas_used"] * cost["gas_unit_price"],
+                  "funding amount and gas must leave the funding signer")
+            check(view(f"{MODULE}::vault_balance", addr(owner)) == "1000", "named vault was not funded")
             last = entry(f"issue_{lane}", owner, "issue_capability", addr(agent), "u64:300", "u64:2000",
                          "u64:0", "u64:100", "address:" + json.dumps([signers[recipient][1]]))
         info = json.loads(cli("move", "sim", "view-resource", "--session", session, "--account", "0x1",
@@ -181,10 +213,7 @@ def main():
         report["parent_delta_sha3_256"] = digest((setup / "delta.json").read_bytes())
         writes = {}
         for lane in ("a", "b"):
-            session = out / f"lane_{lane}"
-            session.mkdir()
-            for name in ("config.json", "delta.json"):
-                shutil.copy2(setup / name, session)
+            session = fork(setup, f"lane_{lane}")
             label = f"pay_{lane}"
             directory = pay(label, lane)
             writes[lane] = read(directory / "write_set.json")
@@ -192,7 +221,7 @@ def main():
             receipt, = (e["event_data"] for e in events if e["type_tag"] == f"{MODULE}::PaymentExecuted")
             expected = {"amount": 120, "budget_remaining": 180, "budget_spent": 120,
                         "capability_id": 1, "nonce": 1, "statement_digest": "abcd",
-                        **{r: signers[f"{r}_{lane}"][1][2:] for r in ("agent", "owner", "recipient")}}
+                        **{r: event_address(f"{r}_{lane}") for r in ("agent", "owner", "recipient")}}
             check(all(receipt[k] == v for k, v in expected.items()), f"{label}: {receipt}")
             result = report["transactions"][label]
             report["payments"][lane] = {"receipt_event": receipt, "write_keys": sorted(writes[lane]),
@@ -206,6 +235,46 @@ def main():
         check(before == {"custody": "880", "budget_remaining": "180", "capability_exists": True,
                          "nonce_1_used": True, "nonce_2_used": False, "receipt_count": "1",
                          "recipient_balance": "10000120"}, f"unexpected post-payment state: {before}")
+        original = session
+        session = fork(original, "before_renewal")
+        # Sign and execute an unused grant-1 payment *before* renewing. Use
+        # the same agent sequence number on a fork in which only the owner acts.
+        old_args = {"grant": 1, "nonce": 2, "amount": 120}
+        pay("old_valid", "a", **old_args)
+        old_tx = report["transactions"]["old_valid"]
+        session = fork(original, "renewal")
+        renewal_args = (addr("agent_a"), "u64:400", "u64:3000", "u64:0", "u64:100",
+                        "address:" + json.dumps([signers["recipient_a"][1]]))
+        # owner_b has its own vault and no grant for agent_a there. Its signer
+        # cannot name owner_a's vault, even when it supplies the correct agent.
+        rejected = entry("foreign_renewal", "owner_b", "renew_capability", *renewal_args, abort=201)
+        verify_rollback("foreign_renewal", 201, rejected, "owner_b", before)
+        renewed = entry("renew", "owner_a", "renew_capability", *renewal_args)
+        event, = (e["V2"]["event_data"] for e in read(renewed / "events.json")
+                  if e.get("V2", {}).get("type_tag") == f"{MODULE}::CapabilityRenewed")
+        check(event == {"capability_id": 2, "owner": event_address("owner_a"), "agent": event_address("agent_a"),
+                        "budget_total": 400, "expires_at_secs": 3000, "nonce_min": 0, "nonce_max": 100,
+                        "recipient_count": 1}, f"unexpected renewal event: {event}")
+        fresh = policy_state()
+        check(fresh == {**before, "budget_remaining": "400", "nonce_1_used": False}, "renewal did not reset the grant")
+        # The CLI signs each submission with a wall-clock expiration. Compare
+        # the same script, arguments, sender and sequence, not an envelope hash.
+        label = "old_after_renewal"
+        rejected = pay(label, "a", **old_args, abort=201)
+        stale_tx = report["transactions"][label]
+        check((old_tx["sender"], old_tx["sequence_number"]) == (stale_tx["sender"], stale_tx["sequence_number"]),
+              "old grant was not tested at the same sender sequence number")
+        verify_rollback(label, 201, rejected, "agent_a", fresh)
+        pay("renewed_payment", "a", grant=2, nonce=1)
+        after_renewed_pay = policy_state()
+        check(after_renewed_pay == {**fresh, "budget_remaining": "280", "nonce_1_used": True, "custody": "760",
+                                    "recipient_balance": "10000240", "receipt_count": "2"}, "fresh grant payment failed")
+        report["renewal"] = {"renewed_event": event, "before": before, "after": fresh,
+                             "after_payment": after_renewed_pay, "old_grant_payload": {
+                                 **old_args, "owner": signers["owner_a"][1], "recipient": signers["recipient_a"][1],
+                                 "statement_digest": "abcd", "script_sha3_256": script_hash},
+                             "valid_transaction": "old_valid", "rejected_transaction": label}
+        session = original
         for reason, code, options in [
             ("replay", 205, {"nonce": 1}), ("out_of_window", 206, {"nonce": 100}),
             ("recipient", 202, {"recipient": addr("recipient_b")}), ("budget", 204, {"amount": 181}),
@@ -216,17 +285,7 @@ def main():
                 entry("revoke", "owner_a", "revoke_capability", addr("agent_a"))
                 before = policy_state()
             directory = pay(reason, "a", abort=code, **{"nonce": 2, **options})
-            after = policy_state()
-            check(before == after, f"{reason}: policy or recipient balance changed")
-            aborted_writes = read(directory / "write_set.json")
-            sender = bytes.fromhex(signers[options.get("signer", "agent_a")][1][2:])
-            primary = digest(sender + (10).to_bytes(32, "big") + b"\xfc")
-            fee_keys = {SUPPLY_KEY, f"resource::0x{sender.hex()}::0x1::account::Account",
-                        f"resource_group::0x{primary}::0x1::object::ObjectGroup"}
-            check(set(aborted_writes) == fee_keys, f"{reason}: unexpected writes: {aborted_writes.keys()}")
-            check(not any(MODULE in str(e) for e in read(directory / "events.json")), f"{reason}: payment event survived")
-            report["rejections"][reason] = {"abort_code": code, "before": before, "after": after,
-                                            "write_keys": sorted(aborted_writes)}
+            verify_rollback(reason, code, directory, options.get("signer", "agent_a"), before)
     write(out / "report.json", report)
     print(json.dumps({"script_sha3_256": script_hash, "shared_keys": shared,
                       "payments": report["payments"], "rejections": list(report["rejections"])}, indent=2))
