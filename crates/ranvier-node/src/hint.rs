@@ -339,6 +339,39 @@ pub fn disjoint_keys(
         || overlaps(left_writes, right_writes))
 }
 
+/// Slash-delimited ancestors, excluding the key itself. Prefixes are slices of
+/// trace keys; similarly named siblings (e.g. `cap:1` and `cap:10`) stay distinct.
+fn ancestors(key: &str) -> impl Iterator<Item = &str> {
+    key.match_indices('/').map(move |(end, _)| &key[..end])
+}
+
+/// Highest value registered for a conflicting key. The descendant maximum at
+/// each ancestor avoids scanning a subtree when a later access targets its root.
+#[derive(Default)]
+struct AccessIndex<'a, T> {
+    exact: BTreeMap<&'a str, T>,
+    descendants: BTreeMap<&'a str, T>,
+}
+
+impl<'a, T: Ord + Copy> AccessIndex<'a, T> {
+    fn register(&mut self, key: &'a str, value: T) {
+        let update = |old: &mut T| *old = (*old).max(value);
+        self.exact.entry(key).and_modify(update).or_insert(value);
+        for ancestor in ancestors(key) {
+            self.descendants.entry(ancestor).and_modify(update).or_insert(value);
+        }
+    }
+
+    fn conflict(&self, key: &str) -> Option<T> {
+        ancestors(key)
+            .chain(std::iter::once(key))
+            .filter_map(|ancestor| self.exact.get(ancestor))
+            .chain(self.descendants.get(key))
+            .copied()
+            .max()
+    }
+}
+
 /// Build the waves with a greedy level assignment.
 ///
 /// The result is deterministic for a given trace, uses the fewest waves the greedy
@@ -349,52 +382,24 @@ pub fn disjoint_keys(
 /// that has read and written each key so far, which turns the pairwise comparison
 /// into one pass over the keys instead of a quadratic scan.
 pub fn build_waves(traces: &[TransactionTrace]) -> Vec<Vec<i64>> {
-    let mut writers: BTreeMap<String, usize> = BTreeMap::new();
-    let mut readers: BTreeMap<String, usize> = BTreeMap::new();
-    let mut levels: Vec<usize> = Vec::with_capacity(traces.len());
-    // Highest recorded wave among the registered keys that conflict with `key`:
-    // the key itself plus every ancestor and every descendant path. Ancestor and
-    // descendant lookups are what make the schedule respect hierarchical reads
-    // (a write to `capabilities/cap:1` must order after — or before — a read of
-    // `capabilities/cap:1/nonces/0` even though the strings differ).
-    let conflicting_wave = |map: &BTreeMap<String, usize>, key: &str| -> usize {
-        let mut highest = 0usize;
-        let mut prefix = String::new();
-        for part in key.split('/') {
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(part);
-            if let Some(wave) = map.get(&prefix) {
-                highest = highest.max(*wave + 1);
-            }
-        }
-        let subtree = format!("{}/", key);
-        for registered in map.range(subtree.clone()..) {
-            if !registered.0.starts_with(&subtree) {
-                break;
-            }
-            highest = highest.max(*registered.1 + 1);
-        }
-        highest
-    };
+    let mut writers = AccessIndex::default();
+    let mut readers = AccessIndex::default();
+    let mut levels = Vec::with_capacity(traces.len());
     for trace in traces {
-        let mut level = 0usize;
+        let mut dependency = None;
         for key in &trace.reads {
-            level = level.max(conflicting_wave(&writers, key));
+            dependency = dependency.max(writers.conflict(key));
         }
         for key in &trace.writes {
-            level = level.max(conflicting_wave(&writers, key));
-            level = level.max(conflicting_wave(&readers, key));
+            dependency = dependency.max(writers.conflict(key)).max(readers.conflict(key));
         }
+        let level = dependency.map_or(0usize, |previous| previous + 1);
         levels.push(level);
         for key in &trace.reads {
-            let entry = readers.entry(key.clone()).or_insert(level);
-            *entry = (*entry).max(level);
+            readers.register(key, level);
         }
         for key in &trace.writes {
-            let entry = writers.entry(key.clone()).or_insert(level);
-            *entry = (*entry).max(level);
+            writers.register(key, level);
         }
     }
     let wave_count = levels.iter().copied().max().map(|value| value + 1).unwrap_or(0);
@@ -414,33 +419,27 @@ fn conflicting_pair<'a, I>(entries: I) -> Option<(i64, i64)>
 where
     I: IntoIterator<Item = (i64, &'a [String], &'a [String])>,
 {
-    let mut writers: Vec<(&'a str, i64)> = Vec::new();
-    let mut readers: Vec<(&'a str, i64)> = Vec::new();
-    let hit = |registered: &[(&'a str, i64)], key: &'a str| -> Option<i64> {
-        registered
-            .iter()
-            .find(|candidate| state::keys_conflict(key, candidate.0))
-            .map(|candidate| candidate.1)
-    };
+    let mut writers = AccessIndex::default();
+    let mut readers = AccessIndex::default();
     for (index, reads, writes) in entries {
         for key in reads {
-            if let Some(writer) = hit(&writers, key) {
+            if let Some(writer) = writers.conflict(key) {
                 return Some((writer, index));
             }
         }
         for key in writes {
-            if let Some(writer) = hit(&writers, key) {
+            if let Some(writer) = writers.conflict(key) {
                 return Some((writer, index));
             }
-            if let Some(reader) = hit(&readers, key) {
+            if let Some(reader) = readers.conflict(key) {
                 return Some((reader, index));
             }
         }
         for key in reads {
-            readers.push((key, index));
+            readers.register(key, index);
         }
         for key in writes {
-            writers.push((key, index));
+            writers.register(key, index);
         }
     }
     None
@@ -741,6 +740,22 @@ mod tests {
         // next wave next to the bob chain.
         assert_eq!(hint.waves[0], vec![0, 1]);
         assert_eq!(hint.waves[1], vec![2, 3]);
+    }
+
+    #[test]
+    fn indexed_lookup_matches_hierarchical_conflicts() {
+        let accesses = [("accounts/bob", 1), ("accounts/bob/balance", 4),
+                        ("accounts/bobcat", 8), ("objects/x", 3), ("accounts/bob", 2)];
+        let mut index = AccessIndex::default();
+        for (key, value) in accesses {
+            index.register(key, value);
+        }
+        for query in ["accounts", "accounts/bob", "accounts/bob/name", "accounts/bob/balance",
+                      "accounts/bobcat", "accounts/bobby", "objects/x/data", "sequences"] {
+            let expected = accesses.iter().filter(|(key, _)| state::keys_conflict(key, query))
+                .map(|(_, value)| *value).max();
+            assert_eq!(index.conflict(query), expected, "{query}");
+        }
     }
 
     #[test]
