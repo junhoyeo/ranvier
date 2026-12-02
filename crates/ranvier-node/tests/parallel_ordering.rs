@@ -6,7 +6,7 @@
 //! with serial semantics as the comparison baseline.
 
 use ranvier_core::executor::Mode;
-use ranvier_core::json::{self, Json};
+use ranvier_core::json::Json;
 use ranvier_core::models::{
     BlockContext, GasParameters, InputManifest, PolicyModuleDescriptor, ResultReceipt,
     Transaction, TransactionResult, VmDescriptor,
@@ -18,7 +18,6 @@ use ranvier_node::keys::{attestation_message, Hotkey, Scheme};
 use ranvier_node::miner::SignedReceipt;
 use ranvier_node::validator::{ReplayMode, Validator, DEFAULT_DEADLINE_MS, DEFAULT_TAU_MS};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 fn state_with(accounts: &[(&str, i64)]) -> Json {
     let mut accounts_map = BTreeMap::new();
@@ -175,6 +174,71 @@ fn validator() -> Validator {
         DEFAULT_DEADLINE_MS,
         "validator:test",
     )
+}
+
+fn independent_wave(accounts: usize, width: usize) -> (Json, InputManifest) {
+    let names: Vec<_> = (0..accounts).map(|i| format!("account{i}")).collect();
+    let entries: Vec<_> = names.iter().map(|name| (name.as_str(), 10)).collect();
+    let state = state_with(&entries);
+    let txs = names[..2 * width].chunks_exact(2).map(|pair| {
+        transfer(&pair[0], 0, &pair[1], 1)
+    }).collect();
+    let manifest = manifest_for(&state, txs);
+    (state, manifest)
+}
+
+#[test]
+fn prepared_wave_preserves_serial_results_and_traces() {
+    let (state, mut manifest) = independent_wave(64, 32);
+    manifest.transactions[0].sequence_number = 1; // discard
+    manifest.transactions[1].payload.as_object_mut().unwrap().insert("amount".into(), Json::Int(11)); // abort
+    let backend = reference_backend();
+    let serial = backend.execute_traced(&manifest, &state, Mode::SequentialOnly).unwrap();
+    let run = backend.prepare_wave(&manifest, &state).unwrap();
+    for (i, tx) in manifest.transactions.iter().enumerate() {
+        let (result, trace) = run(tx).unwrap();
+        assert_eq!(result, serial.outcome.receipt.transactions[i]);
+        assert_eq!(trace, serial.traces[i]);
+    }
+    let hint = ExecutionHint::from_trace(&serial);
+    assert_eq!(hint.waves.len(), 1);
+    let signed = sign_receipt(serial.outcome.receipt.clone(), hint.waves, hint.reads, hint.writes);
+    for workers in [1, 4] {
+        let check = validator().verify_with(&signed, &manifest, Some(&state), ReplayMode::Parallel { workers }).unwrap();
+        assert!(check.accepted && check.replay.hint_verified, "{:?}", check.mismatches);
+        assert_eq!(check.expected_digest.as_deref(), Some(serial.outcome.receipt.digest()).as_deref());
+    }
+}
+
+/// Bounded diagnostic: release mode, single thread, unsigned reference transactions.
+/// Includes the once-per-wave scan, but excludes state construction and receipt hashing.
+#[test]
+#[ignore = "manual release measurement; no timing threshold"]
+fn measure_wave_entry_validation() {
+    let (state, manifest) = independent_wave(4096, 128);
+    let backend = reference_backend();
+    let mut samples = [Vec::new(), Vec::new()];
+    for round in 0..8 {
+        for prepared in [round % 2 == 0, round % 2 != 0] {
+            let start = std::time::Instant::now();
+            if prepared {
+                let run = backend.prepare_wave(&manifest, &state).unwrap();
+                for tx in &manifest.transactions {
+                    std::hint::black_box(run(tx).unwrap());
+                }
+            } else {
+                for tx in &manifest.transactions {
+                    std::hint::black_box(backend.execute_single(&manifest, tx, &state).unwrap());
+                }
+            }
+            let micros = start.elapsed().as_micros();
+            if round > 0 { samples[usize::from(prepared)].push(micros); }
+        }
+    }
+    for (path, mut times) in ["standalone per transaction", "once per wave"].into_iter().zip(samples) {
+        times.sort_unstable();
+        eprintln!("{path}: 4096 accounts, 128 transactions; median {} us; samples {times:?}", times[3]);
+    }
 }
 
 /// A dependent transaction scheduled behind its dependency: honest canonical
