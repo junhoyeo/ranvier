@@ -13,13 +13,14 @@ use wire::StateReadWitness;
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [parent, root, kind, address, argument, output] = args.as_slice() else {
-        anyhow::bail!("usage: state_read_witness PARENT ROOT resource ADDRESS STRUCT_TAG OUT | PARENT ROOT table HANDLE KEY_BCS_FILE OUT");
+        anyhow::bail!("usage: state_read_witness PARENT ROOT resource|group ADDRESS STRUCT_TAG OUT | PARENT ROOT table HANDLE KEY_BCS_FILE OUT");
     };
     let address = address.parse::<AccountAddress>()?;
     let key = match kind.as_str() {
         "resource" => StateKey::resource(&address, &argument.parse::<StructTag>()?)?,
+        "group" => StateKey::resource_group(&address, &argument.parse::<StructTag>()?),
         "table" => StateKey::table_item(&TableHandle(address), &fs::read(argument)?),
-        _ => anyhow::bail!("expected resource or table"),
+        _ => anyhow::bail!("expected resource, group or table"),
     };
     let (value, proof) = read_witness::lookup(parent, root, key)?;
     let siblings = read_witness::hashes(&proof);
