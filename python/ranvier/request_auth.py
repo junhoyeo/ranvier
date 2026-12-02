@@ -52,6 +52,16 @@ def signed_request_headers(body: bytes, signer: HotkeySigner, receiver: str, rec
     }
 
 
+def _acceptance_time(timestamp: int, wall_time: int, last_accepted: int) -> int:
+    # A backward clock adjustment must not reopen a window after its nonces were pruned.
+    now = max(wall_time, last_accepted)
+    if timestamp < now - MAX_AGE_S:
+        raise RequestAuthError(401, "request_expired")
+    if timestamp > now + FUTURE_SKEW_S:
+        raise RequestAuthError(401, "request_in_future")
+    return now
+
+
 class ExecuteRequestAuth:
     def __init__(self, root: Path, receiver: str, receiver_scheme: str, authorized_callers: Mapping[str, str]) -> None:
         _check_identity(receiver, receiver_scheme)
@@ -96,14 +106,8 @@ class ExecuteRequestAuth:
     def _consume(self, sender: str, nonce: str, timestamp: int) -> None:
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            # Each acceptance records the high-water time. Never let clock rollback
-            # reopen a window whose nonces may already have been pruned.
             last_time, = db.execute("SELECT max(used_at) FROM seen").fetchone()
-            now = max(int(time.time()), last_time or 0)
-            if timestamp < now - MAX_AGE_S:
-                raise RequestAuthError(401, "request_expired")
-            if timestamp > now + FUTURE_SKEW_S:
-                raise RequestAuthError(401, "request_in_future")
+            now = _acceptance_time(timestamp, int(time.time()), last_time or 0)
             db.execute("DELETE FROM seen WHERE used_at < ?", (now - MAX_AGE_S - FUTURE_SKEW_S,))
             try:
                 db.execute("INSERT INTO seen VALUES (?, ?, ?, ?)", (self.receiver, sender, nonce, now))

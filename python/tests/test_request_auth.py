@@ -7,9 +7,14 @@ from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from threading import Barrier
 
+import pytest
+
 from helpers import chain, compile_batch, transfer
 from ranvier import Ed25519Hotkey, Miner, SignedHttpServer, canonical_json
-from ranvier.request_auth import EXECUTE_PATH, PREFIX, ExecuteRequestAuth, RequestAuthError, request_message, signed_request_headers
+from ranvier.request_auth import (
+    EXECUTE_PATH, MAX_AGE_S, PREFIX, ExecuteRequestAuth, RequestAuthError,
+    _acceptance_time, request_message, signed_request_headers,
+)
 
 
 def _post(server, body, headers):
@@ -58,6 +63,14 @@ def test_execute_rejection_codes_and_durable_replay(archive, worker, hotkey) -> 
     with SignedHttpServer(miner, authorized_callers=allow) as restarted:
         assert _post(restarted, body, valid) == (409, {"error": "request_replayed"})
         assert _post(restarted, body, sign())[0] == 200
+
+
+def test_acceptance_window_does_not_move_backwards() -> None:
+    wall = 1_000
+    last_accepted = wall + MAX_AGE_S
+    assert _acceptance_time(wall, wall, last_accepted) == last_accepted
+    with pytest.raises(RequestAuthError, match="request_expired"):
+        _acceptance_time(wall - 1, wall, last_accepted)
 
 
 def test_same_nonce_can_only_be_consumed_once(archive, hotkey) -> None:
