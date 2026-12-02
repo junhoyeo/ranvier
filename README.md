@@ -286,6 +286,10 @@ Compile and test the Move package with the Aptos CLI.
 
 ## Tests
 
+Every pull request runs two GitHub Actions jobs. **Rust / Python parity** checks the committed goldens without updating them, executes both language suites, and fails on any mismatch in the tested corpus. A passing job is not proof of equivalence for untested inputs. **Signed Move payments survive restart** compiles the pinned Move package, exports signed batches and a sequential oracle, and runs the coordinator, miner and validator on loopback. After the restart and historical retry, it compares the entire state exported from SQLite with the oracle.
+
+Both jobs use disposable GitHub-hosted runners and read-only repository permissions. Setup downloads toolchains and pinned upstream sources; the build and test steps then run in a separate Linux network namespace with only loopback enabled. CI does not use wallet secrets, a faucet, a Subtensor RPC endpoint or a public chain.
+
 The Rust suite covers the canonical encoding, the state machine, the executor, the
 trace, the hint scheduler including conflicting schedules, the transport including
 header tampering, idempotent retries, conflicts, request freshness, request nonces,
