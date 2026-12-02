@@ -119,21 +119,20 @@ impl TransactionTrace {
     /// True when the two transactions may run concurrently.
     ///
     /// A read against a write, a write against a read, and a write against a write
-    /// all conflict. Two pure reads never do.
+    /// all conflict, hierarchically: a write to an entry also conflicts with reads
+    /// under that entry (`crate::state::keys_conflict`). Two pure reads never do.
     pub fn disjoint(&self, other: &TransactionTrace) -> bool {
-        let reads_writes = self
-            .reads
-            .iter()
-            .any(|key| other.writes.iter().any(|candidate| candidate == key));
-        let writes_reads = self
-            .writes
-            .iter()
-            .any(|key| other.reads.iter().any(|candidate| candidate == key));
-        let writes_writes = self
-            .writes
-            .iter()
-            .any(|key| other.writes.iter().any(|candidate| candidate == key));
-        !(reads_writes || writes_reads || writes_writes)
+        let conflicts =
+            |left_reads: &[String], left_writes: &[String], right_reads: &[String], right_writes: &[String]| {
+                left_reads.iter().any(|key| {
+                    right_writes.iter().any(|candidate| state::keys_conflict(key, candidate))
+                }) || left_writes.iter().any(|key| {
+                    right_reads.iter().any(|candidate| state::keys_conflict(key, candidate))
+                }) || left_writes.iter().any(|key| {
+                    right_writes.iter().any(|candidate| state::keys_conflict(key, candidate))
+                })
+            };
+        !conflicts(&self.reads, &self.writes, &other.reads, &other.writes)
     }
 }
 
@@ -478,6 +477,12 @@ impl ReferenceExecutor {
             .and_then(|accounts| accounts.get(sender))
             .is_none()
         {
+            // The membership check depends on state that balance writes create:
+            // `accounts/{sender}` comes into being exactly when a transaction
+            // writes `accounts/{sender}/balance`. Recording the read keeps the
+            // access trace complete, so a replay schedule cannot place this
+            // transaction before the write that changes its outcome.
+            reads.insert(state::balance_key(sender));
             return (
                 abort_result(transaction, abort::UNKNOWN_ACCOUNT, gas(0, 0, 0), 0),
                 reads,
@@ -1346,6 +1351,26 @@ mod tests {
             .collect();
         assert_eq!(statuses, vec![STATUS_SUCCESS, STATUS_SUCCESS, STATUS_ABORT]);
         executor.execute(&manifest, &state, Mode::BothComparison).unwrap();
+    }
+
+    #[test]
+    fn an_unknown_account_abort_still_records_the_account_read() {
+        // The membership check depends on `accounts/{sender}`, which balance
+        // writes create. Keeping the read in the access trace makes the replay
+        // schedule see the dependency even when the transaction aborts.
+        let state = state_fixture();
+        let manifest = manifest_for(&state, vec![("ghost", 0, transfer_payload("bob", 1))]);
+        let traced = ReferenceExecutor::default()
+            .execute_traced(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(traced.outcome.receipt.transactions[0].status, STATUS_ABORT);
+        assert_eq!(
+            traced.outcome.receipt.transactions[0].abort_code,
+            Some(abort::UNKNOWN_ACCOUNT)
+        );
+        assert!(traced.traces[0]
+            .reads
+            .contains(&"accounts/ghost/balance".to_string()));
     }
 
     #[test]
