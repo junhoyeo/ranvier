@@ -1,0 +1,64 @@
+{
+  "observed_utc": "2026-12-02T20:08:23.292228+00:00",
+  "source_pin": "24df82f16984c684f0380344c27c3715995cb1dd",
+  "scope": "Read-only endpoint observations at canonical block hashes below reported finalized heads, not independently verified finality proofs. No deployment, native mutation or proof verification.",
+  "methods": [
+    "chain_getFinalizedHead",
+    "chain_getBlockHash",
+    "chain_getHeader",
+    "state_getRuntimeVersion",
+    "state_getStorageHash",
+    "eth_chainId",
+    "eth_getBlockByNumber"
+  ],
+  "runtime_storage_key": "0x3a636f6465",
+  "networks": [
+    {
+      "network": "Testnet",
+      "endpoint": "https://test.finney.opentensor.ai:443",
+      "chain_genesis": "0x8f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd978263105",
+      "observed_finalized_head": "0x7e87cd45a059dd8193240ea6356d738775e3957a4ad38a99ac06e12724bd0532",
+      "observed_finalized_height": 8574979,
+      "state_query_block": "0x876cad0b8f474765d2ac656084263006f22fc75b9de4a3a96da3c3b7df8125f9",
+      "state_query_height": 8574929,
+      "evm_block_hash": "0x23c7e196c54136ac5a9e36d85349c541e9d4f89ca0a57d8d26d3fb4b886e14b9",
+      "evm_chain_id": 945,
+      "spec_name": "node-subtensor",
+      "spec_version": 498,
+      "tx_version": 2,
+      "code_storage_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d"
+    },
+    {
+      "network": "Finney",
+      "endpoint": "https://entrypoint-finney.opentensor.ai:443",
+      "chain_genesis": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+      "observed_finalized_head": "0x5c6bfbf35d75a3b26716f847d3f7453d472326adca252f4e761c6c203e804ac6",
+      "observed_finalized_height": 9636498,
+      "state_query_block": "0xf68ad0755a9d18987984f2d71ab111e50619a8a7c11a14dfbb2bb033a50a56fd",
+      "state_query_height": 9636448,
+      "evm_block_hash": "0x479dfd4b0f4ec4156a0902d217fc18d314aa59bdf3e9bad6ced5d0e25866a391",
+      "evm_chain_id": 964,
+      "spec_name": "node-subtensor",
+      "spec_version": 497,
+      "tx_version": 2,
+      "code_storage_hash": "0x1ef826aebed0d77300b7da09d4e3b23ad507317d72c8c01d827537643dbf2c15"
+    }
+  ],
+  "release_asset": {
+    "url": "https://github.com/RaoFoundation/subtensor/releases/download/v498/subtensor.wasm",
+    "size": 2972409,
+    "sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+    "blake2b_256": "40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d"
+  },
+  "testnet_ecadd_only": {
+    "method": "eth_call",
+    "params": [
+      {
+        "to": "0x0000000000000000000000000000000000000009",
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "0x82d7d1"
+    ],
+    "result": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  }
+}
