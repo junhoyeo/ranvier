@@ -25,6 +25,7 @@ from .models import (
     EventRecord,
     ExecutionDivergenceError,
     InputManifest,
+    MAX_SAFE_INTEGER,
     ResultReceipt,
     StateWrite,
     STATUS_ABORT,
@@ -74,6 +75,8 @@ ABORT_CODE = {
     "PAYLOAD_MALFORMED": 7,
     "TRANSFER_SOURCE_MISMATCH": 8,
     "OUT_OF_GAS": 9,
+    "BALANCE_OVERFLOW": 10,
+    "SEQUENCE_EXHAUSTED": 11,
     "VAULT_UNKNOWN_CAPABILITY": 201,
     "VAULT_RECIPIENT_NOT_ALLOWED": 202,
     "VAULT_CAPABILITY_EXPIRED": 203,
@@ -250,7 +253,7 @@ class _Context:
     gas_unit_price: int
 
 
-def _balance_writes(state: Mapping[str, Any], moves: list[tuple[str, int]]) -> list[StateWrite]:
+def _balance_writes(state: Mapping[str, Any], moves: list[tuple[str, int]]) -> list[StateWrite] | None:
     """Turn balance deltas into state writes, accumulating per account first.
 
     A transfer between one account and itself nets to zero and produces no balance
@@ -274,6 +277,8 @@ def _balance_writes(state: Mapping[str, Any], moves: list[tuple[str, int]]) -> l
         base = _get_balance(state, address)
         if base is None:
             continue
+        if base + delta > MAX_SAFE_INTEGER:
+            return None
         writes.append(StateWrite(balance_key(address), base + delta))
     return writes
 
@@ -309,6 +314,8 @@ class ReferenceExecutor:
                 "cannot claim"
             )
         normalized = _normalize_state(state)
+        if any("/" in key for section in normalized.values() for key in section):
+            raise ValidationError("state: entry identifiers cannot contain the write path separator '/'")
         if state_root(normalized) != manifest.parent_state_root:
             raise ValidationError(
                 "state: the provided snapshot does not hash to the parent state root of the manifest"
@@ -522,6 +529,9 @@ class ReferenceExecutor:
                 reads,
             )
 
+        if current_sequence == MAX_SAFE_INTEGER:
+            return (self._discard(transaction, ABORT_CODE["SEQUENCE_EXHAUSTED"], state), reads)
+
         if kind == "transfer":
             return self._transfer(context, transaction, state, reads)
         if kind == "vault_pay":
@@ -548,7 +558,7 @@ class ReferenceExecutor:
         destination = payload.get("to")
         amount = payload.get("amount")
 
-        if not isinstance(destination, str) or not isinstance(amount, int) or isinstance(amount, bool):
+        if not isinstance(source, str) or not isinstance(destination, str) or type(amount) is not int:
             return (self._abort(transaction, ABORT_CODE["PAYLOAD_MALFORMED"], _gas(0, 0, 0), state, sender), reads)
         if amount <= 0:
             return (self._abort(transaction, ABORT_CODE["INVALID_AMOUNT"], _gas(0, 0, 0), state, sender), reads)
@@ -572,6 +582,8 @@ class ReferenceExecutor:
             )
 
         writes = _balance_writes(state, [(source, -amount), (destination, amount)])
+        if writes is None:
+            return (self._abort(transaction, ABORT_CODE["BALANCE_OVERFLOW"], _gas(0, 0, 2), state, sender), reads)
         writes.append(StateWrite(sequence_key(sender), transaction.sequence_number + 1))
         events = [
             EventRecord(
@@ -701,6 +713,8 @@ class ReferenceExecutor:
         capability_after["nonces"] = sorted(list(used_nonces) + [nonce])
 
         writes = _balance_writes(state, [(vault_address, -amount), (recipient, amount)])
+        if writes is None:
+            return (self._abort(transaction, ABORT_CODE["BALANCE_OVERFLOW"], _gas(0, 0, 2), state, sender), reads)
         writes.append(StateWrite(budget_key(capability_id), capability_after))
         writes.append(StateWrite(sequence_key(sender), transaction.sequence_number + 1))
         events = [
