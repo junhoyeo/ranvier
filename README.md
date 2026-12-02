@@ -169,7 +169,7 @@ rule, in Python as well.
     move/
       Move.toml                       package manifest with framework pins
       sources/payment_vault.move      vault, capability, renewal, execution, tests
-      scripts/agent_pay.move          single use agent payment script
+      scripts/agent_pay.move          reusable agent payment script with grant-scoped nonces
     crates/
       ranvier-core/                   canonical encoding, models, state, executor, trace
       ranvier-node/                   coordinator, miner, validator, transport, Subtensor
@@ -298,6 +298,10 @@ including the self transfer and gas limit regressions, and it builds `ranvier-wo
 with Python over the real subprocess protocol.
 
 ## Benchmark
+
+For signed Move payments with SQLite durability and all three native processes, see the [durable payment measurements and raw samples](docs/benchmarks/durable-native-ledger/README.md). The [native VM-only benchmark](docs/benchmarks/aptos-node.md) measures a different interval. Neither measures a public network or Subtensor finality.
+
+### Historical reference-model benchmark
 
 The following are historical measurements from the Rust reference node benchmark with 256
 transactions per batch over three rounds, one batch per profile per round, fifteen
