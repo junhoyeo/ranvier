@@ -8,7 +8,7 @@ if len(sys.argv) != 2:
     sys.exit("usage: python3 prepare.py /path/to/aptos-core")
 repo = sys.argv[1]
 pin = 'e33e3c1b9e8c4780b488df66fed58ee990de8b16'
-for component in ('object-native', 'legacy-production-meter', 'table-native', 'type-info-native'):
+for component in ('object-native', 'legacy-production-meter', 'table-native', 'type-info-native', 'aggregator-v1-native'):
     subprocess.run([sys.executable, str(here.parent / component / 'prepare.py'), repo], check=True)
 
 def source(path):

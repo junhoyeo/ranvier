@@ -12,7 +12,7 @@ The public BCS record is `(domain = b"RVMBOD01", parent_root, signed_transaction
 
 ## Funded agent: a different path
 
-`b-alt` passes the prologue, executes the vault and capability checks, and reaches `coin::deposit` at `payment_vault::execute_payment` offset 118. With only the vault and capability/nonce openings the resolver refuses a missing coin-conversion map. With the real `0x1::coin::CoinConversionMap`, the original `0x1::type_info::type_of` native, and its authenticated APT type-info table opening, the code returns the paired object address and enters the coin supply path. The new boundary is [the unregistered `0x1::aggregator::sub`](COIN-CONVERSION.md). This is a missing native, not a Move abort and not a payment success. The source map's table handle is `0x19e024f0a7ab09c9de6c524bec711ea46431b068d7fa6f119affb617d2406029`; the proven APT row opens the address `0xa`. No type reflection result, supply, balance, delayed-field ID, or entropy was injected.
+`b-alt` passes the prologue, executes the vault and capability checks, and reaches `coin::deposit` at `payment_vault::execute_payment` offset 118. With only the vault and capability/nonce openings the resolver refuses a missing coin-conversion map. With the real `0x1::coin::CoinConversionMap`, the original `0x1::type_info::type_of` native, and its authenticated APT type-info table opening, the code returns the paired object address and enters the coin supply path. The [V1 native](V1-PAYMENT.md) now executes and produces the original bounded delta. The funded body still fails closed at the first unqualified V2 delayed layout; there is no completed payment. The source map's table handle is `0x19e024f0a7ab09c9de6c524bec711ea46431b068d7fa6f119affb617d2406029`; the proven APT row opens the address `0xa`. No type reflection result, supply, balance, delayed-field ID, or entropy was injected.
 
 ## Reproduce
 
@@ -26,7 +26,8 @@ ROOT=../move-core-session/fixture/payment-loader/parent-root.bin
 READS=../move-core-session/fixture/payment-loader/after-a-state-reads.bcs
 printf '%064x' 0xa11ce | xxd -r -p > "$D/owner.key"
 cargo +1.97.1 run --locked --example extend_witnesses -- "$READS" table 0x39add3bb743072eee23411cff97684260c32e51aa45b400020a7393ef0bbc92e "$D/owner.key" fixture/owner-capability-absent.bcs "$D/owner-reads.bcs"
-cargo +1.97.1 run --locked --bin payment-body -- "$ROOT" "$D/owner.bcs" "$D/owner-reads.bcs" "$D/native-owner.bcs"
+: > "$D/no-v1-witness.bcs"  # no V1 read occurs on the owner abort
+cargo +1.97.1 run --locked --bin payment-body -- "$ROOT" "$D/owner.bcs" "$D/owner-reads.bcs" "$D/no-v1-witness.bcs" "$D/native-owner.bcs"
 ```
 
 For the agent's missing-native control, add the conversion map to `$READS` with `extend_witnesses ... resource 0x1 0x1::coin::CoinConversionMap fixture/coin-conversion-map.bcs ...` and add the table opening to that new file with `table <map handle above> fixture/aptos-coin-type-info-key.bcs fixture/aptos-coin-metadata-row.bcs ...`. These are native Aptos openings at version 9, not trusted rows. `extend_witnesses` is an input packer, not a verifier. The runtime derives the lookup key from actual Move state and instructions.
@@ -36,7 +37,7 @@ Build with [the pinned SP1 compiler and flags](../move-core-session/README.md#re
 ```sh
 cargo +1.97.1 build --release --locked --bin payment-body --target riscv64im-succinct-zkvm-elf
 ELF="$CARGO_TARGET_DIR/riscv64im-succinct-zkvm-elf/release/payment-body"
-"$HOST" "$ELF" "$D/guest-owner.bcs" "$ROOT" "$D/owner.bcs" "$D/owner-reads.bcs"
+"$HOST" "$ELF" "$D/guest-owner.bcs" "$ROOT" "$D/owner.bcs" "$D/owner-reads.bcs" "$D/no-v1-witness.bcs"
 cmp "$D/native-owner.bcs" "$D/guest-owner.bcs"
 ```
 

@@ -1,5 +1,7 @@
 # Payment reaches the native APT supply decrement
 
+> Historical qualification ([#96](https://github.com/junhoyeo/ranvier/pull/96)). The next integration [runs the original V1 callback and stops at V2](V1-PAYMENT.md). Use its extra V1 witness argument for the current binary.
+
 This extends the [metered body diagnostic](PAYMENT-BODY.md). On the supported legacy, single-payer path, the guest registers the original pinned [`type_info::type_of` and `type_name`](../type-info-native/README.md). It does not register `chain_id_internal` without its complete transaction context. Type reflection executes in the actual Move VM with the production gas meter. The proof directory cannot tell the native which reflected type to return.
 
 With the five supply/recipient reads in [PAYMENT-SUPPLY.md](../move-core-session/PAYMENT-SUPPLY.md), plus the conversion map and paired APT table entry, both host and SP1 execute beyond the earlier `type_of` failure. `CoinConversionMap` at `0x1` contains the real table handle, and the `AptosCoin` key selects the paired metadata object at `0xa`. In the real SP1 run the next unresolved function was **`0x1::aggregator::sub`**, index 4. The guest exited 1 at `global_clk=402986752` and committed no bytes. This is not `MoveAbort`, a successful user body, or a transaction output. Supplying more proofs alone does not install a native implementation.

@@ -66,6 +66,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "aptos-crypto-derive"
+version = "0.0.3"
+source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
 name = "aptos-gas-algebra"
 version = "0.0.1"
 source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
@@ -87,6 +97,11 @@ dependencies = [
 
 [[package]]
 name = "aptos-global-constants"
+version = "0.1.0"
+source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
+
+[[package]]
+name = "aptos-infallible"
 version = "0.1.0"
 source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 
@@ -832,6 +847,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "more-asserts"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fafa6961cabd9c63bcd77a45d7e3b7f3b552b70417831fb0f56db717e72407e"
+
+[[package]]
 name = "move-binary-format"
 version = "0.0.3"
 source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
@@ -1052,6 +1073,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "num-derive"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1416,6 +1448,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "ranvier-aggregator-v1-native"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "move-binary-format",
+ "move-core-types",
+ "move-vm-types",
+ "ranvier-aggregator-v1-upstream",
+ "ranvier-pinned-state-row",
+ "sp1-zkvm",
+ "triomphe",
+]
+
+[[package]]
+name = "ranvier-aggregator-v1-upstream"
+version = "0.1.0"
+dependencies = [
+ "aptos-gas-schedule",
+ "aptos-native-interface",
+ "bcs",
+ "better_any",
+ "bytes",
+ "move-binary-format",
+ "move-core-types",
+ "move-vm-runtime",
+ "move-vm-types",
+ "once_cell",
+ "ranvier-pinned-state-row",
+ "serde",
+ "smallvec",
+ "tracing",
+ "triomphe",
+]
+
+[[package]]
 name = "ranvier-authenticated-module-catalog"
 version = "0.1.0"
 dependencies = [
@@ -1497,6 +1564,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "ranvier-pinned-state-row"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aptos-crypto-derive",
+ "aptos-infallible",
+ "bcs",
+ "bytes",
+ "fxhash",
+ "hashbrown 0.14.5",
+ "hex",
+ "more-asserts",
+ "move-core-types",
+ "num-derive",
+ "num-traits",
+ "once_cell",
+ "rapidhash",
+ "serde",
+ "serde-name",
+ "serde_bytes",
+ "sp1-zkvm",
+ "thiserror",
+ "tiny-keccak",
+]
+
+[[package]]
 name = "ranvier-signed-account-precheck"
 version = "0.1.0"
 dependencies = [
@@ -1518,6 +1611,7 @@ dependencies = [
  "aptos-gas-schedule",
  "aptos-native-interface",
  "bcs",
+ "hex",
  "move-binary-format",
  "move-bytecode-verifier",
  "move-core-types",
@@ -1525,6 +1619,7 @@ dependencies = [
  "move-vm-test-utils",
  "move-vm-types",
  "once_cell",
+ "ranvier-aggregator-v1-native",
  "ranvier-authenticated-module-read",
  "ranvier-authenticated-signer-gas",
  "ranvier-legacy-production-meter",
@@ -1614,6 +1709,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rapidhash"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9813f789f95ee4fe6b4d01834404d7cccacbc3f6c029343af910b3c2835eb9f1"
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1695,6 +1796,16 @@ checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
  "serde_derive",
+]
+
+[[package]]
+name = "serde-name"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12c47087018ec281d1cdab673d36aea22d816b54d498264029c05d5fa1910da6"
+dependencies = [
+ "serde",
+ "thiserror",
 ]
 
 [[package]]

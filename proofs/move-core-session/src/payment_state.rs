@@ -193,10 +193,23 @@ impl ResourceResolver for PaymentResolver<'_> {
             .resources
             .get(tag.name.as_str())
             .ok_or_else(|| error("unsupported resource definition"))?;
-        if *arity != tag.type_args.len() || metadata != module.metadata || layout.is_some() {
+        if *arity != tag.type_args.len() || metadata != module.metadata {
             return Err(error(
                 "unsupported resource type, metadata or delayed fields",
             ));
+        }
+        if let Some(layout) = layout {
+            if let Some(group) = group {
+                // Authenticate the persisted member, but never give it back to the VM as an ID.
+                let (member, _) = self.grouped(address, group, tag)?;
+                let digest = member
+                    .as_ref()
+                    .map(|b| format!("{:x}", Sha3_256::digest(b)));
+                return Err(error(&format!("unqualified delayed-field exchange: {address} / {tag:?}, concrete_member_sha3={digest:?}, requested_layout={layout:?}")));
+            }
+            return Err(error(&format!(
+                "unsupported delayed resource {address} / {tag:?}"
+            )));
         }
         if let Some(group) = group {
             return self.grouped(address, group, tag);
