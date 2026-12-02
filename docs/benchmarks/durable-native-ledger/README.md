@@ -65,7 +65,7 @@ CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PRO
 python3 tools/benchmark_native_ledger.py --variant current target/release --fixtures "$AB_FIXTURES" --rounds 6
 ```
 
-Use a different output directory for each release binary pair. Supply `--variant LABEL BIN_DIR` once per pair to rotate approaches in a single run. The order of variants rotates each round; serial vs. HTTP runs alternate first. Every path and variant starts from a fresh DB and throwaway service keys. `--timings` is an opt-in coordinator diagnostic. Its stderr JSON does not include secrets, transaction bytes, request keys, or timing material in any signed statement or stored receipt.
+Use a different output directory for each release binary pair. Supply `--variant LABEL BIN_DIR` once per pair to rotate approaches in a single run. The order of variants rotates each round; serial vs. HTTP runs alternate first. Every path and variant starts from a fresh DB and throwaway service keys. `--timings` is an opt-in coordinator diagnostic. If a required peer is unavailable it also reports the completed but discarded local preparation time. Its stderr JSON does not include secrets, transaction bytes, request keys, or timing material in any signed statement or stored receipt.
 
 For the 32-payment fixtures, first produce `parent.bcs`, `distinct.bcs` and `shared.bcs` with `vault_bench_fixture` as described in [the VM benchmark](../aptos-node.md). Using that fixture's independently established anchor (chain 4, version 131, parent `9e71b39914860a21c3c242255628415da0c8228e844525d60b8120fcba1b5bca`), prepare and measure each workload. Choose a new output directory for preparation:
 

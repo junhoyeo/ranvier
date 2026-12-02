@@ -7,13 +7,12 @@ import json
 import os
 from pathlib import Path
 import platform
-import selectors
 import sqlite3
 from statistics import median
 import tempfile
 from time import perf_counter_ns
 
-from native_http_acceptance import distinct_ports, read, run, service
+from native_http_acceptance import distinct_ports, read, run, service, timing_record
 
 
 def us(start):
@@ -30,17 +29,6 @@ def invoke(*args):
 def require(ok, message):
     if not ok:
         raise ValueError(message)
-
-
-def timings(proc, seq):
-    with selectors.DefaultSelector() as selector:
-        selector.register(proc.stderr, selectors.EVENT_READ)
-        if not selector.select(5):
-            raise ValueError("native coordinator did not emit --timings record")
-    record = json.loads(proc.stderr.readline())
-    require(record.pop("kind") == "native_commit_timings" and record["sequence"] == seq,
-            "wrong coordinator timing record")
-    return record
 
 
 def network(http, fixtures, tmp, workers):
@@ -92,7 +80,9 @@ def measure(kind, http, ledger, fixtures, tmp, workers, labels):
             require(receipt["batch_digest"] == hashlib.sha3_256((fixtures / (label + ".bcs")).read_bytes()).hexdigest(),
                     "wrong signed batch digest")
             if kind == "http":
-                observation.update(timings(coordinator, receipt["head"]["sequence"]))
+                record = timing_record(coordinator, "native_commit_timings")
+                require(record["sequence"] == receipt["head"]["sequence"], "timing record for different commit")
+                observation.update(record)
             result["windows"][label] = observation
             receipts[label] = receipt
             parent = fixtures / (label + "-head.json")

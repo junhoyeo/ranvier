@@ -459,6 +459,16 @@ impl Service {
         // Join the local task even if a peer failed. Do not release this request's
         // admission slot while its blocking VM execution is still running.
         let local = local.await?;
+        if self.timings && (miner.is_err() || validator.is_err()) {
+            if let Ok((_, prepared, prepare_us)) = &local {
+                use std::io::Write;
+                let record = serde_json::json!({
+                    "kind": "native_uncommitted_prepare", "prepare_us": prepare_us,
+                    "vm_us": prepared.execution_us, "peers_wall_us": peers_wall_us,
+                });
+                let _ = writeln!(std::io::stderr().lock(), "{record}");
+            }
+        }
         let miner = miner.context(ServiceFailure::PeersUnavailable)?;
         let validator = validator.context(ServiceFailure::PeersUnavailable)?;
         ensure!(
