@@ -10,7 +10,7 @@ Ranvier is a prototype for agent payments with scoped spending authority. The Ru
 | Worker and Python | `ranvier-worker` exposes the reference executor over JSON-RPC on stdio. The Python package also provides orchestration and reference execution. | Agreement on shared fixtures tests the model. It is not a proof of VM equivalence. |
 | Move and Aptos | `move/` contains a vault and payment script. The separate `ranvier-aptos-executor` crate pins upstream Aptos dependencies. | Workspace tests do not compile the Move package or run upstream Block-STM. [Issue #1](https://github.com/junhoyeo/ranvier/issues/1) tracks those gates separately. |
 | Subtensor | The Rust client signs SCALE extrinsics and supports offline and HTTP RPC transports. The benchmark uses the offline transport. | Local checkpoints and submission hashes do not prove inclusion or finality. A live result requires a network, NetUID, finalized block and storage readback. |
-| Custody and exits | The Move source defines spending controls for assets in an Aptos vault. | It provides no TAO escrow, enforceable withdrawal claim, forced inclusion or terminal exit on Subtensor. |
+| Custody and exits | The owner can withdraw assets held in the Move vault on Aptos. | That withdrawal does not redeem TAO or subnet alpha on Subtensor. The prototype has no Subtensor escrow, enforceable withdrawal claim, forced inclusion or terminal exit. |
 
 ## Architecture
 
@@ -125,25 +125,21 @@ The funding API has two forms. `fund_vault_coin` accepts an already withdrawn
 coin splits. `fund_vault` withdraws from the signer balance and funds the named
 vault in one call, which lets an operational account top up a treasury vault.
 
-`renew_capability` replaces the terms of an existing capability after expiration,
-revocation, or budget exhaustion. The owner keeps the capability id and the agent,
-resets the spent budget and the nonce table, and grants a new window. Renewal is an
-explicit owner action and it is the only path that clears a revocation, so an agent
-cannot recover its own access.
+`renew_capability` lets the owner renew an existing grant to the same agent after
+expiration, revocation, or budget exhaustion. Renewal assigns a fresh capability
+ID, resets the spending budget, and starts a new nonce window. A payment naming
+the old grant cannot spend against the new one. See the [Move verification guide](move/README.md).
 
-The Rust and Python reference executors model bounded spending with documented
-abort codes, and a self transfer or a vault payment to the vault itself now nets to
-zero instead of crediting the destination without debiting the source.
+The Rust and Python reference executors model bounded spending with documented abort codes.
 
 ## Correctness work in this milestone
 
 Each item below has a regression test in Rust and, where the Python layer shares the
 rule, in Python as well.
 
-1. Self transfer conservation. Balance deltas are accumulated per account before any
-   write is emitted, so a transfer from an account to itself leaves the balance
-   unchanged and produces one sequence write. The same fix applies to a vault
-   payment whose recipient is the vault.
+1. In the reference model, a successful transfer to the sender’s own account leaves
+   its final balance unchanged. A vault payment to the vault itself likewise leaves
+   the vault balance unchanged. The sender’s sequence still advances.
 2. Gas limit enforcement. A transaction that would consume more than
    `max_gas_per_tx` becomes an out of gas abort with no writes and no events, charged
    at the limit. A limit equal to the cost leaves the transaction unchanged.
