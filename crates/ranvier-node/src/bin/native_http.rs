@@ -405,10 +405,20 @@ impl Service {
             };
         let snapshot_bytes = snapshot.bytes().len();
         let work_bytes = request.len();
+        let c = self.clone();
+        // This task only prepares a transition from the authenticated immutable
+        // parent. It cannot advance the head while the peers are still executing.
+        let local = tokio::task::spawn_blocking(move || -> Result<_> {
+            let start = Instant::now();
+            let db = c.ledger()?;
+            let prepared = db.prepare_from_snapshot(
+                &submission.key, &submission.parent, snapshot, &submission.batch, Mode::SequentialOnly, 1,
+            )?;
+            Ok((db, prepared, start.elapsed().as_micros()))
+        });
         let peers_start = Instant::now();
         let ((miner, miner_rtt_us), (validator, validator_rtt_us)) = tokio::join!(
             timed(call::<Evidence>(
-
                 &self.key,
                 &self.config.miner,
                 &self.domain,
@@ -426,26 +436,18 @@ impl Service {
             ))
         );
         let peers_wall_us = peers_start.elapsed().as_micros();
+        // Join the local task even if a peer failed. Do not release this request's
+        // admission slot while its blocking VM execution is still running.
+        let local = local.await?;
         let miner = miner.context(ServiceFailure::PeersUnavailable)?;
         let validator = validator.context(ServiceFailure::PeersUnavailable)?;
         ensure!(
             miner == validator,
             "independent validator did not reproduce native result"
         );
+        let (db, prepared, prepare_us) = local?;
         let c = self.clone();
         tokio::task::spawn_blocking(move || {
-            let t = Instant::now();
-            let db = c.ledger()?;
-            let s = submission;
-            let prepared = db.prepare_from_snapshot(
-                &s.key,
-                &s.parent,
-                snapshot,
-                &s.batch,
-                Mode::SequentialOnly,
-                1,
-            )?;
-            let prepare_us = t.elapsed().as_micros();
             let vm_us = prepared.execution_us;
             let r = prepared.receipt();
             ensure!(
