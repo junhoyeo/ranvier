@@ -1,9 +1,11 @@
 //! Command line surface.
 //!
 //! ```text
+//! ranvier-node execute     --backend NAME --state FILE --input FILE [--mode NAME] [--workers N]
 //! ranvier-node coordinator --data DIR --listen 127.0.0.1:8091 [--miner URL]
 //! ranvier-node miner       --data DIR --listen 127.0.0.1:8090 [--mode MODE]
 //! ranvier-node validator   --miner URL --rounds 3 --size 8 [--subtensor-rpc URL]
+//! ranvier-node benchmark   --backend aptos --state PARENT.bcs --input BATCH.bcs [--workers N] [--rounds N] [--warmup N]
 //! ranvier-node benchmark   --rounds 2 --size 16 --output DIR
 //! ```
 //!
@@ -14,7 +16,12 @@ use crate::archive::Archive;
 use crate::benchmark::{Benchmark, BenchmarkConfig};
 use crate::coordinator::{Coordinator, CoordinatorConfig};
 use crate::error::{Error, Result};
-use crate::execution::reference_backend;
+#[cfg(feature = "aptos-backend")]
+use crate::execution::{
+    aptos::{AptosBatch, AptosInProcessBackend, AptosParent},
+    ExecutionBackend,
+};
+use crate::execution::{execute_reference, reference_backend};
 use crate::keys::{Hotkey, Scheme};
 use crate::miner::Miner;
 use crate::subtensor::{
@@ -41,21 +48,25 @@ pub const USAGE: &str = "\
 ranvier-node <command> [flags]
 
 commands
+  execute       execute one batch locally with an explicit backend
   coordinator   order batches, keep the canonical head, serve the submit endpoint
   miner         execute batches and serve signed receipts
   validator     replay, score, and publish checkpoints for a miner
-  benchmark     measure the node against the coordinator only serial baseline
+  benchmark     compare reference roles or time paired serial and parallel Aptos executions
 
 flags
   --data DIR             archive root (default: ./data)
   --listen ADDR          address to bind (default: 127.0.0.1:8090 miner, 127.0.0.1:8091 coordinator)
   --hotkey-seed HEX      32 byte hex seed for the node hotkey
   --scheme NAME          ed25519 or sr25519 (default: ed25519)
-  --state FILE           genesis state JSON for the coordinator
+  --backend NAME         execute and benchmark: reference or aptos (requires aptos-backend); other roles: reference
+  --state FILE           execute or Aptos benchmark: parent snapshot; coordinator: genesis state JSON
+  --input FILE           reference manifest JSON or signed Aptos batch (Aptos benchmark: signed batch)
   --mode NAME            sequential_only, parallel_only, or both_comparison
   --miner URL            miner endpoint the coordinator or validator uses
   --callers HEXLIST      comma separated caller public keys the miner accepts
-  --rounds N             validator or benchmark rounds (default: 1)
+  --rounds N             validator or benchmark rounds (default: 1; Aptos benchmark: 5)
+  --warmup N             unmeasured Aptos benchmark pairs (default: 1)
   --size N               transactions per batch (default: 8)
   --profiles LIST        comma separated workload profiles
   --seed VALUE           decimal or 64 character hex seed
@@ -65,16 +76,21 @@ flags
   --subtensor-rpc URL    http RPC endpoint; the word offline keeps submissions in memory
   --output DIR           report directory for benchmark (default: benchmark)
   --replay MODE          serial or parallel (default: serial)
-  --workers N            worker threads for parallel replay (default: available)
+  --workers N            worker threads for Aptos execution or parallel replay (default: available)
   --caller-seed HEX      hotkey seed the validator uses to sign its requests
   --no-hint              miner stops publishing execution hints
   --epoch N              network epoch (default: 0)
   --network NAME         network domain (default: ranvier-testnet)
 ";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Backend {
+    Reference,
+    Aptos,
+}
+
 /// A parsed command line. `--flag value` pairs and bare `--flag` switches both
-/// work, and unknown keys are rejected so a typo cannot silently fall back to a
-/// default.
+/// work. `execute` and the Aptos benchmark reject unknown keys before reading files.
 #[derive(Debug, Default, Clone)]
 pub struct Arguments {
     values: BTreeMap<String, String>,
@@ -93,6 +109,9 @@ impl Arguments {
                     Some((name, value)) => (name.to_string(), Some(value.to_string())),
                     None => (name.to_string(), None),
                 };
+                if arguments.values.contains_key(&name) || arguments.switch(&name) {
+                    return Err(Error::validation(format!("duplicate flag --{name}")));
+                }
                 match inline {
                     Some(value) => {
                         arguments.values.insert(name, value);
@@ -144,6 +163,59 @@ impl Arguments {
                 .map_err(|_| Error::validation(format!("--{}: expected a positive integer", name))),
             None => Ok(default),
         }
+    }
+
+    fn required(&self, name: &str) -> Result<&str> {
+        self.value(name)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| Error::validation(format!("--{name} requires a value")))
+    }
+
+    fn backend(&self) -> Result<Option<Backend>> {
+        if self.switch("backend") {
+            return Err(Error::validation("--backend requires a value"));
+        }
+        match self.value("backend") {
+            None => Ok(None),
+            Some("reference") => Ok(Some(Backend::Reference)),
+            Some("aptos") => Ok(Some(Backend::Aptos)),
+            Some(value) => Err(Error::validation(format!(
+                "--backend: expected reference or aptos, received {value:?}"
+            ))),
+        }
+    }
+
+    fn require_reference_role(&self) -> Result<()> {
+        if self.backend()? == Some(Backend::Aptos) {
+            return Err(Error::validation(
+                "--backend: this command supports only reference",
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_options(&self, command: &str, allowed: &[&str]) -> Result<()> {
+        for name in self.values.keys().chain(&self.switches) {
+            if !allowed.contains(&name.as_str()) {
+                return Err(Error::validation(format!(
+                    "{command}: unknown flag --{name}"
+                )));
+            }
+            self.required(name)?;
+        }
+        if let Some(arg) = self.positional.first() {
+            return Err(Error::validation(format!(
+                "{command}: unexpected argument {arg:?}"
+            )));
+        }
+        Ok(())
+    }
+
+    fn workers(&self) -> Result<usize> {
+        self.usize(
+            "workers",
+            std::thread::available_parallelism().map_or(1, |n| n.get()),
+        )
     }
 
     fn list(&self, name: &str) -> Vec<String> {
@@ -270,7 +342,44 @@ fn print_json(value: &Json) {
 
 // -- commands ---------------------------------------------------------------
 
+#[cfg(not(feature = "aptos-backend"))]
+fn aptos_feature_required() -> Error {
+    Error::validation("--backend aptos requires a build with the aptos-backend feature")
+}
+
+fn execute_command(arguments: Arguments) -> Result<()> {
+    arguments.validate_options("execute", &["backend", "state", "input", "mode", "workers"])?;
+    let backend = arguments
+        .backend()?
+        .ok_or_else(|| Error::validation("execute requires --backend"))?;
+    let mode = mode(&arguments)?;
+    let workers = arguments.workers()?;
+    if workers == 0 {
+        return Err(Error::validation("--workers must be positive"));
+    }
+    let state = arguments.required("state")?;
+    let input = arguments.required("input")?;
+    let result = match backend {
+        Backend::Reference => execute_reference(
+            &std::fs::read_to_string(state)?,
+            &std::fs::read_to_string(input)?,
+            mode,
+        )?,
+        #[cfg(feature = "aptos-backend")]
+        Backend::Aptos => AptosInProcessBackend { workers }.execute(
+            &AptosBatch(std::fs::read(input)?),
+            &AptosParent(std::fs::read(state)?),
+            mode,
+        )?,
+        #[cfg(not(feature = "aptos-backend"))]
+        Backend::Aptos => return Err(aptos_feature_required()),
+    };
+    println!("{result}");
+    Ok(())
+}
+
 pub async fn coordinator_command(arguments: Arguments) -> Result<()> {
+    arguments.require_reference_role()?;
     let root = data_root(&arguments);
     let archive = Arc::new(Archive::open(&root)?);
     let hotkey = hotkey(&arguments)?;
@@ -315,6 +424,7 @@ pub async fn coordinator_command(arguments: Arguments) -> Result<()> {
 }
 
 pub async fn miner_command(arguments: Arguments) -> Result<()> {
+    arguments.require_reference_role()?;
     let root = data_root(&arguments);
     let archive = Arc::new(Archive::open(&root)?);
     let hotkey = hotkey(&arguments)?;
@@ -351,6 +461,7 @@ pub async fn miner_command(arguments: Arguments) -> Result<()> {
 }
 
 pub async fn validator_command(arguments: Arguments) -> Result<()> {
+    arguments.require_reference_role()?;
     let root = data_root(&arguments);
     let archive = Arc::new(Archive::open(&root)?);
     let validator_hotkey = hotkey(&arguments)?;
@@ -505,7 +616,48 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
     Ok(())
 }
 
+fn aptos_benchmark(arguments: &Arguments) -> Result<()> {
+    arguments.validate_options(
+        "Aptos benchmark",
+        &["backend", "state", "input", "workers", "rounds", "warmup"],
+    )?;
+    let state = arguments.required("state")?;
+    let input = arguments.required("input")?;
+    let workers = arguments.workers()?;
+    let rounds = arguments.usize("rounds", 5)?;
+    let warmup = arguments.usize("warmup", 1)?;
+    if workers < 2 {
+        return Err(Error::validation(
+            "Aptos benchmark: --workers must be at least 2",
+        ));
+    }
+    if rounds == 0 {
+        return Err(Error::validation(
+            "Aptos benchmark: --rounds must be positive",
+        ));
+    }
+    #[cfg(feature = "aptos-backend")]
+    {
+        let result = AptosInProcessBackend { workers }.benchmark(
+            &AptosBatch(std::fs::read(input)?),
+            &AptosParent(std::fs::read(state)?),
+            rounds,
+            warmup,
+        )?;
+        println!("{result}");
+        Ok(())
+    }
+    #[cfg(not(feature = "aptos-backend"))]
+    {
+        let _ = (state, input, warmup);
+        Err(aptos_feature_required())
+    }
+}
+
 pub async fn benchmark_command(arguments: Arguments) -> Result<()> {
+    if arguments.backend()? == Some(Backend::Aptos) {
+        return aptos_benchmark(&arguments);
+    }
     let profiles = {
         let requested = arguments.list("profiles");
         if requested.is_empty() {
@@ -594,11 +746,14 @@ pub async fn run(argv: &[String]) -> i32 {
             return 2;
         }
     };
-    if arguments.switch("help") {
+    let strict_options = command == "execute"
+        || (command == "benchmark" && arguments.value("backend") == Some("aptos"));
+    if arguments.switch("help") && (argv.len() == 2 || !strict_options) {
         print!("{}", USAGE);
         return 0;
     }
     let outcome = match command.as_str() {
+        "execute" => execute_command(arguments),
         "coordinator" => coordinator_command(arguments).await,
         "miner" => miner_command(arguments).await,
         "validator" => validator_command(arguments).await,
@@ -682,7 +837,7 @@ mod tests {
 
     #[test]
     fn the_usage_text_lists_every_command() {
-        for command in ["coordinator", "miner", "validator", "benchmark"] {
+        for command in ["execute", "coordinator", "miner", "validator", "benchmark"] {
             assert!(USAGE.contains(command));
         }
     }

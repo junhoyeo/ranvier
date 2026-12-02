@@ -1,15 +1,8 @@
-//! The execution boundary.
+//! In-process execution for the reference protocol roles and the `execute` command.
 //!
-//! The node calls the deterministic reference executor in `ranvier-core` directly
-//! through this trait. There is no subprocess and no JSON-RPC hop, so a batch goes
-//! from bytes to receipt inside one process with one memory model and one
-//! commitment encoder.
-//!
-//! The production Move backend implements the same trait, which is the whole
-//! reason the trait exists: `ranvier-aptos-executor` wraps the pinned Block-STM
-//! engine and returns the same `ExecutionOutcome`, so nothing above this module
-//! changes when the backend changes. The `aptos-backend` feature flag in this
-//! crate is where that adapter is wired.
+//! The roles use [`ExecutionBackend`] with JSON state and manifests. The Aptos
+//! implementation uses a native state image and signed batch instead, for local
+//! `execute` and `benchmark` commands built with `aptos-backend`.
 
 use ranvier_core::executor::{
     ExecError, ExecutionOutcome, Mode, ReferenceExecutor, TracedOutcome, TransactionTrace,
@@ -20,18 +13,20 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// One execution backend. Implementations must be deterministic and must not
-/// retain per-batch state: two calls with the same inputs must produce the same
-/// receipt, because a validator replays the batch and compares the commitment.
-pub trait ExecutionBackend: Send + Sync + fmt::Debug {
+/// In-process execution with backend-specific inputs and results. The defaults
+/// are the JSON manifest, state and receipt used by the network roles. Replaying
+/// a batch must reproduce its commitments; diagnostics such as timing may vary.
+pub trait ExecutionBackend<Batch = InputManifest, State = Json, Outcome = ExecutionOutcome>:
+    Send + Sync + fmt::Debug
+{
     fn name(&self) -> &str;
     fn version(&self) -> &str;
     fn execute(
         &self,
-        manifest: &InputManifest,
-        state: &Json,
+        batch: &Batch,
+        state: &State,
         mode: Mode,
-    ) -> Result<ExecutionOutcome, ExecError>;
+    ) -> Result<Outcome, ExecError>;
 
     /// Execute and report the keys each transaction read and wrote.
     ///
@@ -41,11 +36,11 @@ pub trait ExecutionBackend: Send + Sync + fmt::Debug {
     /// returning an empty trace that would look like a conflict free batch.
     fn execute_traced(
         &self,
-        manifest: &InputManifest,
-        state: &Json,
+        batch: &Batch,
+        state: &State,
         mode: Mode,
     ) -> Result<TracedOutcome, ExecError> {
-        let _ = (manifest, state, mode);
+        let _ = (batch, state, mode);
         Err(ExecError::new(format!(
             "{}: this execution backend does not report an access trace",
             self.name()
@@ -56,11 +51,11 @@ pub trait ExecutionBackend: Send + Sync + fmt::Debug {
     /// this once per wave member, so it must not clone the state or build a receipt.
     fn execute_single(
         &self,
-        manifest: &InputManifest,
+        batch: &Batch,
         transaction: &Transaction,
-        state: &Json,
+        state: &State,
     ) -> Result<(TransactionResult, TransactionTrace), ExecError> {
-        let _ = (manifest, transaction, state);
+        let _ = (batch, transaction, state);
         Err(ExecError::new(format!(
             "{}: this execution backend cannot execute a single transaction",
             self.name()
@@ -127,13 +122,89 @@ impl ExecutionBackend for InProcessBackend {
     }
 }
 
+/// The native backend takes BCS file contents. Its outcome is the native JSON
+/// report, not a reference receipt. The wire adapter decodes and validates both
+/// inputs before passing them to the pinned Aptos VM.
+#[cfg(feature = "aptos-backend")]
+pub mod aptos {
+    use super::{ExecError, ExecutionBackend, Mode};
+    use ranvier_aptos_executor::{wire, AptosExecutor, APTOS_PIN};
+
+    pub struct AptosBatch(pub Vec<u8>);
+    pub struct AptosParent(pub Vec<u8>);
+
+    #[derive(Debug)]
+    pub struct AptosInProcessBackend {
+        pub workers: usize,
+    }
+
+    impl ExecutionBackend<AptosBatch, AptosParent, String> for AptosInProcessBackend {
+        fn name(&self) -> &str {
+            AptosExecutor::BACKEND
+        }
+
+        fn version(&self) -> &str {
+            APTOS_PIN
+        }
+
+        fn execute(
+            &self,
+            batch: &AptosBatch,
+            state: &AptosParent,
+            mode: Mode,
+        ) -> Result<String, ExecError> {
+            wire::execute(&state.0, &batch.0, mode, self.workers)
+                .map_err(|error| ExecError::new(format!("{error:#}")))
+        }
+    }
+
+    impl AptosInProcessBackend {
+        /// Measure paired runs on one prepared batch and executor pool.
+        pub fn benchmark(
+            &self,
+            batch: &AptosBatch,
+            state: &AptosParent,
+            rounds: usize,
+            warmup: usize,
+        ) -> Result<String, ExecError> {
+            wire::benchmark(&state.0, &batch.0, self.workers, rounds, warmup)
+                .map_err(|error| ExecError::new(format!("{error:#}")))
+        }
+    }
+}
+
 /// The shared handle every role holds. `Arc` instead of a lock: the reference
-/// executor is immutable, so concurrent batches cannot interfere, and the Move
-/// backend is expected to keep its own internal pools.
+/// executor is immutable, so concurrent batches cannot interfere.
 pub type SharedBackend = Arc<dyn ExecutionBackend>;
 
 pub fn reference_backend() -> SharedBackend {
     Arc::new(InProcessBackend::default())
+}
+
+/// Execute an existing reference manifest against its pinned parent state.
+/// The reference executor verifies the VM identity and parent root before execution.
+pub(crate) fn execute_reference(
+    parent: &str,
+    batch: &str,
+    mode: Mode,
+) -> crate::error::Result<String> {
+    let state = ranvier_core::json::parse(parent)?;
+    for section in ranvier_core::state::SECTIONS {
+        if state.get(section).and_then(Json::as_object).is_none() {
+            return Err(crate::error::Error::validation(format!(
+                "--state: expected an object for section {section}"
+            )));
+        }
+    }
+    let manifest = InputManifest::from_json(&ranvier_core::json::parse(batch)?)?;
+    let outcome = reference_backend().execute(&manifest, &state, mode)?;
+    Ok(Json::Object(std::collections::BTreeMap::from([
+        ("backend".into(), Json::Str("Reference".into())),
+        ("mode".into(), Json::Str(mode.as_str().into())),
+        ("receipt".into(), outcome.receipt.to_json()),
+        ("final_state".into(), outcome.final_state),
+    ]))
+    .encode())
 }
 
 /// A measured execution: the outcome plus how long the backend took, in
