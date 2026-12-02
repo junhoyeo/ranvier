@@ -110,7 +110,7 @@ fn require_text<'a>(value: &'a Json, name: &str) -> ModelResult<&'a str> {
 
 fn require_bounded_int(value: &Json, name: &str, minimum: i64) -> ModelResult<i64> {
     let number = require_int(value, name)?;
-    if !(minimum..=json::MAX_SAFE_INTEGER).contains(&number) {
+    if !(minimum..=crate::json::MAX_SAFE_INTEGER).contains(&number) {
         return Err(ModelError::new(format!("{}: integer out of range", name)));
     }
     Ok(number)
