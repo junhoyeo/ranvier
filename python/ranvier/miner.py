@@ -28,6 +28,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, BinaryIO, Mapping
 
@@ -343,9 +344,9 @@ class SignedHttpServer:
         self.stop()
 
 
-def _read_response(response: BinaryIO) -> Mapping[str, Any]:
-    body = response.read(MAX_HTTP_BODY_BYTES + 1)
-    if len(body) > MAX_HTTP_BODY_BYTES:
+def _read_response(response: BinaryIO, limit: int = MAX_HTTP_BODY_BYTES) -> Mapping[str, Any]:
+    body = response.read(limit + 1)
+    if len(body) > limit:
         raise ValidationError("transport: response exceeds the HTTP body limit")
     try:
         payload = json.loads(body)
@@ -399,6 +400,11 @@ class SignedHttpClient:
         except (urllib.error.URLError, OSError) as exc:
             raise MinerError(f"transport: cannot reach miner at {self.base_url}: {exc}") from exc
 
+        return self._decode_receipt(manifest, headers, payload)
+
+    def _decode_receipt(
+        self, manifest: InputManifest, headers: Message, payload: Mapping[str, Any],
+    ) -> SignedReceipt:
         raw = payload.get("signed_receipt")
         if not isinstance(raw, dict):
             raise ValidationError("transport: missing signed_receipt object")
