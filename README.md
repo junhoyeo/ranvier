@@ -3,8 +3,7 @@
 Ranvier is a verifiable off-chain execution subnet for autonomous AI agents on
 Bittensor. It pairs the Move virtual machine with the Block-STM optimistic parallel
 execution engine, verifies every state transition through deterministic validator
-replay, and publishes cryptographic checkpoints to Subtensor through native
-commitments. Agents get deterministic, low latency settlement for API micropayments
+replay, and simulates Subtensor checkpoint commitments locally. Agents get deterministic, low latency settlement for API micropayments
 and treasury operations while asset custody stays behind a capability scoped Move
 policy that a compromised agent cannot escape.
 
@@ -29,8 +28,8 @@ Verified in this repository:
 - The compiled Rust node and the Python coordinator produce identical receipt
   commitments over the same batch, and the parity fixture pins that agreement.
 - The single Rust binary runs all four roles against the real archive, the real
-  signed transport, and an offline Subtensor transport that records the exact
-  extrinsics it would submit.
+  signed transport, and an offline Subtensor transport that records simulated
+  extrinsics under a synthetic genesis hash.
 
 Not verified in this container:
 
@@ -42,10 +41,11 @@ Not verified in this container:
 - The Move module has not been compiled with the Aptos CLI for the same reason. The
   module follows the framework APIs of the pinned revision `e33e3c1`, including
   module events, `coin::withdraw`, and `timestamp::set_time_has_started_for_testing`.
-- The Subtensor client has not submitted to a live chain from this container. The
-  pallet indices, call indices, and argument encodings were read from the runtime
-  source at `opentensor/subtensor@24e1fc7`, and the offline transport exercises the
-  exact bytes that a signed extrinsic would carry.
+- The Rust Subtensor client does not submit to a live chain. It rejects all network
+  endpoints for signing. Unsigned SDK vectors from [finalized testnet block
+  8573787](https://github.com/junhoyeo/ranvier/issues/4#issuecomment-7351588663)
+  check two v4 calls and the signing payload only. They do not prove inclusion,
+  successful dispatch, finality, or a change in chain storage.
 
 ## Architecture
 
@@ -65,7 +65,7 @@ One binary, one process, one commitment encoder:
     +----------------------------------------------------------------------+
                                   |
                                   v
-                          Subtensor chain
+                     Offline submission journal
 
 The execution boundary is a trait. `ExecutionBackend` takes a manifest, a state
 snapshot, and a mode, and returns an execution outcome. `InProcessBackend`
@@ -75,7 +75,7 @@ coordinator and the executor. The Move Block-STM backend implements the same tra
 which is the only change a production backend needs.
 
 All roles share one archive. Every manifest, state snapshot, receipt, checkpoint,
-and submitted extrinsic is stored under the SHA-256 digest of its canonical
+and simulated extrinsic is stored under the SHA-256 digest of its canonical
 encoding, and every read re-hashes the bytes before an executor sees them.
 
 ### Roles
@@ -85,7 +85,7 @@ encoding, and every read re-hashes the bytes before an executor sees them.
 - The miner executes the manifest, signs an attestation over the input digest and the
   output digest, publishes an execution hint, and serves the signed receipt.
 - The validator replays the batch, compares every semantic field, scores the miner
-  with the bounded latency utility, commits weights, and publishes checkpoints.
+  with the bounded latency utility, and simulates weight and checkpoint submissions.
 - The benchmark measures the same batch through every path in one process.
 
 ## Parallel hinted replay
@@ -303,8 +303,9 @@ Compile and test the Move package with the Aptos CLI.
   public keys.
 - `--caller-seed HEX` lets the validator sign its requests with a known hotkey.
 - `--replay serial|parallel` and `--workers N` select the validator replay mode.
-- `--subtensor-rpc URL` points the Subtensor client at an HTTP RPC endpoint. The word
-  `offline` keeps submissions in memory and records them in the archive journal.
+- `--subtensor-rpc offline` (the default) simulates submissions in memory and records
+  them in the archive journal with `status: simulated`. Network endpoints are
+  rejected before signing. Legacy journal entries do not prove chain inclusion.
 - `--netuid N`, `--tau-ms N`, and `--deadline-ms N` set the subnet id and the scoring
   parameters.
 
@@ -355,10 +356,12 @@ serial and parallel replay both verify the same receipt.
   harness on a host with a C toolchain. The node already routes every execution
   through the backend trait, so the switch is a feature flag and a settings change.
 - Compile the Move package with the Aptos CLI and run its unit tests.
-- Extend the Subtensor transport with TLS and WebSocket support so the node can reach
-  a public endpoint without a local terminator, and refresh the pallet and call
-  indices when a runtime upgrade changes them. The indices are a configuration
-  struct for that reason.
+- Add a metadata-bound live client before enabling any Subtensor writes. Check
+  the intended network genesis, runtime version and full signed extension layout
+  at a finalized block, then use the supported SDK signing path. A hash returned
+  by `author_submitExtrinsic` means pool acceptance only. Correlate the exact
+  extrinsic with successful dispatch in a finalized block and read the expected
+  pallet storage at that same block before reporting a verified result.
 - Widen the workload generator so the benchmark can show the batch shapes where
   hinted replay has more width, and keep the narrow shapes as the honest lower bound.
 

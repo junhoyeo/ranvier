@@ -158,6 +158,7 @@ async fn the_full_pipeline_produces_a_verified_checkpoint_and_a_commitment_extri
     assert_eq!(decoder.u8().unwrap(), 0x00, "immortal era");
     decoder.compact().unwrap();
     decoder.compact().unwrap();
+    assert_eq!(decoder.u8().unwrap(), 0, "metadata hash disabled");
     let pallet = decoder.u8().unwrap();
     let call = decoder.u8().unwrap();
     assert_eq!(pallet, 18, "Commitments pallet");
