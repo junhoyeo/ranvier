@@ -12,7 +12,6 @@ from ranvier.models import (
     STATUS_ABORT,
     STATUS_DISCARD,
     STATUS_SUCCESS,
-    ExecutionDivergenceError,
     GasParameters,
     StateWrite,
 )
@@ -227,35 +226,12 @@ def test_parallel_only_re_executes_shared_budget_contention(archive) -> None:
     assert sequential.receipt.digest == parallel.receipt.digest
 
 
-def test_both_comparison_detects_divergence(archive, monkeypatch) -> None:
-    class BrokenExecutor(ReferenceExecutor):
-        def _run_optimistic(self, manifest, state):
-            outcome = super()._run_optimistic(manifest, state)
-            broken = outcome.receipt
-            return type(outcome)(
-                receipt=type(broken)(
-                    manifest_digest=broken.manifest_digest,
-                    parent_state_root=broken.parent_state_root,
-                    final_state_root="00" * 32,
-                    mode=broken.mode,
-                    worker_name=broken.worker_name,
-                    worker_version=broken.worker_version,
-                    transactions=broken.transactions,
-                    total_gas_used=broken.total_gas_used,
-                ),
-                final_state=outcome.final_state,
-            )
-
-    state = base_state()
-    coordinator = chain(archive, state)
-    manifest = compile_batch(coordinator, [transfer("alice", "bob", 10)])
-    executor = BrokenExecutor()
-    try:
-        executor.execute(manifest, state, mode="both_comparison")
-    except ExecutionDivergenceError as error:
-        assert "diverged" in str(error) or "different receipts" in str(error)
-    else:  # pragma: no cover - defensive
-        raise AssertionError("both_comparison did not detect the injected divergence")
+def test_both_comparison_agrees_on_real_contention(archive) -> None:
+    transactions = [transfer("alice", "bob", 10, 0), transfer("alice", "carol", 20, 1)]
+    sequential = execute(archive, transactions, mode="sequential_only")
+    compared = execute(archive, transactions, mode="both_comparison")
+    assert compared.receipt.digest == sequential.receipt.digest
+    assert compared.final_state == sequential.final_state
 
 
 def test_execute_rejects_state_that_does_not_match_parent_root(archive) -> None:

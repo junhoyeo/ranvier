@@ -10,14 +10,9 @@ Four intervals are measured for every batch:
     Wall clock for the validator to rebuild the receipt from the manifest and the
     parent snapshot and compare every semantic field.
 
-``checkpoint_inclusion_ms``
-    Wall clock to archive the checkpoint and submit the native commitment. The
-    network inclusion delay itself is simulated unless a live Subtensor endpoint is
-    configured, and the report labels it as such.
-
-``l1_finality_ms``
-    Simulated finality delay for the configured chain profile. Measured values are
-    only reported when a live client supplies them.
+``checkpoint_archive_ms``
+    Wall clock to build and persist a local checkpoint. No transaction is
+    submitted and no network inclusion or finality time is measured.
 
 ``baseline_serial_ms``
     The coordinator-only serial execution of the identical batch, which is the
@@ -41,8 +36,7 @@ from .state import state_root
 from .validator import (
     DEFAULT_DEADLINE_MS,
     DEFAULT_TAU_MS,
-    CheckpointPublisher,
-    MockSubtensorClient,
+    CheckpointBuilder,
     PROFILES,
     Validator,
     WorkloadGenerator,
@@ -61,9 +55,6 @@ class BenchmarkConfig:
     tau_ms: int = DEFAULT_TAU_MS
     deadline_ms: int = DEFAULT_DEADLINE_MS
     netuid: int = 1
-    simulated_inclusion_ms: int = 350
-    simulated_finality_ms: int = 12_000
-    label_l1_as_simulated: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -74,9 +65,6 @@ class BenchmarkConfig:
             "tau_ms": self.tau_ms,
             "deadline_ms": self.deadline_ms,
             "netuid": self.netuid,
-            "simulated_inclusion_ms": self.simulated_inclusion_ms,
-            "simulated_finality_ms": self.simulated_finality_ms,
-            "label_l1_as_simulated": self.label_l1_as_simulated,
         }
 
 
@@ -89,9 +77,7 @@ class BatchBenchmark:
     worker_execution_ms: int
     validator_replay_ms: int
     baseline_serial_ms: int
-    checkpoint_publish_ms: int
-    checkpoint_inclusion_ms: int
-    l1_finality_ms: int
+    checkpoint_archive_ms: int
     accepted: bool
     utility: float
     mismatches: tuple[str, ...]
@@ -105,9 +91,7 @@ class BatchBenchmark:
             "worker_execution_ms": self.worker_execution_ms,
             "validator_replay_ms": self.validator_replay_ms,
             "baseline_serial_ms": self.baseline_serial_ms,
-            "checkpoint_publish_ms": self.checkpoint_publish_ms,
-            "checkpoint_inclusion_ms": self.checkpoint_inclusion_ms,
-            "l1_finality_ms": self.l1_finality_ms,
+            "checkpoint_archive_ms": self.checkpoint_archive_ms,
             "accepted": self.accepted,
             "utility": self.utility,
             "mismatches": list(self.mismatches),
@@ -131,9 +115,7 @@ class BenchmarkReport:
             "worker_execution_ms",
             "validator_replay_ms",
             "baseline_serial_ms",
-            "checkpoint_publish_ms",
-            "checkpoint_inclusion_ms",
-            "l1_finality_ms",
+            "checkpoint_archive_ms",
         )
         summary: dict[str, dict[str, float]] = {}
         for interval in intervals:
@@ -156,7 +138,6 @@ class BenchmarkReport:
             "batches": [batch.to_dict() for batch in self.batches],
             "accepted_batches": sum(1 for batch in self.batches if batch.accepted),
             "total_batches": len(self.batches),
-            "l1_values_simulated": self.config.label_l1_as_simulated,
         }
 
     def to_markdown(self) -> str:
@@ -195,14 +176,7 @@ class BenchmarkReport:
                 f"| {batch.profile} | {batch.round} | {batch.transactions} | {batch.worker_execution_ms} | "
                 f"{batch.validator_replay_ms} | {batch.baseline_serial_ms} | {batch.accepted} | {batch.utility:.4f} |"
             )
-        if self.config.label_l1_as_simulated:
-            lines.extend(
-                [
-                    "",
-                    "Layer 1 inclusion and finality values are simulated network parameters. "
-                    "Checkpoint publish latency is measured locally.",
-                ]
-            )
+        lines.extend(["", "No chain transaction was submitted. Inclusion and finality were not measured."])
         return "\n".join(lines) + "\n"
 
     def write(self, directory: str | Path) -> tuple[Path, Path]:
@@ -236,17 +210,16 @@ class Benchmark:
         if self._root is None:
             self._root = Path(tempfile.mkdtemp(prefix="ranvier-benchmark-"))
         batches: list[BatchBenchmark] = []
-        subtensor = MockSubtensorClient()
         for round_number in range(self.config.rounds):
             for profile in self.config.profiles:
-                batches.append(self._run_batch(profile, round_number, subtensor))
+                batches.append(self._run_batch(profile, round_number))
         return BenchmarkReport(
             config=self.config,
             batches=tuple(batches),
             generated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         )
 
-    def _run_batch(self, profile: str, round_number: int, subtensor: MockSubtensorClient) -> BatchBenchmark:
+    def _run_batch(self, profile: str, round_number: int) -> BatchBenchmark:
         assert self._root is not None
         archive = ContentAddressedArchive(self._root / f"{profile}-{round_number}")
         seed = int(WorkloadGenerator.rotate_seed(self.config.seed, round_number + 1, "0" * 64)[:16], 16)
@@ -288,10 +261,11 @@ class Benchmark:
             claimed_latency_ms=signed.latency_ms,
         )
 
-        publisher = CheckpointPublisher(archive, subtensor, netuid=self.config.netuid)
-        publish_started = time.perf_counter()
-        publisher.publish([score], epoch=round_number, height=round_number + 1)
-        checkpoint_publish_ms = int(round((time.perf_counter() - publish_started) * 1000))
+        builder = CheckpointBuilder(archive, netuid=self.config.netuid)
+        archive_started = time.perf_counter()
+        checkpoint = builder.build([score], epoch=round_number, height=round_number + 1)
+        archive.put_checkpoint(checkpoint)
+        checkpoint_archive_ms = int(round((time.perf_counter() - archive_started) * 1000))
 
         baseline_started = time.perf_counter()
         coordinator.run_baseline(manifest)
@@ -305,9 +279,7 @@ class Benchmark:
             worker_execution_ms=signed.latency_ms,
             validator_replay_ms=outcome.replay_ms,
             baseline_serial_ms=baseline_ms,
-            checkpoint_publish_ms=checkpoint_publish_ms,
-            checkpoint_inclusion_ms=self.config.simulated_inclusion_ms,
-            l1_finality_ms=self.config.simulated_finality_ms,
+            checkpoint_archive_ms=checkpoint_archive_ms,
             accepted=outcome.accepted,
             utility=score.utility,
             mismatches=outcome.mismatches,

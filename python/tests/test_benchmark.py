@@ -21,8 +21,7 @@ def test_benchmark_runs_every_profile(tmp_path: Path) -> None:
     assert summary["worker_execution_ms"]["count"] == 2
     assert summary["validator_replay_ms"]["total"] >= 0
     assert summary["baseline_serial_ms"]["max"] >= 0
-    assert summary["checkpoint_inclusion_ms"]["mean"] == config.simulated_inclusion_ms
-    assert summary["l1_finality_ms"]["mean"] == config.simulated_finality_ms
+    assert set(summary) == {"worker_execution_ms", "validator_replay_ms", "baseline_serial_ms", "checkpoint_archive_ms"}
 
 
 def test_benchmark_report_files(tmp_path: Path) -> None:
@@ -32,10 +31,9 @@ def test_benchmark_report_files(tmp_path: Path) -> None:
     json_path, markdown_path = report.write(tmp_path / "out")
     payload = json.loads(json_path.read_text(encoding="utf-8"))
     assert payload["total_batches"] == 1
-    assert payload["l1_values_simulated"] is True
     markdown = markdown_path.read_text(encoding="utf-8")
     assert "Interval summary in milliseconds" in markdown
-    assert "simulated network parameters" in markdown
+    assert "Inclusion and finality were not measured" in markdown
 
 
 def test_benchmark_rounds_multiply_batches(tmp_path: Path) -> None:

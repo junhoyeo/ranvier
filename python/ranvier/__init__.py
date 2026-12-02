@@ -33,8 +33,7 @@ from .models import (
 from .state import ReferenceExecutor, state_root
 from .validator import (
     BatchScore,
-    CheckpointPublisher,
-    MockSubtensorClient,
+    CheckpointBuilder,
     Validator,
     VerificationOutcome,
     WorkloadGenerator,
@@ -81,8 +80,7 @@ __all__ = [
     "VerificationOutcome",
     "BatchScore",
     "WorkloadGenerator",
-    "CheckpointPublisher",
-    "MockSubtensorClient",
+    "CheckpointBuilder",
     "bounded_latency_utility",
     "InProcessWorker",
     "SubprocessWorker",

@@ -6,11 +6,10 @@ import pytest
 
 from helpers import base_state, chain, compile_batch, transfer, vault_pay
 from ranvier import (
-    CheckpointPublisher,
+    CheckpointBuilder,
     Ed25519Hotkey,
     InProcessWorker,
     Miner,
-    MockSubtensorClient,
     ReferenceExecutor,
     SignedReceipt,
     Validator,
@@ -273,16 +272,7 @@ def test_commitment_rejects_tampered_weights(archive) -> None:
         validator.reveal_weights(commit.commitment)
 
 
-def test_subtensor_client_receives_commit_then_reveal(archive) -> None:
-    validator = Validator(archive)
-    client = MockSubtensorClient()
-    commit = validator.submit_weights(client, 7, {"miner:1": 1.0})
-    assert client.commitments == [(7, commit.commitment)]
-    assert client.reveals[0][0] == 7
-    assert client.reveals[0][2] == commit.weights
-
-
-def test_checkpoint_publisher_publishes_only_accepted_batches(archive, hotkey) -> None:
+def test_checkpoint_contains_only_accepted_batches(archive, hotkey) -> None:
     manifest, state, signed = honest(archive, hotkey, [transfer("alice", "bob", 10)])
     validator = Validator(archive)
     accepted = validator.evaluate(
@@ -296,15 +286,14 @@ def test_checkpoint_publisher_publishes_only_accepted_batches(archive, hotkey) -
     )
     assert not rejected.outcome.accepted
 
-    client = MockSubtensorClient()
-    publisher = CheckpointPublisher(archive, client, netuid=3)
-    checkpoint, extrinsic = publisher.publish([accepted, rejected], epoch=1, height=1)
+    builder = CheckpointBuilder(archive, netuid=3)
+    checkpoint = builder.build([accepted, rejected], epoch=1, height=1)
     assert len(checkpoint.entries) == 1
     assert checkpoint.entries[0].manifest_digest == manifest.digest
     assert checkpoint.entries[0].score_micro == int(round(accepted.utility * 1_000_000))
     assert checkpoint.state_root == signed.receipt.final_state_root
-    assert client.checkpoints[0][0] == 3
-    assert extrinsic.startswith("mock-checkpoint")
+    assert checkpoint.netuid == 3
+    archive.put_checkpoint(checkpoint)
     assert archive.get_checkpoint(checkpoint.digest) == checkpoint
 
 
