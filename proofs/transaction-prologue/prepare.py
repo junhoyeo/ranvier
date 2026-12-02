@@ -29,3 +29,29 @@ config=config[:config.index('use aptos_types::{')]+"use aptos_types::on_chain_co
 emit('prod_configs.rs',config)
 
 emit('as_move_value.rs',source('types/src/move_utils/as_move_value.rs'))
+
+# Keep the original event-handle scan and byte-reader functions (including the pin's allocation cap).
+args = source('aptos-move/aptos-vm/src/verifier/transaction_arg_validation.rs')
+events = source('aptos-move/aptos-vm/src/verifier/event_validation.rs')
+helpers = args[args.index('fn get_len('):args.index('fn load_constructor_function(')]
+for name in ('get_len', 'serialize_uleb128', 'read_n_bytes'):
+    helpers = helpers.replace('fn '+name+'(', 'pub(super) fn '+name+'(')
+emit('entry_checks.rs', events[:events.index('use aptos_types')] + """
+use move_binary_format::{binary_views::BinaryIndexedView, errors::{Location, PartialVMError, VMResult},
+    file_format::{CompiledScript, FunctionHandle}, file_format_common::read_uleb128_as_u64};
+use move_core_types::{account_address::AccountAddress, vm_status::{StatusCode, VMStatus}};
+use std::io::{Cursor, Read};
+""" + events[events.index('const EVENT_MODULE_NAME'):events.index('fn metadata_validation_err')]
+    + events[events.index('pub(crate) fn verify_no_event_emission_in_compiled_script'):]
+    + helpers)
+
+# Native oracle only: use the full private argument validator with the real SessionExt.
+# Relocate its three crate-local imports; do not change any function body.
+imports = args[args.index('use crate::{'):args.index('use move_binary_format')]
+emit('reference_args.rs', args[:args.index('#[cfg(test)]')].replace(imports, """
+use super::SerializedSigners;
+use aptos_vm::move_vm_ext::{AptosMoveResolver, SessionExt};
+use move_core_types::vm_status::VMStatus;
+"""))
+vm = source('aptos-move/aptos-vm/src/aptos_vm.rs')
+emit('reference_signers.rs', vm[vm.index('pub(crate) struct SerializedSigners'):vm.index('pub(crate) fn serialized_signer')])
