@@ -401,7 +401,7 @@ async fn a_valid_manifest_survives_the_client_side_recomputation() {
 }
 
 #[tokio::test]
-async fn a_transaction_spec_is_required_to_build_a_manifest() {
+async fn a_transaction_spec_requires_a_payload_kind() {
     let harness = harness().await;
     let manifest = harness
         .coordinator
@@ -416,9 +416,8 @@ async fn a_transaction_spec_is_required_to_build_a_manifest() {
             1,
             0,
             Some(&harness.workload.parent_state_root),
-        )
-        .unwrap();
-    assert_eq!(manifest.transactions.len(), 1);
+        );
+    assert!(manifest.unwrap_err().to_string().contains("kind"));
     harness.server.shutdown().await;
 }
 

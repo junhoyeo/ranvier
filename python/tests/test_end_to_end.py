@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from ranvier import (
     CheckpointPublisher,
     Ed25519Hotkey,
@@ -40,7 +42,9 @@ def test_full_pipeline_over_http(archive) -> None:
     hotkey = Ed25519Hotkey.from_seed_hex("44" * 32)
     miner = Miner(archive, InProcessWorker(), hotkey)
     with SignedHttpServer(miner) as server:
+        start = time.perf_counter_ns()
         signed = SignedHttpClient(server.url).execute_batch(manifest, workload.state)
+        elapsed_ms = (time.perf_counter_ns() - start) // 1_000_000
 
     assert signed.verify()
     assert signed.input_digest == manifest.digest
@@ -52,7 +56,7 @@ def test_full_pipeline_over_http(archive) -> None:
 
     score = validator.score(
         outcome,
-        signed.latency_ms,
+        elapsed_ms,
         hotkey=signed.hotkey,
         profile="shared_budget_contention",
         manifest_digest=manifest.digest,
