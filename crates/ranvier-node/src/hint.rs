@@ -18,6 +18,12 @@
 //! * every dependency points from an earlier wave to a later one, so executing the
 //!   waves in order and each wave in parallel is equivalent to serial execution.
 //!
+//! Conflicts are hierarchical (`ranvier_core::state::keys_conflict`): a write to
+//! `capabilities/cap:1` conflicts with a read of `capabilities/cap:1/nonces/0`,
+//! because the write replaces the whole entry the read descends into. Exact
+//! string equality alone would hide that dependency and let a schedule reorder
+//! two dependent transactions across waves.
+//!
 //! A hint is untrusted input. A validator checks that it covers every index exactly
 //! once, that the digests match the receipt it came with, and, after it has
 //! executed the waves itself, that the read and write sets it observed are really
@@ -28,6 +34,7 @@ use crate::error::{Error, Result};
 use ranvier_core::executor::{TracedOutcome, TransactionTrace};
 use ranvier_core::json::Json;
 use ranvier_core::models::{digest_of, ResultReceipt};
+use ranvier_core::state;
 use std::collections::BTreeMap;
 
 pub const HINT_VERSION: i64 = 1;
@@ -325,7 +332,7 @@ pub fn disjoint_keys(
 ) -> bool {
     let overlaps = |left: &[String], right: &[String]| {
         left.iter()
-            .any(|key| right.iter().any(|candidate| candidate == key))
+            .any(|key| right.iter().any(|candidate| state::keys_conflict(key, candidate)))
     };
     !(overlaps(left_reads, right_writes)
         || overlaps(right_reads, left_writes)
@@ -345,20 +352,40 @@ pub fn build_waves(traces: &[TransactionTrace]) -> Vec<Vec<i64>> {
     let mut writers: BTreeMap<String, usize> = BTreeMap::new();
     let mut readers: BTreeMap<String, usize> = BTreeMap::new();
     let mut levels: Vec<usize> = Vec::with_capacity(traces.len());
+    // Highest recorded wave among the registered keys that conflict with `key`:
+    // the key itself plus every ancestor and every descendant path. Ancestor and
+    // descendant lookups are what make the schedule respect hierarchical reads
+    // (a write to `capabilities/cap:1` must order after — or before — a read of
+    // `capabilities/cap:1/nonces/0` even though the strings differ).
+    let conflicting_wave = |map: &BTreeMap<String, usize>, key: &str| -> usize {
+        let mut highest = 0usize;
+        let mut prefix = String::new();
+        for part in key.split('/') {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            if let Some(wave) = map.get(&prefix) {
+                highest = highest.max(*wave + 1);
+            }
+        }
+        let subtree = format!("{}/", key);
+        for registered in map.range(subtree.clone()..) {
+            if !registered.0.starts_with(&subtree) {
+                break;
+            }
+            highest = highest.max(*registered.1 + 1);
+        }
+        highest
+    };
     for trace in traces {
         let mut level = 0usize;
         for key in &trace.reads {
-            if let Some(wave) = writers.get(key) {
-                level = level.max(wave + 1);
-            }
+            level = level.max(conflicting_wave(&writers, key));
         }
         for key in &trace.writes {
-            if let Some(wave) = writers.get(key) {
-                level = level.max(wave + 1);
-            }
-            if let Some(wave) = readers.get(key) {
-                level = level.max(wave + 1);
-            }
+            level = level.max(conflicting_wave(&writers, key));
+            level = level.max(conflicting_wave(&readers, key));
         }
         levels.push(level);
         for key in &trace.reads {
@@ -387,27 +414,33 @@ fn conflicting_pair<'a, I>(entries: I) -> Option<(i64, i64)>
 where
     I: IntoIterator<Item = (i64, &'a [String], &'a [String])>,
 {
-    let mut writers: BTreeMap<&'a str, i64> = BTreeMap::new();
-    let mut readers: BTreeMap<&'a str, i64> = BTreeMap::new();
+    let mut writers: Vec<(&'a str, i64)> = Vec::new();
+    let mut readers: Vec<(&'a str, i64)> = Vec::new();
+    let hit = |registered: &[(&'a str, i64)], key: &'a str| -> Option<i64> {
+        registered
+            .iter()
+            .find(|candidate| state::keys_conflict(key, candidate.0))
+            .map(|candidate| candidate.1)
+    };
     for (index, reads, writes) in entries {
         for key in reads {
-            if let Some(writer) = writers.get(key.as_str()) {
-                return Some((*writer, index));
+            if let Some(writer) = hit(&writers, key) {
+                return Some((writer, index));
             }
         }
         for key in writes {
-            if let Some(writer) = writers.get(key.as_str()) {
-                return Some((*writer, index));
+            if let Some(writer) = hit(&writers, key) {
+                return Some((writer, index));
             }
-            if let Some(reader) = readers.get(key.as_str()) {
-                return Some((*reader, index));
+            if let Some(reader) = hit(&readers, key) {
+                return Some((reader, index));
             }
         }
         for key in reads {
-            readers.insert(key.as_str(), index);
+            readers.push((key, index));
         }
         for key in writes {
-            writers.insert(key.as_str(), index);
+            writers.push((key, index));
         }
     }
     None
@@ -647,6 +680,67 @@ mod tests {
         assert_eq!(hint.wave_count(), 2);
         assert_eq!(hint.max_wave_size(), 2);
         assert!((hint.mean_wave_size() - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_write_to_an_entry_conflicts_with_reads_under_it() {
+        // Transfer writes `accounts/bob/balance`; a read-kind transaction that
+        // inspects `accounts/bob/balance/meta` descends into that entry, so the
+        // two may not share a wave even though the exact strings differ.
+        let state = state_fixture();
+        let deep_read = traced(
+            &state,
+            vec![
+                transaction(0, "alice", 0, transfer("bob", 1)),
+                transaction(
+                    1,
+                    "carol",
+                    0,
+                    parse(r#"{"kind":"read","key":"accounts/bob/balance/meta"}"#).unwrap(),
+                ),
+            ],
+        );
+        let hint = ExecutionHint::from_trace(&deep_read);
+        assert_eq!(hint.wave_count(), 2, "waves {:?}", hint.waves);
+        hint.check_conflict_free().unwrap();
+        // A sibling path that is not under the written entry shares the wave.
+        let sibling = traced(
+            &state,
+            vec![
+                transaction(0, "alice", 0, transfer("bob", 1)),
+                transaction(
+                    1,
+                    "carol",
+                    0,
+                    parse(r#"{"kind":"read","key":"accounts/bob/owner"}"#).unwrap(),
+                ),
+            ],
+        );
+        assert_eq!(ExecutionHint::from_trace(&sibling).wave_count(), 1);
+    }
+
+    #[test]
+    fn canonical_waves_match_published_waves_for_every_fixture_profile_shape() {
+        // Golden equivalence: the schedule a miner publishes is exactly what
+        // build_waves derives from the observed traces. This is the property the
+        // validator checks against authoritative observed traces.
+        let state = state_fixture();
+        let traced = traced(
+            &state,
+            vec![
+                transaction(0, "alice", 0, transfer("bob", 1)),
+                transaction(1, "carol", 0, hot("obj:1", 2)),
+                transaction(2, "carol", 1, transfer("bob", 3)),
+                transaction(3, "alice", 1, transfer("alice", 4)),
+            ],
+        );
+        let hint = ExecutionHint::from_trace(&traced);
+        assert_eq!(build_waves(&traced.traces), hint.waves);
+        // The self transfer nets to zero balance writes, but it still reads
+        // `sequences/alice`, which transaction 0 writes, so it follows in the
+        // next wave next to the bob chain.
+        assert_eq!(hint.waves[0], vec![0, 1]);
+        assert_eq!(hint.waves[1], vec![2, 3]);
     }
 
     #[test]
