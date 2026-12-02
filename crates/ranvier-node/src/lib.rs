@@ -9,14 +9,10 @@
 //!   latency utility, and publishes checkpoints and weight commitments.
 //! * [`benchmark`] measures the node against the coordinator only baseline.
 //!
-//! [`execution`] holds the boundary that lets the Move Block-STM backend replace
-//! the reference executor without touching any of them, [`transport`] is the
-//! signed HTTP channel the roles speak, [`subtensor`] writes the extrinsics, and
-//! [`archive`] is the content addressed store every role reads from.
-//!
-//! The binary has no Python and no subprocess on the execution path: a manifest is
-//! executed by calling `ranvier-core` directly through an `Arc`, so there is no
-//! serialization hop and no interpreter pause between the batch and the receipt.
+//! [`execution`] separates the reference manifest/state contract used by network
+//! roles from native signed Aptos batches accepted by `execute` and `benchmark`.
+//! An `aptos-backend` build executes those batches in process. Network roles do
+//! not accept native batches or silently substitute reference results.
 
 pub mod archive;
 pub mod benchmark;

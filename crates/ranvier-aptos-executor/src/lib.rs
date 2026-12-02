@@ -1,40 +1,15 @@
-//! Aptos Block-STM execution backend for Ranvier.
+//! Execute signed Move transactions against a caller-supplied Aptos state view.
 //!
-//! # Purpose
-//!
-//! The protocol core in `ranvier-core` ships a deterministic reference executor.
-//! This crate replaces it with the real Move VM and Block-STM engine from
-//! `aptos-core`, pinned to commit `e33e3c1b9e8c4780b488df66fed58ee990de8b16`, the
-//! Apache-2.0 baseline that predates the upstream license change.
-//!
-//! # Build requirements
-//!
-//! The pinned revision needs a full Rust toolchain, network access, a C toolchain
-//! (blst, secp256k1, rocksdb), cmake, and roughly 3 GB of build artifacts. The
-//! package is excluded from the default workspace so that the protocol core and
-//! the coordination layer stay buildable on hosts without those prerequisites:
-//!
-//! ```text
-//! cargo build --manifest-path crates/ranvier-aptos-executor/Cargo.toml
-//! ```
-//!
-//! # Status
-//!
-//! This module is the production backend for the mainnet node. It has not been
-//! compiled in the integration container that produced the rest of this
-//! repository, because that container has no C toolchain and cannot materialize
-//! cargo git checkouts on its network filesystem. The parity harness below is
-//! written against the API surface of the pinned revision and is compiled and
-//! exercised by the node crate that ships with the mainnet milestone.
-//!
-//! # Execution model
-//!
-//! Each Ranvier batch is a block of ordinary Aptos transactions whose payloads are
-//! Move scripts calling `ranvier::payment_vault::execute_payment`. The backend runs
-//! the block twice on the same state view: once with a Block-STM concurrency of
-//! one, which is serial execution, and once with the configured worker count. The
-//! two output vectors must agree on status, gas, and every write, which is the same
-//! invariant the reference executor enforces in `both_comparison` mode.
+//! [`AptosExecutor`] runs the pinned VM in memory. [`apply_outputs`] materializes
+//! its writes and [`state_commitment`] computes the Aptos sparse Merkle root.
+//! This crate does not submit transactions on-chain.
+//! See this crate's README for the native build instructions.
+
+mod snapshot;
+mod vm;
+pub mod wire;
+pub use snapshot::{apply_outputs, state_commitment, StateSnapshot};
+pub use vm::AptosExecutor;
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -95,8 +70,8 @@ impl ComparisonReport {
 /// Compare a serial output vector with a Block-STM output vector.
 ///
 /// Write order inside one transaction is part of the commitment, so the comparison
-/// is order sensitive. A transaction that aborts must report the same abort code,
-/// the same gas, and no writes in both runs.
+/// is order sensitive. A kept Move abort can still incur gas and sequence-number
+/// writes; those writes must also match.
 pub fn compare_outputs(
     serial: &[TransactionSummary],
     parallel: &[TransactionSummary],
@@ -112,9 +87,16 @@ pub fn compare_outputs(
             serial: serial.len().to_string(),
             parallel: parallel.len().to_string(),
         });
-        return report;
     }
     for (left, right) in serial.iter().zip(parallel.iter()) {
+        if left.index != right.index {
+            report.divergences.push(Divergence {
+                index: left.index,
+                field: "index".to_string(),
+                serial: left.index.to_string(),
+                parallel: right.index.to_string(),
+            });
+        }
         if left.status != right.status {
             report.divergences.push(Divergence {
                 index: left.index,
@@ -245,6 +227,19 @@ mod tests {
         let parallel = vec![summary(0, 100, 0)];
         let report = compare_outputs(&serial, &parallel);
         assert_eq!(report.divergences[0].field, "transaction_count");
+    }
+
+    #[test]
+    fn mismatched_index_is_reported_even_on_a_short_block() {
+        let report = compare_outputs(
+            &[summary(0, 100, 1), summary(1, 200, 1)],
+            &[summary(1, 100, 1)],
+        );
+        assert_eq!(report.compared_transactions, 1);
+        assert!(report
+            .divergences
+            .iter()
+            .any(|difference| difference.field == "index"));
     }
 
     #[test]

@@ -1,0 +1,278 @@
+//! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
+use crate::{
+    apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
+};
+use anyhow::{ensure, Context, Result};
+use aptos_crypto::HashValue;
+use aptos_types::{
+    chain_id::ChainId,
+    on_chain_config::{CurrentTimeMicroseconds, OnChainConfig},
+    state_store::{
+        state_key::StateKey, state_slot::StateSlot, state_storage_usage::StateStorageUsage,
+        StateViewResult, TStateView,
+    },
+    transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus},
+};
+use ranvier_core::Mode;
+use serde::{Deserialize, Serialize};
+use std::time::Instant;
+
+// Different file types and incompatible future formats must not be interchangeable.
+const PARENT_V1: [u8; 8] = *b"RVAPAR01";
+const BATCH_V1: [u8; 8] = *b"RVABAT01";
+
+#[derive(Serialize, Deserialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: StateSnapshot,
+}
+
+impl TStateView for Parent {
+    type Key = StateKey;
+
+    fn next_version(&self) -> u64 {
+        self.version + 1
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        Ok(StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        // This materialized snapshot has no earlier history or hot-state cache.
+        Ok(StateSlot::from_db_get(
+            self.values.get(key).cloned().map(|v| (self.version, v)),
+        ))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Batch {
+    tag: [u8; 8],
+    aptos_pin: String,
+    chain_id: u8,
+    parent_version: u64,
+    parent_root: HashValue,
+    transactions: Vec<Vec<u8>>,
+}
+
+pub fn encode_parent(version: u64, values: StateSnapshot) -> Result<Vec<u8>> {
+    ensure!(version < u64::MAX, "parent version exhausted");
+    Ok(bcs::to_bytes(&Parent {
+        tag: PARENT_V1,
+        version,
+        values,
+    })?)
+}
+
+pub fn encode_batch(
+    parent_version: u64,
+    parent_root: HashValue,
+    chain_id: u8,
+    txns: &[SignedTransaction],
+) -> Result<Vec<u8>> {
+    let transactions = txns.iter().map(bcs::to_bytes).collect::<Result<_, _>>()?;
+    Ok(bcs::to_bytes(&Batch {
+        tag: BATCH_V1,
+        aptos_pin: APTOS_PIN.into(),
+        chain_id,
+        parent_version,
+        parent_root,
+        transactions,
+    })?)
+}
+
+struct Prepared {
+    parent: Parent,
+    txns: Vec<SignedTransaction>,
+    parent_root: HashValue,
+    batch_digest: HashValue,
+    timestamp_us: u64,
+    chain_id: u8,
+    executor: AptosExecutor,
+}
+
+impl Prepared {
+    fn load(parent_bytes: &[u8], batch_bytes: &[u8], workers: usize) -> Result<Self> {
+        ensure!(
+            parent_bytes.starts_with(&PARENT_V1),
+            "not a native Aptos parent v1"
+        );
+        ensure!(
+            batch_bytes.starts_with(&BATCH_V1),
+            "not a native Aptos batch v1"
+        );
+        let batch: Batch = bcs::from_bytes(batch_bytes).context("invalid Aptos batch BCS")?;
+        ensure!(batch.aptos_pin == APTOS_PIN, "Aptos build pin mismatch");
+        ensure!(
+            batch.chain_id > 1,
+            "offline node execution requires a non-mainnet chain id"
+        );
+        let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid Aptos snapshot BCS")?;
+        ensure!(
+            bcs::to_bytes(&parent)? == parent_bytes,
+            "noncanonical Aptos snapshot bytes"
+        );
+        ensure!(
+            parent.version < u64::MAX && parent.version == batch.parent_version,
+            "Aptos parent version mismatch or exhausted"
+        );
+        let root = state_commitment(&parent.values)?;
+        ensure!(
+            root == batch.parent_root,
+            "Aptos parent state root mismatch"
+        );
+        let chain = ChainId::fetch_config(&parent).context("missing chain id in Aptos parent")?;
+        ensure!(
+            chain.id() == batch.chain_id,
+            "Aptos parent chain id mismatch"
+        );
+        let clock = CurrentTimeMicroseconds::fetch_config(&parent)
+            .context("missing clock in Aptos parent")?;
+        let txns = batch
+            .transactions
+            .iter()
+            .enumerate()
+            .map(|(i, bytes)| -> Result<SignedTransaction> {
+                let tx: SignedTransaction = bcs::from_bytes(bytes)
+                    .with_context(|| format!("transaction {i}: invalid signed Aptos BCS"))?;
+                ensure!(tx.chain_id() == chain, "transaction {i}: chain id mismatch");
+                ensure!(
+                    &bcs::to_bytes(&tx)? == bytes,
+                    "transaction {i}: noncanonical signed bytes"
+                );
+                Ok(tx)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let executor = AptosExecutor::new(ExecutionSettings {
+            concurrency_level: workers,
+            ..Default::default()
+        })?;
+        Ok(Self {
+            parent,
+            txns,
+            executor,
+            parent_root: root,
+            batch_digest: HashValue::sha3_256_of(batch_bytes),
+            timestamp_us: clock.microseconds,
+            chain_id: chain.id(),
+        })
+    }
+
+    fn run(&self, mode: Mode) -> Result<(Vec<TransactionOutput>, u64)> {
+        // Do not include copying the caller's input in the VM interval. Upstream
+        // signature verification and fresh per-block module caches are included.
+        let input = self.txns.clone();
+        let start = Instant::now();
+        let outputs = self.executor.execute(&self.parent, input, mode)?;
+        let elapsed_us = u64::try_from(start.elapsed().as_micros())?;
+        ensure!(
+            outputs.len() == self.txns.len(),
+            "VM output count does not match submitted batch"
+        );
+        Ok((outputs, elapsed_us))
+    }
+
+    fn report(
+        &self,
+        outputs: &[TransactionOutput],
+        include_bytes: bool,
+    ) -> Result<serde_json::Value> {
+        let mut state = self.parent.values.clone();
+        apply_outputs(&mut state, outputs);
+        let final_root = state_commitment(&state)?;
+        let canonical = bcs::to_bytes(outputs)?;
+        let statuses: Vec<String> = outputs
+            .iter()
+            .map(|o| match o.status() {
+                TransactionStatus::Keep(ExecutionStatus::Success) => "success".into(),
+                TransactionStatus::Keep(ExecutionStatus::MoveAbort { code, .. }) => {
+                    format!("move_abort:{code}")
+                }
+                TransactionStatus::Keep(other) => format!("keep:{other:?}"),
+                TransactionStatus::Discard(code) => format!("discard:{code:?}"),
+                TransactionStatus::Retry => "retry".into(),
+            })
+            .collect();
+        let mut result = serde_json::json!({
+            "backend": AptosExecutor::BACKEND, "aptos_pin": APTOS_PIN,
+            "parent_version": self.parent.version, "chain_id": self.chain_id, "timestamp_us": self.timestamp_us,
+            "parent_state_root": format!("{:x}", self.parent_root), "batch_digest": format!("{:x}", self.batch_digest),
+            "outputs_digest": format!("{:x}", HashValue::sha3_256_of(&canonical)),
+            "final_state_root": format!("{final_root:x}"), "transaction_count": self.txns.len(), "statuses": statuses,
+        });
+        if include_bytes {
+            result["outputs_bcs"] = ranvier_core::sha256::hex(&canonical).into();
+        }
+        Ok(result)
+    }
+}
+
+/// Verify the input binding, then execute the batch. This never modifies the
+/// input files or a persistent head. Only the signature verification and native
+/// VM execution interval contributes to `execution_us`.
+pub fn execute(parent: &[u8], batch: &[u8], mode: Mode, workers: usize) -> Result<String> {
+    let input = Prepared::load(parent, batch, workers)?;
+    let (outputs, elapsed) = input.run(mode)?;
+    let mut report = input.report(&outputs, true)?;
+    report["execution_us"] = elapsed.into();
+    report["mode"] = mode.as_str().into();
+    report["workers"] = (if mode == Mode::SequentialOnly {
+        1
+    } else {
+        workers
+    })
+    .into();
+    Ok(report.to_string())
+}
+
+/// Compare the two execution paths on identical inputs, alternating pair order
+/// and retaining the native pool. Timing excludes comparing, serializing and
+/// committing outputs; these checks run outside the measured interval.
+pub fn benchmark(
+    parent: &[u8],
+    batch: &[u8],
+    workers: usize,
+    rounds: usize,
+    warmup: usize,
+) -> Result<String> {
+    ensure!(
+        workers >= 2 && rounds > 0,
+        "benchmark requires at least two workers and a measured round"
+    );
+    let start = Instant::now();
+    let input = Prepared::load(parent, batch, workers)?;
+    let preparation_us = u64::try_from(start.elapsed().as_micros())?;
+    let mut baseline: Option<Vec<TransactionOutput>> = None;
+    let mut samples = Vec::new();
+    let n = rounds
+        .checked_add(warmup)
+        .context("benchmark round count overflow")?;
+    for pair in 0..n {
+        let mut modes = [Mode::SequentialOnly, Mode::ParallelOnly];
+        if pair % 2 == 1 {
+            modes.reverse();
+        }
+        for mode in modes {
+            let (outputs, elapsed) = input.run(mode)?;
+            if let Some(expected) = &baseline {
+                ensure!(
+                    expected == &outputs,
+                    "VM outputs diverged in pair {pair} ({})",
+                    mode.as_str()
+                );
+            } else {
+                baseline = Some(outputs);
+            }
+            if pair >= warmup {
+                samples.push(serde_json::json!({"round": pair-warmup, "mode":mode.as_str(),"workers":if mode==Mode::SequentialOnly { 1 } else { workers },"execution_us":elapsed,"transaction_count":input.txns.len()}));
+            }
+        }
+    }
+    let mut result = input.report(&baseline.context("benchmark produced no outputs")?, false)?;
+    result["preparation_us"] = preparation_us.into();
+    result["rounds"] = rounds.into();
+    result["warmup"] = warmup.into();
+    result["workers"] = workers.into();
+    result["samples"] = samples.into();
+    Ok(result.to_string())
+}
