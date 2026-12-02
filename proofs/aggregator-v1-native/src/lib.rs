@@ -3,6 +3,7 @@ use move_binary_format::errors::{PartialVMError, PartialVMResult};
 use move_core_types::vm_status::StatusCode;
 pub use ranvier_aggregator_v1_upstream::{
     aggregator,
+    bounded_math::SignedU128,
     context::{AggregatorChangeSet, AggregatorChangeV1, NativeAggregatorContext},
     resolver::TAggregatorV1View,
     write_set::WriteOp,
