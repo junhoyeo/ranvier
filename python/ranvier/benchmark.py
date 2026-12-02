@@ -266,7 +266,9 @@ class Benchmark:
 
         hotkey = Ed25519Hotkey(seed=bytes.fromhex(f"{seed:064x}"))
         miner = Miner(archive, InProcessWorker(), hotkey)
+        request_started = time.perf_counter_ns()
         signed = miner.execute_batch(manifest, workload.state)
+        elapsed_ms = (time.perf_counter_ns() - request_started) // 1_000_000
 
         validator = Validator(
             archive,
@@ -274,14 +276,10 @@ class Benchmark:
             deadline_ms=self.config.deadline_ms,
             hotkey="validator:benchmark",
         )
-        # The validator measures the exchange itself instead of trusting the claim
-        # inside the signed receipt.
-        measured_started = time.perf_counter()
         outcome = validator.verify(signed, manifest, workload.state)
-        measured_ms = max(0, int(round((time.perf_counter() - measured_started) * 1000)))
         score = validator.score(
             outcome,
-            measured_ms,
+            elapsed_ms,
             hotkey=signed.hotkey,
             profile=profile,
             manifest_digest=manifest.digest,
