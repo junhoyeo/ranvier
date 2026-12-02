@@ -55,7 +55,7 @@ def network(http, fixtures, tmp, workers):
     return keys, path
 
 
-def measure(kind, http, ledger, fixtures, tmp, workers):
+def measure(kind, http, ledger, fixtures, tmp, workers, labels):
     db = tmp / "ledger.sqlite3"
     anchor = fixtures / "anchor.json"
     genesis = fixtures / "genesis-head.json"
@@ -81,7 +81,8 @@ def measure(kind, http, ledger, fixtures, tmp, workers):
                 processes.enter_context(service(http, peer, cfg, keys[peer]))
             coordinator = processes.enter_context(service(http, "coordinator", cfg, keys["coordinator"], db, timings=True))
             result["three_roles_startup_wall_us"] = us(start)
-        for label, parent in (("a", genesis), ("b", fixtures / "a-head.json")):
+        parent = genesis
+        for label in labels:
             receipt, observation = submit(label, parent)
             expected_output = (fixtures / (label + ".out.bcs")).read_bytes()
             require(receipt["key"] == label and receipt["parent"] == read(parent), "wrong fixed parent/key")
@@ -94,58 +95,62 @@ def measure(kind, http, ledger, fixtures, tmp, workers):
                 observation.update(timings(coordinator, receipt["head"]["sequence"]))
             result["windows"][label] = observation
             receipts[label] = receipt
+            parent = fixtures / (label + "-head.json")
     # No miner or validator runs during HTTP history lookup. Serial admin invocations always reopen the DB.
     with ExitStack() as restart:
         if kind == "http":
             start = perf_counter_ns()
             restart.enter_context(service(http, "coordinator", cfg, keys["coordinator"], db))
             result["coordinator_restart_wall_us"] = us(start)
-        retry, result["historical_retry"] = submit("a", genesis)
-        require(retry == receipts["a"], "restart did not return the exact historical receipt")
-    final_image = tmp / "post-b.bcs"
+        retry, result["historical_retry"] = submit(labels[0], genesis)
+        require(retry == receipts[labels[0]], "restart did not return the exact historical receipt")
+    final_image = tmp / "post.bcs"
     final_head, result["snapshot_export_wall_us"] = invoke(ledger, "snapshot", db, anchor, final_image)
-    require(final_head == receipts["b"]["head"], "historical retry changed head")
+    require(final_head == receipts[labels[-1]]["head"], "historical retry changed head")
     require(final_image.read_bytes() == (fixtures / "final.bcs").read_bytes(), "different persisted full snapshot")
     with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as connection:
         require(connection.execute("PRAGMA journal_mode").fetchone() == ("wal",), "expected SQLite WAL")
         windows = dict(connection.execute("SELECT request_key,length(receipt) FROM windows"))
-        require(set(windows) == {"a", "b"}, "expected exactly two committed windows after restart")
+        require(set(windows) == set(labels), "unexpected persisted windows after restart")
     return result, windows
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin-dir", required=True, type=Path)
-    parser.add_argument("--compare-dir", type=Path, help="optionally alternate runs against this other release build")
+    parser.add_argument("--variant", nargs=2, metavar=("NAME", "BIN_DIR"), action="append", required=True,
+                        help="release pair to run; repeat to rotate variants in the same experiment")
+    parser.add_argument("--windows", nargs="+", default=["a", "b"], help="ordered fixture window names")
     parser.add_argument("--fixtures", required=True, type=Path)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--rounds", type=int, default=6)
     args = parser.parse_args()
     require(args.rounds >= 2 and args.workers >= 2, "need >=2 rounds and >=2 workers")
     fixtures = args.fixtures.resolve()
-    variants = {"current": args.bin_dir} if args.compare_dir is None else {
-        "baseline": args.bin_dir, "candidate": args.compare_dir,
-    }
-    sample_files = ["anchor.json", "parent.bcs", "a.bcs", "b.bcs", "a.out.bcs", "b.out.bcs", "final.bcs"]
+    variants = [(name, Path(path)) for name, path in args.variant]
+    require(len(set(name for name, _ in variants)) == len(variants), "duplicate variant names")
+    labels = args.windows
+    require(len(set(labels)) == len(labels) and all(label.isalnum() for label in labels), "invalid window names")
+    sample_files = ["anchor.json", "parent.bcs", "final.bcs"] + [label + ext for label in labels for ext in (".bcs", ".out.bcs")]
     report = {"platform": platform.platform(), "logical_cpus": os.cpu_count(), "workers": args.workers,
               "fixtures": {n: {"bytes": (fixtures/n).stat().st_size, "sha256": hashlib.sha256((fixtures/n).read_bytes()).hexdigest()}
                            for n in sample_files}, "variants": {}}
-    for name, directory in variants.items():
+    for name, directory in variants:
         binaries = [directory / b for b in ("ranvier-native-http", "ranvier-native-ledger")]
         report["variants"][name] = {"binary_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                                      for p in binaries}, "samples": []}
     for i in range(args.rounds):
-        for name, directory in (list(variants.items()) if i % 2 == 0 else reversed(variants.items())):
+        offset = i % len(variants)
+        for name, directory in variants[offset:] + variants[:offset]:
             http, ledger = (directory.resolve() / b for b in ("ranvier-native-http", "ranvier-native-ledger"))
             row = {}
             for kind in (("serial", "http") if i % 2 == 0 else ("http", "serial")):
                 with tempfile.TemporaryDirectory(prefix="ranvier-ledger-perf-") as tmp:
-                    row[kind], sizes = measure(kind, http, ledger, fixtures, Path(tmp), args.workers)
+                    row[kind], sizes = measure(kind, http, ledger, fixtures, Path(tmp), args.workers, labels)
                     require(sizes == report.setdefault("persisted_receipt_bytes", sizes), "receipt size changed")
             report["variants"][name]["samples"].append(row)
     for data in report["variants"].values():
         data["median_client_wall_us"] = {kind: {label: median(row[kind]["windows"][label]["client_wall_us"]
-            for row in data["samples"]) for label in ("a", "b")} for kind in ("serial", "http")}
+            for row in data["samples"]) for label in labels} for kind in ("serial", "http")}
     print(json.dumps(report, indent=2))
 
 
