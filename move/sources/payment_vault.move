@@ -16,6 +16,7 @@
 module ranvier::payment_vault {
     use std::signer;
     use std::vector;
+    use aptos_framework::account;
     use aptos_framework::coin::{Self, Coin};
     use aptos_framework::event::{Self, EventHandle};
     use aptos_framework::timestamp;
@@ -129,9 +130,9 @@ module ranvier::payment_vault {
         move_to(
             publisher,
             VaultEvents {
-                executed: event::new_event_handle<PaymentExecuted>(publisher),
-                issued: event::new_event_handle<CapabilityIssued>(publisher),
-                revoked: event::new_event_handle<CapabilityRevoked>(publisher),
+                executed: account::new_event_handle<PaymentExecuted>(publisher),
+                issued: account::new_event_handle<CapabilityIssued>(publisher),
+                revoked: account::new_event_handle<CapabilityRevoked>(publisher),
             },
         );
     }
@@ -155,10 +156,11 @@ module ranvier::payment_vault {
     }
 
     /// Add funds to the vault custody.
-    public entry fun fund_vault<CoinType>(owner: &signer, funds: Coin<CoinType>)
+    public entry fun fund_vault<CoinType>(owner: &signer, amount: u64)
     acquires Vault {
         let owner_address = signer::address_of(owner);
         assert_vault_owner<CoinType>(owner_address);
+        let funds = coin::withdraw<CoinType>(owner, amount);
         let vault = borrow_global_mut<Vault<CoinType>>(owner_address);
         coin::merge(&mut vault.custody, funds);
     }
@@ -398,12 +400,12 @@ module ranvier::payment_vault {
     // -- tests -------------------------------------------------------------
 
     #[test_only]
-    use aptos_framework::account;
+    use aptos_framework::coin::{BurnCapability, MintCapability};
     #[test_only]
-    use aptos_framework::aptos_coin::{Self, AptosCoin, BurnCapability, MintCapability};
+    use aptos_framework::aptos_coin::{Self, AptosCoin};
 
     #[test_only]
-    struct Fixture has drop {
+    struct Fixture {
         owner: signer,
         agent: signer,
         recipient: signer,
@@ -416,7 +418,7 @@ module ranvier::payment_vault {
     fun setup(): Fixture {
         let framework = account::create_account_for_test(@aptos_framework);
         if (!exists<VaultEvents>(@ranvier)) {
-            init_module(&account::create_signer_for_test(@ranvier));
+            init_module(&account::create_account_for_test(@ranvier));
         };
         timestamp::set_time_has_started_for_testing(&framework);
         timestamp::update_global_time_for_test_secs(1_000);
@@ -433,7 +435,7 @@ module ranvier::payment_vault {
 
         create_vault<AptosCoin>(&owner);
         coin::deposit(@0x1000, coin::mint<AptosCoin>(1_000, &mint_cap));
-        fund_vault<AptosCoin>(&owner, coin::withdraw<AptosCoin>(&owner, 1_000));
+        fund_vault<AptosCoin>(&owner, 1_000);
 
         Fixture { owner, agent, recipient, stranger, burn_cap, mint_cap }
     }
@@ -644,6 +646,17 @@ module ranvier::payment_vault {
             10,
             vector<address>[signer::address_of(&fixture.recipient)],
         );
+        teardown(fixture);
+    }
+
+    #[test]
+    fun funding_debits_only_the_requested_amount() {
+        let fixture = setup();
+        let owner = signer::address_of(&fixture.owner);
+        coin::deposit(owner, coin::mint<AptosCoin>(80, &fixture.mint_cap));
+        fund_vault<AptosCoin>(&fixture.owner, 30);
+        assert!(coin::balance<AptosCoin>(owner) == 50, 1);
+        assert!(vault_balance<AptosCoin>(owner) == 1_030, 2);
         teardown(fixture);
     }
 
