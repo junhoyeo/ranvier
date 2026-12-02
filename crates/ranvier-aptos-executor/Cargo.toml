@@ -2,22 +2,20 @@
 name = "ranvier-aptos-executor"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.90"
 license = "MIT"
 authors = ["Junho Yeo <i@junho.io>"]
 description = "Aptos Block-STM execution backend for the Ranvier subnet"
 publish = false
 
-# This package is excluded from the default workspace on purpose. Resolving the
-# pinned aptos-core revision needs a full Rust toolchain, network access, and a C
-# toolchain for blst, secp256k1, and rocksdb. Build it explicitly with:
-#
-#   cargo build --manifest-path crates/ranvier-aptos-executor/Cargo.toml
-#
+# This standalone package carries the pinned upstream dependency graph. Build
+# from this directory so Cargo picks up .cargo/config.toml (see README.md).
 # The pin below is the pre-relicense Apache-2.0 baseline. Do not bump it without
 # re-reading the license of the target revision.
 [dependencies]
 ranvier-core = { path = "../ranvier-core" }
 aptos-vm = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-scratchpad = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-block-executor = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-storage-interface = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
@@ -31,3 +29,15 @@ bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rayon = "1"
+anyhow = "1"
+num_cpus = "1"
+
+[dev-dependencies]
+aptos-keygen = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-transaction-simulation = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+
+# Patches on the upstream workspace root do not propagate to git dependents.
+# aptos-dkg passes dynamically borrowed labels, unsupported by crates.io merlin.
+[patch.crates-io]
+merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
