@@ -274,13 +274,18 @@ class Benchmark:
             deadline_ms=self.config.deadline_ms,
             hotkey="validator:benchmark",
         )
+        # The validator measures the exchange itself instead of trusting the claim
+        # inside the signed receipt.
+        measured_started = time.perf_counter()
         outcome = validator.verify(signed, manifest, workload.state)
+        measured_ms = max(0, int(round((time.perf_counter() - measured_started) * 1000)))
         score = validator.score(
             outcome,
-            signed.latency_ms,
+            measured_ms,
             hotkey=signed.hotkey,
             profile=profile,
             manifest_digest=manifest.digest,
+            claimed_latency_ms=signed.latency_ms,
         )
 
         publisher = CheckpointPublisher(archive, subtensor, netuid=self.config.netuid)
