@@ -20,6 +20,7 @@ from ranvier import (
 )
 from ranvier.models import (
     EventRecord,
+    ValidationError,
     ResultReceipt,
     StateWrite,
     STATUS_ABORT,
@@ -203,7 +204,9 @@ def test_score_carries_correctness_and_deadline(archive, hotkey) -> None:
 
 def test_evaluate_returns_a_batch_score(archive, hotkey) -> None:
     manifest, state, signed = honest(archive, hotkey, [transfer("alice", "bob", 10)])
-    score = Validator(archive).evaluate(signed, manifest, profile="independent_transfers", state=state)
+    score = Validator(archive).evaluate(
+        signed, manifest, profile="independent_transfers", latency_ms=12, state=state
+    )
     assert score.correctness == 1
     assert 0 < score.utility <= 1
 
@@ -282,11 +285,15 @@ def test_subtensor_client_receives_commit_then_reveal(archive) -> None:
 def test_checkpoint_publisher_publishes_only_accepted_batches(archive, hotkey) -> None:
     manifest, state, signed = honest(archive, hotkey, [transfer("alice", "bob", 10)])
     validator = Validator(archive)
-    accepted = validator.evaluate(signed, manifest, profile="independent_transfers", state=state)
+    accepted = validator.evaluate(
+        signed, manifest, profile="independent_transfers", latency_ms=12, state=state
+    )
 
     tampered = replace_receipt(signed.receipt, final_state_root="ab" * 32)
     rejected_signed = craft(hotkey, manifest, tampered)
-    rejected = validator.evaluate(rejected_signed, manifest, profile="independent_transfers", state=state)
+    rejected = validator.evaluate(
+        rejected_signed, manifest, profile="independent_transfers", latency_ms=12, state=state
+    )
     assert not rejected.outcome.accepted
 
     client = MockSubtensorClient()
@@ -299,3 +306,20 @@ def test_checkpoint_publisher_publishes_only_accepted_batches(archive, hotkey) -
     assert client.checkpoints[0][0] == 3
     assert extrinsic.startswith("mock-checkpoint")
     assert archive.get_checkpoint(checkpoint.digest) == checkpoint
+
+
+def test_evaluate_requires_a_validator_measured_latency(archive, hotkey) -> None:
+    manifest, state, signed = honest(archive, hotkey, [transfer("alice", "bob", 10)])
+    validator = Validator(archive)
+    with pytest.raises(ValidationError):
+        validator.evaluate(
+            signed, manifest, profile="independent_transfers", latency_ms=None, state=state
+        )
+    score = validator.evaluate(
+        signed, manifest, profile="independent_transfers", latency_ms=5, state=state
+    )
+    assert score.latency_ms == 5
+    assert score.claimed_latency_ms == signed.latency_ms
+    for invalid in (-1, True):
+        with pytest.raises(ValidationError):
+            validator.evaluate(signed, manifest, latency_ms=invalid, state=state)

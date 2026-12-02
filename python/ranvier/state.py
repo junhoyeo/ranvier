@@ -73,6 +73,7 @@ ABORT_CODE = {
     "OBJECT_UNDERFLOW": 6,
     "PAYLOAD_MALFORMED": 7,
     "TRANSFER_SOURCE_MISMATCH": 8,
+    "OUT_OF_GAS": 9,
     "VAULT_UNKNOWN_CAPABILITY": 201,
     "VAULT_RECIPIENT_NOT_ALLOWED": 202,
     "VAULT_CAPABILITY_EXPIRED": 203,
@@ -247,6 +248,34 @@ class _Context:
     manifest: InputManifest
     block_timestamp: int
     gas_unit_price: int
+
+
+def _balance_writes(state: Mapping[str, Any], moves: list[tuple[str, int]]) -> list[StateWrite]:
+    """Turn balance deltas into state writes, accumulating per account first.
+
+    A transfer between one account and itself nets to zero and produces no balance
+    write at all. Writing the debit and the credit independently let the credit
+    overwrite the debit whenever the two addresses matched, which created funds out
+    of nowhere. The order of first appearance is preserved so the committed write
+    order stays identical to the reference encoder.
+    """
+
+    order: list[str] = []
+    totals: dict[str, int] = {}
+    for address, delta in moves:
+        if address not in totals:
+            order.append(address)
+        totals[address] = totals.get(address, 0) + delta
+    writes: list[StateWrite] = []
+    for address in order:
+        delta = totals[address]
+        if delta == 0:
+            continue
+        base = _get_balance(state, address)
+        if base is None:
+            continue
+        writes.append(StateWrite(balance_key(address), base + delta))
+    return writes
 
 
 def _gas(writes: int, events: int, reads: int, bytes_read: int = 0) -> int:
@@ -435,12 +464,46 @@ class ReferenceExecutor:
         transaction: Transaction,
         state: Mapping[str, Any],
     ) -> tuple[TransactionResult, set[str]]:
+        """Execute one transaction under the gas limit the manifest fixes.
+
+        This is the single funnel for every execution path, including the optimistic
+        provisional pass, so a transaction that would consume more than
+        ``max_gas_per_tx`` becomes an out of gas abort everywhere. Enforcing the limit
+        in only the sequential path would let a parallel pass report a different
+        result for the same transaction.
+        """
+
+        result, reads = self._execute_unmetered(context, transaction, state)
+        limit = context.manifest.gas_parameters.max_gas_per_tx
+        if result.gas_used <= limit:
+            return result, reads
+        return (
+            self._abort(
+                transaction,
+                ABORT_CODE["OUT_OF_GAS"],
+                max(0, limit),
+                state,
+                transaction.sender,
+            ),
+            reads,
+        )
+
+    def _execute_unmetered(
+        self,
+        context: _Context,
+        transaction: Transaction,
+        state: Mapping[str, Any],
+    ) -> tuple[TransactionResult, set[str]]:
         reads: set[str] = set()
         payload = transaction.payload
         kind = payload.get("kind")
         sender = transaction.sender
 
         if sender not in state.get("accounts", {}):
+            # Keep the read set complete: `accounts/{sender}` exists exactly once a
+            # transaction writes `accounts/{sender}/balance`, so the membership
+            # check depends on that key. Mirrors the Rust executor trace.
+            reads.add(balance_key(sender))
             return (
                 self._abort(transaction, ABORT_CODE["UNKNOWN_ACCOUNT"], _gas(0, 0, 0), state, sender),
                 reads,
@@ -508,11 +571,8 @@ class ReferenceExecutor:
                 reads,
             )
 
-        writes = [
-            StateWrite(balance_key(source), source_balance - amount),
-            StateWrite(balance_key(destination), destination_balance + amount),
-            StateWrite(sequence_key(sender), transaction.sequence_number + 1),
-        ]
+        writes = _balance_writes(state, [(source, -amount), (destination, amount)])
+        writes.append(StateWrite(sequence_key(sender), transaction.sequence_number + 1))
         events = [
             EventRecord(
                 "0x1::coin::TransferEvent",
@@ -640,12 +700,9 @@ class ReferenceExecutor:
         capability_after["budget_spent"] = new_spent
         capability_after["nonces"] = sorted(list(used_nonces) + [nonce])
 
-        writes = [
-            StateWrite(balance_key(vault_address), vault_balance - amount),
-            StateWrite(balance_key(recipient), recipient_balance + amount),
-            StateWrite(budget_key(capability_id), capability_after),
-            StateWrite(sequence_key(sender), transaction.sequence_number + 1),
-        ]
+        writes = _balance_writes(state, [(vault_address, -amount), (recipient, amount)])
+        writes.append(StateWrite(budget_key(capability_id), capability_after))
+        writes.append(StateWrite(sequence_key(sender), transaction.sequence_number + 1))
         events = [
             EventRecord(
                 "0xranvier::payment_vault::PaymentExecuted",

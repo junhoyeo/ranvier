@@ -409,11 +409,13 @@ impl<'a> Parser<'a> {
         if self.peek() == Some(b'-') {
             self.position += 1;
         }
-        let mut digits = 0;
+        let digit_start = self.position;
         while let Some(byte) = self.peek() {
             match byte {
                 b'0'..=b'9' => {
-                    digits += 1;
+                    if self.position > digit_start && self.bytes[digit_start] == b'0' {
+                        return Err(JsonError::new("leading zero in number", digit_start));
+                    }
                     self.position += 1;
                 }
                 b'.' | b'e' | b'E' => {
@@ -425,7 +427,7 @@ impl<'a> Parser<'a> {
                 _ => break,
             }
         }
-        if digits == 0 {
+        if self.position == digit_start {
             return Err(JsonError::new("expected a number", start));
         }
         let text = std::str::from_utf8(&self.bytes[start..self.position])
@@ -433,7 +435,7 @@ impl<'a> Parser<'a> {
         let value: i64 = text
             .parse()
             .map_err(|_| JsonError::new("integer out of range", start))?;
-        if value.abs() > MAX_SAFE_INTEGER {
+        if !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&value) {
             return Err(JsonError::new(
                 "integer exceeds the safe JSON range",
                 start,
@@ -480,8 +482,24 @@ mod tests {
 
     #[test]
     fn unsafe_integers_are_rejected() {
-        assert!(parse("9007199254740992").is_err());
-        assert!(parse("9007199254740991").is_ok());
+        for value in [-MAX_SAFE_INTEGER, 0, MAX_SAFE_INTEGER] {
+            assert_eq!(parse(&value.to_string()).unwrap(), Json::Int(value));
+        }
+        for value in [
+            i64::MIN,
+            -MAX_SAFE_INTEGER - 1,
+            MAX_SAFE_INTEGER + 1,
+            i64::MAX,
+        ] {
+            assert!(parse(&value.to_string()).is_err());
+        }
+    }
+
+    #[test]
+    fn multiple_digits_cannot_start_with_zero() {
+        assert_eq!(parse("-0").unwrap(), Json::Int(0));
+        assert!(parse("01").is_err());
+        assert!(parse("-01").is_err());
     }
 
     #[test]

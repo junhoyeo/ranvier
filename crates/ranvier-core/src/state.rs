@@ -39,6 +39,26 @@ pub fn object_key(object_id: &str) -> String {
     format!("objects/{}", object_id)
 }
 
+/// True when two slash delimited state keys address overlapping state.
+///
+/// Keys conflict when they are equal, or when one is a path ancestor of the
+/// other: writing `capabilities/cap:1` replaces the whole entry, so a transaction
+/// that reads `capabilities/cap:1/nonces/0` depends on it even though the exact
+/// strings differ. Exact equality alone under-approximates conflicts for
+/// hierarchical reads and would let a schedule reorder dependent transactions
+/// invisibly.
+pub fn keys_conflict(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let (short, long) = if left.len() < right.len() {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    long.starts_with(short) && long.as_bytes()[short.len()] == b'/'
+}
+
 pub fn get_path<'a>(value: &'a Json, path: &[&str]) -> Option<&'a Json> {
     let mut cursor = value;
     for part in path {
@@ -221,6 +241,19 @@ mod tests {
         .unwrap();
         assert_eq!(state_root(&first), state_root(&first.clone()));
         assert_ne!(state_root(&first), state_root(&second));
+    }
+
+    #[test]
+    fn key_conflicts_are_hierarchical() {
+        assert!(keys_conflict("accounts/a/balance", "accounts/a/balance"));
+        assert!(keys_conflict("capabilities/cap:1", "capabilities/cap:1/nonces/0"));
+        assert!(keys_conflict("capabilities/cap:1/nonces/0", "capabilities/cap:1"));
+        assert!(keys_conflict("objects/obj:1", "objects/obj:1/value"));
+        // A shared prefix that is not a whole segment is a different key.
+        assert!(!keys_conflict("accounts/alice", "accounts/alice2"));
+        // Sibling entries never conflict.
+        assert!(!keys_conflict("accounts/a/balance", "accounts/b/balance"));
+        assert!(!keys_conflict("sequences/a", "sequences/b"));
     }
 
     #[test]

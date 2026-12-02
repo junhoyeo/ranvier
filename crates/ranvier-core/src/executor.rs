@@ -30,6 +30,8 @@ pub mod abort {
     pub const OBJECT_UNDERFLOW: i64 = 6;
     pub const PAYLOAD_MALFORMED: i64 = 7;
     pub const TRANSFER_SOURCE_MISMATCH: i64 = 8;
+    /// The transaction consumed more than the manifest gas limit allows.
+    pub const OUT_OF_GAS: i64 = 9;
 
     pub const VAULT_UNKNOWN_CAPABILITY: i64 = 201;
     pub const VAULT_RECIPIENT_NOT_ALLOWED: i64 = 202;
@@ -98,6 +100,47 @@ impl From<ModelError> for ExecError {
 pub struct ExecutionOutcome {
     pub receipt: ResultReceipt,
     pub final_state: Json,
+}
+
+/// The keys one transaction read and wrote during sequential execution.
+///
+/// `reads` and `writes` are sorted and deduplicated, so two traces of the same
+/// batch compare byte for byte. A write that deletes a key counts as both a read
+/// and a write of that key in the executor, which is the conservative choice for
+/// scheduling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionTrace {
+    pub index: i64,
+    pub reads: Vec<String>,
+    pub writes: Vec<String>,
+}
+
+impl TransactionTrace {
+    /// True when the two transactions may run concurrently.
+    ///
+    /// A read against a write, a write against a read, and a write against a write
+    /// all conflict, hierarchically: a write to an entry also conflicts with reads
+    /// under that entry (`crate::state::keys_conflict`). Two pure reads never do.
+    pub fn disjoint(&self, other: &TransactionTrace) -> bool {
+        let conflicts =
+            |left_reads: &[String], left_writes: &[String], right_reads: &[String], right_writes: &[String]| {
+                left_reads.iter().any(|key| {
+                    right_writes.iter().any(|candidate| state::keys_conflict(key, candidate))
+                }) || left_writes.iter().any(|key| {
+                    right_reads.iter().any(|candidate| state::keys_conflict(key, candidate))
+                }) || left_writes.iter().any(|key| {
+                    right_writes.iter().any(|candidate| state::keys_conflict(key, candidate))
+                })
+            };
+        !conflicts(&self.reads, &self.writes, &other.reads, &other.writes)
+    }
+}
+
+/// A sequential outcome plus the access trace that produced it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TracedOutcome {
+    pub outcome: ExecutionOutcome,
+    pub traces: Vec<TransactionTrace>,
 }
 
 #[derive(Debug, Clone)]
@@ -192,20 +235,105 @@ impl ReferenceExecutor {
         manifest: &InputManifest,
         state: &Json,
     ) -> Result<ExecutionOutcome, ExecError> {
+        Ok(self.run_sequential_traced(manifest, state)?.outcome)
+    }
+
+    /// Sequential execution that also reports the keys every transaction read.
+    ///
+    /// The read sets are what a validator needs to check a parallel execution
+    /// schedule: two transactions may run in the same wave only when neither reads
+    /// or writes a key the other writes. The receipts and every commitment are
+    /// identical to [`ReferenceExecutor::execute`] with `sequential_only`, so a
+    /// trace never changes what is committed.
+    pub fn execute_traced(
+        &self,
+        manifest: &InputManifest,
+        state: &Json,
+        mode: Mode,
+    ) -> Result<TracedOutcome, ExecError> {
+        if manifest.vm.name != self.name || manifest.vm.version != self.version {
+            return Err(ExecError::new(format!(
+                "manifest: the batch is pinned to {} {}, which this executor ({} {}) cannot claim",
+                manifest.vm.name, manifest.vm.version, self.name, self.version
+            )));
+        }
+        self.check_parent_state(manifest, state)?;
+        let traced = self.run_sequential_traced(manifest, state)?;
+        match mode {
+            Mode::SequentialOnly => Ok(traced),
+            Mode::ParallelOnly | Mode::BothComparison => {
+                let parallel = self.run_optimistic(manifest, state)?;
+                if traced.outcome.receipt.digest() != parallel.receipt.digest() {
+                    return Err(ExecError::new(format!(
+                        "{}: sequential and parallel execution produced different receipts ({} vs {})",
+                        mode.as_str(),
+                        traced.outcome.receipt.digest(),
+                        parallel.receipt.digest()
+                    )));
+                }
+                Ok(traced)
+            }
+        }
+    }
+
+    /// Execute one transaction against a state snapshot, without building a receipt.
+    ///
+    /// This is the engine a hinted parallel replay uses: a wave member only needs its
+    /// own result and access set, and cloning the whole state per member would cost
+    /// more than the work. The caller is responsible for passing the state the
+    /// transaction must observe, which for a wave is the state the previous waves
+    /// produced.
+    pub fn execute_single(
+        &self,
+        manifest: &InputManifest,
+        transaction: &Transaction,
+        state: &Json,
+    ) -> Result<(TransactionResult, TransactionTrace), ExecError> {
+        if manifest.vm.name != self.name || manifest.vm.version != self.version {
+            return Err(ExecError::new(format!(
+                "manifest: the batch is pinned to {} {}, which this executor ({} {}) cannot claim",
+                manifest.vm.name, manifest.vm.version, self.name, self.version
+            )));
+        }
+        let context = Context {
+            manifest,
+            block: &manifest.block_context,
+        };
+        let (result, reads) = self.execute_one(&context, transaction, state);
+        let trace = TransactionTrace {
+            index: result.index,
+            reads: reads.iter().cloned().collect(),
+            writes: result.writes.iter().map(|write| write.key.clone()).collect(),
+        };
+        Ok((result, trace))
+    }
+
+    fn run_sequential_traced(
+        &self,
+        manifest: &InputManifest,
+        state: &Json,
+    ) -> Result<TracedOutcome, ExecError> {
         let context = Context {
             manifest,
             block: &manifest.block_context,
         };
         let mut working = state.clone();
         let mut results = Vec::with_capacity(manifest.transactions.len());
+        let mut traces = Vec::with_capacity(manifest.transactions.len());
         for transaction in &manifest.transactions {
-            let (result, _) = self.execute_one(&context, transaction, &working);
+            let (result, reads) = self.execute_one(&context, transaction, &working);
+            traces.push(TransactionTrace {
+                index: result.index,
+                reads: reads.iter().cloned().collect(),
+                writes: result.writes.iter().map(|write| write.key.clone()).collect(),
+            });
             if result.status == STATUS_SUCCESS {
                 working = state::apply_writes(&working, &result.writes)?;
             }
             results.push(result);
         }
-        self.build_outcome(manifest, state, working, results, Mode::SequentialOnly)
+        let outcome = self.build_outcome(manifest, state, working, results, Mode::SequentialOnly)?;
+        Ok(TracedOutcome { outcome, traces })
     }
 
     fn run_optimistic(
@@ -297,7 +425,39 @@ impl ReferenceExecutor {
         })
     }
 
+    /// Execute one transaction under the gas limit the manifest fixes.
+    ///
+    /// A transaction that would consume more than `max_gas_per_tx` is turned into
+    /// an out of gas abort with no writes and no events, and it is charged the
+    /// limit. That keeps a batch that overruns its budget from being accepted just
+    /// because a miner was willing to spend its own time, and it keeps the abort
+    /// deterministic: every executor computes the same gas for the same inputs.
     fn execute_one(
+        &self,
+        context: &Context<'_>,
+        transaction: &Transaction,
+        state: &Json,
+    ) -> (TransactionResult, BTreeSet<String>) {
+        let (result, reads) = self.execute_unmetered(context, transaction, state);
+        let limit = context.manifest.gas_parameters.max_gas_per_tx;
+        if result.gas_used <= limit {
+            return (result, reads);
+        }
+        (
+            TransactionResult {
+                index: transaction.index,
+                status: STATUS_ABORT.to_string(),
+                abort_code: Some(abort::OUT_OF_GAS),
+                gas_used: limit.max(0),
+                sequence_number: sequence_or_zero(state, &transaction.sender),
+                writes: Vec::new(),
+                events: Vec::new(),
+            },
+            reads,
+        )
+    }
+
+    fn execute_unmetered(
         &self,
         context: &Context<'_>,
         transaction: &Transaction,
@@ -317,6 +477,12 @@ impl ReferenceExecutor {
             .and_then(|accounts| accounts.get(sender))
             .is_none()
         {
+            // The membership check depends on state that balance writes create:
+            // `accounts/{sender}` comes into being exactly when a transaction
+            // writes `accounts/{sender}/balance`. Recording the read keeps the
+            // access trace complete, so a replay schedule cannot place this
+            // transaction before the write that changes its outcome.
+            reads.insert(state::balance_key(sender));
             return (
                 abort_result(transaction, abort::UNKNOWN_ACCOUNT, gas(0, 0, 0), 0),
                 reads,
@@ -384,7 +550,7 @@ impl ReferenceExecutor {
         reads.insert(state::balance_key(&destination));
         let source_balance = state::balance(state, &source);
         let destination_balance = state::balance(state, &destination);
-        let (source_balance, destination_balance) = match (source_balance, destination_balance) {
+        let (source_balance, _destination_balance) = match (source_balance, destination_balance) {
             (Some(source_balance), Some(destination_balance)) => {
                 (source_balance, destination_balance)
             }
@@ -418,17 +584,17 @@ impl ReferenceExecutor {
             );
         }
 
-        let writes = vec![
-            StateWrite::put(state::balance_key(&source), Json::Int(source_balance - amount)),
-            StateWrite::put(
-                state::balance_key(&destination),
-                Json::Int(destination_balance + amount),
-            ),
-            StateWrite::put(
-                state::sequence_key(sender),
-                Json::Int(transaction.sequence_number + 1),
-            ),
-        ];
+        let mut writes = balance_writes(
+            state,
+            &[
+                (source.as_str(), -amount),
+                (destination.as_str(), amount),
+            ],
+        );
+        writes.push(StateWrite::put(
+            state::sequence_key(sender),
+            Json::Int(transaction.sequence_number + 1),
+        ));
         let events = vec![EventRecord::new(
             "0x1::coin::TransferEvent",
             object(vec![
@@ -645,7 +811,7 @@ impl ReferenceExecutor {
         reads.insert(state::balance_key(&recipient));
         let vault_balance = state::balance(state, &vault_address);
         let recipient_balance = state::balance(state, &recipient);
-        let (vault_balance, recipient_balance) = match (vault_balance, recipient_balance) {
+        let (vault_balance, _recipient_balance) = match (vault_balance, recipient_balance) {
             (Some(vault_balance), Some(recipient_balance)) => (vault_balance, recipient_balance),
             (None, _) => {
                 return (
@@ -692,24 +858,21 @@ impl ReferenceExecutor {
             );
         }
 
-        let writes = vec![
-            StateWrite::put(
-                state::balance_key(&vault_address),
-                Json::Int(vault_balance - amount),
-            ),
-            StateWrite::put(
-                state::balance_key(&recipient),
-                Json::Int(recipient_balance + amount),
-            ),
-            StateWrite::put(
-                state::capability_key(&capability_id),
-                capability_after,
-            ),
-            StateWrite::put(
-                state::sequence_key(sender),
-                Json::Int(transaction.sequence_number + 1),
-            ),
-        ];
+        let mut writes = balance_writes(
+            state,
+            &[
+                (vault_address.as_str(), -amount),
+                (recipient.as_str(), amount),
+            ],
+        );
+        writes.push(StateWrite::put(
+            state::capability_key(&capability_id),
+            capability_after,
+        ));
+        writes.push(StateWrite::put(
+            state::sequence_key(sender),
+            Json::Int(transaction.sequence_number + 1),
+        ));
         let owner = capability.get("owner").cloned().unwrap_or(Json::Null);
         let events = vec![EventRecord::new(
             "0xranvier::payment_vault::PaymentExecuted",
@@ -863,6 +1026,38 @@ impl ReferenceExecutor {
         };
         (result, reads)
     }
+}
+
+/// Turn a list of balance deltas into state writes.
+///
+/// Deltas are accumulated per account before anything is written, so a transfer
+/// between one account and itself nets to zero and produces no balance write at
+/// all. Writing the source debit and the destination credit independently, as an
+/// earlier version did, let the credit overwrite the debit and create funds whenever
+/// the two addresses matched. The order of first appearance is preserved so the
+/// committed write order matches the reference encoder byte for byte.
+fn balance_writes(state: &Json, moves: &[(&str, i64)]) -> Vec<StateWrite> {
+    let mut order: Vec<String> = Vec::new();
+    let mut totals: BTreeMap<String, i64> = BTreeMap::new();
+    for (address, delta) in moves {
+        if !totals.contains_key(*address) {
+            order.push((*address).to_string());
+        }
+        *totals.entry((*address).to_string()).or_insert(0) += *delta;
+    }
+    let mut writes = Vec::new();
+    for address in order {
+        let delta = totals.get(&address).copied().unwrap_or(0);
+        if delta == 0 {
+            continue;
+        }
+        let base = state::balance(state, &address).unwrap_or(0);
+        writes.push(StateWrite::put(
+            state::balance_key(&address),
+            Json::Int(base + delta),
+        ));
+    }
+    writes
 }
 
 fn lookup(state: &Json, key: &str) -> Json {
@@ -1159,6 +1354,26 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_account_abort_still_records_the_account_read() {
+        // The membership check depends on `accounts/{sender}`, which balance
+        // writes create. Keeping the read in the access trace makes the replay
+        // schedule see the dependency even when the transaction aborts.
+        let state = state_fixture();
+        let manifest = manifest_for(&state, vec![("ghost", 0, transfer_payload("bob", 1))]);
+        let traced = ReferenceExecutor::default()
+            .execute_traced(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(traced.outcome.receipt.transactions[0].status, STATUS_ABORT);
+        assert_eq!(
+            traced.outcome.receipt.transactions[0].abort_code,
+            Some(abort::UNKNOWN_ACCOUNT)
+        );
+        assert!(traced.traces[0]
+            .reads
+            .contains(&"accounts/ghost/balance".to_string()));
+    }
+
+    #[test]
     fn executor_refuses_a_foreign_vm_pin() {
         let state = state_fixture();
         let mut manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
@@ -1167,6 +1382,185 @@ mod tests {
             .execute(&manifest, &state, Mode::SequentialOnly)
             .unwrap_err();
         assert!(error.to_string().contains("cannot claim"));
+    }
+
+    #[test]
+    fn the_trace_reports_reads_and_writes_per_transaction() {
+        let state = state_fixture();
+        let manifest = manifest_for(
+            &state,
+            vec![
+                ("alice", 0, transfer_payload("bob", 10)),
+                ("carol", 0, transfer_payload("bob", 5)),
+            ],
+        );
+        let traced = ReferenceExecutor::default()
+            .execute_traced(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(traced.traces.len(), 2);
+        assert!(traced.traces[0].reads.contains(&"accounts/alice/balance".to_string()));
+        assert!(traced.traces[0].writes.contains(&"sequences/alice".to_string()));
+        assert!(!traced.traces[0].writes.contains(&"accounts/carol/balance".to_string()));
+        // Both transactions touch the bob balance, so they cannot share a wave.
+        assert!(!traced.traces[0].disjoint(&traced.traces[1]));
+    }
+
+    #[test]
+    fn disjoint_transactions_can_share_a_wave() {
+        let state = state_fixture();
+        // A transfer and an object update touch disjoint keys.
+        let manifest = manifest_for(
+            &state,
+            vec![
+                ("alice", 0, transfer_payload("bob", 10)),
+                ("carol", 0, object_payload("obj:1", 3)),
+            ],
+        );
+        let traced = ReferenceExecutor::default()
+            .execute_traced(&manifest, &state, Mode::BothComparison)
+            .unwrap();
+        assert!(traced.traces[0].disjoint(&traced.traces[1]));
+        let naive = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(traced.outcome.receipt.digest(), naive.receipt.digest());
+    }
+
+    fn object_payload(object_id: &str, delta: i64) -> Json {
+        object(vec![
+            ("kind", Json::Str("hot_update".to_string())),
+            ("object", Json::Str(object_id.to_string())),
+            ("delta", Json::Int(delta)),
+        ])
+    }
+
+    #[test]
+    fn a_self_transfer_conserves_the_balance() {
+        let state = state_fixture();
+        let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("alice", 100))]);
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(state::balance(&outcome.final_state, "alice"), Some(1000));
+        let result = &outcome.receipt.transactions[0];
+        assert_eq!(result.status, STATUS_SUCCESS);
+        assert_eq!(result.writes.len(), 1, "only the sequence write remains");
+        assert_eq!(result.sequence_number, 1);
+        assert_eq!(state::sequence(&outcome.final_state, "alice"), Some(1));
+        // base 8, one write 21, one transfer event 13, two reads 10
+        assert_eq!(result.gas_used, 52);
+    }
+
+    #[test]
+    fn a_self_transfer_in_a_batch_conserves_the_balance() {
+        let state = state_fixture();
+        let manifest = manifest_for(
+            &state,
+            vec![
+                ("alice", 0, transfer_payload("alice", 100)),
+                ("alice", 1, transfer_payload("alice", 400)),
+            ],
+        );
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(state::balance(&outcome.final_state, "alice"), Some(1000));
+        assert_eq!(state::balance(&outcome.final_state, "bob"), Some(500));
+        let parallel = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::BothComparison)
+            .unwrap();
+        assert_eq!(parallel.receipt.digest(), outcome.receipt.digest());
+    }
+
+    #[test]
+    fn a_vault_payment_to_the_vault_itself_conserves_the_balance() {
+        let mut state = state_fixture();
+        if let Some(capabilities) = state.get("capabilities").and_then(Json::as_object) {
+            let mut capability = capabilities.get("cap:1").cloned().unwrap();
+            if let Some(map) = capability.as_object_mut() {
+                map.insert(
+                    "allowed_recipients".to_string(),
+                    Json::Array(vec![Json::Str("vault:alice".to_string())]),
+                );
+            }
+            if let Some(root) = state.as_object_mut() {
+                if let Some(section) = root.get_mut("capabilities").and_then(Json::as_object_mut) {
+                    section.insert("cap:1".to_string(), capability);
+                }
+            }
+        }
+        let manifest = manifest_for(
+            &state,
+            vec![("agent:00", 0, vault_payload("cap:1", 0, "vault:alice", 100))],
+        );
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(
+            state::balance(&outcome.final_state, "vault:alice"),
+            Some(400),
+            "a payment from the vault to itself moves nothing"
+        );
+        assert_eq!(state::balance(&outcome.final_state, "bob"), Some(500));
+    }
+
+    #[test]
+    fn a_transaction_above_the_gas_limit_aborts_out_of_gas() {
+        let state = state_fixture();
+        let mut manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 100))]);
+        manifest.gas_parameters.max_gas_per_tx = 1;
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        let result = &outcome.receipt.transactions[0];
+        assert_eq!(result.status, STATUS_ABORT);
+        assert_eq!(result.abort_code, Some(abort::OUT_OF_GAS));
+        assert_eq!(result.gas_used, 1, "charged up to the limit");
+        assert!(result.writes.is_empty());
+        assert_eq!(state::balance(&outcome.final_state, "alice"), Some(1000));
+    }
+
+    #[test]
+    fn the_gas_limit_applies_to_the_optimistic_path() {
+        let state = state_fixture();
+        let mut manifest = manifest_for(
+            &state,
+            vec![
+                ("alice", 0, transfer_payload("bob", 100)),
+                ("carol", 0, transfer_payload("bob", 100)),
+            ],
+        );
+        manifest.gas_parameters.max_gas_per_tx = 1;
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::BothComparison)
+            .unwrap();
+        for result in &outcome.receipt.transactions {
+            assert_eq!(result.status, STATUS_ABORT);
+            assert_eq!(result.abort_code, Some(abort::OUT_OF_GAS));
+        }
+        assert_eq!(state::balance(&outcome.final_state, "bob"), Some(500));
+    }
+
+    #[test]
+    fn a_gas_limit_above_the_cost_leaves_the_result_untouched() {
+        let state = state_fixture();
+        let mut manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 100))]);
+        let unlimited = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        manifest.gas_parameters.max_gas_per_tx = unlimited.receipt.transactions[0].gas_used;
+        let limited = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(
+            limited.receipt.transactions,
+            unlimited.receipt.transactions,
+            "a limit at exactly the cost does not change a transaction"
+        );
+        assert_eq!(
+            limited.receipt.final_state_root,
+            unlimited.receipt.final_state_root
+        );
     }
 
     #[test]

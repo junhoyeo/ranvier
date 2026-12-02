@@ -355,6 +355,7 @@ class BatchScore:
     latency_ms: int
     utility: float
     outcome: VerificationOutcome
+    claimed_latency_ms: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -364,6 +365,7 @@ class BatchScore:
             "correctness": self.correctness,
             "deadline_compliance": self.deadline_compliance,
             "latency_ms": self.latency_ms,
+            "claimed_latency_ms": self.claimed_latency_ms,
             "utility": self.utility,
         }
 
@@ -507,6 +509,7 @@ class Validator:
         hotkey: str,
         profile: str,
         manifest_digest: str,
+        claimed_latency_ms: int = 0,
     ) -> BatchScore:
         deadline_compliance = 1 if latency_ms <= self.deadline_ms else 0
         utility = bounded_latency_utility(
@@ -524,6 +527,7 @@ class Validator:
             latency_ms=max(0, int(latency_ms)),
             utility=utility,
             outcome=outcome,
+            claimed_latency_ms=max(0, int(claimed_latency_ms)),
         )
 
     def evaluate(
@@ -532,17 +536,28 @@ class Validator:
         manifest: InputManifest,
         *,
         profile: str = "unknown",
-        latency_ms: int | None = None,
+        latency_ms: int,
         state: Mapping[str, Any] | None = None,
     ) -> BatchScore:
+        """Score a receipt with a latency the validator measured itself.
+
+        ``latency_ms`` is required because the value inside the signed receipt is a
+        claim by the miner. Reading it here would let a miner score itself, since the
+        receipt is the only part of the exchange the miner controls end to end.
+        """
+
+        if type(latency_ms) is not int or latency_ms < 0:
+            raise ValidationError(
+                "validator: latency_ms must be measured by the validator over the request"
+            )
         outcome = self.verify(signed, manifest, state)
-        measured = signed.latency_ms if latency_ms is None else latency_ms
         return self.score(
             outcome,
-            measured,
+            latency_ms,
             hotkey=signed.hotkey,
             profile=profile,
             manifest_digest=manifest.digest,
+            claimed_latency_ms=signed.latency_ms,
         )
 
     # -- weights ------------------------------------------------------------

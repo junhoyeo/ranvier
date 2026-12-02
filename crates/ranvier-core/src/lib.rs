@@ -11,10 +11,13 @@ pub mod executor;
 pub mod json;
 pub mod models;
 pub mod rpc;
+pub mod settlement;
 pub mod sha256;
 pub mod state;
 
-pub use executor::{ExecutionOutcome, ExecError, Mode, ReferenceExecutor};
+pub use executor::{
+    ExecError, ExecutionOutcome, Mode, ReferenceExecutor, TracedOutcome, TransactionTrace,
+};
 pub use json::Json;
 pub use models::{
     BlockContext, EventRecord, GasParameters, InputManifest, PolicyModuleDescriptor, ResultReceipt,
