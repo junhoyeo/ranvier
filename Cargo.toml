@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ranvier-core", "crates/ranvier-worker"]
+members = ["crates/ranvier-core", "crates/ranvier-worker", "crates/ranvier-node"]
 # The aptos backed executor is a separate package because resolving the pinned
 # aptos-core revision requires a full Rust toolchain, network access, and a C
 # toolchain for blst and rocksdb. Keeping it outside the default workspace lets
