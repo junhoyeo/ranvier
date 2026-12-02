@@ -161,7 +161,9 @@ impl PaymentResolver<'_> {
             Entry::Vacant(entry) => {
                 let w = self.witnesses.resources.get(entry.key());
                 let verified = VerifiedResourceGroup::read(&self.catalog.root, owner, group, w)
-                    .map_err(|e| error(&format!("{owner} / group {group:?} for {member:?}: {e}")))?;
+                    .map_err(|e| {
+                        error(&format!("{owner} / group {group:?} for {member:?}: {e}"))
+                    })?;
                 let size = verified.blob_len();
                 if size != 0 && verified.is_empty() {
                     return Err(error("unsupported stored empty group"));
@@ -223,7 +225,7 @@ impl TableResolver for PaymentResolver<'_> {
             ReadKey::TableItem(&handle.0, key),
             witness,
         )
-        .map_err(|e| error(&format!("table {} key {key:02x?}: {e}",handle.0)))?
+        .map_err(|e| error(&format!("table {} key {key:02x?}: {e}", handle.0)))?
         .map(Bytes::copy_from_slice))
     }
 }
