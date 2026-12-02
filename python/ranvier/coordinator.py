@@ -4,31 +4,23 @@ The coordinator is the only component allowed to fix transaction order and advan
 the canonical head. Every manifest is content addressed, so a miner can only earn
 credit for executing exactly the batch the coordinator published.
 
-Commit protocol for one batch:
-
-1. Resolve the idempotency key. A retry with the same key and the same manifest
-   returns the stored receipt. A retry with the same key but a different manifest
-   raises :class:`ConflictError`.
-2. Load the parent state snapshot by its content address and verify the head.
-3. Execute through the configured worker and check the receipt binding.
-4. Re-apply the receipt writes locally and require the resulting state root to
-   equal the root the worker committed to.
-5. Archive the state, the receipt, then atomically replace the canonical head,
-   then record the idempotency entry.
-
-Crash recovery follows from that order. A crash before the head replacement leaves
-only unreachable blobs. A crash after the head replacement but before the
-idempotency record is repaired by the replay path, which detects that the head
-already carries the resulting state root.
+Writers share a POSIX file lock for the archive. The atomic replacement of
+head.json publishes the receipt and its request identity together. Before that
+head can be replaced, its request record is saved in the historical index.
+Interrupted submissions therefore leave either the old head or a replayable
+new head; unreferenced archive blobs do not imply a commit.
 """
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from .archive import ContentAddressedArchive
 from .models import (
@@ -86,6 +78,7 @@ class Head:
     receipt_digest: str
     parent_state_root: str
     round: int
+    request: IdempotencyKey | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -94,6 +87,7 @@ class Head:
             "receipt_digest": self.receipt_digest,
             "parent_state_root": self.parent_state_root,
             "round": self.round,
+            **({"request": self.request.to_dict()} if self.request else {}),
         }
 
     @classmethod
@@ -104,6 +98,7 @@ class Head:
             receipt_digest=raw["receipt_digest"],
             parent_state_root=raw["parent_state_root"],
             round=raw["round"],
+            request=IdempotencyKey.from_dict(raw["request"]) if "request" in raw else None,
         )
 
 
@@ -139,35 +134,45 @@ class Coordinator:
 
     # -- genesis and head ---------------------------------------------------
 
+    @contextmanager
+    def _writer_lock(self) -> Iterator[None]:
+        # Use a stable inode: head.json itself is replaced on every commit.
+        with (self.archive.root / "coordinator.lock").open("a+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
     def initialize(self, state: Mapping[str, Any] | None = None) -> Head:
         """Write the genesis state and head. Idempotent when called twice."""
 
-        if self.head_path.exists():
-            return self.head
-        body = snapshot_state(state or empty_state())
-        root = self.archive.put_state(body)
-        head = Head(height=0, state_root=root, receipt_digest=ZERO_DIGEST, parent_state_root=ZERO_DIGEST, round=0)
-        self._write_head(head)
-        return head
+        with self._writer_lock():
+            if self.head_path.exists():
+                return self.head
+            body = snapshot_state(state or empty_state())
+            root = self.archive.put_state(body)
+            head = Head(height=0, state_root=root, receipt_digest=ZERO_DIGEST, parent_state_root=ZERO_DIGEST, round=0)
+            self._write_head(head)
+            return head
 
     @property
     def head(self) -> Head:
         if not self.head_path.exists():
             raise CoordinatorError("coordinator: the chain has not been initialized")
-        import json
-
         return Head.from_dict(json.loads(self.head_path.read_text(encoding="utf-8")))
 
     def _write_head(self, head: Head) -> None:
-        body = canonical_json(head.to_dict())
-        handle, temporary = tempfile.mkstemp(dir=str(self.head_path.parent), prefix=".head-")
+        self._replace_record(self.head_path, head.to_dict())
+
+    @staticmethod
+    def _replace_record(path: Path, record: Mapping[str, Any]) -> None:
+        body = canonical_json(record)
+        handle, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-")
         try:
             with os.fdopen(handle, "wb") as stream:
                 stream.write(body)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, self.head_path)
-            directory = os.open(self.head_path.parent, os.O_RDONLY)
+            os.replace(temporary, path)
+            directory = os.open(path.parent, os.O_RDONLY)
             try:
                 os.fsync(directory)
             finally:
@@ -251,33 +256,27 @@ class Coordinator:
         return self.archive.root / "idempotency" / f"{key}.json"
 
     def _read_idempotency(self, key: str) -> dict[str, Any] | None:
-        import json
-
         path = self._idempotency_path(key)
         if not path.exists():
             return None
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def _write_idempotency(self, key: str, record: Mapping[str, Any]) -> None:
-        directory = self.archive.root / "idempotency"
-        directory.mkdir(parents=True, exist_ok=True)
-        body = canonical_json(record)
-        handle, temporary = tempfile.mkstemp(dir=str(directory), prefix=".idem-")
-        try:
-            with os.fdopen(handle, "wb") as stream:
-                stream.write(body)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, self._idempotency_path(key))
-        except BaseException:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
-            raise
-
     def submit(self, manifest: InputManifest, *, mode: str = "sequential_only") -> Submission:
+        with self._writer_lock():
+            return self._submit_locked(manifest, mode)
+
+    def _submit_locked(self, manifest: InputManifest, mode: str) -> Submission:
         head = self.head
         key = self.request_key(manifest)
-        record = self._read_idempotency(key.key)
+        tip_record = None
+        if head.request is not None:
+            tip_record = {
+                **head.request.to_dict(),
+                "receipt_digest": head.receipt_digest,
+                "resulting_state_root": head.state_root,
+                "height_after": head.height,
+            }
+        record = tip_record if tip_record and tip_record["key"] == key.key else self._read_idempotency(key.key)
 
         if record is not None:
             if record["manifest_digest"] != manifest.digest:
@@ -287,13 +286,12 @@ class Coordinator:
                     f"which differs from {manifest.digest}"
                 )
             receipt = self.archive.get_receipt(record["receipt_digest"])
-            committed = record.get("resulting_state_root") == head.state_root
             return Submission(
                 receipt=receipt,
                 receipt_digest=record["receipt_digest"],
                 request_key=key.key,
                 replayed=True,
-                committed=committed,
+                committed=True,
             )
 
         if manifest.parent_state_root != head.state_root:
@@ -327,18 +325,13 @@ class Coordinator:
             receipt_digest=receipt_digest,
             parent_state_root=head.state_root,
             round=manifest.round,
+            request=key,
         )
+        if tip_record is not None:
+            path = self._idempotency_path(tip_record["key"])
+            path.parent.mkdir(exist_ok=True)
+            self._replace_record(path, tip_record)
         self._write_head(new_head)
-        self._write_idempotency(
-            key.key,
-            {
-                "key": key.key,
-                "manifest_digest": manifest.digest,
-                "receipt_digest": receipt_digest,
-                "resulting_state_root": receipt.final_state_root,
-                "height_after": new_head.height,
-            },
-        )
         return Submission(
             receipt=receipt,
             receipt_digest=receipt_digest,

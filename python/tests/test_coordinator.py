@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
+import os
+from dataclasses import replace
 
 import pytest
 
 from helpers import base_state, chain, compile_batch, transfer
 from ranvier import (
     ConflictError,
+    ContentAddressedArchive,
     Coordinator,
     GasParameters,
     InputManifest,
@@ -194,3 +198,104 @@ def test_submit_supports_both_comparison_mode(archive) -> None:
     submission = coordinator.submit(manifest, mode="both_comparison")
     assert submission.receipt.mode == "sequential_only"
     assert submission.receipt.final_state_root == coordinator.head.state_root
+
+
+def _exit_after_publish(root, manifest_digest):
+    archive = ContentAddressedArchive(root)
+    coordinator = Coordinator(archive)
+    write_head = coordinator._write_head
+
+    def crash(head):
+        write_head(head)
+        os._exit(17)
+
+    coordinator._write_head = crash
+    coordinator.submit(archive.get_manifest(manifest_digest))
+
+
+@pytest.mark.parametrize("transactions", [[], [transfer("alice", "bob", 1)]])
+def test_published_commit_survives_process_exit_and_later_heads(archive, transactions) -> None:
+    coordinator = chain(archive)
+    original = compile_batch(coordinator, transactions)
+    process = multiprocessing.get_context("spawn").Process(
+        target=_exit_after_publish, args=(archive.root, original.digest)
+    )
+    process.start()
+    process.join(10)
+    assert process.exitcode == 17
+
+    worker = CountingWorker()
+    recovered = Coordinator(archive, worker)
+    published = recovered.head
+    replay = recovered.submit(original)
+    assert replay.committed and replay.replayed
+    assert replay.receipt_digest == published.receipt_digest
+    assert recovered.head == published
+    assert published.height == 1
+    assert worker.calls == 0
+
+    later = compile_batch(recovered, [transfer("bob", "carol", 1)], height=2)
+    recovered.submit(later)
+    assert recovered.head.state_root != published.state_root
+    assert recovered.submit(original) == replay
+    with pytest.raises(ConflictError):
+        recovered.submit(replace(original, gas_parameters=GasParameters(max_gas_per_tx=1, gas_unit_price=1)))
+    assert worker.calls == 1
+    assert recovered.head.height == 2
+
+
+def _race_submit(root, digest, barrier, outcomes):
+    archive = ContentAddressedArchive(root)
+    coordinator = Coordinator(archive)
+    manifest = archive.get_manifest(digest)
+    barrier.wait(timeout=10)
+    try:
+        submission = coordinator.submit(manifest)
+    except StaleManifestError:
+        outcomes.put(("stale", None))
+    else:
+        outcomes.put(("replayed" if submission.replayed else "committed", submission.receipt_digest))
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_processes_submitting_to_one_archive(archive, retry) -> None:
+    coordinator = chain(archive)
+    first = compile_batch(coordinator, [transfer("alice", "bob", 1)])
+    second = first if retry else compile_batch(coordinator, [transfer("alice", "carol", 1)])
+    ctx = multiprocessing.get_context("spawn")
+    barrier, outcomes = ctx.Barrier(2), ctx.Queue()
+    writers = [
+        ctx.Process(target=_race_submit, args=(archive.root, manifest.digest, barrier, outcomes))
+        for manifest in (first, second)
+    ]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        writer.join(15)
+        assert writer.exitcode == 0
+    results = dict(outcomes.get(timeout=1) for _ in writers)
+    assert set(results) == {"committed", "replayed" if retry else "stale"}
+    assert coordinator.head.height == 1
+    assert results["committed"] == coordinator.head.receipt_digest
+    if retry:
+        assert results["replayed"] == results["committed"]
+
+
+def test_failed_later_head_publication_keeps_previous_request(archive, monkeypatch) -> None:
+    coordinator = chain(archive)
+    first = compile_batch(coordinator, [transfer("alice", "bob", 1)])
+    accepted = coordinator.submit(first)
+    second = compile_batch(coordinator, [transfer("bob", "carol", 1)], height=2)
+
+    def fail(head):
+        raise OSError("interrupted after indexing the previous head")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(coordinator, "_write_head", fail)
+        with pytest.raises(OSError):
+            coordinator.submit(second)
+    recovered = Coordinator(archive)
+    assert recovered.submit(first) == replace(accepted, replayed=True)
+    assert recovered.head.height == 1
+    assert not recovered.submit(second).replayed
+    assert recovered.head.height == 2
