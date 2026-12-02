@@ -1,26 +1,6 @@
 //! Authenticate the script's direct code dependencies, then call the core script loader.
 #![cfg_attr(target_os = "zkvm", no_main)]
-use move_binary_format::{access::ScriptAccess, file_format::CompiledScript};
-use ranvier_authenticated_module_read::verify_module_read;
-use ranvier_sp1_move_core_session::module_link::{link, LoadReport};
-use std::collections::BTreeMap;
-
-type Witness<'a> = (&'a [u8], Vec<[u8; 32]>);
-
-fn verify(root: [u8; 32], script: &[u8], witness_bcs: &[u8]) -> LoadReport {
-    let ids = CompiledScript::deserialize(script)
-        .expect("invalid script")
-        .immediate_dependencies();
-    let witnesses: Vec<Witness> = bcs::from_bytes(witness_bcs).expect("invalid witness bundle");
-    assert_eq!(ids.len(), witnesses.len(), "one inclusion per dependency");
-    let mut catalog = BTreeMap::new();
-    for (id, (value, siblings)) in ids.into_iter().zip(witnesses) {
-        let module =
-            verify_module_read(&root, &id, value, &siblings).expect("invalid module inclusion");
-        assert!(catalog.insert(id, module).is_none(), "duplicate dependency");
-    }
-    link(&bcs::to_bytes(&catalog).unwrap(), script)
-}
+use ranvier_sp1_move_core_session::authenticated_link::verify;
 
 fn report(root: &[u8], script: &[u8], witness_bcs: &[u8]) -> Vec<u8> {
     let root: [u8; 32] = root.try_into().expect("expected 32-byte root");
@@ -59,6 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    type Witness<'a> = (&'a [u8], Vec<[u8; 32]>);
     use ranvier_sp1_move_core_session::module_link::LoadStatus;
     const ROOT: [u8; 32] = *include_bytes!("../../fixture/payment-loader/parent-root.bin");
     const SCRIPT: &[u8] = include_bytes!("../../fixture/payment-loader/agent_pay.mv");
