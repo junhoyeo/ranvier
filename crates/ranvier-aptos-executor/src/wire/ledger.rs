@@ -1,0 +1,169 @@
+use super::*;
+use aptos_types::{state_store::state_value::StateValue, write_set::TransactionWrite};
+use std::collections::BTreeMap;
+
+pub fn batch_digest(bytes: &[u8]) -> String {
+    format!("{:x}", HashValue::sha3_256_of(bytes))
+}
+
+/// Native BCS-encoded StateKey and StateValue, including storage metadata.
+pub struct SnapshotRows {
+    pub version: u64,
+    pub chain_id: u8,
+    pub root: String,
+    pub entries: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+pub fn decode_snapshot(bytes: &[u8]) -> Result<SnapshotRows> {
+    ensure!(bytes.starts_with(&PARENT_V1), "not a native parent");
+    let parent: Parent = bcs::from_bytes(bytes)?;
+    ensure!(
+        parent.version < u64::MAX && bcs::to_bytes(&parent)? == bytes,
+        "invalid native snapshot"
+    );
+    let chain_id = ChainId::fetch_config(&parent)
+        .context("missing chain id")?
+        .id();
+    ensure!(chain_id > 1, "native ledger is non-mainnet only");
+    let root = format!("{:x}", state_commitment(&parent.values)?);
+    let entries = parent
+        .values
+        .into_iter()
+        .map(|(k, v)| Ok((bcs::to_bytes(&k)?, bcs::to_bytes(&v)?)))
+        .collect::<Result<_>>()?;
+    Ok(SnapshotRows {
+        version: parent.version,
+        chain_id,
+        root,
+        entries,
+    })
+}
+
+/// Verified full native snapshot and its canonical bytes for independent peers.
+/// Only the checked row decoder below can create an instance.
+pub struct PinnedParent {
+    parent: Parent,
+    root: HashValue,
+    bytes: Vec<u8>,
+}
+
+impl PinnedParent {
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+    pub fn execute(self, batch: &[u8], mode: Mode, workers: usize) -> Result<NativeOutput> {
+        let decoded = Prepared::decode_batch(batch)?;
+        let prepared = Prepared::from_verified(self.parent, self.root, decoded, batch, workers)?;
+        materialize(prepared, mode)
+    }
+}
+
+/// Reconstruct a complete parent, rejecting corrupted or noncanonical rows
+/// instead of handing a partial snapshot to the VM.
+pub fn pin_snapshot_rows(
+    version: u64,
+    entries: Vec<(Vec<u8>, Vec<u8>)>,
+    expected_root: &str,
+) -> Result<PinnedParent> {
+    ensure!(version < u64::MAX, "native parent version exhausted");
+    let mut values = StateSnapshot::new();
+    for (key, val) in entries {
+        let k: StateKey = bcs::from_bytes(&key)?;
+        let v: StateValue = bcs::from_bytes(&val)?;
+        ensure!(
+            key == bcs::to_bytes(&k)? && val == bcs::to_bytes(&v)?,
+            "noncanonical native state row"
+        );
+        ensure!(values.insert(k, v).is_none(), "duplicate state key");
+    }
+    let root = state_commitment(&values)?;
+    ensure!(
+        format!("{root:x}") == expected_root,
+        "stored state root mismatch"
+    );
+    let parent = Parent {
+        tag: PARENT_V1,
+        version,
+        values,
+    };
+    let bytes = bcs::to_bytes(&parent)?;
+    Ok(PinnedParent {
+        parent,
+        root,
+        bytes,
+    })
+}
+
+pub struct NativeOutput {
+    pub parent_version: u64,
+    pub parent_root: String,
+    pub chain_id: u8,
+    pub outputs_bcs: Vec<u8>,
+    pub outputs_digest: String,
+    pub batch_digest: String,
+    pub final_root: String,
+    pub kept: u64,
+    pub execution_us: u64,
+    /// Final value per changed key. None deletes the native value.
+    pub changes: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+}
+
+/// Durable-ledger mode accepts only complete user transaction batches in one
+/// epoch. Do not silently consume Retry or cross an epoch without block metadata.
+pub fn execute_native(
+    parent: &[u8],
+    batch: &[u8],
+    mode: Mode,
+    workers: usize,
+) -> Result<NativeOutput> {
+    materialize(Prepared::load(parent, batch, workers)?, mode)
+}
+
+fn materialize(input: Prepared, mode: Mode) -> Result<NativeOutput> {
+    let (outputs, execution_us) = input.run(mode)?;
+    ensure!(!outputs.is_empty(), "empty native ledger batch");
+    let mut kept = 0;
+    let mut changes = BTreeMap::new();
+    for out in &outputs {
+        ensure!(
+            !out.has_new_epoch_event(),
+            "native ledger requires a fixed epoch"
+        );
+        match out.status() {
+            TransactionStatus::Keep(_) => kept += 1,
+            TransactionStatus::Discard(_) => {
+                ensure!(out.write_set().is_empty(), "discard has writes");
+                continue;
+            }
+            TransactionStatus::Retry => anyhow::bail!("native ledger batch requires retry"),
+        }
+        for (key, op) in out.write_set().write_op_iter() {
+            changes.insert(
+                bcs::to_bytes(key)?,
+                op.as_state_value()
+                    .as_ref()
+                    .map(bcs::to_bytes)
+                    .transpose()?,
+            );
+        }
+    }
+    let mut post = input.parent.values;
+    apply_outputs(&mut post, &outputs);
+    let final_root = format!("{:x}", state_commitment(&post)?);
+    let outputs_bcs = bcs::to_bytes(&outputs)?;
+    Ok(NativeOutput {
+        parent_version: input.parent.version,
+        parent_root: format!("{:x}", input.parent_root),
+        chain_id: input.chain_id,
+        batch_digest: format!("{:x}", input.batch_digest),
+        outputs_digest: batch_digest(&outputs_bcs),
+        outputs_bcs,
+        final_root,
+        kept,
+        execution_us,
+        changes,
+    })
+}

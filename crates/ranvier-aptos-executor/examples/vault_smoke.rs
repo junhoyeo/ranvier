@@ -136,7 +136,7 @@ fn main() -> Result<()> {
             recipients[i].address()
         );
     }
-    let payment = |i: usize, seq| {
+    let payment = |i: usize, seq, nonce| {
         agents[i]
             .transaction()
             .sequence_number(seq)
@@ -147,7 +147,7 @@ fn main() -> Result<()> {
                 vec![
                     Arg::Address(*owners[i].address()),
                     Arg::U64(1),
-                    Arg::U64(0),
+                    Arg::U64(nonce),
                     Arg::Address(*recipients[i].address()),
                     Arg::U64(17),
                     Arg::U8Vector(vec![42]),
@@ -155,7 +155,7 @@ fn main() -> Result<()> {
             ))
             .sign()
     };
-    let batch = vec![payment(0, 0), payment(1, 0), payment(0, 1)];
+    let batch = vec![payment(0, 0, 0), payment(1, 0, 0), payment(0, 1, 0)];
     let script_hash = aptos_crypto::HashValue::sha3_256_of(&code);
     for tx in &batch {
         tx.verify_signature().context("invalid smoke signature")?;
@@ -172,17 +172,76 @@ fn main() -> Result<()> {
     // omits the final replay; the mixed fixture retains its kept Move abort.
     let export_files = if let Some(dir) = export {
         let chain_id = state.get_chain_id()?.id();
+        let a_txns = batch[..2].to_vec();
+        let a_output = vm.execute(&state, a_txns.clone(), Mode::SequentialOnly)?;
+        let follow_state = state.clone();
+        for out in &a_output {
+            ensure!(out.status() == &success, "A failed");
+            follow_state.apply_write_set(out.write_set())?;
+        }
+        let a_root = state_commitment(&follow_state.to_btree_map())?;
+        let a_version = parent_version + 2;
+        let b_txns = vec![payment(0, 1, 1), payment(1, 1, 1), payment(0, 2, 0)];
+        let b_output = vm.execute(&follow_state, b_txns.clone(), Mode::SequentialOnly)?;
+        ensure!(
+            b_output[0].status() == &success
+                && b_output[1].status() == &success
+                && matches!(
+                    b_output[2].status(),
+                    TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 205, .. })
+                ),
+            "unexpected B statuses"
+        );
+        for out in &b_output {
+            follow_state.apply_write_set(out.write_set())?;
+        }
+        for recipient in &recipients {
+            ensure!(
+                follow_state.get_apt_balance(*recipient.address())? == 1_000_000_034,
+                "A+B balance mismatch"
+            );
+        }
+        let b_state = follow_state.to_btree_map();
+        let b_root = state_commitment(&b_state)?;
+        let a_file = encode_batch(parent_version, parent_root, chain_id, &a_txns)?;
+        let meta = serde_json::json!({"domain":"ranvier-local-ledger-v1","epoch":0,"chain_id":chain_id,"genesis_version":parent_version,"genesis_root":format!("{parent_root:x}")});
+        let head = |sequence, version, root: aptos_crypto::HashValue| serde_json::json!({"epoch":0,"sequence":sequence,"version":version,"state_root":format!("{root:x}")});
         Some((
             dir,
-            [
+            vec![
                 ("parent.bcs", encode_parent(parent_version, parent.clone())?),
                 (
                     "mixed.bcs",
                     encode_batch(parent_version, parent_root, chain_id, &batch)?,
                 ),
+                ("independent.bcs", a_file.clone()),
+                ("a.bcs", a_file),
+                ("b.bcs", encode_batch(a_version, a_root, chain_id, &b_txns)?),
                 (
-                    "independent.bcs",
-                    encode_batch(parent_version, parent_root, chain_id, &batch[..2])?,
+                    "b-alt.bcs",
+                    encode_batch(a_version, a_root, chain_id, &b_txns[..1])?,
+                ),
+                ("a.out.bcs", bcs::to_bytes(&a_output)?),
+                ("b.out.bcs", bcs::to_bytes(&b_output)?),
+                // Already-consumed signed sequences are discarded without
+                // advancing the native version or changing a state value.
+                (
+                    "discard.bcs",
+                    encode_batch(a_version + 3, b_root, chain_id, &a_txns)?,
+                ),
+                ("final.bcs", encode_parent(a_version + 3, b_state)?),
+                ("anchor.json", serde_json::to_vec(&meta)?),
+                (
+                    "genesis-head.json",
+                    serde_json::to_vec(&head(0, parent_version, parent_root))?,
+                ),
+                (
+                    "a-head.json",
+                    serde_json::to_vec(&head(1, a_version, a_root))?,
+                ),
+                (
+                    "b-head.json",
+                    serde_json::to_vec(&head(2, a_version + 3, b_root))?,
                 ),
             ],
         ))

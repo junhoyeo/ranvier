@@ -1,5 +1,6 @@
 [package]
 name = "ranvier-node"
+default-run = "ranvier-node"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
@@ -26,10 +27,22 @@ schnorrkel = "0.11"
 blake2 = "0.10"
 rand = "0.8"
 
+rusqlite = { version = "0.32.1", optional = true, features = ["bundled"] }
+serde = { version = "1", optional = true, features = ["derive"] }
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d", optional = true }
+anyhow = { version = "1", optional = true }
+
+serde_json = { version = "1", optional = true }
+
+[[bin]]
+name = "ranvier-native-ledger"
+path = "src/bin/native_ledger.rs"
+required-features = ["aptos-backend"]
+
 [dev-dependencies]
 tempfile = "3"
 
 [features]
 # Enable native in-process execution of signed Aptos batches. Reference-only
 # builds reject an Aptos request instead of silently changing the backend.
-aptos-backend = ["dep:ranvier-aptos-executor"]
+aptos-backend = ["dep:ranvier-aptos-executor", "dep:rusqlite", "dep:serde", "dep:bcs", "dep:anyhow", "dep:serde_json"]
