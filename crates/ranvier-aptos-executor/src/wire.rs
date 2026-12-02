@@ -1,4 +1,6 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
+mod ledger;
+pub use ledger::{batch_digest, decode_snapshot, encode_snapshot_rows, execute_native, NativeOutput, SnapshotRows};
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };
