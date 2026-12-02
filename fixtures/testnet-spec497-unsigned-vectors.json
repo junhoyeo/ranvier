@@ -1,0 +1,49 @@
+{
+  "network": "test",
+  "endpoint": "wss://test.finney.opentensor.ai:443",
+  "block": 8573787,
+  "block_hash": "0x671de8d6819804714a2f7908073bd9f6e525090d76d5eb036ad924ea4f0db093",
+  "genesis_hash": "0x8f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd978263105",
+  "spec": 497,
+  "transaction": 2,
+  "extrinsic_version": 4,
+  "metadata_version": 15,
+  "metadata_sha256": "1ffb59d86a20e91a229149a8a1a01cc09333ed1480a7beb408b552c7d9e5c5fa",
+  "bittensor": "11.3.7",
+  "bittensor_core": "0.1.14",
+  "source": "Finalized RPC state_call Metadata_metadata_at_version(15), locally composed unsigned with RuntimeCodec. Offline only; no signing key or transaction.",
+  "params": "netuid=0; commit_hash=0x00 x32 or CommitmentInfo.fields=[BigRaw(b\"abc\")]; era=immortal; nonce=tip=0; metadata hash disabled",
+  "ordered_extensions": [
+    "CheckNonZeroSender",
+    "CheckSpecVersion",
+    "CheckTxVersion",
+    "CheckGenesis",
+    "CheckMortality",
+    "CheckNonce",
+    "CheckWeight",
+    "ChargeTransactionPayment",
+    "SudoTransactionExtension",
+    "CheckShieldedTxValidity",
+    "SubtensorTransactionExtension",
+    "DrandPriority",
+    "CheckMetadataHash"
+  ],
+  "vectors": {
+    "commit_weights_zero": {
+      "call_hex": "076000000000000000000000000000000000000000000000000000000000000000000000",
+      "explicit_hex": "00000000",
+      "implicit_hex": "f1010000020000008f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd9782631058f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd97826310500",
+      "preimage_hex": "07600000000000000000000000000000000000000000000000000000000000000000000000000000f1010000020000008f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd9782631058f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd97826310500",
+      "preimage_len": 113,
+      "signing_bytes_hex": "07600000000000000000000000000000000000000000000000000000000000000000000000000000f1010000020000008f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd9782631058f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd97826310500"
+    },
+    "commitment_big_raw_abc": {
+      "call_hex": "1200000004880c616263",
+      "explicit_hex": "00000000",
+      "implicit_hex": "f1010000020000008f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd9782631058f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd97826310500",
+      "preimage_hex": "1200000004880c61626300000000f1010000020000008f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd9782631058f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd97826310500",
+      "preimage_len": 87,
+      "signing_bytes_hex": "1200000004880c61626300000000f1010000020000008f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd9782631058f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd97826310500"
+    }
+  }
+}

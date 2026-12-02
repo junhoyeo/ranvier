@@ -5,11 +5,10 @@ from __future__ import annotations
 import time
 
 from ranvier import (
-    CheckpointPublisher,
+    CheckpointBuilder,
     Ed25519Hotkey,
     InProcessWorker,
     Miner,
-    MockSubtensorClient,
     SignedHttpClient,
     SignedHttpServer,
     Validator,
@@ -41,8 +40,9 @@ def test_full_pipeline_over_http(archive) -> None:
 
     hotkey = Ed25519Hotkey.from_seed_hex("44" * 32)
     miner = Miner(archive, InProcessWorker(), hotkey)
-    with SignedHttpServer(miner) as server:
-        client = SignedHttpClient(server.url, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+    caller = Ed25519Hotkey()
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        client = SignedHttpClient(server.url, caller=caller, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
         start = time.perf_counter_ns()
         signed = client.execute_batch(manifest, workload.state)
         elapsed_ms = (time.perf_counter_ns() - start) // 1_000_000
@@ -62,12 +62,12 @@ def test_full_pipeline_over_http(archive) -> None:
         profile="shared_budget_contention",
         manifest_digest=manifest.digest,
     )
-    subtensor = MockSubtensorClient()
-    checkpoint, extrinsic = CheckpointPublisher(archive, subtensor, netuid=1).publish(
+    checkpoint = CheckpointBuilder(archive, netuid=1).build(
         [score], epoch=0, height=1
     )
     assert len(checkpoint.entries) == 1
-    assert extrinsic.startswith("mock-checkpoint")
+    archive.put_checkpoint(checkpoint)
+    assert archive.get_checkpoint(checkpoint.digest) == checkpoint
 
     submission = coordinator.submit(manifest)
     assert submission.committed

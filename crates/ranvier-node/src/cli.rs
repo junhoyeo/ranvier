@@ -2,9 +2,9 @@
 //!
 //! ```text
 //! ranvier-node execute     --backend NAME --state FILE --input FILE [--mode NAME] [--workers N]
-//! ranvier-node coordinator --data DIR --listen 127.0.0.1:8091 [--miner URL]
+//! ranvier-node coordinator --data DIR --listen 127.0.0.1:8091
 //! ranvier-node miner       --data DIR --listen 127.0.0.1:8090 [--mode MODE]
-//! ranvier-node validator   --miner URL --rounds 3 --size 8 [--subtensor-rpc URL]
+//! ranvier-node validator   --miner URL --rounds 3 --size 8 [--subtensor-rpc offline]
 //! ranvier-node benchmark   --backend aptos --state PARENT.bcs --input BATCH.bcs [--workers N] [--rounds N] [--warmup N]
 //! ranvier-node benchmark   --rounds 2 --size 16 --output DIR
 //! ```
@@ -24,9 +24,6 @@ use crate::execution::{
 use crate::execution::{execute_reference, reference_backend};
 use crate::keys::{Hotkey, Scheme};
 use crate::miner::Miner;
-use crate::subtensor::{
-    CallIndices, HttpTransport, OfflineTransport, RpcTransport, RuntimeVersion, SubtensorClient,
-};
 use crate::transport::{
     CoordinatorHttpServer, CoordinatorService, MinerService, SignedHttpClient, SignedHttpServer,
 };
@@ -51,7 +48,7 @@ commands
   execute       execute one batch locally with an explicit backend
   coordinator   order batches, keep the canonical head, serve the submit endpoint
   miner         execute batches and serve signed receipts
-  validator     replay, score, and publish checkpoints for a miner
+  validator     replay, score, and archive checkpoints locally for a miner
   benchmark     compare reference roles or time paired serial and parallel Aptos executions
 
 flags
@@ -63,7 +60,7 @@ flags
   --state FILE           execute or Aptos benchmark: parent snapshot; coordinator: genesis state JSON
   --input FILE           reference manifest JSON or signed Aptos batch (Aptos benchmark: signed batch)
   --mode NAME            sequential_only, parallel_only, or both_comparison
-  --miner URL            miner endpoint the coordinator or validator uses
+  --miner URL            miner endpoint for validator requests
   --callers HEXLIST      comma separated caller public keys the miner accepts
   --rounds N             validator or benchmark rounds (default: 1; Aptos benchmark: 5)
   --warmup N             unmeasured Aptos benchmark pairs (default: 1)
@@ -73,7 +70,7 @@ flags
   --netuid N             subnet id used for commitments (default: 1)
   --tau-ms N             latency constant (default: 250)
   --deadline-ms N        deadline in milliseconds (default: 2000)
-  --subtensor-rpc URL    http RPC endpoint; the word offline keeps submissions in memory
+  --subtensor-rpc MODE   offline means local archival only; live submissions are unsupported
   --output DIR           report directory for benchmark (default: benchmark)
   --replay MODE          serial or parallel (default: serial)
   --workers N            worker threads for Aptos execution or parallel replay (default: available)
@@ -315,25 +312,11 @@ fn genesis_state(arguments: &Arguments) -> Result<Json> {
     }
 }
 
-fn subtensor_client(
-    arguments: &Arguments,
-    hotkey: Hotkey,
-    netuid: u16,
-) -> Result<(Arc<dyn RpcTransport>, Arc<SubtensorClient>)> {
-    let endpoint = arguments.value("subtensor-rpc").unwrap_or("offline");
-    let transport: Arc<dyn RpcTransport> = if endpoint == "offline" {
-        Arc::new(OfflineTransport::new(RuntimeVersion::fixture()))
-    } else {
-        Arc::new(HttpTransport::new(endpoint)?)
-    };
-    let client = Arc::new(SubtensorClient::new(
-        transport.clone(),
-        hotkey,
-        netuid,
-        CallIndices::default(),
-        0,
-    ));
-    Ok((transport, client))
+fn validate_subtensor_endpoint(arguments: &Arguments) -> Result<()> {
+    if arguments.switch("subtensor-rpc") || arguments.value("subtensor-rpc").unwrap_or("offline") != "offline" {
+        return Err(Error::subtensor("live Subtensor submission is unsupported; only --subtensor-rpc offline is available"));
+    }
+    Ok(())
 }
 
 fn print_json(value: &Json) {
@@ -380,6 +363,11 @@ fn execute_command(arguments: Arguments) -> Result<()> {
 
 pub async fn coordinator_command(arguments: Arguments) -> Result<()> {
     arguments.require_reference_role()?;
+    if arguments.value("miner").is_some() || arguments.switch("miner") {
+        return Err(Error::validation(
+            "coordinator: --miner is unsupported; remote execution receipts are not commits",
+        ));
+    }
     let root = data_root(&arguments);
     let archive = Arc::new(Archive::open(&root)?);
     let hotkey = hotkey(&arguments)?;
@@ -396,13 +384,7 @@ pub async fn coordinator_command(arguments: Arguments) -> Result<()> {
     let genesis = genesis_state(&arguments)?;
     let head = coordinator.initialize(&genesis)?;
 
-    let mut service = CoordinatorService::new(coordinator.clone());
-    if let Some(miner) = arguments.value("miner") {
-        service = service.with_miner(miner);
-    }
-    if arguments.value("hotkey-seed").is_some() {
-        service = service.with_caller(Arc::new(hotkey.clone()));
-    }
+    let service = CoordinatorService::new(coordinator.clone());
     let address = listen(&arguments, "127.0.0.1:8091")?;
     let server = CoordinatorHttpServer::start(Arc::new(service), address).await?;
 
@@ -462,6 +444,7 @@ pub async fn miner_command(arguments: Arguments) -> Result<()> {
 
 pub async fn validator_command(arguments: Arguments) -> Result<()> {
     arguments.require_reference_role()?;
+    validate_subtensor_endpoint(&arguments)?;
     let root = data_root(&arguments);
     let archive = Arc::new(Archive::open(&root)?);
     let validator_hotkey = hotkey(&arguments)?;
@@ -484,8 +467,6 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
         None => 7,
     };
     let miner_url = arguments.value("miner").map(|value| value.to_string());
-    let (transport, client) = subtensor_client(&arguments, validator_hotkey.clone(), netuid)?;
-
     let coordinator = Arc::new(Coordinator::new(
         archive.clone(),
         reference_backend(),
@@ -568,12 +549,11 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
     let parent = ZERO_DIGEST.to_string();
     let publisher = CheckpointPublisher::new(
         archive.clone(),
-        Some(client.clone()),
         netuid,
         validator_hotkey.ss58_address(),
     );
-    let (checkpoint, submission) =
-        publisher.publish(&scores, rounds as i64, rounds as i64, &parent)?;
+    let checkpoint =
+        publisher.persist(&scores, rounds as i64, rounds as i64, &parent)?;
 
     let mut map = BTreeMap::new();
     map.insert("role".to_string(), Json::Str("validator".to_string()));
@@ -596,22 +576,7 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
         "commitment".to_string(),
         Json::Str(ranvier_core::sha256::hex(&checkpoint.commitment_bytes())),
     );
-    map.insert(
-        "submission".to_string(),
-        match &submission {
-            Some(submission) => submission.to_json(),
-            None => Json::Null,
-        },
-    );
-    map.insert(
-        "subtensor_endpoint".to_string(),
-        Json::Str(arguments.value("subtensor-rpc").unwrap_or("offline").to_string()),
-    );
-    map.insert(
-        "call_indices".to_string(),
-        CallIndices::default().to_json(),
-    );
-    let _ = transport;
+    map.insert("checkpoint_status".to_string(), Json::Str("archived_locally".to_string()));
     print_json(&Json::Object(map));
     Ok(())
 }
@@ -802,6 +767,16 @@ mod tests {
     }
 
     #[test]
+    fn live_subtensor_endpoints_are_refused() {
+        for args in [&[][..], &["--subtensor-rpc", "offline"]] {
+            assert!(validate_subtensor_endpoint(&arguments(args)).is_ok());
+        }
+        for args in [&["--subtensor-rpc"][..], &["--subtensor-rpc", "http://127.0.0.1:9944"]] {
+            assert!(validate_subtensor_endpoint(&arguments(args)).is_err());
+        }
+    }
+
+    #[test]
     fn a_bad_integer_is_rejected() {
         let parsed = arguments(&["--rounds", "many"]);
         assert!(parsed.int("rounds", 1).is_err());
@@ -825,6 +800,17 @@ mod tests {
         let parsed = arguments(&["--state", path.to_str().unwrap()]);
         let value = genesis_state(&parsed).unwrap();
         assert!(value.get("accounts").is_some());
+    }
+
+    #[tokio::test]
+    async fn coordinator_rejects_remote_miner_before_creating_an_archive() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let root = directory.path().join("archive");
+        let args = arguments(&["--data", root.to_str().unwrap(), "--miner", "http://127.0.0.1:8090"]);
+        let err = coordinator_command(args).await.unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::Validation);
+        assert!(err.message.contains("--miner"));
+        assert!(!root.exists());
     }
 
     #[test]

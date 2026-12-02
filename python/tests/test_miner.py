@@ -149,8 +149,11 @@ def test_sdk_sr25519_receipt_over_http(archive, tmp_path) -> None:
     key = wallet.hotkey
     signer = BittensorHotkeySigner(wallet=wallet)
     miner, manifest = build_miner(archive, signer)
-    with SignedHttpServer(miner) as server:
-        client = SignedHttpClient(server.url, expected_hotkey=key.public_key.hex(), expected_scheme="sr25519")
+    caller_wallet = bt.Wallet(path=str(tmp_path), name="receipt-test", hotkey="validator")
+    caller_wallet.create_new_hotkey(suppress=True)
+    caller = BittensorHotkeySigner(wallet=caller_wallet)
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        client = SignedHttpClient(server.url, caller=caller, expected_hotkey=key.public_key.hex(), expected_scheme="sr25519")
         signed = client.execute_batch(manifest)
     assert signed.hotkey == key.public_key.hex()
     assert sdk.verify_strict(signed.message, bytes.fromhex(signed.signature), key.ss58_address, key.crypto_type)
@@ -162,8 +165,9 @@ def test_client_keeps_explicit_empty_state(archive, hotkey, tmp_path) -> None:
     manifest = compile_batch(coordinator, [transfer("alice", "bob", 10)])
     miner = Miner(ContentAddressedArchive(tmp_path / "miner"), InProcessWorker(), hotkey)
     # The miner cannot look up this parent locally; the explicit snapshot is required.
-    with SignedHttpServer(miner) as server:
-        client = SignedHttpClient(server.url, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+    caller = Ed25519Hotkey()
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        client = SignedHttpClient(server.url, caller=caller, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
         signed = client.execute_batch(manifest, {})
     assert signed.receipt.parent_state_root == manifest.parent_state_root
 
@@ -174,10 +178,10 @@ def test_client_requires_requested_identity_and_input(archive, hotkey) -> None:
     payload = {"signed_receipt": signed.to_dict()}
     other = Ed25519Hotkey()
     headers = Message()
-    client = SignedHttpClient("http://localhost", expected_hotkey=other.public_key_hex(), expected_scheme=other.scheme)
+    client = SignedHttpClient("http://localhost", caller=Ed25519Hotkey(), expected_hotkey=other.public_key_hex(), expected_scheme=other.scheme)
     with pytest.raises(IntegrityError, match="requested miner identity"):
         client._decode_receipt(manifest, headers, payload)
-    client = SignedHttpClient("http://localhost", expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+    client = SignedHttpClient("http://localhost", caller=Ed25519Hotkey(), expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
     other_manifest = compile_batch(chain(archive), [transfer("alice", "bob", 1)])
     with pytest.raises(IntegrityError, match="requested manifest"):
         client._decode_receipt(other_manifest, headers, payload)
@@ -189,8 +193,9 @@ def test_client_requires_requested_identity_and_input(archive, hotkey) -> None:
 
 def test_signed_http_round_trip(archive, hotkey) -> None:
     miner, manifest = build_miner(archive, hotkey)
-    with SignedHttpServer(miner) as server:
-        client = SignedHttpClient(server.url, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+    caller = Ed25519Hotkey()
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        client = SignedHttpClient(server.url, caller=caller, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
         assert client.health()["hotkey"] == hotkey.public_key_hex()
         signed = client.execute_batch(manifest)
     assert signed.verify()

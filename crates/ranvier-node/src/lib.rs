@@ -13,6 +13,8 @@
 //! roles from native signed Aptos batches accepted by `execute` and `benchmark`.
 //! An `aptos-backend` build executes those batches in process. Network roles do
 //! not accept native batches or silently substitute reference results.
+//! [`transport`] provides signed HTTP, [`subtensor`] encodes unsigned calls, and
+//! [`archive`] stores the reference ledger and local checkpoints.
 
 pub mod archive;
 pub mod benchmark;
@@ -39,7 +41,7 @@ pub use execution::{ExecutionBackend, InProcessBackend, SharedBackend, reference
 pub use keys::{Hotkey, Scheme};
 pub use hint::ExecutionHint;
 pub use miner::{Miner, SignedReceipt};
-pub use subtensor::{Call, CallIndices, SubtensorClient};
+pub use subtensor::{Call, CallIndices};
 pub use validator::{
     BatchScore, CheckpointPublisher, ReplayMode, ReplaySummary, Validator, VerificationOutcome,
 };

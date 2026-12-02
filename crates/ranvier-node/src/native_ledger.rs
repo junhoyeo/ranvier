@@ -152,6 +152,17 @@ impl Ledger {
             }
         }
         tx.commit()?;
+        // On Unix, a durable new database also needs a durable directory entry.
+        #[cfg(unix)]
+        {
+            let dir = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            std::fs::File::open(dir)?
+                .sync_all()
+                .context("sync native ledger directory after initialization")?;
+        }
         Ok(Self {
             path: path.into(),
             anchor: anchor.clone(),
@@ -293,6 +304,10 @@ impl Ledger {
             "native prepared trust anchor mismatch"
         );
         let receipt = prepared.receipt;
+        ensure!(
+            wire::batch_digest(&prepared.batch) == receipt.batch_digest,
+            "prepared input differs from receipt"
+        );
         let mut c = connection(&self.path, false)?;
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let head = self.read_head(&tx)?;
