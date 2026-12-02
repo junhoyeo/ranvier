@@ -13,6 +13,11 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// An immutable single-transaction runner bound to one backend, batch and wave state.
+/// It is shared among the wave workers, not rebuilt per transaction.
+pub type WaveRunner<'a> =
+    Box<dyn Fn(&Transaction) -> Result<(TransactionResult, TransactionTrace), ExecError> + Sync + 'a>;
+
 /// In-process execution with backend-specific inputs and results. The defaults
 /// are the JSON manifest, state and receipt used by the network roles. Replaying
 /// a batch must reproduce its commitments; diagnostics such as timing may vary.
@@ -47,8 +52,17 @@ pub trait ExecutionBackend<Batch = InputManifest, State = Json, Outcome = Execut
         )))
     }
 
-    /// Execute one transaction and report its access set. A hinted replay calls
-    /// this once per wave member, so it must not clone the state or build a receipt.
+    /// Prepare a shared wave once. Backends without snapshot-wide validation may
+    /// delegate to standalone execution. Unsupported backends still return an error.
+    fn prepare_wave<'a>(&'a self, batch: &'a Batch, state: &'a State) -> Result<WaveRunner<'a>, ExecError>
+    where
+        Batch: Sync,
+        State: Sync,
+    {
+        Ok(Box::new(move |tx| self.execute_single(batch, tx, state)))
+    }
+
+    /// Execute a standalone transaction, including validation of its input state.
     fn execute_single(
         &self,
         batch: &Batch,
@@ -110,6 +124,11 @@ impl ExecutionBackend for InProcessBackend {
         mode: Mode,
     ) -> Result<TracedOutcome, ExecError> {
         self.executor.execute_traced(manifest, state, mode)
+    }
+
+    fn prepare_wave<'a>(&'a self, batch: &'a InputManifest, state: &'a Json) -> Result<WaveRunner<'a>, ExecError> {
+        let run = self.executor.prepare_wave(batch, state)?;
+        Ok(Box::new(move |tx| Ok(run(tx))))
     }
 
     fn execute_single(

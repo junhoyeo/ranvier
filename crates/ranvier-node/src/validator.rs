@@ -810,14 +810,13 @@ fn execute_wave(
     let chunk = wave.len().div_ceil(threads.max(1)).max(1);
     let mut collected: Vec<(i64, TransactionResult, TransactionTrace)> =
         Vec::with_capacity(wave.len());
+    let run = &backend.prepare_wave(manifest, wave_state)?;
     if threads == 1 {
         for index in wave {
             let transaction = manifest.transactions.get(*index as usize).ok_or_else(|| {
                 Error::validation(format!("hint: index {} is outside the batch", index))
             })?;
-            let (result, trace) = backend
-                .execute_single(manifest, transaction, wave_state)
-                .map_err(Error::from)?;
+            let (result, trace) = run(transaction)?;
             collected.push((*index, result, trace));
         }
         collected.sort_by_key(|(index, _, _)| *index);
@@ -833,9 +832,7 @@ fn execute_wave(
                         .transactions
                         .get(*index as usize)
                         .ok_or_else(|| Error::validation(format!("hint: index {} is outside the batch", index)))?;
-                    let (result, trace) = backend
-                        .execute_single(manifest, transaction, wave_state)
-                        .map_err(Error::from)?;
+                    let (result, trace) = run(transaction)?;
                     local.push((*index, result, trace));
                 }
                 Ok(local)
