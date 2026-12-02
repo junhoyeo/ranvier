@@ -95,7 +95,7 @@ fn main() -> Result<()> {
             vault.clone(),
             "fund_vault",
             coin.clone(),
-            vec![bcs::to_bytes(&100u64)?],
+            vec![bcs::to_bytes(signer.address())?, bcs::to_bytes(&100u64)?],
         )?;
         exec_entry(
             signer,
