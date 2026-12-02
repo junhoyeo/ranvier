@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from helpers import base_state, chain, compile_batch, transfer, vault_pay
@@ -214,9 +216,12 @@ def test_score_carries_correctness_and_deadline(archive, hotkey) -> None:
 
 def test_evaluate_returns_a_batch_score(archive, hotkey) -> None:
     manifest, state, signed = honest(archive, hotkey, [transfer("alice", "bob", 10)])
-    score = Validator(archive).evaluate(signed, manifest, profile="independent_transfers", state=state)
+    validator = Validator(archive, deadline_ms=100)
+    score = validator.evaluate(replace(signed, latency_ms=0), manifest, observed_latency_ms=101, state=state)
     assert score.correctness == 1
-    assert 0 < score.utility <= 1
+    assert score.latency_ms == 101
+    assert score.deadline_compliance == 0
+    assert score.utility == 0
 
 
 def test_workload_generator_is_deterministic(archive) -> None:
@@ -293,11 +298,11 @@ def test_subtensor_client_receives_commit_then_reveal(archive) -> None:
 def test_checkpoint_publisher_publishes_only_accepted_batches(archive, hotkey) -> None:
     manifest, state, signed = honest(archive, hotkey, [transfer("alice", "bob", 10)])
     validator = Validator(archive)
-    accepted = validator.evaluate(signed, manifest, profile="independent_transfers", state=state)
+    accepted = validator.evaluate(signed, manifest, observed_latency_ms=10, profile="independent_transfers", state=state)
 
     tampered = replace_receipt(signed.receipt, final_state_root="ab" * 32)
     rejected_signed = craft(hotkey, manifest, tampered)
-    rejected = validator.evaluate(rejected_signed, manifest, profile="independent_transfers", state=state)
+    rejected = validator.evaluate(rejected_signed, manifest, observed_latency_ms=10, profile="independent_transfers", state=state)
     assert not rejected.outcome.accepted
 
     client = MockSubtensorClient()
