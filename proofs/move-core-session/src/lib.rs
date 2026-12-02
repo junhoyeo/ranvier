@@ -1,3 +1,4 @@
+pub mod authenticated_link;
 pub mod module_link;
 
 use move_binary_format::errors::{Location, VMResult};

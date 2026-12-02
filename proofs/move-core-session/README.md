@@ -39,3 +39,5 @@ SP1 printed its standard insecure-RNG warning on both inputs. No custom entropy 
 The separate [`module-link` diagnostic](MODULE-LINK.md) loads the actual payment script against module bytes exported from the native fixture. It does not execute a payment.
 
 [`authenticated-link`](AUTHENTICATED-LINK.md) binds those direct module reads to a selected Aptos parent root. It still does not execute the script.
+
+[`signed-payment-link`](SIGNED-PAYMENT-LINK.md) uses only the script and arguments inside a signed legacy transaction. It authenticates the sender account and both direct module reads at one root, then reports the signed payment fields and loader result. It does not authorize, execute, or settle a payment.
