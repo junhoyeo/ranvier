@@ -225,6 +225,11 @@ enum Role {
     Miner,
     Validator,
 }
+enum Dispatch {
+    Committed(Receipt),
+    Work(Submit, Bytes),
+}
+
 struct Service {
     config: Config,
     role: Role,
@@ -343,7 +348,7 @@ impl Service {
         )
             .into_response())
     }
-    async fn submit(self: &Arc<Self>, submission: Submit) -> Result<Receipt> {
+    fn dispatch(&self, submission: Submit) -> Result<Dispatch> {
         ensure!(
             !submission.key.is_empty() && submission.key.len() <= 128,
             "native request key must be 1 to 128 bytes"
@@ -354,7 +359,7 @@ impl Service {
         );
         let db = self.ledger()?;
         if let Some(r) = db.lookup(&submission.key, &submission.parent, &submission.batch)? {
-            return Ok(r);
+            return Ok(Dispatch::Committed(r));
         }
         let (head, snapshot) = db.snapshot().context(ServiceFailure::ParentUnavailable)?;
         ensure!(head == submission.parent, ServiceFailure::StaleParent);
@@ -367,6 +372,16 @@ impl Service {
             issued: now()?,
             data: &work,
         })?);
+        Ok(Dispatch::Work(work.submission, request))
+    }
+    async fn submit(self: &Arc<Self>, submission: Submit) -> Result<Receipt> {
+        let coordinator = self.clone();
+        // Snapshot reconstruction and BCS encoding can take substantially longer than HTTP I/O.
+        let (submission, request) =
+            match tokio::task::spawn_blocking(move || coordinator.dispatch(submission)).await?? {
+                Dispatch::Committed(receipt) => return Ok(receipt),
+                Dispatch::Work(submission, request) => (submission, request),
+            };
         let (miner, validator) = tokio::join!(
             call::<Evidence>(
                 &self.key,
@@ -394,7 +409,7 @@ impl Service {
         let c = self.clone();
         tokio::task::spawn_blocking(move || {
             let db = c.ledger()?;
-            let s = work.submission;
+            let s = submission;
             let prepared = db.prepare(&s.key, &s.parent, &s.batch, Mode::SequentialOnly, 1)?;
             let r = prepared.receipt();
             ensure!(
