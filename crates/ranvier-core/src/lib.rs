@@ -1,0 +1,25 @@
+//! Ranvier protocol core.
+//!
+//! This crate holds the parts of the network that must be bit exact across every
+//! implementation: the canonical JSON encoding, SHA-256 commitments, the manifest
+//! and receipt models, the hierarchical state machine, and the reference executor
+//! with its Block-STM shaped optimistic pass. It has no third party dependencies
+//! so it can be audited and built on any host, including the ones that only run
+//! the coordination layer.
+
+pub mod executor;
+pub mod json;
+pub mod models;
+pub mod rpc;
+pub mod sha256;
+pub mod state;
+
+pub use executor::{ExecutionOutcome, ExecError, Mode, ReferenceExecutor};
+pub use json::Json;
+pub use models::{
+    BlockContext, EventRecord, GasParameters, InputManifest, PolicyModuleDescriptor, ResultReceipt,
+    StateWrite, Transaction, TransactionResult, VmDescriptor,
+};
+pub use state::{apply_writes, empty_state, state_root};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

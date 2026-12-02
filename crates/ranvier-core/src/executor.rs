@@ -1,0 +1,1182 @@
+//! Deterministic reference executor.
+//!
+//! The executor implements the same state transition rules as the Move payment
+//! vault and the Python reference engine, including the analytic gas schedule, so
+//! a receipt produced here has the same commitment as a receipt produced by the
+//! Python orchestrator. The production worker replaces this engine with the Move
+//! VM through the aptos executor crate; the protocol surface stays the same.
+
+use crate::json::Json;
+use crate::models::{
+    digest_of, BlockContext, EventRecord, InputManifest, ModelError, ResultReceipt, StateWrite,
+    Transaction, TransactionResult, STATUS_ABORT, STATUS_DISCARD, STATUS_SUCCESS,
+};
+use crate::state;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+pub const GAS_BASE: i64 = 8;
+pub const GAS_PER_WRITE: i64 = 21;
+pub const GAS_PER_EVENT: i64 = 13;
+pub const GAS_PER_READ: i64 = 5;
+pub const GAS_PER_BYTE: i64 = 1;
+
+pub mod abort {
+    pub const INVALID_AMOUNT: i64 = 1;
+    pub const INSUFFICIENT_FUNDS: i64 = 2;
+    pub const SEQUENCE_MISMATCH: i64 = 3;
+    pub const UNKNOWN_ACCOUNT: i64 = 4;
+    pub const UNKNOWN_TRANSACTION_KIND: i64 = 5;
+    pub const OBJECT_UNDERFLOW: i64 = 6;
+    pub const PAYLOAD_MALFORMED: i64 = 7;
+    pub const TRANSFER_SOURCE_MISMATCH: i64 = 8;
+
+    pub const VAULT_UNKNOWN_CAPABILITY: i64 = 201;
+    pub const VAULT_RECIPIENT_NOT_ALLOWED: i64 = 202;
+    pub const VAULT_CAPABILITY_EXPIRED: i64 = 203;
+    pub const VAULT_BUDGET_EXCEEDED: i64 = 204;
+    pub const VAULT_NONCE_REPLAY: i64 = 205;
+    pub const VAULT_NONCE_OUT_OF_RANGE: i64 = 206;
+    pub const VAULT_CAPABILITY_REVOKED: i64 = 207;
+    pub const VAULT_AGENT_MISMATCH: i64 = 208;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    SequentialOnly,
+    ParallelOnly,
+    BothComparison,
+}
+
+impl Mode {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "sequential_only" => Some(Mode::SequentialOnly),
+            "parallel_only" => Some(Mode::ParallelOnly),
+            "both_comparison" => Some(Mode::BothComparison),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Mode::SequentialOnly => "sequential_only",
+            Mode::ParallelOnly => "parallel_only",
+            Mode::BothComparison => "both_comparison",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExecError {
+    pub message: String,
+}
+
+impl ExecError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for ExecError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}", self.message)
+    }
+}
+
+impl std::error::Error for ExecError {}
+
+impl From<ModelError> for ExecError {
+    fn from(error: ModelError) -> Self {
+        ExecError::new(error.message)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExecutionOutcome {
+    pub receipt: ResultReceipt,
+    pub final_state: Json,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReferenceExecutor {
+    pub name: String,
+    pub version: String,
+}
+
+impl Default for ReferenceExecutor {
+    fn default() -> Self {
+        Self::new("ranvier-reference", "0.1.0")
+    }
+}
+
+struct Context<'a> {
+    manifest: &'a InputManifest,
+    block: &'a BlockContext,
+}
+
+fn gas(writes: i64, events: i64, reads: i64) -> i64 {
+    GAS_BASE + writes * GAS_PER_WRITE + events * GAS_PER_EVENT + reads * GAS_PER_READ
+}
+
+fn int_at(payload: &Json, key: &str) -> Option<i64> {
+    payload.get(key).and_then(Json::as_i64)
+}
+
+fn string_at(payload: &Json, key: &str) -> Option<String> {
+    payload.get(key).and_then(Json::as_str).map(|text| text.to_string())
+}
+
+fn object(pairs: Vec<(&str, Json)>) -> Json {
+    let mut map = BTreeMap::new();
+    for (key, value) in pairs {
+        map.insert(key.to_string(), value);
+    }
+    Json::Object(map)
+}
+
+impl ReferenceExecutor {
+    pub fn new(name: impl Into<String>, version: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            version: version.into(),
+        }
+    }
+
+    pub fn execute(
+        &self,
+        manifest: &InputManifest,
+        state: &Json,
+        mode: Mode,
+    ) -> Result<ExecutionOutcome, ExecError> {
+        if manifest.vm.name != self.name || manifest.vm.version != self.version {
+            return Err(ExecError::new(format!(
+                "manifest: the batch is pinned to {} {}, which this executor ({} {}) cannot claim",
+                manifest.vm.name, manifest.vm.version, self.name, self.version
+            )));
+        }
+        self.check_parent_state(manifest, state)?;
+        let sequential = self.run_sequential(manifest, state)?;
+        match mode {
+            Mode::SequentialOnly => Ok(sequential),
+            Mode::ParallelOnly => self.run_optimistic(manifest, state),
+            Mode::BothComparison => {
+                let parallel = self.run_optimistic(manifest, state)?;
+                if sequential.receipt.digest() != parallel.receipt.digest() {
+                    return Err(ExecError::new(format!(
+                        "both_comparison: sequential and parallel execution produced different receipts ({} vs {})",
+                        sequential.receipt.digest(),
+                        parallel.receipt.digest()
+                    )));
+                }
+                Ok(sequential)
+            }
+        }
+    }
+
+    fn check_parent_state(&self, manifest: &InputManifest, state: &Json) -> Result<(), ExecError> {
+        let root = state::state_root(state);
+        if root != manifest.parent_state_root {
+            return Err(ExecError::new(format!(
+                "state: the provided snapshot hashes to {} instead of the manifest parent state root {}",
+                root, manifest.parent_state_root
+            )));
+        }
+        Ok(())
+    }
+
+    fn run_sequential(
+        &self,
+        manifest: &InputManifest,
+        state: &Json,
+    ) -> Result<ExecutionOutcome, ExecError> {
+        let context = Context {
+            manifest,
+            block: &manifest.block_context,
+        };
+        let mut working = state.clone();
+        let mut results = Vec::with_capacity(manifest.transactions.len());
+        for transaction in &manifest.transactions {
+            let (result, _) = self.execute_one(&context, transaction, &working);
+            if result.status == STATUS_SUCCESS {
+                working = state::apply_writes(&working, &result.writes)?;
+            }
+            results.push(result);
+        }
+        self.build_outcome(manifest, state, working, results, Mode::SequentialOnly)
+    }
+
+    fn run_optimistic(
+        &self,
+        manifest: &InputManifest,
+        state: &Json,
+    ) -> Result<ExecutionOutcome, ExecError> {
+        let context = Context {
+            manifest,
+            block: &manifest.block_context,
+        };
+        let snapshot = state.clone();
+        let count = manifest.transactions.len();
+        let mut provisional: Vec<Option<TransactionResult>> = vec![None; count];
+        let mut read_sets: Vec<BTreeSet<String>> = vec![BTreeSet::new(); count];
+        let mut write_sets: Vec<BTreeSet<String>> = vec![BTreeSet::new(); count];
+
+        for (position, transaction) in manifest.transactions.iter().enumerate() {
+            let (result, reads) = self.execute_one(&context, transaction, &snapshot);
+            write_sets[position] = result.writes.iter().map(|item| item.key.clone()).collect();
+            read_sets[position] = reads;
+            provisional[position] = Some(result);
+        }
+
+        let mut conflicting: BTreeSet<usize> = provisional
+            .iter()
+            .enumerate()
+            .filter(|(_, result)| {
+                result
+                    .as_ref()
+                    .map(|item| item.status != STATUS_SUCCESS)
+                    .unwrap_or(false)
+            })
+            .map(|(position, _)| position)
+            .collect();
+        conflicting.extend(conflicts(&provisional, &read_sets, &write_sets));
+
+        let mut working = snapshot.clone();
+        let mut results: Vec<TransactionResult> = Vec::with_capacity(count);
+        for (position, transaction) in manifest.transactions.iter().enumerate() {
+            let result = if conflicting.contains(&position) {
+                self.execute_one(&context, transaction, &working).0
+            } else {
+                provisional[position]
+                    .clone()
+                    .ok_or_else(|| ExecError::new("optimistic execution lost a provisional result"))?
+            };
+            if result.status == STATUS_SUCCESS {
+                working = state::apply_writes(&working, &result.writes)?;
+            }
+            results.push(result);
+        }
+
+        let repaired = self.run_sequential(manifest, state)?;
+        for (left, right) in results.iter().zip(repaired.receipt.transactions.iter()) {
+            if left.to_json() != right.to_json() {
+                return Err(ExecError::new(format!(
+                    "optimistic execution diverged from sequential at index {}",
+                    left.index
+                )));
+            }
+        }
+        self.build_outcome(manifest, state, working, results, Mode::ParallelOnly)
+    }
+
+    fn build_outcome(
+        &self,
+        manifest: &InputManifest,
+        parent_state: &Json,
+        final_state: Json,
+        results: Vec<TransactionResult>,
+        mode: Mode,
+    ) -> Result<ExecutionOutcome, ExecError> {
+        let total_gas_used = results.iter().map(|item| item.gas_used).sum();
+        let receipt = ResultReceipt {
+            manifest_digest: manifest.digest(),
+            parent_state_root: state::state_root(parent_state),
+            final_state_root: state::state_root(&final_state),
+            worker_name: manifest.vm.name.clone(),
+            worker_version: manifest.vm.version.clone(),
+            transactions: results,
+            total_gas_used,
+        };
+        receipt.validate()?;
+        let _ = mode;
+        Ok(ExecutionOutcome {
+            receipt,
+            final_state,
+        })
+    }
+
+    fn execute_one(
+        &self,
+        context: &Context<'_>,
+        transaction: &Transaction,
+        state: &Json,
+    ) -> (TransactionResult, BTreeSet<String>) {
+        let mut reads: BTreeSet<String> = BTreeSet::new();
+        let payload = &transaction.payload;
+        let sender = transaction.sender.as_str();
+        let kind = payload
+            .get("kind")
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_string();
+
+        if state
+            .get("accounts")
+            .and_then(|accounts| accounts.get(sender))
+            .is_none()
+        {
+            return (
+                abort_result(transaction, abort::UNKNOWN_ACCOUNT, gas(0, 0, 0), 0),
+                reads,
+            );
+        }
+
+        let current_sequence = state::sequence(state, sender);
+        reads.insert(state::sequence_key(sender));
+        match current_sequence {
+            None => return (discard_result(transaction, abort::SEQUENCE_MISMATCH, 0), reads),
+            Some(value) if value != transaction.sequence_number => {
+                return (discard_result(transaction, abort::SEQUENCE_MISMATCH, value), reads)
+            }
+            Some(_) => {}
+        }
+
+        match kind.as_str() {
+            "transfer" => self.transfer(context, transaction, state, reads),
+            "vault_pay" => self.vault_pay(context, transaction, state, reads),
+            "hot_update" => self.hot_update(transaction, state, reads),
+            "read" => self.read(transaction, state, reads),
+            _ => (
+                abort_result(
+                    transaction,
+                    abort::UNKNOWN_TRANSACTION_KIND,
+                    gas(0, 0, 0),
+                    sequence_or_zero(state, sender),
+                ),
+                reads,
+            ),
+        }
+    }
+
+    fn transfer(
+        &self,
+        _context: &Context<'_>,
+        transaction: &Transaction,
+        state: &Json,
+        mut reads: BTreeSet<String>,
+    ) -> (TransactionResult, BTreeSet<String>) {
+        let payload = &transaction.payload;
+        let sender = transaction.sender.as_str();
+        let current = sequence_or_zero(state, sender);
+        let source = string_at(payload, "from").unwrap_or_else(|| sender.to_string());
+        let destination = string_at(payload, "to");
+        let amount = int_at(payload, "amount");
+
+        let (destination, amount) = match (destination, amount) {
+            (Some(destination), Some(amount)) => (destination, amount),
+            _ => {
+                return (
+                    abort_result(transaction, abort::PAYLOAD_MALFORMED, gas(0, 0, 0), current),
+                    reads,
+                )
+            }
+        };
+        if amount <= 0 {
+            return (
+                abort_result(transaction, abort::INVALID_AMOUNT, gas(0, 0, 0), current),
+                reads,
+            );
+        }
+
+        reads.insert(state::balance_key(&source));
+        reads.insert(state::balance_key(&destination));
+        let source_balance = state::balance(state, &source);
+        let destination_balance = state::balance(state, &destination);
+        let (source_balance, destination_balance) = match (source_balance, destination_balance) {
+            (Some(source_balance), Some(destination_balance)) => {
+                (source_balance, destination_balance)
+            }
+            _ => {
+                return (
+                    abort_result(transaction, abort::UNKNOWN_ACCOUNT, gas(0, 0, 0), current),
+                    reads,
+                )
+            }
+        };
+        if source != sender {
+            return (
+                abort_result(
+                    transaction,
+                    abort::TRANSFER_SOURCE_MISMATCH,
+                    gas(0, 0, 0),
+                    current,
+                ),
+                reads,
+            );
+        }
+        if source_balance < amount {
+            return (
+                abort_result(
+                    transaction,
+                    abort::INSUFFICIENT_FUNDS,
+                    gas(0, 0, 2),
+                    current,
+                ),
+                reads,
+            );
+        }
+
+        let writes = vec![
+            StateWrite::put(state::balance_key(&source), Json::Int(source_balance - amount)),
+            StateWrite::put(
+                state::balance_key(&destination),
+                Json::Int(destination_balance + amount),
+            ),
+            StateWrite::put(
+                state::sequence_key(sender),
+                Json::Int(transaction.sequence_number + 1),
+            ),
+        ];
+        let events = vec![EventRecord::new(
+            "0x1::coin::TransferEvent",
+            object(vec![
+                ("from", Json::Str(source)),
+                ("to", Json::Str(destination)),
+                ("amount", Json::Int(amount)),
+            ]),
+        )];
+        let gas_used = gas(writes.len() as i64, events.len() as i64, reads.len() as i64);
+        let result = TransactionResult {
+            index: transaction.index,
+            status: STATUS_SUCCESS.to_string(),
+            abort_code: None,
+            gas_used,
+            sequence_number: transaction.sequence_number + 1,
+            writes,
+            events,
+        };
+        (result, reads)
+    }
+
+    fn vault_pay(
+        &self,
+        context: &Context<'_>,
+        transaction: &Transaction,
+        state: &Json,
+        mut reads: BTreeSet<String>,
+    ) -> (TransactionResult, BTreeSet<String>) {
+        let payload = &transaction.payload;
+        let sender = transaction.sender.as_str();
+        let current = sequence_or_zero(state, sender);
+
+        let capability_id = string_at(payload, "capability");
+        let recipient = string_at(payload, "to");
+        let nonce = int_at(payload, "nonce");
+        let amount = int_at(payload, "amount");
+        let statement = string_at(payload, "statement").unwrap_or_default();
+        let has_statement = payload.get("statement").map(|value| value.as_str().is_some()).unwrap_or(true);
+
+        let (capability_id, recipient, nonce, amount) =
+            match (capability_id, recipient, nonce, amount) {
+                (Some(capability_id), Some(recipient), Some(nonce), Some(amount))
+                    if has_statement =>
+                {
+                    (capability_id, recipient, nonce, amount)
+                }
+                _ => {
+                    return (
+                        abort_result(transaction, abort::PAYLOAD_MALFORMED, gas(0, 0, 0), current),
+                        reads,
+                    )
+                }
+            };
+        if amount <= 0 {
+            return (
+                abort_result(transaction, abort::INVALID_AMOUNT, gas(0, 0, 0), current),
+                reads,
+            );
+        }
+
+        reads.insert(state::capability_key(&capability_id));
+        let capability = match state
+            .get("capabilities")
+            .and_then(|capabilities| capabilities.get(&capability_id))
+            .cloned()
+        {
+            Some(capability) => capability,
+            None => {
+                return (
+                    abort_result(
+                        transaction,
+                        abort::VAULT_UNKNOWN_CAPABILITY,
+                        gas(0, 0, 1),
+                        current,
+                    ),
+                    reads,
+                )
+            }
+        };
+
+        if capability
+            .get("agent")
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            != sender
+        {
+            return (
+                abort_result(
+                    transaction,
+                    abort::VAULT_AGENT_MISMATCH,
+                    gas(0, 0, 1),
+                    current,
+                ),
+                reads,
+            );
+        }
+        if capability
+            .get("revoked")
+            .and_then(Json::as_bool)
+            .unwrap_or(false)
+        {
+            return (
+                abort_result(
+                    transaction,
+                    abort::VAULT_CAPABILITY_REVOKED,
+                    gas(0, 0, 1),
+                    current,
+                ),
+                reads,
+            );
+        }
+        let expires_at = capability
+            .get("expires_at")
+            .and_then(Json::as_i64)
+            .unwrap_or(0);
+        if context.block.timestamp_secs > expires_at {
+            return (
+                abort_result(
+                    transaction,
+                    abort::VAULT_CAPABILITY_EXPIRED,
+                    gas(0, 0, 1),
+                    current,
+                ),
+                reads,
+            );
+        }
+
+        let nonce_min = capability.get("nonce_min").and_then(Json::as_i64).unwrap_or(0);
+        let nonce_max = capability.get("nonce_max").and_then(Json::as_i64).unwrap_or(0);
+        if nonce < nonce_min || nonce >= nonce_max {
+            return (
+                abort_result(
+                    transaction,
+                    abort::VAULT_NONCE_OUT_OF_RANGE,
+                    gas(0, 0, 1),
+                    current,
+                ),
+                reads,
+            );
+        }
+
+        reads.insert(format!("{}/nonces/{}", state::capability_key(&capability_id), nonce));
+        let used_nonces: Vec<i64> = capability
+            .get("nonces")
+            .and_then(Json::as_array)
+            .map(|items| items.iter().filter_map(Json::as_i64).collect())
+            .unwrap_or_default();
+        if used_nonces.contains(&nonce) {
+            return (
+                abort_result(transaction, abort::VAULT_NONCE_REPLAY, gas(0, 0, 2), current),
+                reads,
+            );
+        }
+
+        let allowed: Vec<String> = capability
+            .get("allowed_recipients")
+            .and_then(Json::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Json::as_str)
+                    .map(|text| text.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !allowed.iter().any(|item| item == &recipient) {
+            return (
+                abort_result(
+                    transaction,
+                    abort::VAULT_RECIPIENT_NOT_ALLOWED,
+                    gas(0, 0, 1),
+                    current,
+                ),
+                reads,
+            );
+        }
+
+        let budget_total = capability
+            .get("budget_total")
+            .and_then(Json::as_i64)
+            .unwrap_or(0);
+        let budget_spent = capability
+            .get("budget_spent")
+            .and_then(Json::as_i64)
+            .unwrap_or(0);
+        if budget_spent + amount > budget_total {
+            return (
+                abort_result(
+                    transaction,
+                    abort::VAULT_BUDGET_EXCEEDED,
+                    gas(0, 0, 1),
+                    current,
+                ),
+                reads,
+            );
+        }
+
+        let vault_address = match capability.get("vault").and_then(Json::as_str) {
+            Some(address) => address.to_string(),
+            None => {
+                return (
+                    abort_result(
+                        transaction,
+                        abort::VAULT_UNKNOWN_CAPABILITY,
+                        gas(0, 0, 1),
+                        current,
+                    ),
+                    reads,
+                )
+            }
+        };
+
+        reads.insert(state::balance_key(&vault_address));
+        reads.insert(state::balance_key(&recipient));
+        let vault_balance = state::balance(state, &vault_address);
+        let recipient_balance = state::balance(state, &recipient);
+        let (vault_balance, recipient_balance) = match (vault_balance, recipient_balance) {
+            (Some(vault_balance), Some(recipient_balance)) => (vault_balance, recipient_balance),
+            (None, _) => {
+                return (
+                    abort_result(
+                        transaction,
+                        abort::VAULT_UNKNOWN_CAPABILITY,
+                        gas(0, 0, 1),
+                        current,
+                    ),
+                    reads,
+                )
+            }
+            (_, None) => {
+                return (
+                    abort_result(transaction, abort::UNKNOWN_ACCOUNT, gas(0, 0, 2), current),
+                    reads,
+                )
+            }
+        };
+        if vault_balance < amount {
+            return (
+                abort_result(
+                    transaction,
+                    abort::INSUFFICIENT_FUNDS,
+                    gas(0, 0, 2),
+                    current,
+                ),
+                reads,
+            );
+        }
+
+        let new_spent = budget_spent + amount;
+        let mut nonces: Vec<i64> = used_nonces;
+        nonces.push(nonce);
+        nonces.sort_unstable();
+        nonces.dedup();
+
+        let mut capability_after = capability.clone();
+        if let Some(map) = capability_after.as_object_mut() {
+            map.insert("budget_spent".to_string(), Json::Int(new_spent));
+            map.insert(
+                "nonces".to_string(),
+                Json::Array(nonces.iter().map(|value| Json::Int(*value)).collect()),
+            );
+        }
+
+        let writes = vec![
+            StateWrite::put(
+                state::balance_key(&vault_address),
+                Json::Int(vault_balance - amount),
+            ),
+            StateWrite::put(
+                state::balance_key(&recipient),
+                Json::Int(recipient_balance + amount),
+            ),
+            StateWrite::put(
+                state::capability_key(&capability_id),
+                capability_after,
+            ),
+            StateWrite::put(
+                state::sequence_key(sender),
+                Json::Int(transaction.sequence_number + 1),
+            ),
+        ];
+        let owner = capability.get("owner").cloned().unwrap_or(Json::Null);
+        let events = vec![EventRecord::new(
+            "0xranvier::payment_vault::PaymentExecuted",
+            object(vec![
+                ("vault", Json::Str(vault_address)),
+                ("owner", owner),
+                ("capability_id", Json::Str(capability_id)),
+                ("agent", Json::Str(sender.to_string())),
+                ("nonce", Json::Int(nonce)),
+                ("recipient", Json::Str(recipient)),
+                ("amount", Json::Int(amount)),
+                ("budget_spent", Json::Int(new_spent)),
+                ("budget_remaining", Json::Int(budget_total - new_spent)),
+                (
+                    "statement_digest",
+                    Json::Str(digest_of(&object(vec![(
+                        "statement",
+                        Json::Str(statement),
+                    )]))),
+                ),
+                ("executed_at_secs", Json::Int(context.block.timestamp_secs)),
+            ]),
+        )];
+        let gas_used = gas(writes.len() as i64, events.len() as i64, reads.len() as i64);
+        let result = TransactionResult {
+            index: transaction.index,
+            status: STATUS_SUCCESS.to_string(),
+            abort_code: None,
+            gas_used,
+            sequence_number: transaction.sequence_number + 1,
+            writes,
+            events,
+        };
+        (result, reads)
+    }
+
+    fn hot_update(
+        &self,
+        transaction: &Transaction,
+        state: &Json,
+        mut reads: BTreeSet<String>,
+    ) -> (TransactionResult, BTreeSet<String>) {
+        let payload = &transaction.payload;
+        let sender = transaction.sender.as_str();
+        let current = sequence_or_zero(state, sender);
+        let object_id = string_at(payload, "object");
+        let delta = int_at(payload, "delta");
+        let (object_id, delta) = match (object_id, delta) {
+            (Some(object_id), Some(delta)) => (object_id, delta),
+            _ => {
+                return (
+                    abort_result(transaction, abort::PAYLOAD_MALFORMED, gas(0, 0, 0), current),
+                    reads,
+                )
+            }
+        };
+
+        reads.insert(state::object_key(&object_id));
+        let entry = state
+            .get("objects")
+            .and_then(|objects| objects.get(&object_id));
+        let previous = match entry.and_then(|item| item.get("value")).and_then(Json::as_i64) {
+            Some(value) => value,
+            None => {
+                return (
+                    abort_result(transaction, abort::UNKNOWN_ACCOUNT, gas(0, 0, 1), current),
+                    reads,
+                )
+            }
+        };
+        let updated = previous + delta;
+        if updated < 0 {
+            return (
+                abort_result(transaction, abort::OBJECT_UNDERFLOW, gas(0, 0, 1), current),
+                reads,
+            );
+        }
+
+        let writes = vec![
+            StateWrite::put(
+                state::object_key(&object_id),
+                object(vec![("value", Json::Int(updated))]),
+            ),
+            StateWrite::put(
+                state::sequence_key(sender),
+                Json::Int(transaction.sequence_number + 1),
+            ),
+        ];
+        let events = vec![EventRecord::new(
+            "0xranvier::state::ObjectUpdated",
+            object(vec![
+                ("object", Json::Str(object_id)),
+                ("previous", Json::Int(previous)),
+                ("value", Json::Int(updated)),
+                ("writer", Json::Str(sender.to_string())),
+            ]),
+        )];
+        let gas_used = gas(writes.len() as i64, events.len() as i64, reads.len() as i64);
+        let result = TransactionResult {
+            index: transaction.index,
+            status: STATUS_SUCCESS.to_string(),
+            abort_code: None,
+            gas_used,
+            sequence_number: transaction.sequence_number + 1,
+            writes,
+            events,
+        };
+        (result, reads)
+    }
+
+    fn read(
+        &self,
+        transaction: &Transaction,
+        state: &Json,
+        mut reads: BTreeSet<String>,
+    ) -> (TransactionResult, BTreeSet<String>) {
+        let payload = &transaction.payload;
+        let sender = transaction.sender.as_str();
+        let current = sequence_or_zero(state, sender);
+        let key = string_at(payload, "key").unwrap_or_default();
+        if key.is_empty() {
+            return (
+                abort_result(transaction, abort::PAYLOAD_MALFORMED, gas(0, 0, 0), current),
+                reads,
+            );
+        }
+
+        reads.insert(key.clone());
+        let value = lookup(state, &key);
+        let writes = vec![StateWrite::put(
+            state::sequence_key(sender),
+            Json::Int(transaction.sequence_number + 1),
+        )];
+        let events = vec![EventRecord::new(
+            "0xranvier::state::ReadObserved",
+            object(vec![
+                ("key", Json::Str(key)),
+                ("value_digest", Json::Str(digest_of(&value))),
+                ("reader", Json::Str(sender.to_string())),
+            ]),
+        )];
+        let gas_used = gas(writes.len() as i64, events.len() as i64, reads.len() as i64);
+        let result = TransactionResult {
+            index: transaction.index,
+            status: STATUS_SUCCESS.to_string(),
+            abort_code: None,
+            gas_used,
+            sequence_number: transaction.sequence_number + 1,
+            writes,
+            events,
+        };
+        (result, reads)
+    }
+}
+
+fn lookup(state: &Json, key: &str) -> Json {
+    let mut cursor = state;
+    for part in key.split('/') {
+        match cursor.get(part) {
+            Some(value) => cursor = value,
+            None => return Json::Null,
+        }
+    }
+    cursor.clone()
+}
+
+fn sequence_or_zero(state: &Json, address: &str) -> i64 {
+    state::sequence(state, address).unwrap_or(0)
+}
+
+fn abort_result(
+    transaction: &Transaction,
+    abort_code: i64,
+    gas_used: i64,
+    sequence_number: i64,
+) -> TransactionResult {
+    TransactionResult {
+        index: transaction.index,
+        status: STATUS_ABORT.to_string(),
+        abort_code: Some(abort_code),
+        gas_used,
+        sequence_number,
+        writes: vec![],
+        events: vec![],
+    }
+}
+
+fn discard_result(
+    transaction: &Transaction,
+    abort_code: i64,
+    sequence_number: i64,
+) -> TransactionResult {
+    TransactionResult {
+        index: transaction.index,
+        status: STATUS_DISCARD.to_string(),
+        abort_code: Some(abort_code),
+        gas_used: 0,
+        sequence_number,
+        writes: vec![],
+        events: vec![],
+    }
+}
+
+fn conflicts(
+    provisional: &[Option<TransactionResult>],
+    read_sets: &[BTreeSet<String>],
+    write_sets: &[BTreeSet<String>],
+) -> BTreeSet<usize> {
+    let mut conflicting = BTreeSet::new();
+    let mut written: BTreeSet<String> = BTreeSet::new();
+    for position in 0..provisional.len() {
+        if read_sets[position].intersection(&written).next().is_some() {
+            conflicting.insert(position);
+        }
+        if write_sets[position].intersection(&written).next().is_some() {
+            conflicting.insert(position);
+        }
+        written.extend(write_sets[position].iter().cloned());
+    }
+    conflicting
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json::parse;
+
+    fn state_fixture() -> Json {
+        let text = r#"{
+            "accounts": {
+                "alice": {"balance": 1000},
+                "bob": {"balance": 500},
+                "carol": {"balance": 0},
+                "vault:alice": {"balance": 400},
+                "agent:00": {"balance": 10},
+                "agent:01": {"balance": 10}
+            },
+            "capabilities": {
+                "cap:1": {
+                    "vault": "vault:alice",
+                    "owner": "alice",
+                    "agent": "agent:00",
+                    "budget_total": 300,
+                    "budget_spent": 0,
+                    "expires_at": 2000,
+                    "nonce_min": 0,
+                    "nonce_max": 100,
+                    "allowed_recipients": ["bob"],
+                    "revoked": false,
+                    "nonces": []
+                }
+            },
+            "objects": {"obj:1": {"value": 5}},
+            "sequences": {"alice": 0, "bob": 0, "carol": 0, "vault:alice": 0, "agent:00": 0, "agent:01": 0}
+        }"#;
+        parse(text).unwrap()
+    }
+
+    fn manifest_for(state: &Json, payloads: Vec<(&str, i64, Json)>) -> InputManifest {
+        let transactions = payloads
+            .into_iter()
+            .enumerate()
+            .map(|(position, (sender, sequence_number, payload))| Transaction {
+                index: position as i64,
+                sender: sender.to_string(),
+                sequence_number,
+                payload,
+            })
+            .collect();
+        InputManifest {
+            version: 1,
+            network_domain: "ranvier-testnet".to_string(),
+            epoch: 0,
+            round: 0,
+            parent_state_root: state::state_root(state),
+            gas_parameters: crate::models::GasParameters {
+                max_gas_per_tx: 200_000,
+                gas_unit_price: 100,
+            },
+            vm: crate::models::VmDescriptor {
+                name: "ranvier-reference".to_string(),
+                version: "0.1.0".to_string(),
+            },
+            policy_module: crate::models::PolicyModuleDescriptor {
+                address: "0xranvier".to_string(),
+                module: "payment_vault".to_string(),
+                version: 1,
+            },
+            block_context: crate::models::BlockContext {
+                height: 1,
+                hash: "ab".repeat(32),
+                timestamp_secs: 1000,
+            },
+            transactions,
+        }
+    }
+
+    fn transfer_payload(to: &str, amount: i64) -> Json {
+        object(vec![
+            ("kind", Json::Str("transfer".to_string())),
+            ("to", Json::Str(to.to_string())),
+            ("amount", Json::Int(amount)),
+        ])
+    }
+
+    fn vault_payload(capability: &str, nonce: i64, to: &str, amount: i64) -> Json {
+        object(vec![
+            ("kind", Json::Str("vault_pay".to_string())),
+            ("capability", Json::Str(capability.to_string())),
+            ("nonce", Json::Int(nonce)),
+            ("to", Json::Str(to.to_string())),
+            ("amount", Json::Int(amount)),
+            ("statement", Json::Str("api".to_string())),
+        ])
+    }
+
+    #[test]
+    fn transfer_moves_funds_and_increments_sequence() {
+        let state = state_fixture();
+        let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 100))]);
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(state::balance(&outcome.final_state, "alice"), Some(900));
+        assert_eq!(state::balance(&outcome.final_state, "bob"), Some(600));
+        assert_eq!(state::sequence(&outcome.final_state, "alice"), Some(1));
+        assert_eq!(outcome.receipt.transactions[0].status, STATUS_SUCCESS);
+        assert_eq!(outcome.receipt.transactions[0].gas_used, 99);
+    }
+
+    #[test]
+    fn insufficient_funds_aborts_without_writes() {
+        let state = state_fixture();
+        let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 10_000))]);
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        let result = &outcome.receipt.transactions[0];
+        assert_eq!(result.status, STATUS_ABORT);
+        assert_eq!(result.abort_code, Some(abort::INSUFFICIENT_FUNDS));
+        assert!(result.writes.is_empty());
+        assert_eq!(state::balance(&outcome.final_state, "alice"), Some(1000));
+    }
+
+    #[test]
+    fn sequence_mismatch_is_discarded() {
+        let state = state_fixture();
+        let manifest = manifest_for(&state, vec![("alice", 4, transfer_payload("bob", 10))]);
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(outcome.receipt.transactions[0].status, STATUS_DISCARD);
+        assert_eq!(outcome.receipt.transactions[0].gas_used, 0);
+    }
+
+    #[test]
+    fn vault_payment_consumes_budget_and_nonce() {
+        let state = state_fixture();
+        let manifest = manifest_for(&state, vec![("agent:00", 0, vault_payload("cap:1", 0, "bob", 100))]);
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(state::balance(&outcome.final_state, "bob"), Some(600));
+        assert_eq!(state::balance(&outcome.final_state, "vault:alice"), Some(300));
+        assert_eq!(
+            state::get_int(&outcome.final_state, &["capabilities", "cap:1", "budget_spent"]),
+            Some(100)
+        );
+        assert_eq!(outcome.receipt.transactions[0].gas_used, 130);
+    }
+
+    #[test]
+    fn vault_policy_violations_abort_with_expected_codes() {
+        let cases = vec![
+            ("agent:00", vault_payload("cap:1", 0, "carol", 10), abort::VAULT_RECIPIENT_NOT_ALLOWED),
+            ("agent:00", vault_payload("cap:1", 0, "bob", 301), abort::VAULT_BUDGET_EXCEEDED),
+            ("agent:00", vault_payload("cap:1", 500, "bob", 10), abort::VAULT_NONCE_OUT_OF_RANGE),
+            ("agent:01", vault_payload("cap:1", 0, "bob", 10), abort::VAULT_AGENT_MISMATCH),
+            ("agent:00", vault_payload("missing", 0, "bob", 10), abort::VAULT_UNKNOWN_CAPABILITY),
+        ];
+        for (sender, payload, expected) in cases {
+            let state = state_fixture();
+            let manifest = manifest_for(&state, vec![(sender, 0, payload)]);
+            let outcome = ReferenceExecutor::default()
+                .execute(&manifest, &state, Mode::SequentialOnly)
+                .unwrap();
+            assert_eq!(outcome.receipt.transactions[0].abort_code, Some(expected));
+        }
+    }
+
+    #[test]
+    fn expired_capability_is_rejected() {
+        let state = state_fixture();
+        let mut manifest = manifest_for(&state, vec![("agent:00", 0, vault_payload("cap:1", 0, "bob", 10))]);
+        manifest.block_context.timestamp_secs = 5000;
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(
+            outcome.receipt.transactions[0].abort_code,
+            Some(abort::VAULT_CAPABILITY_EXPIRED)
+        );
+    }
+
+    #[test]
+    fn nonce_replay_is_rejected() {
+        let state = state_fixture();
+        let manifest = manifest_for(
+            &state,
+            vec![
+                ("agent:00", 0, vault_payload("cap:1", 7, "bob", 10)),
+                ("agent:00", 1, vault_payload("cap:1", 7, "bob", 10)),
+            ],
+        );
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(
+            outcome.receipt.transactions[1].abort_code,
+            Some(abort::VAULT_NONCE_REPLAY)
+        );
+    }
+
+    #[test]
+    fn both_comparison_matches_on_contended_batches() {
+        let state = state_fixture();
+        let manifest = manifest_for(
+            &state,
+            vec![
+                ("agent:00", 0, vault_payload("cap:1", 0, "bob", 150)),
+                ("agent:00", 1, vault_payload("cap:1", 1, "bob", 150)),
+                ("agent:00", 2, vault_payload("cap:1", 2, "bob", 150)),
+            ],
+        );
+        let executor = ReferenceExecutor::default();
+        let sequential = executor.execute(&manifest, &state, Mode::SequentialOnly).unwrap();
+        let parallel = executor.execute(&manifest, &state, Mode::ParallelOnly).unwrap();
+        assert_eq!(sequential.receipt.digest(), parallel.receipt.digest());
+        let statuses: Vec<&str> = sequential
+            .receipt
+            .transactions
+            .iter()
+            .map(|item| item.status.as_str())
+            .collect();
+        assert_eq!(statuses, vec![STATUS_SUCCESS, STATUS_SUCCESS, STATUS_ABORT]);
+        executor.execute(&manifest, &state, Mode::BothComparison).unwrap();
+    }
+
+    #[test]
+    fn executor_refuses_a_foreign_vm_pin() {
+        let state = state_fixture();
+        let mut manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
+        manifest.vm.version = "9.9.9".to_string();
+        let error = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap_err();
+        assert!(error.to_string().contains("cannot claim"));
+    }
+
+    #[test]
+    fn executor_refuses_a_mismatched_parent_state() {
+        let state = state_fixture();
+        let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
+        let other = state::empty_state();
+        let error = ReferenceExecutor::default()
+            .execute(&manifest, &other, Mode::SequentialOnly)
+            .unwrap_err();
+        assert!(error.to_string().contains("parent state root"));
+    }
+}

@@ -1,0 +1,19 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+
+# Local artifacts
+benchmark/
+benchmark_report.json
+benchmark_report.md
+ranvier-worker-linux-x86_64
+.DS_Store

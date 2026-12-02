@@ -1,0 +1,14 @@
+[package]
+name = "ranvier-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Isolated execution worker for the Ranvier verifiable execution subnet"
+
+[[bin]]
+name = "ranvier-worker"
+path = "src/main.rs"
+
+[dependencies]
+ranvier-core = { workspace = true }

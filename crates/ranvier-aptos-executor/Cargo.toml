@@ -1,0 +1,33 @@
+[package]
+name = "ranvier-aptos-executor"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Junho Yeo <i@junho.io>"]
+description = "Aptos Block-STM execution backend for the Ranvier subnet"
+publish = false
+
+# This package is excluded from the default workspace on purpose. Resolving the
+# pinned aptos-core revision needs a full Rust toolchain, network access, and a C
+# toolchain for blst, secp256k1, and rocksdb. Build it explicitly with:
+#
+#   cargo build --manifest-path crates/ranvier-aptos-executor/Cargo.toml
+#
+# The pin below is the pre-relicense Apache-2.0 baseline. Do not bump it without
+# re-reading the license of the target revision.
+[dependencies]
+ranvier-core = { path = "../ranvier-core" }
+aptos-vm = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-block-executor = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-storage-interface = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-logger = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-metrics-core = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-runtime = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1"

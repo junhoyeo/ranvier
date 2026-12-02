@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/ranvier-core", "crates/ranvier-worker"]
+# The aptos backed executor is a separate package because resolving the pinned
+# aptos-core revision requires a full Rust toolchain, network access, and a C
+# toolchain for blst and rocksdb. Keeping it outside the default workspace lets
+# the protocol core build and test anywhere while the production backend keeps
+# its exact dependency pins in crates/ranvier-aptos-executor/Cargo.toml.
+exclude = ["crates/ranvier-aptos-executor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Junho Yeo <i@junho.io>"]
+
+[workspace.dependencies]
+ranvier-core = { path = "crates/ranvier-core" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

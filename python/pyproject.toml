@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ranvier-subnet"
+version = "0.1.0"
+description = "Verifiable off-chain execution subnet for autonomous AI agents on Bittensor"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Junho Yeo", email = "i@junho.io" }]
+dependencies = [
+    "cryptography>=41.0",
+]
+
+[project.optional-dependencies]
+bittensor = ["bittensor>=9.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+ranvier-benchmark = "ranvier.benchmark:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ranvier*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
