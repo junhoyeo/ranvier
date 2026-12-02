@@ -3,7 +3,7 @@
 //! ```text
 //! ranvier-node coordinator --data DIR --listen 127.0.0.1:8091 [--miner URL]
 //! ranvier-node miner       --data DIR --listen 127.0.0.1:8090 [--mode MODE]
-//! ranvier-node validator   --miner URL --rounds 3 --size 8 [--subtensor-rpc URL]
+//! ranvier-node validator   --miner URL --rounds 3 --size 8 [--subtensor-rpc offline]
 //! ranvier-node benchmark   --rounds 2 --size 16 --output DIR
 //! ```
 //!
@@ -17,9 +17,7 @@ use crate::error::{Error, Result};
 use crate::execution::reference_backend;
 use crate::keys::{Hotkey, Scheme};
 use crate::miner::Miner;
-use crate::subtensor::{
-    CallIndices, HttpTransport, OfflineTransport, RpcTransport, RuntimeVersion, SubtensorClient,
-};
+use crate::subtensor::{CallIndices, OfflineTransport, SubtensorClient};
 use crate::transport::{
     CoordinatorHttpServer, CoordinatorService, MinerService, SignedHttpClient, SignedHttpServer,
 };
@@ -43,7 +41,7 @@ ranvier-node <command> [flags]
 commands
   coordinator   order batches, keep the canonical head, serve the submit endpoint
   miner         execute batches and serve signed receipts
-  validator     replay, score, and publish checkpoints for a miner
+  validator     replay, score, and simulate checkpoint submissions for a miner
   benchmark     measure the node against the coordinator only serial baseline
 
 flags
@@ -62,7 +60,7 @@ flags
   --netuid N             subnet id used for commitments (default: 1)
   --tau-ms N             latency constant (default: 250)
   --deadline-ms N        deadline in milliseconds (default: 2000)
-  --subtensor-rpc URL    http RPC endpoint; the word offline keeps submissions in memory
+  --subtensor-rpc MODE   offline only; live chain submissions are unsupported
   --output DIR           report directory for benchmark (default: benchmark)
   --replay MODE          serial or parallel (default: serial)
   --workers N            worker threads for parallel replay (default: available)
@@ -243,25 +241,11 @@ fn genesis_state(arguments: &Arguments) -> Result<Json> {
     }
 }
 
-fn subtensor_client(
-    arguments: &Arguments,
-    hotkey: Hotkey,
-    netuid: u16,
-) -> Result<(Arc<dyn RpcTransport>, Arc<SubtensorClient>)> {
-    let endpoint = arguments.value("subtensor-rpc").unwrap_or("offline");
-    let transport: Arc<dyn RpcTransport> = if endpoint == "offline" {
-        Arc::new(OfflineTransport::new(RuntimeVersion::fixture()))
-    } else {
-        Arc::new(HttpTransport::new(endpoint)?)
-    };
-    let client = Arc::new(SubtensorClient::new(
-        transport.clone(),
-        hotkey,
-        netuid,
-        CallIndices::default(),
-        0,
-    ));
-    Ok((transport, client))
+fn validate_subtensor_endpoint(arguments: &Arguments) -> Result<()> {
+    if arguments.switch("subtensor-rpc") || arguments.value("subtensor-rpc").unwrap_or("offline") != "offline" {
+        return Err(Error::subtensor("live Subtensor submission is unsupported; only --subtensor-rpc offline is available"));
+    }
+    Ok(())
 }
 
 fn print_json(value: &Json) {
@@ -351,6 +335,7 @@ pub async fn miner_command(arguments: Arguments) -> Result<()> {
 }
 
 pub async fn validator_command(arguments: Arguments) -> Result<()> {
+    validate_subtensor_endpoint(&arguments)?;
     let root = data_root(&arguments);
     let archive = Arc::new(Archive::open(&root)?);
     let validator_hotkey = hotkey(&arguments)?;
@@ -373,7 +358,9 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
         None => 7,
     };
     let miner_url = arguments.value("miner").map(|value| value.to_string());
-    let (transport, client) = subtensor_client(&arguments, validator_hotkey.clone(), netuid)?;
+    let client = Arc::new(SubtensorClient::new(
+        Arc::new(OfflineTransport::default()), validator_hotkey.clone(), netuid, CallIndices::default(), 0,
+    ));
 
     let coordinator = Arc::new(Coordinator::new(
         archive.clone(),
@@ -500,7 +487,6 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
         "call_indices".to_string(),
         CallIndices::default().to_json(),
     );
-    let _ = transport;
     print_json(&Json::Object(map));
     Ok(())
 }
@@ -644,6 +630,16 @@ mod tests {
         let parsed = arguments(&["--profiles=a,b", "--seed=7"]);
         assert_eq!(parsed.list("profiles"), vec!["a", "b"]);
         assert_eq!(parsed.value("seed"), Some("7"));
+    }
+
+    #[test]
+    fn only_offline_subtensor_simulation_is_accepted() {
+        for args in [&[][..], &["--subtensor-rpc", "offline"]] {
+            assert!(validate_subtensor_endpoint(&arguments(args)).is_ok());
+        }
+        for args in [&["--subtensor-rpc"][..], &["--subtensor-rpc", "http://127.0.0.1:9944"]] {
+            assert!(validate_subtensor_endpoint(&arguments(args)).is_err());
+        }
     }
 
     #[test]

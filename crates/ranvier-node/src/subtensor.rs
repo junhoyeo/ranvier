@@ -1,58 +1,17 @@
-//! Subtensor (Substrate) client.
+//! Offline Subtensor transaction fixtures. The signing client accepts only an
+//! in-memory transport. No live Subtensor runtime is admitted for signing.
 //!
-//! The node writes the extrinsics it needs by hand instead of linking a Substrate
-//! client. That keeps the consensus critical path inside one dependency-light
-//! binary and makes every byte that reaches the chain auditable in this file.
+//! The call indices come from `opentensor/subtensor@24e1fc7`. The offline v4
+//! envelope uses an immortal era, compact nonce/tip and disabled metadata hash.
+//! Compare the public SDK vectors at testnet block 8573787 in the tests below.
+//! Those vectors check one layout; they cannot authorize a different runtime.
 //!
-//! # What is encoded here
-//!
-//! * `SubtensorModule::set_weights(netuid, dests, weights, version_key)`
-//! * `SubtensorModule::commit_weights(netuid, commit_hash)`
-//! * `SubtensorModule::reveal_weights(netuid, uids, values, salt, version_key)`
-//! * `Commitments::set_commitment(netuid, CommitmentInfo { fields })`
-//!
-//! The pallet indices, call indices, argument types, and the commitment field
-//! limits were read from the Subtensor runtime source at
-//! `opentensor/subtensor@24e1fc7b12ea7ce9d390925dac602ba961997824` (2026-11-25):
-//!
-//! * `runtime/src/lib.rs` declares `SubtensorModule: pallet_subtensor = 7` and
-//!   `Commitments: pallet_commitments = 18`, and sets `MaxCommitFields` to 3.
-//! * `pallets/subtensor/src/macros/dispatches.rs` declares `set_weights` at call
-//!   index 0, `commit_weights` at 96, and `reveal_weights` at 97.
-//! * `pallets/commitments/src/lib.rs` declares `set_commitment` at call index 0,
-//!   with `CommitmentInfo { fields: BoundedVec<Data, MaxFields> }`.
-//! * `pallets/commitments/src/types.rs` declares `Data::BigRaw` carrying up to 512
-//!   bytes, encoded as the variant tag 8 followed by a length prefixed byte string.
-//! * `pallets/subtensor/src/subnets/weights.rs::get_commit_hash` hashes
-//!   `(account, netuid_index, uids, values, salt, version_key)` with
-//!   `BlakeTwo256`, so [`chain_commit_hash`] reproduces the value the reveal must
-//!   match.
-//!
-//! A runtime upgrade that changes any of those numbers breaks encoding, which is
-//! why they are a configurable struct rather than constants buried in the builder.
-//! `--subtensor-pallet` style flags and the `CallIndices` default carry the values
-//! above.
-//!
-//! # Signed extensions
-//!
-//! An extrinsic is only valid if its signature covers the runtime's signed
-//! extension payload. The layout implemented here is the one the Substrate based
-//! Subnet runtime declares:
-//!
-//! ```text
-//! (CheckNonZeroSender, CheckSpecVersion, CheckTxVersion, CheckGenesis,
-//!  CheckMortality, CheckNonce, CheckWeight, ChargeTransactionPayment,
-//!  CheckMetadataHash)
-//! ```
-//!
-//! which contributes `spec_version`, `transaction_version`, the genesis hash, the
-//! mortality block hash (none for an immortal era), the nonce, the tip, and the
-//! metadata hash option to the signature. [`SignedExtensionLayout`] makes the
-//! metadata hash behaviour explicit because a runtime without that extension would
-//! otherwise reject every signature by one byte.
+//! A submission hash, even from a real `author_submitExtrinsic`, is at most a
+//! pool acknowledgement. It proves neither block inclusion nor successful
+//! dispatch. Finalized events and same-block storage readback are separate checks.
 
 use crate::error::{Error, Result};
-use crate::keys::{verify_hotkey_signature, Hotkey, Scheme};
+use crate::keys::{Hotkey, Scheme};
 use crate::scale::{self, bytes as scale_bytes, Decoder, Encoder};
 use ranvier_core::json::{self, Json};
 use ranvier_core::sha256::{hex, hex_decode, sha256_hex};
@@ -70,10 +29,10 @@ pub const SOURCE_PIN: &str = "opentensor/subtensor@24e1fc7b12ea7ce9d390925dac602
 pub const MAX_COMMITMENT_FIELDS: usize = 3;
 pub const MAX_COMMITMENT_FIELD_BYTES: usize = 512;
 
-/// An extrinsic longer than this is signed over its hash instead of its bytes.
+/// SignedPayload tuples above this length are signed over their Blake2-256 hash.
 pub const EXTRINSIC_SIGNING_THRESHOLD: usize = 256;
 
-/// The call surface the node uses, with the indices read from the runtime source.
+/// Source-derived call indices for unsigned encoding and the synthetic offline signer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CallIndices {
     pub subtensor_pallet: u8,
@@ -262,8 +221,8 @@ pub fn encode_commitment_fields(payload: &[u8]) -> Result<Vec<u8>> {
     }
     let mut out = Encoder::new().compact(chunks.len() as u64).finish();
     for chunk in chunks {
-        // Data::BigRaw is variant 8 in the Commitments pallet at the pinned source.
-        out.push(8u8);
+        // The SCALE index is 0x88, not the position in the Rust variant list.
+        out.push(0x88);
         out.extend_from_slice(&scale_bytes(chunk));
     }
     Ok(out)
@@ -273,126 +232,55 @@ pub fn encode_commitment_fields(payload: &[u8]) -> Result<Vec<u8>> {
 /// audit path that reads a submission journal.
 pub fn decode_commitment_fields(encoded: &[u8]) -> Result<Vec<u8>> {
     let mut decoder = Decoder::new(encoded);
-    let count = decoder.compact()? as usize;
+    let count = decoder.compact()?;
+    if !(1..=MAX_COMMITMENT_FIELDS as u64).contains(&count) {
+        return Err(Error::validation("commitment fields: invalid field count"));
+    }
     let mut payload = Vec::new();
     for _ in 0..count {
-        let tag = decoder.u8()?;
-        match tag {
-            1 | 8 => {
-                let chunk = decoder.byte_string()?;
-                payload.extend_from_slice(&chunk);
-            }
-            2 | 3 | 4 | 5 => {
-                payload.extend_from_slice(decoder.take(32)?);
-            }
-            0 => {}
-            other => {
-                return Err(Error::validation(format!(
-                    "commitment field: unsupported Data variant {}",
-                    other
-                )))
-            }
+        if decoder.u8()? != 0x88 {
+            return Err(Error::validation("commitment fields: expected offline BigRaw encoding"));
         }
+        let chunk = decoder.byte_string()?;
+        if chunk.is_empty() || chunk.len() > MAX_COMMITMENT_FIELD_BYTES {
+            return Err(Error::validation("commitment fields: invalid offline field length"));
+        }
+        payload.extend_from_slice(&chunk);
+    }
+    if decoder.remaining() != 0 {
+        return Err(Error::validation("commitment fields: extra bytes"));
     }
     Ok(payload)
 }
 
-/// How the runtime treats the metadata hash signed extension.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MetadataHashExtension {
-    /// The runtime does not declare `CheckMetadataHash`, so the payload carries no
-    /// byte for it.
-    Absent,
-    /// The runtime declares it and the node signs with the extension disabled.
-    Disabled,
-    /// The runtime declares it and the node signs the given metadata hash.
-    Present([u8; 32]),
+/// Assemble the explicit extension tuple for our offline v4 fixture.
+fn signed_extra(nonce: u64, tip: u64) -> Vec<u8> {
+    Encoder::new().u8(0) // immortal era
+        .compact(nonce).compact(tip).u8(0) // disabled metadata hash
+        .finish()
 }
 
-/// The signed extension values that go into the signature for one extrinsic.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SignedExtensionLayout {
-    pub spec_version: u32,
-    pub transaction_version: u32,
-    pub genesis_hash: [u8; 32],
-    pub metadata_hash: MetadataHashExtension,
-}
-
-impl SignedExtensionLayout {
-    pub fn new(
-        spec_version: u32,
-        transaction_version: u32,
-        genesis_hash: [u8; 32],
-    ) -> Self {
-        Self {
-            spec_version,
-            transaction_version,
-            genesis_hash,
-            metadata_hash: MetadataHashExtension::Disabled,
-        }
+fn signing_payload(call: &[u8], runtime: &RuntimeVersion, extra: &[u8]) -> Vec<u8> {
+    // SignedPayload is (call, extra, additional_signed). An immortal era
+    // contributes genesis again as CheckMortality's checkpoint hash.
+    let mut payload = Encoder::new().raw(call).raw(extra)
+        .u32(runtime.spec_version).u32(runtime.transaction_version)
+        .hash(&runtime.genesis_hash).hash(&runtime.genesis_hash).u8(0).finish();
+    if payload.len() > EXTRINSIC_SIGNING_THRESHOLD {
+        payload = blake2_256(&payload).to_vec();
     }
-
-    /// The additional signed data, in the order the runtime declares it.
-    pub fn implicit_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(69);
-        out.extend_from_slice(&self.spec_version.to_le_bytes());
-        out.extend_from_slice(&self.transaction_version.to_le_bytes());
-        out.extend_from_slice(&self.genesis_hash);
-        match self.metadata_hash {
-            MetadataHashExtension::Absent => {}
-            MetadataHashExtension::Disabled => out.push(0x00),
-            MetadataHashExtension::Present(hash) => {
-                out.push(0x01);
-                out.extend_from_slice(&hash);
-            }
-        }
-        out
-    }
-}
-
-/// The explicit part of the transaction payload carried in the extrinsic itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExplicitParameters {
-    pub nonce: u64,
-    pub tip: u64,
-}
-
-/// Build the payload the signature covers.
-///
-/// The call bytes (or their hash when the call is longer than 256 bytes) come
-/// first, then the additional signed data of every signed extension. The nonce and
-/// the tip are explicit parts of the extrinsic: they travel in the body and are
-/// checked by `CheckNonce` and `ChargeTransactionPayment` during validity, so the
-/// signature deliberately does not cover them. A signature over one nonce is
-/// therefore still valid bytes for another nonce, which the chain rejects on its
-/// own rather than the node pretending to prevent it.
-pub fn signing_payload(call: &[u8], layout: &SignedExtensionLayout, _explicit: ExplicitParameters) -> Vec<u8> {
-    let body = if call.len() > EXTRINSIC_SIGNING_THRESHOLD {
-        blake2_256(call).to_vec()
-    } else {
-        call.to_vec()
-    };
-    let mut payload = Vec::with_capacity(body.len() + 80);
-    payload.extend_from_slice(&body);
-    payload.extend_from_slice(&layout.implicit_bytes());
     payload
 }
 
-/// Encode a signed extrinsic (version 4, immortal era).
-pub fn encode_signed_extrinsic(
-    call: &[u8],
-    signer: &Hotkey,
-    layout: &SignedExtensionLayout,
-    explicit: ExplicitParameters,
+/// Internal to the offline client: this is not a metadata-negotiated signer.
+fn encode_signed_extrinsic(
+    call: &[u8], signer: &Hotkey, runtime: &RuntimeVersion, nonce: u64, tip: u64,
 ) -> Result<Vec<u8>> {
     if call.is_empty() {
         return Err(Error::validation("extrinsic: the call must not be empty"));
     }
-    if call.len() > EXTRINSIC_SIGNING_THRESHOLD {
-        // A long call is signed over its hash and the extrinsic carries the raw
-        // call, which is what the runtime expects for both cases.
-    }
-    let payload = signing_payload(call, layout, explicit);
+    let extra = signed_extra(nonce, tip);
+    let payload = signing_payload(call, runtime, &extra);
     let signature = signer.sign(&payload);
     if signature.len() != 64 {
         return Err(Error::key("extrinsic: the signer produced a non 64 byte signature"));
@@ -407,10 +295,7 @@ pub fn encode_signed_extrinsic(
     // MultiSignature
     body.push(signer.scheme().multi_signature_tag());
     body.extend_from_slice(&signature);
-    // Immortal era.
-    body.push(0x00);
-    body.extend_from_slice(&scale::compact_u64(explicit.nonce));
-    body.extend_from_slice(&scale::compact_u64(explicit.tip));
+    body.extend_from_slice(&extra);
     body.extend_from_slice(call);
 
     let mut encoded = scale::compact_len(body.len());
@@ -520,7 +405,7 @@ pub trait RpcTransport: Send + Sync + std::fmt::Debug {
     fn request(&self, method: &str, params: Json) -> Result<Json>;
 }
 
-/// A blocking HTTP/1.1 JSON-RPC transport.
+/// A read-only blocking HTTP/1.1 JSON-RPC transport. It is not a signing transport.
 ///
 /// Substrate nodes serve `http://host:port` when their RPC module is configured
 /// for HTTP, which is the configuration a node operator runs behind a local
@@ -581,6 +466,9 @@ impl HttpTransport {
 
 impl RpcTransport for HttpTransport {
     fn request(&self, method: &str, params: Json) -> Result<Json> {
+        if !matches!(method, "chain_getBlockHash" | "chain_getFinalizedHead" | "state_getRuntimeVersion" | "state_getMetadata" | "system_accountNextIndex") {
+            return Err(Error::subtensor("HTTP transport: method not supported for read-only inspection"));
+        }
         let (host, port, path) = self.split()?;
         let mut request = BTreeMap::new();
         request.insert("jsonrpc".to_string(), Json::Str("2.0".to_string()));
@@ -713,7 +601,6 @@ struct OfflineState {
     runtime: RuntimeVersion,
     nonce: u64,
     submissions: Vec<SubmittedExtrinsic>,
-    include_in_block: bool,
     fail: Option<String>,
 }
 
@@ -730,7 +617,6 @@ impl OfflineTransport {
                 runtime,
                 nonce: 0,
                 submissions: Vec::new(),
-                include_in_block: true,
                 fail: None,
             }),
         }
@@ -792,15 +678,11 @@ impl RpcTransport for OfflineTransport {
                 let bytes = hex_decode(encoded.trim_start_matches("0x"))
                     .map_err(|error| Error::subtensor(format!("author_submitExtrinsic: {}", error)))?;
                 let tx_hash = format!("0x{}", hex(&blake2_256(&bytes)));
-                let in_block = state.include_in_block;
-                let block_hash = Some(format!("0x{}", hex(&state.runtime.genesis_hash)));
                 state.nonce += 1;
                 state.submissions.push(SubmittedExtrinsic {
                     call: method.to_string(),
                     extrinsic_hex: encoded.to_string(),
                     tx_hash: tx_hash.clone(),
-                    in_block,
-                    block_hash,
                 });
                 Ok(Json::Str(tx_hash))
             }
@@ -812,14 +694,12 @@ impl RpcTransport for OfflineTransport {
     }
 }
 
-/// What the chain accepted, kept for the journal.
+/// Offline simulation, kept for the journal. Never a chain receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubmittedExtrinsic {
     pub call: String,
     pub extrinsic_hex: String,
     pub tx_hash: String,
-    pub in_block: bool,
-    pub block_hash: Option<String>,
 }
 
 impl SubmittedExtrinsic {
@@ -831,14 +711,7 @@ impl SubmittedExtrinsic {
             Json::Str(self.extrinsic_hex.clone()),
         );
         map.insert("tx_hash".to_string(), Json::Str(self.tx_hash.clone()));
-        map.insert("in_block".to_string(), Json::Bool(self.in_block));
-        map.insert(
-            "block_hash".to_string(),
-            match &self.block_hash {
-                Some(hash) => Json::Str(hash.clone()),
-                None => Json::Null,
-            },
-        );
+        map.insert("status".to_string(), Json::Str("simulated".to_string()));
         Json::Object(map)
     }
 
@@ -850,18 +723,14 @@ impl SubmittedExtrinsic {
                 .map(|value| value.to_string())
                 .ok_or_else(|| Error::validation(format!("submission.{}: expected a string", key)))
         };
+        if value.get("status").and_then(Json::as_str) != Some("simulated")
+            || value.get("in_block").is_some() || value.get("block_hash").is_some() {
+            return Err(Error::validation("submission: expected an explicitly simulated offline record"));
+        }
         Ok(Self {
             call: text("call")?,
             extrinsic_hex: text("extrinsic")?,
             tx_hash: text("tx_hash")?,
-            in_block: value
-                .get("in_block")
-                .and_then(Json::as_bool)
-                .unwrap_or(true),
-            block_hash: value
-                .get("block_hash")
-                .and_then(Json::as_str)
-                .map(|value| value.to_string()),
         })
     }
 }
@@ -870,7 +739,7 @@ impl SubmittedExtrinsic {
 /// the same query for every batch.
 #[derive(Debug)]
 pub struct SubtensorClient {
-    transport: Arc<dyn RpcTransport>,
+    transport: Arc<OfflineTransport>,
     signer: Hotkey,
     netuid: u16,
     indices: CallIndices,
@@ -881,7 +750,7 @@ pub struct SubtensorClient {
 
 impl SubtensorClient {
     pub fn new(
-        transport: Arc<dyn RpcTransport>,
+        transport: Arc<OfflineTransport>,
         signer: Hotkey,
         netuid: u16,
         indices: CallIndices,
@@ -910,7 +779,7 @@ impl SubtensorClient {
         self.indices
     }
 
-    pub fn transport(&self) -> &Arc<dyn RpcTransport> {
+    pub fn transport(&self) -> &Arc<OfflineTransport> {
         &self.transport
     }
 
@@ -965,37 +834,25 @@ impl SubtensorClient {
             .ok_or_else(|| Error::subtensor("system_accountNextIndex: expected an integer"))
     }
 
-    /// Build and submit one call. The returned record contains the exact bytes
-    /// that were signed, so an operator can decode a rejection without replaying
-    /// the run.
+    /// Simulate one call under the synthetic fixture genesis, never a live chain.
     pub fn submit(&self, call: &Call) -> Result<SubmittedExtrinsic> {
         let encoded_call = call.encode(&self.indices)?;
         let runtime = self.runtime_version()?;
+        if runtime != RuntimeVersion::fixture() || self.indices != CallIndices::default() {
+            return Err(Error::subtensor("signing: only the synthetic offline fixture runtime and indices are supported"));
+        }
         let nonce = self.next_index()?;
-        let layout = SignedExtensionLayout::new(
-            runtime.spec_version,
-            runtime.transaction_version,
-            runtime.genesis_hash,
-        );
-        let explicit = ExplicitParameters { nonce, tip: 0 };
-        let extrinsic = encode_signed_extrinsic(&encoded_call, &self.signer, &layout, explicit)?;
+        let extrinsic = encode_signed_extrinsic(&encoded_call, &self.signer, &runtime, nonce, 0)?;
         let hexed = format!("0x{}", hex(&extrinsic));
         let result = self
             .transport
             .request("author_submitExtrinsic", Json::Array(vec![Json::Str(hexed.clone())]))?;
-        let mut tx_hash = result
-            .as_str()
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| format!("0x{}", hex(&blake2_256(&extrinsic))));
-        if !tx_hash.starts_with("0x") {
-            tx_hash = format!("0x{}", tx_hash);
+        let expected = format!("0x{}", hex(&blake2_256(&extrinsic)));
+        if result.as_str() != Some(expected.as_str()) {
+            return Err(Error::subtensor("submit: missing or inconsistent extrinsic hash"));
         }
         Ok(SubmittedExtrinsic {
-            call: call.name().to_string(),
-            extrinsic_hex: hexed,
-            tx_hash,
-            in_block: true,
-            block_hash: None,
+            call: call.name().to_string(), extrinsic_hex: hexed, tx_hash: expected,
         })
     }
 
@@ -1041,7 +898,7 @@ impl SubtensorClient {
         })
     }
 
-    /// The block hash of the chain head, cached after the first query.
+    /// The offline fixture head. Not an inclusion or finality observation.
     pub fn head_block_hash(&self) -> Result<[u8; 32]> {
         if let Some(hash) = *self.block_hash.lock().expect("block hash lock") {
             return Ok(hash);
@@ -1062,19 +919,6 @@ impl SubtensorClient {
         *self.block_hash.lock().expect("block hash lock") = Some(hash);
         Ok(hash)
     }
-}
-
-/// Verify an extrinsic signature the way a node would, for tests and audits.
-pub fn verify_extrinsic_signature(
-    call: &[u8],
-    scheme_name: &str,
-    public_key_hex: &str,
-    layout: &SignedExtensionLayout,
-    explicit: ExplicitParameters,
-    signature_hex: &str,
-) -> bool {
-    let payload = signing_payload(call, layout, explicit);
-    verify_hotkey_signature(scheme_name, public_key_hex, &payload, signature_hex)
 }
 
 /// The scheme name used for the account id a Substrate chain sees.
@@ -1169,7 +1013,7 @@ mod tests {
         let payload = vec![0x5au8; 700];
         let encoded = encode_commitment_fields(&payload).unwrap();
         assert_eq!(encoded[0], 0x08);
-        assert_eq!(encoded[1], 8);
+        assert_eq!(encoded[1], 0x88);
         let decoded = decode_commitment_fields(&encoded).unwrap();
         assert_eq!(decoded, payload);
     }
@@ -1191,80 +1035,70 @@ mod tests {
         assert_eq!(encoded[1], 0);
         assert_eq!(&encoded[2..4], &[0x01, 0x00]);
         assert_eq!(encoded[4], 0x04);
-        assert_eq!(encoded[5], 8);
+        assert_eq!(encoded[5], 0x88);
     }
 
     #[test]
-    fn the_signing_payload_changes_with_the_runtime_version() {
-        let call = b"call bytes".to_vec();
-        let first = SignedExtensionLayout::new(1, 1, [1u8; 32]);
-        let mut second = first.clone();
-        second.spec_version = 2;
-        let explicit = ExplicitParameters { nonce: 0, tip: 0 };
-        assert_ne!(
-            signing_payload(&call, &first, explicit),
-            signing_payload(&call, &second, explicit)
-        );
+    fn offline_encoding_matches_unsigned_sdk_vectors_at_finalized_block_8573787() {
+        let fixture = json::parse(include_str!("../../../fixtures/testnet-spec497-unsigned-vectors.json")).unwrap();
+        let genesis = fixture.get("genesis_hash").unwrap().as_str().unwrap();
+        let runtime = RuntimeVersion {
+            spec_version: fixture.get("spec").unwrap().as_i64().unwrap() as u32,
+            transaction_version: fixture.get("transaction").unwrap().as_i64().unwrap() as u32,
+            genesis_hash: hex_decode(&genesis[2..]).unwrap().try_into().unwrap(),
+        };
+        for (name, call) in [
+            ("commit_weights_zero", Call::CommitWeights { netuid: 0, commit_hash: [0; 32] }),
+            ("commitment_big_raw_abc", Call::SetCommitment { netuid: 0, payload: b"abc".to_vec() }),
+        ] {
+            let vector = fixture.get("vectors").unwrap().get(name).unwrap();
+            let bytes = call.encode(&CallIndices::default()).unwrap();
+            let extra = signed_extra(0, 0);
+            assert_eq!(hex(&bytes), vector.get("call_hex").unwrap().as_str().unwrap());
+            assert_eq!(hex(&extra), vector.get("explicit_hex").unwrap().as_str().unwrap());
+            assert_eq!(hex(&signing_payload(&bytes, &runtime, &extra)), vector.get("signing_bytes_hex").unwrap().as_str().unwrap());
+        }
+        // Independent RuntimeCodec result at the same block: the 188-byte
+        // call fits in 256 bytes, but the 265-byte complete tuple must be hashed.
+        let call = Call::SetCommitment { netuid: 0, payload: vec![b'x'; 180] };
+        let bytes = call.encode(&CallIndices::default()).unwrap();
+        assert_eq!(hex(&signing_payload(&bytes, &runtime, &signed_extra(3, 1))),
+            "cd7f5fcded838384310cc8d5d058cb338ad7bafd4abced5de7e43234fce7bc8e");
     }
 
     #[test]
-    fn metadata_hash_layout_changes_the_payload_size() {
-        let call = b"x".to_vec();
-        let explicit = ExplicitParameters { nonce: 0, tip: 0 };
-        let mut layout = SignedExtensionLayout::new(1, 1, [0u8; 32]);
-        layout.metadata_hash = MetadataHashExtension::Absent;
-        let absent = signing_payload(&call, &layout, explicit).len();
-        layout.metadata_hash = MetadataHashExtension::Disabled;
-        assert_eq!(signing_payload(&call, &layout, explicit).len(), absent + 1);
-        layout.metadata_hash = MetadataHashExtension::Present([7u8; 32]);
-        assert_eq!(signing_payload(&call, &layout, explicit).len(), absent + 33);
-    }
-
-    #[test]
-    fn a_long_call_is_signed_over_its_hash() {
-        let call = vec![0u8; EXTRINSIC_SIGNING_THRESHOLD + 1];
-        let layout = SignedExtensionLayout::new(1, 1, [3u8; 32]);
-        let explicit = ExplicitParameters { nonce: 4, tip: 0 };
-        let payload = signing_payload(&call, &layout, explicit);
-        assert_eq!(&payload[..32], &blake2_256(&call));
-        assert_eq!(payload.len(), 32 + layout.implicit_bytes().len());
-    }
-
-    #[test]
-    fn the_extrinsic_envelope_has_the_documented_shape() {
-        let call = vec![7u8, 0, 1, 0];
-        let layout = SignedExtensionLayout::new(9, 1, [2u8; 32]);
-        let explicit = ExplicitParameters { nonce: 3, tip: 0 };
-        let encoded = encode_signed_extrinsic(&call, &signer(), &layout, explicit).unwrap();
+    fn offline_signature_binds_nonce_and_tip() {
+        let runtime = RuntimeVersion::fixture();
+        let signer = signer();
+        let call = [7, 0, 1, 0];
+        let encoded = encode_signed_extrinsic(&call, &signer, &runtime, 3, 1).unwrap();
         let mut decoder = Decoder::new(&encoded);
         let length = decoder.compact().unwrap() as usize;
-        assert_eq!(length + encoded.len() - encoded.len(), length);
+        assert_eq!(length, decoder.remaining());
         assert_eq!(decoder.u8().unwrap(), 0x84);
         assert_eq!(decoder.u8().unwrap(), 0x00);
-        assert_eq!(decoder.take(32).unwrap().len(), 32);
-        assert_eq!(decoder.u8().unwrap(), 0x01, "sr25519 signature tag");
-        let signature = decoder.take(64).unwrap().to_vec();
-        assert_eq!(decoder.u8().unwrap(), 0x00, "immortal era");
-        assert_eq!(decoder.compact().unwrap(), 3);
-        assert_eq!(decoder.compact().unwrap(), 0);
-        assert_eq!(decoder.take(4).unwrap(), &call[..]);
-
-        let payload = signing_payload(&call, &layout, explicit);
-        assert!(signer().verify(&payload, &signature));
+        assert_eq!(decoder.take(32).unwrap(), signer.public_key_bytes());
+        assert_eq!(decoder.u8().unwrap(), 0x01);
+        let signature = decoder.take(64).unwrap();
+        let extra = signed_extra(3, 1);
+        assert_eq!(decoder.take(extra.len()).unwrap(), extra);
+        assert_eq!(decoder.take(call.len()).unwrap(), call);
+        assert!(decoder.is_empty());
+        assert!(signer.verify(&signing_payload(&call, &runtime, &extra), signature));
+        for changed in [signed_extra(4, 1), signed_extra(3, 2)] {
+            assert!(!signer.verify(&signing_payload(&call, &runtime, &changed), signature));
+        }
     }
 
     #[test]
-    fn an_ed25519_extrinsic_uses_the_ed25519_tag() {
-        let hotkey = Hotkey::from_seed(Scheme::Ed25519, [5u8; 32]).unwrap();
-        let call = vec![1u8, 2, 3];
-        let layout = SignedExtensionLayout::new(1, 1, [0u8; 32]);
-        let explicit = ExplicitParameters { nonce: 0, tip: 0 };
-        let encoded = encode_signed_extrinsic(&call, &hotkey, &layout, explicit).unwrap();
+    fn offline_ed25519_envelope_uses_its_own_multisignature_tag() {
+        let key = Hotkey::from_seed(Scheme::Ed25519, [5; 32]).unwrap();
+        let encoded = encode_signed_extrinsic(&[1, 2, 3], &key, &RuntimeVersion::fixture(), 0, 0).unwrap();
         let mut decoder = Decoder::new(&encoded);
         decoder.compact().unwrap();
-        decoder.u8().unwrap();
-        decoder.u8().unwrap();
-        decoder.take(32).unwrap();
+        assert_eq!(decoder.u8().unwrap(), 0x84);
+        assert_eq!(decoder.u8().unwrap(), 0x00);
+        assert_eq!(decoder.take(32).unwrap(), key.public_key_bytes());
         assert_eq!(decoder.u8().unwrap(), 0x00);
     }
 
@@ -1343,6 +1177,7 @@ mod tests {
             decoder.u8().unwrap();
             let _nonce = decoder.compact().unwrap();
             decoder.compact().unwrap();
+            assert_eq!(decoder.u8().unwrap(), 0);
             assert_eq!(decoder.take(encoded_call.len()).unwrap(), &encoded_call[..]);
         }
     }
@@ -1360,7 +1195,9 @@ mod tests {
     fn https_endpoints_are_refused_with_an_explanation() {
         let error = HttpTransport::new("wss://entrypoint-finney.opentensor.ai:443").unwrap_err();
         assert!(error.message.contains("TLS"));
-        assert!(HttpTransport::new("http://127.0.0.1:9944").is_ok());
+        let read_only = HttpTransport::new("http://127.0.0.1:0").unwrap();
+        let error = read_only.request("author_submitExtrinsic", Json::Array(vec![])).unwrap_err();
+        assert!(error.message.contains("read-only inspection"));
     }
 
     #[test]
@@ -1372,48 +1209,28 @@ mod tests {
     }
 
     #[test]
-    fn signatures_verify_against_the_signing_payload() {
-        let call = vec![7u8, 0, 1, 0, 2];
-        let layout = SignedExtensionLayout::new(12, 1, [9u8; 32]);
-        let explicit = ExplicitParameters { nonce: 1, tip: 5 };
-        let payload = signing_payload(&call, &layout, explicit);
-        let signature = signer().sign_hex(&payload);
-        assert!(verify_extrinsic_signature(
-            &call,
-            "sr25519",
-            &signer().public_key_hex(),
-            &layout,
-            explicit,
-            &signature
-        ));
-        // The nonce and the tip are explicit extrinsic fields, so they do not
-        // change the signed payload. A different call or layout does.
-        assert!(verify_extrinsic_signature(
-            &call,
-            "sr25519",
-            &signer().public_key_hex(),
-            &layout,
-            ExplicitParameters { nonce: 2, tip: 5 },
-            &signature
-        ));
-        assert!(!verify_extrinsic_signature(
-            &[7u8, 0, 1, 0, 3],
-            "sr25519",
-            &signer().public_key_hex(),
-            &layout,
-            explicit,
-            &signature
-        ));
-        let mut other_layout = layout.clone();
-        other_layout.spec_version = 13;
-        assert!(!verify_extrinsic_signature(
-            &call,
-            "sr25519",
-            &signer().public_key_hex(),
-            &other_layout,
-            explicit,
-            &signature
-        ));
+    fn unsupported_runtime_is_never_signed_or_submitted() {
+        let mut runtime = RuntimeVersion::fixture();
+        runtime.transaction_version += 1;
+        let transport = Arc::new(OfflineTransport::new(runtime));
+        let client = SubtensorClient::new(transport.clone(), signer(), 1, CallIndices::default(), 0);
+        assert!(client.set_commitment(b"abc").is_err());
+        assert!(transport.submissions().is_empty());
+    }
+
+    #[test]
+    fn offline_journal_does_not_claim_inclusion() {
+        let client = SubtensorClient::new(Arc::new(OfflineTransport::default()), signer(), 1, CallIndices::default(), 0);
+        let record = client.set_commitment(b"abc").unwrap();
+        let mut value = record.to_json();
+        assert_eq!(value.get("status").and_then(Json::as_str), Some("simulated"));
+        assert!(value.get("in_block").is_none() && value.get("block_hash").is_none());
+        assert_eq!(SubmittedExtrinsic::from_json(&value).unwrap(), record);
+        // Legacy entries did not record how inclusion was verified. Do not upgrade them.
+        value.as_object_mut().unwrap().remove("status");
+        assert!(SubmittedExtrinsic::from_json(&value).is_err());
+        value.as_object_mut().unwrap().insert("in_block".into(), Json::Bool(true));
+        assert!(SubmittedExtrinsic::from_json(&value).is_err());
     }
 
     #[test]
