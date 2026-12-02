@@ -460,27 +460,11 @@ impl SignedHttpServer {
 #[derive(Debug)]
 pub struct CoordinatorService {
     coordinator: Arc<Coordinator>,
-    miner_url: Option<String>,
-    caller: Option<Arc<Hotkey>>,
 }
 
 impl CoordinatorService {
     pub fn new(coordinator: Arc<Coordinator>) -> Self {
-        Self {
-            coordinator,
-            miner_url: None,
-            caller: None,
-        }
-    }
-
-    pub fn with_miner(mut self, url: impl Into<String>) -> Self {
-        self.miner_url = Some(url.into());
-        self
-    }
-
-    pub fn with_caller(mut self, caller: Arc<Hotkey>) -> Self {
-        self.caller = Some(caller);
-        self
+        Self { coordinator }
     }
 
     pub fn coordinator(&self) -> &Arc<Coordinator> {
@@ -488,17 +472,11 @@ impl CoordinatorService {
     }
 }
 
-async fn coordinator_health(State(service): State<Arc<CoordinatorService>>) -> Response {
+async fn coordinator_health() -> Response {
     let mut map = BTreeMap::new();
     map.insert("status".to_string(), Json::Str("ok".to_string()));
     map.insert("role".to_string(), Json::Str("coordinator".to_string()));
-    map.insert(
-        "miner".to_string(),
-        match &service.miner_url {
-            Some(url) => Json::Str(url.clone()),
-            None => Json::Null,
-        },
-    );
+    map.insert("miner".to_string(), Json::Null);
     let mut headers = HeaderMap::new();
     headers.insert(
         HeaderName::from_static("content-type"),
@@ -601,37 +579,12 @@ async fn submit_handler(
     };
     map.insert("manifest_digest".to_string(), Json::Str(manifest.digest()));
 
-    // With a miner configured the coordinator hands the manifest to the miner over
-    // the signed transport and then commits the returned receipt. Without one it
-    // executes in process.
-    if let Some(url) = service.miner_url.clone() {
-        let client = match &service.caller {
-            Some(caller) => SignedHttpClient::new(url).with_caller(caller.clone()),
-            None => SignedHttpClient::new(url),
-        };
-        match client.execute(&manifest, None).await {
-            Ok(signed) => {
-                map.insert("signed_receipt".to_string(), signed.to_json());
-                map.insert(
-                    "transport".to_string(),
-                    Json::Str("signed-http".to_string()),
-                );
-                map.insert("replayed".to_string(), Json::Bool(false));
-            }
-            Err(error) => return error_response(&error),
-        }
-    } else {
-        match service.coordinator.submit(&manifest, mode) {
-            Ok(submission) => {
-                map.insert("submission".to_string(), submission.to_json());
-                map.insert(
-                    "transport".to_string(),
-                    Json::Str("in-process".to_string()),
-                );
-            }
-            Err(error) => return error_response(&error),
-        }
-    }
+    let submission = match service.coordinator.submit(&manifest, mode) {
+        Ok(submission) => submission,
+        Err(error) => return error_response(&error),
+    };
+    map.insert("submission".to_string(), submission.to_json());
+    map.insert("transport".to_string(), Json::Str("in-process".to_string()));
 
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -650,6 +603,9 @@ pub struct CoordinatorHttpServer {
 
 impl CoordinatorHttpServer {
     pub async fn start(service: Arc<CoordinatorService>, addr: SocketAddr) -> Result<Self> {
+        if !addr.ip().is_loopback() {
+            return Err(Error::validation("coordinator: unsigned submit requires a trusted loopback listener"));
+        }
         let app = Router::new()
             .route("/health", get(coordinator_health))
             .route("/v1/head", get(coordinator_head))

@@ -19,9 +19,8 @@
 //!
 //! That order is what makes crash recovery simple. A crash before the head
 //! replacement leaves only unreachable blobs. A crash after the head replacement
-//! but before the idempotency record is repaired by the retry path, which detects
-//! that the head already carries the resulting state root and reports the
-//! submission as committed.
+//! but before the idempotency write is repaired under an archive-wide writer lock
+//! before the next submission, even if the state root did not change.
 
 use crate::archive::Archive;
 use crate::error::{Error, Result};
@@ -35,7 +34,8 @@ use ranvier_core::models::{
 };
 use ranvier_core::state;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::fs::{File, OpenOptions};
+use std::sync::Arc;
 use std::time::Instant;
 
 pub const DEFAULT_NETWORK_DOMAIN: &str = "ranvier-testnet";
@@ -281,7 +281,6 @@ pub struct Coordinator {
     archive: Arc<Archive>,
     backend: SharedBackend,
     config: CoordinatorConfig,
-    writer: Mutex<()>,
 }
 
 impl Coordinator {
@@ -290,7 +289,6 @@ impl Coordinator {
             archive,
             backend,
             config,
-            writer: Mutex::new(()),
         }
     }
 
@@ -315,9 +313,7 @@ impl Coordinator {
     /// Write the genesis state and head. Idempotent: a second call returns the
     /// existing head instead of overwriting it.
     pub fn initialize(&self, snapshot: &Json) -> Result<Head> {
-        let _guard = self.writer.lock().map_err(|_| {
-            Error::coordinator("coordinator: the writer lock was poisoned by a previous panic")
-        })?;
+        let _guard = self.lock_writer()?;
         if let Some(head) = self.read_head()? {
             return Ok(head);
         }
@@ -325,6 +321,14 @@ impl Coordinator {
         let head = Head::genesis(root);
         self.archive.write_head(&head.to_json())?;
         Ok(head)
+    }
+
+    fn lock_writer(&self) -> Result<File> {
+        let file = OpenOptions::new()
+            .read(true).append(true).create(true)
+            .open(self.archive.root().join("coordinator.lock"))?;
+        file.lock()?;
+        Ok(file)
     }
 
     fn read_head(&self) -> Result<Option<Head>> {
@@ -398,10 +402,11 @@ impl Coordinator {
     // -- submission ---------------------------------------------------------
 
     pub fn submit(&self, manifest: &InputManifest, mode: Mode) -> Result<Submission> {
-        let _guard = self.writer.lock().map_err(|_| {
-            Error::coordinator("coordinator: the writer lock was poisoned by a previous panic")
-        })?;
-        let head = self.head()?;
+        let _guard = self.lock_writer()?;
+        let raw_head = self.archive.read_head()?
+            .ok_or_else(|| Error::coordinator("coordinator: genesis is not initialized"))?;
+        let head = Head::from_json(&raw_head)?;
+        self.recover_request_index(&raw_head, &head, manifest)?;
         let key = IdempotencyKey::from_manifest(manifest);
 
         if let Some(record) = self.archive.get_idempotency(&key.key)? {
@@ -422,30 +427,18 @@ impl Coordinator {
                 .and_then(Json::as_str)
                 .ok_or_else(|| Error::integrity("idempotency: record has no receipt digest"))?
                 .to_string();
-            let resulting_root = record
-                .get("resulting_state_root")
-                .and_then(Json::as_str)
-                .unwrap_or_default()
-                .to_string();
             let receipt = self.archive.get_receipt(&receipt_digest)?;
             return Ok(Submission {
                 receipt,
                 receipt_digest,
                 request_key: key.key,
                 replayed: true,
-                committed: resulting_root == head.state_root,
+                committed: true,
                 execution_micros: 0,
             });
         }
 
         if manifest.parent_state_root != head.state_root {
-            // A retry that arrives after a crash between the head write and the
-            // idempotency write is not stale work: the head is the authority, and it
-            // already proves this exact batch committed. Repair the missing record
-            // instead of rejecting the retry.
-            if let Some(repaired) = self.repair_committed_submission(&key, manifest, &head)? {
-                return Ok(repaired);
-            }
             return Err(Error::stale(format!(
                 "coordinator: manifest parent state {} is not the current head state {}",
                 manifest.parent_state_root, head.state_root
@@ -473,6 +466,7 @@ impl Coordinator {
             )));
         }
 
+        self.archive.put_manifest(manifest)?;
         let receipt_digest = self.archive.put_receipt(&outcome.receipt)?;
         self.archive.put_state(&new_state)?;
 
@@ -483,7 +477,6 @@ impl Coordinator {
             parent_state_root: head.state_root.clone(),
             round: manifest.round,
         };
-        self.archive.write_head(&new_head.to_json())?;
 
         let mut record = BTreeMap::new();
         record.insert("key".to_string(), Json::Str(key.key.clone()));
@@ -503,8 +496,11 @@ impl Coordinator {
             "height_after".to_string(),
             Json::Int(new_head.height),
         );
-        self.archive
-            .put_idempotency(&key.key, &Json::Object(record))?;
+        let record = Json::Object(record);
+        let mut raw = new_head.to_json();
+        raw.as_object_mut().unwrap().insert("request".into(), record.clone());
+        self.archive.write_head(&raw)?;
+        self.archive.put_idempotency(&key.key, &record)?;
 
         Ok(Submission {
             receipt: outcome.receipt,
@@ -516,57 +512,63 @@ impl Coordinator {
         })
     }
 
-    /// Recover the window between the head write and the idempotency write.
-    ///
-    /// The head is the authority. When it already points at a receipt for exactly
-    /// this manifest, the batch committed and only the request record is missing, so
-    /// the record is rebuilt from the head. Anything else stays a stale manifest.
-    fn repair_committed_submission(
-        &self,
-        key: &IdempotencyKey,
-        manifest: &InputManifest,
-        head: &Head,
-    ) -> Result<Option<Submission>> {
-        if head.receipt_digest == ZERO_DIGEST {
-            return Ok(None);
+    /// Legacy direct submissions could publish a receipt and a request record
+    /// without ever archiving their input manifest. Scan only on that upgrade path.
+    fn has_legacy_request(&self, head: &Head, manifest_digest: &str) -> Result<bool> {
+        for entry in std::fs::read_dir(self.archive.root().join("idempotency"))? {
+            let path = entry?.path();
+            if path.extension().and_then(|v| v.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(key) = path.file_stem().and_then(|v| v.to_str()) else { continue };
+            if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                continue;
+            }
+            if let Some(record) = self.archive.get_idempotency(key)? {
+                if record.get("key").and_then(Json::as_str) == Some(key)
+                    && record.get("manifest_digest").and_then(Json::as_str) == Some(manifest_digest)
+                    && record.get("receipt_digest").and_then(Json::as_str) == Some(head.receipt_digest.as_str())
+                {
+                    return Ok(true);
+                }
+            }
         }
-        let receipt = match self.archive.get_receipt(&head.receipt_digest) {
-            Ok(receipt) => receipt,
-            Err(_) => return Ok(None),
+        Ok(false)
+    }
+
+    fn recover_request_index(&self, raw: &Json, head: &Head, incoming: &InputManifest) -> Result<()> {
+        if head.height == 0 {
+            return Ok(());
+        }
+        let receipt = self.archive.get_receipt(&head.receipt_digest)?;
+        let key = if let Some(request) = raw.get("request") {
+            if request.get("manifest_digest").and_then(Json::as_str) != Some(receipt.manifest_digest.as_str()) {
+                return Err(Error::integrity("head: request manifest differs from committed receipt"));
+            }
+            request.get("key").and_then(Json::as_str)
+                .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or_else(|| Error::integrity("head: invalid request key"))?.to_owned()
+        } else if incoming.digest() == receipt.manifest_digest {
+            IdempotencyKey::from_manifest(incoming).key
+        } else if self.archive.has(&receipt.manifest_digest) {
+            IdempotencyKey::from_manifest(&self.archive.get_manifest(&receipt.manifest_digest)?).key
+        } else if self.has_legacy_request(head, &receipt.manifest_digest)? {
+            return Ok(());
+        } else {
+            return Err(Error::integrity("retry the last committed manifest to repair its request entry"));
         };
-        if receipt.manifest_digest != manifest.digest() {
-            return Ok(None);
+        if self.archive.get_idempotency(&key)?.is_none() {
+            let record = Json::Object(BTreeMap::from([
+                ("key".into(), Json::Str(key.clone())),
+                ("manifest_digest".into(), Json::Str(receipt.manifest_digest)),
+                ("receipt_digest".into(), Json::Str(head.receipt_digest.clone())),
+                ("resulting_state_root".into(), Json::Str(head.state_root.clone())),
+                ("height_after".into(), Json::Int(head.height)),
+                ("recovered".into(), Json::Bool(true)),
+            ]));
+            self.archive.put_idempotency(&key, &record)?;
         }
-        if receipt.parent_state_root != manifest.parent_state_root {
-            return Ok(None);
-        }
-        // The receipt must also replay to the head state, or the head moved on.
-        if receipt.final_state_root != head.state_root {
-            return Ok(None);
-        }
-        let mut record = BTreeMap::new();
-        record.insert("key".to_string(), Json::Str(key.key.clone()));
-        record.insert("manifest_digest".to_string(), Json::Str(manifest.digest()));
-        record.insert(
-            "receipt_digest".to_string(),
-            Json::Str(head.receipt_digest.clone()),
-        );
-        record.insert(
-            "resulting_state_root".to_string(),
-            Json::Str(receipt.final_state_root.clone()),
-        );
-        record.insert("height_after".to_string(), Json::Int(head.height));
-        record.insert("recovered".to_string(), Json::Bool(true));
-        self.archive
-            .put_idempotency(&key.key, &Json::Object(record))?;
-        Ok(Some(Submission {
-            receipt,
-            receipt_digest: head.receipt_digest.clone(),
-            request_key: key.key.clone(),
-            replayed: true,
-            committed: true,
-            execution_micros: 0,
-        }))
+        Ok(())
     }
 
     fn check_receipt(&self, manifest: &InputManifest, receipt: &ResultReceipt) -> Result<()> {
@@ -819,6 +821,48 @@ mod tests {
     }
 
     #[test]
+    fn legacy_direct_submission_does_not_block_the_next_commit() {
+        let (_dir, archive, coordinator) = setup();
+        let first = coordinator.compile_manifest(&[transfer(10)], 1, &"ab".repeat(32), 100, 0, None).unwrap();
+        let accepted = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
+        archive.write_head(&coordinator.head().unwrap().to_json()).unwrap();
+        std::fs::remove_file(archive.path_for(&first.digest()).unwrap()).unwrap();
+
+        let next = coordinator.compile_manifest(&[transfer(5)], 2, &"bc".repeat(32), 101, 1, None).unwrap();
+        coordinator.submit(&next, Mode::SequentialOnly).unwrap();
+        let replay = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
+        assert!(replay.replayed && replay.committed);
+        assert_eq!(replay.receipt_digest, accepted.receipt_digest);
+        assert_eq!(coordinator.head().unwrap().height, 2);
+    }
+
+    #[test]
+    fn unchanged_state_retry_does_not_commit_a_second_height() {
+        let (_directory, archive, coordinator) = setup();
+        let batch = coordinator.compile_manifest(&[transfer(10_000)], 1, &"ab".repeat(32), 100, 0, None).unwrap();
+        let original = coordinator.submit(&batch, Mode::SequentialOnly).unwrap();
+        assert_eq!(original.receipt.final_state_root, batch.parent_state_root);
+        std::fs::remove_file(archive.idempotency_path(&original.request_key)).unwrap();
+        let retry = coordinator.submit(&batch, Mode::SequentialOnly).unwrap();
+        assert!(retry.replayed && retry.committed);
+        assert_eq!(coordinator.head().unwrap().height, 1);
+    }
+
+    #[test]
+    fn a_different_next_submission_repairs_the_preceding_commit() {
+        let (_directory, archive, coordinator) = setup();
+        let first = coordinator.compile_manifest(&[transfer(10_000)], 1, &"ab".repeat(32), 100, 0, None).unwrap();
+        let original = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
+        std::fs::remove_file(archive.idempotency_path(&original.request_key)).unwrap();
+        let next = coordinator.compile_manifest(&[transfer(10)], 2, &"bc".repeat(32), 101, 1, None).unwrap();
+        coordinator.submit(&next, Mode::SequentialOnly).unwrap();
+        let retry = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
+        assert!(retry.replayed && retry.committed);
+        assert_eq!(retry.receipt_digest, original.receipt_digest);
+        assert_eq!(coordinator.head().unwrap().height, 2);
+    }
+
+    #[test]
     fn a_manifest_authored_against_an_old_parent_is_still_stale() {
         let (_directory, _archive, coordinator) = setup();
         let parent = coordinator.head().unwrap().state_root;
@@ -846,13 +890,16 @@ mod tests {
         let second = coordinator
             .compile_manifest(&[transfer(5)], 1, &"ab".repeat(32), 100, 0, Some(&parent))
             .unwrap();
-        let coordinator = std::sync::Arc::new(coordinator);
+        let barrier = Arc::new(std::sync::Barrier::new(2));
         let handles: Vec<_> = [first, second]
             .into_iter()
             .map(|manifest| {
-                let coordinator = coordinator.clone();
+                let archive = Arc::new(Archive::open(_directory.path()).unwrap());
+                let writer = Coordinator::with_default_backend(archive, CoordinatorConfig::default());
+                let start = barrier.clone();
                 std::thread::spawn(move || {
-                    coordinator.submit(&manifest, Mode::SequentialOnly)
+                    start.wait();
+                    writer.submit(&manifest, Mode::SequentialOnly)
                 })
             })
             .collect();

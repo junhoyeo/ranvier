@@ -13,6 +13,11 @@ expiration, nonce single use, sequence numbers) with an analytical gas schedule.
 The production worker executes the same transactions inside the Move VM and
 reports the VM gas meter instead, so gas values from this engine must never be
 mixed with values from the VM in a single commitment.
+
+The reference meter compares each proposed result's analytical gas to the
+manifest's max_gas_per_tx. Equality is allowed. A higher cost replaces the
+result with OUT_OF_GAS, records the limit as gas used and commits no effects.
+This is receipt accounting, not a CPU limit. gas_unit_price charges no coin fee.
 """
 
 from __future__ import annotations
@@ -250,7 +255,6 @@ class ExecutionOutcome:
 class _Context:
     manifest: InputManifest
     block_timestamp: int
-    gas_unit_price: int
 
 
 def _balance_writes(state: Mapping[str, Any], moves: list[tuple[str, int]]) -> list[StateWrite] | None:
@@ -348,11 +352,7 @@ class ReferenceExecutor:
     # -- runners ------------------------------------------------------------
 
     def _run_sequential(self, manifest: InputManifest, state: Mapping[str, Any]) -> ExecutionOutcome:
-        context = _Context(
-            manifest=manifest,
-            block_timestamp=manifest.block_context.timestamp_secs,
-            gas_unit_price=manifest.gas_parameters.gas_unit_price,
-        )
+        context = _Context(manifest=manifest, block_timestamp=manifest.block_context.timestamp_secs)
         working = snapshot_state(state)
         results: list[TransactionResult] = []
         for transaction in manifest.transactions:
@@ -371,11 +371,7 @@ class ReferenceExecutor:
         identical to the sequential result, which the both_comparison mode asserts.
         """
 
-        context = _Context(
-            manifest=manifest,
-            block_timestamp=manifest.block_context.timestamp_secs,
-            gas_unit_price=manifest.gas_parameters.gas_unit_price,
-        )
+        context = _Context(manifest=manifest, block_timestamp=manifest.block_context.timestamp_secs)
         snapshot = snapshot_state(state)
         provisional: list[TransactionResult | None] = [None] * len(manifest.transactions)
         read_sets: list[set[str]] = [set() for _ in manifest.transactions]

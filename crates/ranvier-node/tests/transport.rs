@@ -13,7 +13,7 @@ use ranvier_node::keys::{Scheme, Hotkey};
 use ranvier_node::miner::Miner;
 use ranvier_node::keys::request_message;
 use ranvier_node::transport::{
-    SignedHttpClient, SignedHttpServer, MinerService, HEADER_INPUT, HEADER_REQUEST_KEY,
+    CoordinatorHttpServer, CoordinatorService, SignedHttpClient, SignedHttpServer, MinerService, HEADER_INPUT, HEADER_REQUEST_KEY,
     HEADER_REQUEST_TIME,
 };
 use ranvier_node::workload::{Workload, WorkloadGenerator};
@@ -111,6 +111,38 @@ async fn raw_post(
         .and_then(|code| code.parse::<u16>().ok())
         .unwrap();
     (status, body.to_string())
+}
+
+#[tokio::test]
+async fn coordinator_submit_returns_the_receipt_in_the_committed_head() {
+    let directory = tempfile::TempDir::new().unwrap();
+    let archive = Arc::new(Archive::open(directory.path()).unwrap());
+    let coordinator = Arc::new(Coordinator::with_default_backend(archive, CoordinatorConfig::default()));
+    let workload = WorkloadGenerator::new(21).build("independent_transfers", 1).unwrap();
+    let genesis = coordinator.initialize(&workload.state).unwrap();
+    let service = Arc::new(CoordinatorService::new(coordinator.clone()));
+    let server = CoordinatorHttpServer::start(service, "127.0.0.1:0".parse().unwrap()).await.unwrap();
+    let body = format!(r#"{{"height":1,"transactions":[{}]}}"#, workload.transactions[0].to_json().encode());
+    let (status, text) = raw_post(server.local_addr(), "/v1/submit", &body, &[]).await;
+    assert_eq!(status, 200, "{}", text);
+    let response = ranvier_core::json::parse(&text).unwrap();
+    let submission = response.get("submission").unwrap();
+    assert_eq!(submission.get("committed"), Some(&Json::Bool(true)));
+    let head = coordinator.head().unwrap();
+    assert_eq!(head.height, genesis.height + 1);
+    assert_ne!(head.state_root, genesis.state_root);
+    assert_eq!(submission.get("receipt_digest").and_then(Json::as_str), Some(head.receipt_digest.as_str()));
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn unsigned_coordinator_cannot_bind_a_public_listener() {
+    let directory = tempfile::TempDir::new().unwrap();
+    let archive = Arc::new(Archive::open(directory.path()).unwrap());
+    let coordinator = Arc::new(Coordinator::with_default_backend(archive, CoordinatorConfig::default()));
+    let service = Arc::new(CoordinatorService::new(coordinator));
+    let result = CoordinatorHttpServer::start(service, "0.0.0.0:0".parse().unwrap()).await;
+    assert_eq!(result.err().expect("listener should not start").kind, ErrorKind::Validation);
 }
 
 #[tokio::test]
