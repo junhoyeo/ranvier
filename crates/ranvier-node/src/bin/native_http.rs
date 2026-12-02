@@ -392,17 +392,32 @@ impl Service {
             issued: now()?,
             data: &work,
         })?);
-        Ok(Dispatch::Work(submission, snapshot, request, DispatchTimings { lookup_us, snapshot_us }))
+        Ok(Dispatch::Work(
+            submission,
+            snapshot,
+            request,
+            DispatchTimings {
+                lookup_us,
+                snapshot_us,
+            },
+        ))
     }
     async fn submit(self: &Arc<Self>, submission: Submit) -> Result<Receipt> {
         let started = Instant::now();
         let coordinator = self.clone();
         // Snapshot reconstruction and BCS encoding can take substantially longer than HTTP I/O.
-        let (submission, snapshot, request, DispatchTimings { lookup_us, snapshot_us }) =
-            match tokio::task::spawn_blocking(move || coordinator.dispatch(submission)).await?? {
-                Dispatch::Committed(receipt) => return Ok(receipt),
-                Dispatch::Work(s, parent, body, timings) => (s, parent, body, timings),
-            };
+        let (
+            submission,
+            snapshot,
+            request,
+            DispatchTimings {
+                lookup_us,
+                snapshot_us,
+            },
+        ) = match tokio::task::spawn_blocking(move || coordinator.dispatch(submission)).await?? {
+            Dispatch::Committed(receipt) => return Ok(receipt),
+            Dispatch::Work(s, parent, body, timings) => (s, parent, body, timings),
+        };
         let snapshot_bytes = snapshot.bytes().len();
         let work_bytes = request.len();
         let c = self.clone();
@@ -412,7 +427,12 @@ impl Service {
             let start = Instant::now();
             let db = c.ledger()?;
             let prepared = db.prepare_from_snapshot(
-                &submission.key, &submission.parent, snapshot, &submission.batch, Mode::SequentialOnly, 1,
+                &submission.key,
+                &submission.parent,
+                snapshot,
+                &submission.batch,
+                Mode::SequentialOnly,
+                1,
             )?;
             Ok((db, prepared, start.elapsed().as_micros()))
         });
@@ -469,11 +489,16 @@ impl Service {
             let t = Instant::now();
             let receipt = db.commit(prepared)?;
             if c.timings {
-                eprintln!("{}", serde_json::json!({"kind":"native_commit_timings", "sequence":receipt.head.sequence,
-                    "snapshot_bytes":snapshot_bytes, "work_bytes":work_bytes, "lookup_us":lookup_us,
-                    "snapshot_us":snapshot_us, "miner_rtt_us":miner_rtt_us, "validator_rtt_us":validator_rtt_us,
-                    "peers_wall_us":peers_wall_us, "prepare_us":prepare_us, "vm_us":vm_us,
-                    "commit_us":t.elapsed().as_micros(), "submit_us":started.elapsed().as_micros()}));
+                use std::io::Write;
+                let record = serde_json::json!({
+                    "kind": "native_commit_timings", "sequence": receipt.head.sequence,
+                    "commit_us": t.elapsed().as_micros(), "submit_us": started.elapsed().as_micros(),
+                    "snapshot_bytes": snapshot_bytes, "work_bytes": work_bytes, "lookup_us": lookup_us,
+                    "snapshot_us": snapshot_us, "miner_rtt_us": miner_rtt_us, "validator_rtt_us": validator_rtt_us,
+                    "peers_wall_us": peers_wall_us, "prepare_us": prepare_us, "vm_us": vm_us,
+                });
+                // Diagnostics cannot change the acknowledgement of a durable commit.
+                let _ = writeln!(std::io::stderr().lock(), "{record}");
             }
             Ok(receipt)
         })
@@ -532,7 +557,13 @@ fn generate(path: &str) -> Result<()> {
     println!("{}", hex(key.verifying_key().as_bytes()));
     Ok(())
 }
-async fn serve(cfg: Config, role: Role, key: SigningKey, db: Option<PathBuf>, timings: bool) -> Result<()> {
+async fn serve(
+    cfg: Config,
+    role: Role,
+    key: SigningKey,
+    db: Option<PathBuf>,
+    timings: bool,
+) -> Result<()> {
     let peer = match role {
         Role::Miner => &cfg.miner,
         Role::Validator => &cfg.validator,
