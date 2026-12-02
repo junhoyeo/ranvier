@@ -7,6 +7,9 @@ edition = "2021"
 publish = false
 
 [dependencies]
+ranvier-signed-account-precheck = { path = "../signed-account-precheck" }
+sha3 = "=0.9.1"
+serde = { version = "1", features = ["derive"] }
 ranvier-authenticated-module-read = { path = "../authenticated-module-read" }
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
 aptos-gas-algebra = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
