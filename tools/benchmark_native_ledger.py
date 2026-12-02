@@ -116,27 +116,36 @@ def measure(kind, http, ledger, fixtures, tmp, workers):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", required=True, type=Path)
+    parser.add_argument("--compare-dir", type=Path, help="optionally alternate runs against this other release build")
     parser.add_argument("--fixtures", required=True, type=Path)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--rounds", type=int, default=6)
     args = parser.parse_args()
     require(args.rounds >= 2 and args.workers >= 2, "need >=2 rounds and >=2 workers")
-    http, ledger = (args.bin_dir.resolve() / name for name in ("ranvier-native-http", "ranvier-native-ledger"))
     fixtures = args.fixtures.resolve()
+    variants = {"current": args.bin_dir} if args.compare_dir is None else {
+        "baseline": args.bin_dir, "candidate": args.compare_dir,
+    }
     sample_files = ["anchor.json", "parent.bcs", "a.bcs", "b.bcs", "a.out.bcs", "b.out.bcs", "final.bcs"]
     report = {"platform": platform.platform(), "logical_cpus": os.cpu_count(), "workers": args.workers,
-              "binary_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in [http, ledger]},
               "fixtures": {n: {"bytes": (fixtures/n).stat().st_size, "sha256": hashlib.sha256((fixtures/n).read_bytes()).hexdigest()}
-                           for n in sample_files}, "samples": []}
+                           for n in sample_files}, "variants": {}}
+    for name, directory in variants.items():
+        binaries = [directory / b for b in ("ranvier-native-http", "ranvier-native-ledger")]
+        report["variants"][name] = {"binary_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                                     for p in binaries}, "samples": []}
     for i in range(args.rounds):
-        row = {}
-        for kind in (("serial", "http") if i % 2 == 0 else ("http", "serial")):
-            with tempfile.TemporaryDirectory(prefix="ranvier-ledger-perf-") as tmp:
-                row[kind], sizes = measure(kind, http, ledger, fixtures, Path(tmp), args.workers)
-                require(sizes == report.setdefault("persisted_receipt_bytes", sizes), "receipt size changed")
-        report["samples"].append(row)
-    report["median_client_wall_us"] = {kind: {label: median(row[kind]["windows"][label]["client_wall_us"]
-        for row in report["samples"]) for label in ("a", "b")} for kind in ("serial", "http")}
+        for name, directory in (list(variants.items()) if i % 2 == 0 else reversed(variants.items())):
+            http, ledger = (directory.resolve() / b for b in ("ranvier-native-http", "ranvier-native-ledger"))
+            row = {}
+            for kind in (("serial", "http") if i % 2 == 0 else ("http", "serial")):
+                with tempfile.TemporaryDirectory(prefix="ranvier-ledger-perf-") as tmp:
+                    row[kind], sizes = measure(kind, http, ledger, fixtures, Path(tmp), args.workers)
+                    require(sizes == report.setdefault("persisted_receipt_bytes", sizes), "receipt size changed")
+            report["variants"][name]["samples"].append(row)
+    for data in report["variants"].values():
+        data["median_client_wall_us"] = {kind: {label: median(row[kind]["windows"][label]["client_wall_us"]
+            for row in data["samples"]) for label in ("a", "b")} for kind in ("serial", "http")}
     print(json.dumps(report, indent=2))
 
 
