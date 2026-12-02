@@ -309,3 +309,6 @@ def test_evaluate_requires_a_validator_measured_latency(archive, hotkey) -> None
     )
     assert score.latency_ms == 5
     assert score.claimed_latency_ms == signed.latency_ms
+    for invalid in (-1, True):
+        with pytest.raises(ValidationError):
+            validator.evaluate(signed, manifest, latency_ms=invalid, state=state)
