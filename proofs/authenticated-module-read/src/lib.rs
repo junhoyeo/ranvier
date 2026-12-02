@@ -1,5 +1,7 @@
-//! Inclusion-only verifier for one Aptos module at a caller-selected root.
-use move_core_types::language_storage::ModuleId;
+//! Inclusion-only reads of Aptos modules and account resources at a caller-selected root.
+mod account;
+pub use account::{verify_account_read, AccountAuthorization};
+use move_core_types::{account_address::AccountAddress, language_storage::ModuleId};
 use serde::Deserialize;
 use sha3::{Digest, Sha3_256};
 
@@ -32,11 +34,8 @@ fn hash(domain: &[u8], parts: &[&[u8]]) -> Hash {
     hasher.finalize().into()
 }
 
-/// Hash the physical StateKey for AccessPath::code_access_path(id).
-fn module_key(id: &ModuleId) -> Result<Hash, &'static str> {
-    // AccessPath.path = BCS(Path::Code(id)). Both enum discriminants here are 0.
-    let path = bcs::to_bytes(&(0u8, id)).map_err(|_| "invalid module id")?;
-    let encoded = bcs::to_bytes(&(0u8, id.address(), path)).map_err(|_| "invalid access path")?;
+fn access_path_key(address: &AccountAddress, path: Vec<u8>) -> Result<Hash, &'static str> {
+    let encoded = bcs::to_bytes(&(0u8, address, path)).map_err(|_| "invalid access path")?;
     Ok(hash(b"APTOS::StateKey", &[&encoded]))
 }
 
@@ -49,10 +48,20 @@ pub fn verify_module_read<'a>(
     persisted_value: &'a [u8],
     siblings: &[Hash],
 ) -> Result<&'a [u8], &'static str> {
+    let path = bcs::to_bytes(&(0u8, id)).map_err(|_| "invalid module id")?;
+    let key = access_path_key(id.address(), path)?;
+    verify_value(parent_root, key, persisted_value, siblings)
+}
+
+fn verify_value<'a>(
+    parent_root: &Hash,
+    key: Hash,
+    persisted_value: &'a [u8],
+    siblings: &[Hash],
+) -> Result<&'a [u8], &'static str> {
     if siblings.len() > 256 {
         return Err("too many siblings");
     }
-    let key = module_key(id)?;
     let value = hash(b"APTOS::StateValue", &[persisted_value]);
     let mut node = hash(b"APTOS::SparseMerkleLeafNode", &[&key, &value]);
     for (depth, sibling) in siblings.iter().enumerate().rev() {
@@ -65,7 +74,7 @@ pub fn verify_module_read<'a>(
         node = hash(b"APTOS::SparseMerkleInternal", &[left, right]);
     }
     if node != *parent_root {
-        return Err("module inclusion root mismatch");
+        return Err("state inclusion root mismatch");
     }
     match bcs::from_bytes(persisted_value).map_err(|_| "invalid persisted StateValue BCS")? {
         // Aptos normalizes V1 with zero byte deposit to V0 before hashing.

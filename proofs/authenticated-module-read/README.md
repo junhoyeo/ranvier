@@ -1,5 +1,7 @@
 # Authenticated Aptos module read
 
+For the separately typed sender resource read, see [Read the sender’s Aptos Account resource](ACCOUNT.md).
+
 `verify_module_read(root, module_id, persisted_value, siblings)` returns a borrowed slice of module bytes **only after** checking inclusion. Pass a parent root from the caller’s trusted context and the module ID actually requested by the loader. Neither belongs to the witness. The SP1 qualification binary fixes these inputs to the local after-A oracle root and `0xa11ce::payment_vault`; its public output is the raw module, not a transition statement. This does not verify a ledger signature, run Move, authenticate the rest of the VM's reads, or prove a payment. Do not register this program for settlement.
 
 ## Wire and reference
@@ -28,4 +30,4 @@ ELF="$CARGO_TARGET_DIR/riscv64im-succinct-zkvm-elf/release/check-module-read"
 "$HOST" "$ELF" "$D/module.mv" fixture/payment-vault-read.bcs
 ```
 
-`HOST` is the [SP1 execution-only host](https://github.com/junhoyeo/ranvier/tree/8d56523/proofs/execute-host); it writes a new file only on exit 0. In the measured run the interpreter returned all 4,370 module bytes, byte-identical to the after-A native SQLite StateValue payload (SHA3-256 `a86fa4ce207070ba114100ec552ecfa5d0676e82dd53dc16d6d6aba2e04d20ea`). `global_clk` was 733,789; this is an SP1 execution counter, not Move gas or proving time. Flipping one metadata byte or supplying the valid `0x1::aptos_coin` witness from the same root exited 1 with `module inclusion root mismatch` and no public file. No SP1 proof or program key was generated.
+`HOST` is the [SP1 execution-only host](https://github.com/junhoyeo/ranvier/tree/8d56523/proofs/execute-host); it writes a new file only on exit 0. In the measured run the interpreter returned all 4,370 module bytes, byte-identical to the after-A native SQLite StateValue payload (SHA3-256 `a86fa4ce207070ba114100ec552ecfa5d0676e82dd53dc16d6d6aba2e04d20ea`). `global_clk` was 733,789; this is an SP1 execution counter, not Move gas or proving time. Flipping one metadata byte or supplying the valid `0x1::aptos_coin` witness from the same root exited 1 with an inclusion root mismatch and no public file. No SP1 proof or program key was generated.
