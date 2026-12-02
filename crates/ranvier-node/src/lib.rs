@@ -11,7 +11,7 @@
 //!
 //! [`execution`] holds the boundary that lets the Move Block-STM backend replace
 //! the reference executor without touching any of them, [`transport`] is the
-//! signed HTTP channel the roles speak, [`subtensor`] writes the extrinsics, and
+//! signed HTTP channel the roles speak, [`subtensor`] encodes unsigned calls, and
 //! [`archive`] is the content addressed store every role reads from.
 //!
 //! The binary has no Python and no subprocess on the execution path: a manifest is
@@ -41,7 +41,7 @@ pub use execution::{ExecutionBackend, InProcessBackend, SharedBackend, reference
 pub use keys::{Hotkey, Scheme};
 pub use hint::ExecutionHint;
 pub use miner::{Miner, SignedReceipt};
-pub use subtensor::{Call, CallIndices, SubtensorClient};
+pub use subtensor::{Call, CallIndices};
 pub use validator::{
     BatchScore, CheckpointPublisher, ReplayMode, ReplaySummary, Validator, VerificationOutcome,
 };

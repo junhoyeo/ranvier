@@ -1,24 +1,19 @@
-//! Offline Subtensor transaction fixtures. The signing client accepts only an
-//! in-memory transport. No live Subtensor runtime is admitted for signing.
-//!
-//! The call indices come from `opentensor/subtensor@24e1fc7`. The offline v4
-//! envelope uses an immortal era, compact nonce/tip and disabled metadata hash.
-//! Compare the public SDK vectors at testnet block 8573787 in the tests below.
-//! Those vectors check one layout; they cannot authorize a different runtime.
+//! Unsigned Subtensor call encoding and read-only RPC inspection. No chain
+//! submission or signing API is implemented. Conformance tests use immutable
+//! public SDK vectors from finalized testnet block 8573787.
 //!
 //! A submission hash, even from a real `author_submitExtrinsic`, is at most a
 //! pool acknowledgement. It proves neither block inclusion nor successful
 //! dispatch. Finalized events and same-block storage readback are separate checks.
 
 use crate::error::{Error, Result};
-use crate::keys::{Hotkey, Scheme};
-use crate::scale::{self, bytes as scale_bytes, Decoder, Encoder};
+use crate::scale::{bytes as scale_bytes, Decoder, Encoder};
 use ranvier_core::json::{self, Json};
-use ranvier_core::sha256::{hex, hex_decode, sha256_hex};
+#[cfg(test)]
+use ranvier_core::sha256::{hex, hex_decode};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The source revision the pallet and call indices were read from.
@@ -32,7 +27,7 @@ pub const MAX_COMMITMENT_FIELD_BYTES: usize = 512;
 /// SignedPayload tuples above this length are signed over their Blake2-256 hash.
 pub const EXTRINSIC_SIGNING_THRESHOLD: usize = 256;
 
-/// Source-derived call indices for unsigned encoding and the synthetic offline signer.
+/// Source-derived indices for unsigned call encoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CallIndices {
     pub subtensor_pallet: u8,
@@ -85,7 +80,7 @@ impl CallIndices {
     }
 }
 
-/// One call the node can submit.
+/// One unsigned call the node can encode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Call {
     SetWeights {
@@ -254,12 +249,14 @@ pub fn decode_commitment_fields(encoded: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// Assemble the explicit extension tuple for our offline v4 fixture.
+#[cfg(test)]
 fn signed_extra(nonce: u64, tip: u64) -> Vec<u8> {
     Encoder::new().u8(0) // immortal era
         .compact(nonce).compact(tip).u8(0) // disabled metadata hash
         .finish()
 }
 
+#[cfg(test)]
 fn signing_payload(call: &[u8], runtime: &RuntimeVersion, extra: &[u8]) -> Vec<u8> {
     // SignedPayload is (call, extra, additional_signed). An immortal era
     // contributes genesis again as CheckMortality's checkpoint hash.
@@ -270,37 +267,6 @@ fn signing_payload(call: &[u8], runtime: &RuntimeVersion, extra: &[u8]) -> Vec<u
         payload = blake2_256(&payload).to_vec();
     }
     payload
-}
-
-/// Internal to the offline client: this is not a metadata-negotiated signer.
-fn encode_signed_extrinsic(
-    call: &[u8], signer: &Hotkey, runtime: &RuntimeVersion, nonce: u64, tip: u64,
-) -> Result<Vec<u8>> {
-    if call.is_empty() {
-        return Err(Error::validation("extrinsic: the call must not be empty"));
-    }
-    let extra = signed_extra(nonce, tip);
-    let payload = signing_payload(call, runtime, &extra);
-    let signature = signer.sign(&payload);
-    if signature.len() != 64 {
-        return Err(Error::key("extrinsic: the signer produced a non 64 byte signature"));
-    }
-
-    let mut body = Vec::with_capacity(call.len() + 128);
-    // Extrinsic version 4 with the signed bit set.
-    body.push(0x84);
-    // MultiAddress::Id
-    body.push(0x00);
-    body.extend_from_slice(&signer.public_key_bytes());
-    // MultiSignature
-    body.push(signer.scheme().multi_signature_tag());
-    body.extend_from_slice(&signature);
-    body.extend_from_slice(&extra);
-    body.extend_from_slice(call);
-
-    let mut encoded = scale::compact_len(body.len());
-    encoded.extend_from_slice(&body);
-    Ok(encoded)
 }
 
 /// Blake2b with a 256 bit output, the hash Substrate calls `BlakeTwo256`.
@@ -382,25 +348,13 @@ pub fn normalize_weights(weights: &BTreeMap<String, f64>) -> Result<BTreeMap<Str
 // -- runtime version and RPC -------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeVersion {
+#[cfg(test)]
+struct RuntimeVersion {
     pub spec_version: u32,
     pub transaction_version: u32,
     pub genesis_hash: [u8; 32],
 }
 
-impl RuntimeVersion {
-    pub fn fixture() -> Self {
-        Self {
-            spec_version: 260,
-            transaction_version: 1,
-            genesis_hash: [0x91u8; 32],
-        }
-    }
-}
-
-/// The chain connection the client needs. An implementation answers JSON-RPC
-/// requests, and the offline transport answers deterministically so tests and dry
-/// runs never touch a node.
 pub trait RpcTransport: Send + Sync + std::fmt::Debug {
     fn request(&self, method: &str, params: Json) -> Result<Json>;
 }
@@ -587,382 +541,9 @@ fn decode_chunked(input: &[u8]) -> Result<Vec<u8>> {
     }
 }
 
-/// A deterministic transport for tests and dry runs.
-///
-/// It records every submitted extrinsic and answers the three queries the client
-/// makes, so the encoding and signing paths can be exercised without a node.
-#[derive(Debug)]
-pub struct OfflineTransport {
-    state: Mutex<OfflineState>,
-}
-
-#[derive(Debug)]
-struct OfflineState {
-    runtime: RuntimeVersion,
-    nonce: u64,
-    submissions: Vec<SubmittedExtrinsic>,
-    fail: Option<String>,
-}
-
-impl Default for OfflineTransport {
-    fn default() -> Self {
-        Self::new(RuntimeVersion::fixture())
-    }
-}
-
-impl OfflineTransport {
-    pub fn new(runtime: RuntimeVersion) -> Self {
-        Self {
-            state: Mutex::new(OfflineState {
-                runtime,
-                nonce: 0,
-                submissions: Vec::new(),
-                fail: None,
-            }),
-        }
-    }
-
-    /// Make the next submission answer with an error, to exercise the failure path.
-    pub fn fail_next(&self, message: impl Into<String>) {
-        let mut state = self.state.lock().expect("offline transport lock");
-        state.fail = Some(message.into());
-    }
-
-    pub fn set_nonce(&self, nonce: u64) {
-        self.state.lock().expect("offline transport lock").nonce = nonce;
-    }
-
-    pub fn submissions(&self) -> Vec<SubmittedExtrinsic> {
-        self.state
-            .lock()
-            .expect("offline transport lock")
-            .submissions
-            .clone()
-    }
-
-    pub fn runtime_version(&self) -> RuntimeVersion {
-        self.state.lock().expect("offline transport lock").runtime
-    }
-}
-
-impl RpcTransport for OfflineTransport {
-    fn request(&self, method: &str, params: Json) -> Result<Json> {
-        let mut state = self.state.lock().expect("offline transport lock");
-        if let Some(message) = state.fail.take() {
-            return Err(Error::subtensor(format!("rpc: {}", message)));
-        }
-        match method {
-            "state_getRuntimeVersion" => {
-                let mut map = BTreeMap::new();
-                map.insert(
-                    "specVersion".to_string(),
-                    Json::Int(state.runtime.spec_version as i64),
-                );
-                map.insert(
-                    "transactionVersion".to_string(),
-                    Json::Int(state.runtime.transaction_version as i64),
-                );
-                Ok(Json::Object(map))
-            }
-            "chain_getBlockHash" => Ok(Json::Str(format!(
-                "0x{}",
-                hex(&state.runtime.genesis_hash)
-            ))),
-            "system_accountNextIndex" => Ok(Json::Int(state.nonce as i64)),
-            "author_submitExtrinsic" => {
-                let encoded = params
-                    .as_array()
-                    .and_then(|items| items.first())
-                    .and_then(Json::as_str)
-                    .ok_or_else(|| Error::subtensor("author_submitExtrinsic: expected a hex string"))?;
-                let bytes = hex_decode(encoded.trim_start_matches("0x"))
-                    .map_err(|error| Error::subtensor(format!("author_submitExtrinsic: {}", error)))?;
-                let tx_hash = format!("0x{}", hex(&blake2_256(&bytes)));
-                state.nonce += 1;
-                state.submissions.push(SubmittedExtrinsic {
-                    call: method.to_string(),
-                    extrinsic_hex: encoded.to_string(),
-                    tx_hash: tx_hash.clone(),
-                });
-                Ok(Json::Str(tx_hash))
-            }
-            other => Err(Error::subtensor(format!(
-                "offline transport: unsupported method {}",
-                other
-            ))),
-        }
-    }
-}
-
-/// Offline simulation, kept for the journal. Never a chain receipt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubmittedExtrinsic {
-    pub call: String,
-    pub extrinsic_hex: String,
-    pub tx_hash: String,
-}
-
-impl SubmittedExtrinsic {
-    pub fn to_json(&self) -> Json {
-        let mut map = BTreeMap::new();
-        map.insert("call".to_string(), Json::Str(self.call.clone()));
-        map.insert(
-            "extrinsic".to_string(),
-            Json::Str(self.extrinsic_hex.clone()),
-        );
-        map.insert("tx_hash".to_string(), Json::Str(self.tx_hash.clone()));
-        map.insert("status".to_string(), Json::Str("simulated".to_string()));
-        Json::Object(map)
-    }
-
-    pub fn from_json(value: &Json) -> Result<Self> {
-        let text = |key: &str| -> Result<String> {
-            value
-                .get(key)
-                .and_then(Json::as_str)
-                .map(|value| value.to_string())
-                .ok_or_else(|| Error::validation(format!("submission.{}: expected a string", key)))
-        };
-        if value.get("status").and_then(Json::as_str) != Some("simulated")
-            || value.get("in_block").is_some() || value.get("block_hash").is_some() {
-            return Err(Error::validation("submission: expected an explicitly simulated offline record"));
-        }
-        Ok(Self {
-            call: text("call")?,
-            extrinsic_hex: text("extrinsic")?,
-            tx_hash: text("tx_hash")?,
-        })
-    }
-}
-
-/// The Subtensor client. It caches the runtime version so a run does not repeat
-/// the same query for every batch.
-#[derive(Debug)]
-pub struct SubtensorClient {
-    transport: Arc<OfflineTransport>,
-    signer: Hotkey,
-    netuid: u16,
-    indices: CallIndices,
-    version_key: u64,
-    cached: Mutex<Option<RuntimeVersion>>,
-    block_hash: Mutex<Option<[u8; 32]>>,
-}
-
-impl SubtensorClient {
-    pub fn new(
-        transport: Arc<OfflineTransport>,
-        signer: Hotkey,
-        netuid: u16,
-        indices: CallIndices,
-        version_key: u64,
-    ) -> Self {
-        Self {
-            transport,
-            signer,
-            netuid,
-            indices,
-            version_key,
-            cached: Mutex::new(None),
-            block_hash: Mutex::new(None),
-        }
-    }
-
-    pub fn hotkey(&self) -> &Hotkey {
-        &self.signer
-    }
-
-    pub fn netuid(&self) -> u16 {
-        self.netuid
-    }
-
-    pub fn indices(&self) -> CallIndices {
-        self.indices
-    }
-
-    pub fn transport(&self) -> &Arc<OfflineTransport> {
-        &self.transport
-    }
-
-    pub fn runtime_version(&self) -> Result<RuntimeVersion> {
-        if let Some(version) = *self.cached.lock().expect("runtime cache lock") {
-            return Ok(version);
-        }
-        let version_value = self
-            .transport
-            .request("state_getRuntimeVersion", Json::Array(vec![]))?;
-        let spec_version = version_value
-            .get("specVersion")
-            .and_then(Json::as_i64)
-            .ok_or_else(|| Error::subtensor("state_getRuntimeVersion: missing specVersion"))?;
-        let transaction_version = version_value
-            .get("transactionVersion")
-            .and_then(Json::as_i64)
-            .ok_or_else(|| Error::subtensor("state_getRuntimeVersion: missing transactionVersion"))?;
-        let genesis = self.transport.request(
-            "chain_getBlockHash",
-            Json::Array(vec![Json::Int(0)]),
-        )?;
-        let genesis_hex = genesis
-            .as_str()
-            .ok_or_else(|| Error::subtensor("chain_getBlockHash: expected a hex string"))?;
-        let mut genesis_hash = [0u8; 32];
-        let decoded = hex_decode(genesis_hex.trim_start_matches("0x"))
-            .map_err(|error| Error::subtensor(format!("chain_getBlockHash: {}", error)))?;
-        if decoded.len() != 32 {
-            return Err(Error::subtensor(
-                "chain_getBlockHash: expected a 32 byte hash",
-            ));
-        }
-        genesis_hash.copy_from_slice(&decoded);
-        let version = RuntimeVersion {
-            spec_version: spec_version as u32,
-            transaction_version: transaction_version as u32,
-            genesis_hash,
-        };
-        *self.cached.lock().expect("runtime cache lock") = Some(version);
-        Ok(version)
-    }
-
-    pub fn next_index(&self) -> Result<u64> {
-        let address = format!("0x{}", hex(&self.signer.public_key_bytes()));
-        let value = self
-            .transport
-            .request("system_accountNextIndex", Json::Array(vec![Json::Str(address)]))?;
-        value
-            .as_i64()
-            .map(|value| value as u64)
-            .ok_or_else(|| Error::subtensor("system_accountNextIndex: expected an integer"))
-    }
-
-    /// Simulate one call under the synthetic fixture genesis, never a live chain.
-    pub fn submit(&self, call: &Call) -> Result<SubmittedExtrinsic> {
-        let encoded_call = call.encode(&self.indices)?;
-        let runtime = self.runtime_version()?;
-        if runtime != RuntimeVersion::fixture() || self.indices != CallIndices::default() {
-            return Err(Error::subtensor("signing: only the synthetic offline fixture runtime and indices are supported"));
-        }
-        let nonce = self.next_index()?;
-        let extrinsic = encode_signed_extrinsic(&encoded_call, &self.signer, &runtime, nonce, 0)?;
-        let hexed = format!("0x{}", hex(&extrinsic));
-        let result = self
-            .transport
-            .request("author_submitExtrinsic", Json::Array(vec![Json::Str(hexed.clone())]))?;
-        let expected = format!("0x{}", hex(&blake2_256(&extrinsic)));
-        if result.as_str() != Some(expected.as_str()) {
-            return Err(Error::subtensor("submit: missing or inconsistent extrinsic hash"));
-        }
-        Ok(SubmittedExtrinsic {
-            call: call.name().to_string(), extrinsic_hex: hexed, tx_hash: expected,
-        })
-    }
-
-    pub fn submit_weights(
-        &self,
-        dests: Vec<u16>,
-        weights: Vec<u16>,
-    ) -> Result<SubmittedExtrinsic> {
-        self.submit(&Call::SetWeights {
-            netuid: self.netuid,
-            dests,
-            weights,
-            version_key: self.version_key,
-        })
-    }
-
-    pub fn commit_weights(&self, commit_hash: [u8; 32]) -> Result<SubmittedExtrinsic> {
-        self.submit(&Call::CommitWeights {
-            netuid: self.netuid,
-            commit_hash,
-        })
-    }
-
-    pub fn reveal_weights(
-        &self,
-        uids: Vec<u16>,
-        values: Vec<u16>,
-        salt: Vec<u16>,
-    ) -> Result<SubmittedExtrinsic> {
-        self.submit(&Call::RevealWeights {
-            netuid: self.netuid,
-            uids,
-            values,
-            salt,
-            version_key: self.version_key,
-        })
-    }
-
-    pub fn set_commitment(&self, payload: &[u8]) -> Result<SubmittedExtrinsic> {
-        self.submit(&Call::SetCommitment {
-            netuid: self.netuid,
-            payload: payload.to_vec(),
-        })
-    }
-
-    /// The offline fixture head. Not an inclusion or finality observation.
-    pub fn head_block_hash(&self) -> Result<[u8; 32]> {
-        if let Some(hash) = *self.block_hash.lock().expect("block hash lock") {
-            return Ok(hash);
-        }
-        let value = self
-            .transport
-            .request("chain_getBlockHash", Json::Array(vec![]))?;
-        let text = value
-            .as_str()
-            .ok_or_else(|| Error::subtensor("chain_getBlockHash: expected a hex string"))?;
-        let decoded = hex_decode(text.trim_start_matches("0x"))
-            .map_err(|error| Error::subtensor(format!("chain_getBlockHash: {}", error)))?;
-        if decoded.len() != 32 {
-            return Err(Error::subtensor("chain_getBlockHash: expected a 32 byte hash"));
-        }
-        let mut hash = [0u8; 32];
-        hash.copy_from_slice(&decoded);
-        *self.block_hash.lock().expect("block hash lock") = Some(hash);
-        Ok(hash)
-    }
-}
-
-/// The scheme name used for the account id a Substrate chain sees.
-pub fn account_hex(hotkey: &Hotkey) -> String {
-    format!("0x{}", hex(&hotkey.public_key_bytes()))
-}
-
-/// A helper that returns the canonical JSON description of an extrinsic envelope,
-/// used by the journal and by `ranvier-node validator --print-submissions`.
-pub fn describe_extrinsic(hotkey: &Hotkey, netuid: u16, call: &Call) -> Json {
-    let mut map = BTreeMap::new();
-    map.insert(
-        "source".to_string(),
-        Json::Str(SOURCE_PIN.to_string()),
-    );
-    map.insert("call".to_string(), Json::Str(call.name().to_string()));
-    map.insert("netuid".to_string(), Json::Int(netuid as i64));
-    map.insert(
-        "signer".to_string(),
-        Json::Str(hotkey.ss58_address()),
-    );
-    map.insert(
-        "scheme".to_string(),
-        Json::Str(hotkey.scheme_name().to_string()),
-    );
-    map.insert(
-        "call_digest".to_string(),
-        Json::Str(sha256_hex(&call.encode(&CallIndices::default()).unwrap_or_default())),
-    );
-    Json::Object(map)
-}
-
-/// The scheme a Bittensor hotkey needs for chain signing.
-pub fn chain_scheme(scheme: Scheme) -> &'static str {
-    scheme.as_str()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn signer() -> Hotkey {
-        Hotkey::from_seed(Scheme::Sr25519, [9u8; 32]).unwrap()
-    }
 
     #[test]
     fn set_weights_encodes_pallet_call_and_arguments() {
@@ -1067,42 +648,6 @@ mod tests {
     }
 
     #[test]
-    fn offline_signature_binds_nonce_and_tip() {
-        let runtime = RuntimeVersion::fixture();
-        let signer = signer();
-        let call = [7, 0, 1, 0];
-        let encoded = encode_signed_extrinsic(&call, &signer, &runtime, 3, 1).unwrap();
-        let mut decoder = Decoder::new(&encoded);
-        let length = decoder.compact().unwrap() as usize;
-        assert_eq!(length, decoder.remaining());
-        assert_eq!(decoder.u8().unwrap(), 0x84);
-        assert_eq!(decoder.u8().unwrap(), 0x00);
-        assert_eq!(decoder.take(32).unwrap(), signer.public_key_bytes());
-        assert_eq!(decoder.u8().unwrap(), 0x01);
-        let signature = decoder.take(64).unwrap();
-        let extra = signed_extra(3, 1);
-        assert_eq!(decoder.take(extra.len()).unwrap(), extra);
-        assert_eq!(decoder.take(call.len()).unwrap(), call);
-        assert!(decoder.is_empty());
-        assert!(signer.verify(&signing_payload(&call, &runtime, &extra), signature));
-        for changed in [signed_extra(4, 1), signed_extra(3, 2)] {
-            assert!(!signer.verify(&signing_payload(&call, &runtime, &changed), signature));
-        }
-    }
-
-    #[test]
-    fn offline_ed25519_envelope_uses_its_own_multisignature_tag() {
-        let key = Hotkey::from_seed(Scheme::Ed25519, [5; 32]).unwrap();
-        let encoded = encode_signed_extrinsic(&[1, 2, 3], &key, &RuntimeVersion::fixture(), 0, 0).unwrap();
-        let mut decoder = Decoder::new(&encoded);
-        decoder.compact().unwrap();
-        assert_eq!(decoder.u8().unwrap(), 0x84);
-        assert_eq!(decoder.u8().unwrap(), 0x00);
-        assert_eq!(decoder.take(32).unwrap(), key.public_key_bytes());
-        assert_eq!(decoder.u8().unwrap(), 0x00);
-    }
-
-    #[test]
     fn the_chain_commit_hash_binds_every_field() {
         let account = [1u8; 32];
         let base = chain_commit_hash(&account, 1, &[0, 1], &[100, 200], &[7], 9);
@@ -1135,63 +680,6 @@ mod tests {
     }
 
     #[test]
-    fn the_offline_transport_records_and_hashes_submissions() {
-        let transport = Arc::new(OfflineTransport::default());
-        let client = SubtensorClient::new(
-            transport.clone(),
-            signer(),
-            1,
-            CallIndices::default(),
-            0,
-        );
-        let first = client.commit_weights([4u8; 32]).unwrap();
-        let second = client.set_commitment(b"payload").unwrap();
-        assert_ne!(first.tx_hash, second.tx_hash);
-        assert_eq!(transport.submissions().len(), 2);
-        assert_eq!(client.runtime_version().unwrap(), RuntimeVersion::fixture());
-    }
-
-    #[test]
-    fn the_offline_transport_increments_the_nonce() {
-        let transport = Arc::new(OfflineTransport::default());
-        let client = SubtensorClient::new(transport.clone(), signer(), 1, CallIndices::default(), 0);
-        let first = client.submit_weights(vec![1], vec![2]).unwrap();
-        let second = client.submit_weights(vec![1], vec![2]).unwrap();
-        assert_ne!(first.extrinsic_hex, second.extrinsic_hex);
-        let call = Call::SetWeights {
-            netuid: 1,
-            dests: vec![1],
-            weights: vec![2],
-            version_key: 0,
-        };
-        let encoded_call = call.encode(&CallIndices::default()).unwrap();
-        for submission in [first, second] {
-            let bytes = hex_decode(submission.extrinsic_hex.trim_start_matches("0x")).unwrap();
-            let mut decoder = Decoder::new(&bytes);
-            decoder.compact().unwrap();
-            decoder.u8().unwrap();
-            decoder.u8().unwrap();
-            decoder.take(32).unwrap();
-            decoder.u8().unwrap();
-            decoder.take(64).unwrap();
-            decoder.u8().unwrap();
-            let _nonce = decoder.compact().unwrap();
-            decoder.compact().unwrap();
-            assert_eq!(decoder.u8().unwrap(), 0);
-            assert_eq!(decoder.take(encoded_call.len()).unwrap(), &encoded_call[..]);
-        }
-    }
-
-    #[test]
-    fn a_transport_failure_is_reported_as_a_subtensor_error() {
-        let transport = Arc::new(OfflineTransport::default());
-        transport.fail_next("node is syncing");
-        let client = SubtensorClient::new(transport, signer(), 1, CallIndices::default(), 0);
-        let error = client.commit_weights([0u8; 32]).unwrap_err();
-        assert_eq!(error.kind, crate::error::ErrorKind::Subtensor);
-    }
-
-    #[test]
     fn https_endpoints_are_refused_with_an_explanation() {
         let error = HttpTransport::new("wss://entrypoint-finney.opentensor.ai:443").unwrap_err();
         assert!(error.message.contains("TLS"));
@@ -1206,31 +694,6 @@ mod tests {
         assert_eq!(encoded.get("source").and_then(Json::as_str), Some(SOURCE_PIN));
         assert_eq!(encoded.get("set_commitment").and_then(Json::as_i64), Some(0));
         assert_eq!(encoded.get("commit_weights").and_then(Json::as_i64), Some(96));
-    }
-
-    #[test]
-    fn unsupported_runtime_is_never_signed_or_submitted() {
-        let mut runtime = RuntimeVersion::fixture();
-        runtime.transaction_version += 1;
-        let transport = Arc::new(OfflineTransport::new(runtime));
-        let client = SubtensorClient::new(transport.clone(), signer(), 1, CallIndices::default(), 0);
-        assert!(client.set_commitment(b"abc").is_err());
-        assert!(transport.submissions().is_empty());
-    }
-
-    #[test]
-    fn offline_journal_does_not_claim_inclusion() {
-        let client = SubtensorClient::new(Arc::new(OfflineTransport::default()), signer(), 1, CallIndices::default(), 0);
-        let record = client.set_commitment(b"abc").unwrap();
-        let mut value = record.to_json();
-        assert_eq!(value.get("status").and_then(Json::as_str), Some("simulated"));
-        assert!(value.get("in_block").is_none() && value.get("block_hash").is_none());
-        assert_eq!(SubmittedExtrinsic::from_json(&value).unwrap(), record);
-        // Legacy entries did not record how inclusion was verified. Do not upgrade them.
-        value.as_object_mut().unwrap().remove("status");
-        assert!(SubmittedExtrinsic::from_json(&value).is_err());
-        value.as_object_mut().unwrap().insert("in_block".into(), Json::Bool(true));
-        assert!(SubmittedExtrinsic::from_json(&value).is_err());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 Ranvier is a verifiable off-chain execution subnet for autonomous AI agents on
 Bittensor. It pairs the Move virtual machine with the Block-STM optimistic parallel
 execution engine, verifies every state transition through deterministic validator
-replay, and simulates Subtensor checkpoint commitments locally. Agents get deterministic, low latency settlement for API micropayments
+replay, and archives checkpoints locally. Agents get deterministic, low latency settlement for API micropayments
 and treasury operations while asset custody stays behind a capability scoped Move
 policy that a compromised agent cannot escape.
 
@@ -20,7 +20,7 @@ Verified in this repository:
   the canonical JSON profile, the models, the state machine, the reference executor,
   traced execution, the execution hint scheduler, the coordinator including crash
   recovery, the signed HTTP transport including request authentication, parallel
-  hinted replay, the Subtensor call and extrinsic encoding, the JSON-RPC worker, and
+  hinted replay, unsigned Subtensor call encoding, the JSON-RPC worker, and
   cross language parity with the Python engine.
 - 131 Python tests pass with `pytest`, covering canonical encoding, the archive, the
   coordinator, the miner transport, validator replay, weight commitments,
@@ -28,8 +28,7 @@ Verified in this repository:
 - The compiled Rust node and the Python coordinator produce identical receipt
   commitments over the same batch, and the parity fixture pins that agreement.
 - The single Rust binary runs all four roles against the real archive, the real
-  signed transport, and an offline Subtensor transport that records simulated
-  extrinsics under a synthetic genesis hash.
+  signed transport, and the local checkpoint store. No chain RPC is needed.
 
 Not verified in this container:
 
@@ -61,11 +60,11 @@ One binary, one process, one commitment encoder:
     |        |          signed HTTP transport     |                          |
     |        +--------------------+---------------+                          |
     |                             |                                          |
-    |                    Subtensor client (SCALE extrinsics)                 |
+    |                    Unsigned Subtensor call encoding                   |
     +----------------------------------------------------------------------+
                                   |
                                   v
-                     Offline submission journal
+                     Local checkpoint archive
 
 The execution boundary is a trait. `ExecutionBackend` takes a manifest, a state
 snapshot, and a mode, and returns an execution outcome. `InProcessBackend`
@@ -74,8 +73,8 @@ crosses a process boundary and never pays for JSON serialization between the
 coordinator and the executor. The Move Block-STM backend implements the same trait,
 which is the only change a production backend needs.
 
-All roles share one archive. Every manifest, state snapshot, receipt, checkpoint,
-and simulated extrinsic is stored under the SHA-256 digest of its canonical
+All roles share one archive. Every manifest, state snapshot, receipt, and checkpoint
+is stored under the SHA-256 digest of its canonical
 encoding, and every read re-hashes the bytes before an executor sees them.
 
 ### Roles
@@ -85,7 +84,7 @@ encoding, and every read re-hashes the bytes before an executor sees them.
 - The miner executes the manifest, signs an attestation over the input digest and the
   output digest, publishes an execution hint, and serves the signed receipt.
 - The validator replays the batch, compares every semantic field, scores the miner
-  with the bounded latency utility, and simulates weight and checkpoint submissions.
+  with the bounded latency utility, and archives the checkpoint without submitting a transaction.
 - The benchmark measures the same batch through every path in one process.
 
 ## Parallel hinted replay
@@ -244,9 +243,9 @@ The node crate is organized as follows.
   recovery path.
 - `miner.rs` holds receipt construction and attestation.
 - `validator.rs` holds serial and parallel replay, the field comparison, scoring,
-  weight commitments, and checkpoint publication.
-- `subtensor.rs` holds the SCALE encodings, the signed extension layout, the
-  extrinsic builder, and the RPC and offline transports.
+  weight commitments, and local checkpoint archival.
+- `subtensor.rs` holds unsigned SCALE call encoders, a read-only HTTP client, and
+  conformance tests against public runtime metadata. It has no extrinsic writer.
 - `archive.rs` holds the content addressed store and the atomic head write.
 - `scale.rs` holds the SCALE primitives.
 - `benchmark.rs` holds the four way harness.
@@ -303,9 +302,10 @@ Compile and test the Move package with the Aptos CLI.
   public keys.
 - `--caller-seed HEX` lets the validator sign its requests with a known hotkey.
 - `--replay serial|parallel` and `--workers N` select the validator replay mode.
-- `--subtensor-rpc offline` (the default) simulates submissions in memory and records
-  them in the archive journal with `status: simulated`. Network endpoints are
-  rejected before signing. Legacy journal entries do not prove chain inclusion.
+- `--subtensor-rpc offline` (the default) archives the checkpoint locally. The
+  validator reports `checkpoint_status: archived_locally`; it produces no
+  submission record or transaction hash. Network endpoints are rejected before
+  loading a hotkey. Do not interpret legacy journal entries as inclusion.
 - `--netuid N`, `--tau-ms N`, and `--deadline-ms N` set the subnet id and the scoring
   parameters.
 
@@ -315,7 +315,7 @@ The Rust suite covers the canonical encoding, the state machine, the executor, t
 trace, the hint scheduler including conflicting schedules, the transport including
 header tampering, idempotent retries, conflicts, request freshness, request nonces,
 and receiver binding, the coordinator including concurrent submissions and crash
-recovery, the Subtensor encoding and signing path, and the full coordinator to miner
+recovery, unsigned Subtensor call encoding, and the full coordinator to miner
 to validator to checkpoint flow.
 
 The Python suite covers the same protocol rules in the reference implementation,

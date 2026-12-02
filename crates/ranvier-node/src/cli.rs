@@ -17,7 +17,6 @@ use crate::error::{Error, Result};
 use crate::execution::reference_backend;
 use crate::keys::{Hotkey, Scheme};
 use crate::miner::Miner;
-use crate::subtensor::{CallIndices, OfflineTransport, SubtensorClient};
 use crate::transport::{
     CoordinatorHttpServer, CoordinatorService, MinerService, SignedHttpClient, SignedHttpServer,
 };
@@ -41,7 +40,7 @@ ranvier-node <command> [flags]
 commands
   coordinator   order batches, keep the canonical head, serve the submit endpoint
   miner         execute batches and serve signed receipts
-  validator     replay, score, and simulate checkpoint submissions for a miner
+  validator     replay, score, and archive checkpoints locally for a miner
   benchmark     measure the node against the coordinator only serial baseline
 
 flags
@@ -60,7 +59,7 @@ flags
   --netuid N             subnet id used for commitments (default: 1)
   --tau-ms N             latency constant (default: 250)
   --deadline-ms N        deadline in milliseconds (default: 2000)
-  --subtensor-rpc MODE   offline only; live chain submissions are unsupported
+  --subtensor-rpc MODE   offline means local archival only; live submissions are unsupported
   --output DIR           report directory for benchmark (default: benchmark)
   --replay MODE          serial or parallel (default: serial)
   --workers N            worker threads for parallel replay (default: available)
@@ -358,10 +357,6 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
         None => 7,
     };
     let miner_url = arguments.value("miner").map(|value| value.to_string());
-    let client = Arc::new(SubtensorClient::new(
-        Arc::new(OfflineTransport::default()), validator_hotkey.clone(), netuid, CallIndices::default(), 0,
-    ));
-
     let coordinator = Arc::new(Coordinator::new(
         archive.clone(),
         reference_backend(),
@@ -444,12 +439,11 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
     let parent = ZERO_DIGEST.to_string();
     let publisher = CheckpointPublisher::new(
         archive.clone(),
-        Some(client.clone()),
         netuid,
         validator_hotkey.ss58_address(),
     );
-    let (checkpoint, submission) =
-        publisher.publish(&scores, rounds as i64, rounds as i64, &parent)?;
+    let checkpoint =
+        publisher.persist(&scores, rounds as i64, rounds as i64, &parent)?;
 
     let mut map = BTreeMap::new();
     map.insert("role".to_string(), Json::Str("validator".to_string()));
@@ -472,21 +466,7 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
         "commitment".to_string(),
         Json::Str(ranvier_core::sha256::hex(&checkpoint.commitment_bytes())),
     );
-    map.insert(
-        "submission".to_string(),
-        match &submission {
-            Some(submission) => submission.to_json(),
-            None => Json::Null,
-        },
-    );
-    map.insert(
-        "subtensor_endpoint".to_string(),
-        Json::Str(arguments.value("subtensor-rpc").unwrap_or("offline").to_string()),
-    );
-    map.insert(
-        "call_indices".to_string(),
-        CallIndices::default().to_json(),
-    );
+    map.insert("checkpoint_status".to_string(), Json::Str("archived_locally".to_string()));
     print_json(&Json::Object(map));
     Ok(())
 }
@@ -633,7 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn only_offline_subtensor_simulation_is_accepted() {
+    fn live_subtensor_endpoints_are_refused() {
         for args in [&[][..], &["--subtensor-rpc", "offline"]] {
             assert!(validate_subtensor_endpoint(&arguments(args)).is_ok());
         }

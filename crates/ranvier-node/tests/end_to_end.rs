@@ -6,30 +6,20 @@
 //! 2. The miner executes the manifest and serves a signed receipt over HTTP.
 //! 3. The validator fetches the receipt, replays the batch, compares every field,
 //!    scores it, and builds a checkpoint.
-//! 4. The checkpoint commitment is encoded into a `Commitments::set_commitment`
-//!    extrinsic and submitted through the offline Subtensor transport.
-//!
-//! The tests decode the extrinsic back into a call, so an encoding regression fails
-//! here even if the signature still verifies.
+//! 4. The checkpoint is stored in the content-addressed archive and read back.
 
 use ranvier_node::archive::Archive;
 use ranvier_node::checkpoint::CheckpointManifest;
 use ranvier_node::coordinator::{Coordinator, CoordinatorConfig};
-use ranvier_node::error::ErrorKind;
 use ranvier_node::execution::reference_backend;
 use ranvier_node::keys::{Hotkey, Scheme};
 use ranvier_node::miner::{Miner, SignedReceipt};
-use ranvier_node::scale::Decoder;
-use ranvier_node::subtensor::{
-    decode_commitment_fields, CallIndices, OfflineTransport, SubtensorClient,
-};
 use ranvier_node::transport::{MinerService, SignedHttpClient, SignedHttpServer};
 use ranvier_node::validator::{
     CheckpointPublisher, Validator, DEFAULT_DEADLINE_MS, DEFAULT_TAU_MS,
 };
 use ranvier_node::workload::{WorkloadGenerator, PROFILES};
 use ranvier_core::executor::Mode;
-use ranvier_core::json::Json;
 use ranvier_core::models::ZERO_DIGEST;
 use std::sync::Arc;
 
@@ -70,7 +60,7 @@ async fn network() -> Network {
 }
 
 #[tokio::test]
-async fn the_full_pipeline_produces_a_verified_checkpoint_and_a_commitment_extrinsic() {
+async fn the_full_pipeline_archives_a_checkpoint_without_an_extrinsic() {
     let network = network().await;
     let workload = WorkloadGenerator::new(77)
         .build("shared_budget_contention", 6)
@@ -115,17 +105,9 @@ async fn the_full_pipeline_produces_a_verified_checkpoint_and_a_commitment_extri
     assert_eq!(score.deadline_compliance, 1);
     assert!(score.utility > 0.0);
 
-    let transport = Arc::new(OfflineTransport::default());
-    let chain = Arc::new(SubtensorClient::new(
-        transport.clone(),
-        network.hotkey.clone(),
-        1,
-        CallIndices::default(),
-        0,
-    ));
-    let publisher = CheckpointPublisher::new(network.archive.clone(), Some(chain.clone()), 1, "validator:e2e");
-    let (checkpoint, submission) = publisher
-        .publish(
+    let publisher = CheckpointPublisher::new(network.archive.clone(), 1, "validator:e2e");
+    let checkpoint = publisher
+        .persist(
             std::slice::from_ref(&score),
             0,
             1,
@@ -136,48 +118,9 @@ async fn the_full_pipeline_produces_a_verified_checkpoint_and_a_commitment_extri
     assert_eq!(checkpoint.total_transactions, 6);
     assert!(network.archive.has(&checkpoint.digest()));
 
-    let submission = submission.expect("the offline transport accepts the extrinsic");
-    let recorded = transport.submissions();
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].tx_hash, submission.tx_hash);
-
-    // Decode the extrinsic back to the call and prove the commitment payload is the
-    // one the checkpoint produced.
-    let bytes = ranvier_core::sha256::hex_decode(
-        recorded[0].extrinsic_hex.trim_start_matches("0x"),
-    )
-    .unwrap();
-    let mut decoder = Decoder::new(&bytes);
-    let _length = decoder.compact().unwrap();
-    assert_eq!(decoder.u8().unwrap(), 0x84);
-    assert_eq!(decoder.u8().unwrap(), 0x00);
-    decoder.take(32).unwrap();
-    let signature_tag = decoder.u8().unwrap();
-    assert_eq!(signature_tag, 0x01, "sr25519");
-    decoder.take(64).unwrap();
-    assert_eq!(decoder.u8().unwrap(), 0x00, "immortal era");
-    decoder.compact().unwrap();
-    decoder.compact().unwrap();
-    assert_eq!(decoder.u8().unwrap(), 0, "metadata hash disabled");
-    let pallet = decoder.u8().unwrap();
-    let call = decoder.u8().unwrap();
-    assert_eq!(pallet, 18, "Commitments pallet");
-    assert_eq!(call, 0, "set_commitment");
-    assert_eq!(decoder.u16().unwrap(), 1);
-    let rest = decoder.take(decoder.remaining()).unwrap().to_vec();
-    let payload = decode_commitment_fields(&rest).unwrap();
-    assert_eq!(payload, checkpoint.commitment_bytes());
-
-    // The journal holds the same record for later audit.
-    let journal = network
-        .archive
-        .read_extrinsic(&checkpoint.digest())
-        .unwrap()
-        .expect("the checkpoint submission is journaled");
-    assert_eq!(
-        journal.get("netuid").and_then(Json::as_i64),
-        Some(1)
-    );
+    let stored = network.archive.get_checkpoint(&checkpoint.digest()).unwrap();
+    assert_eq!(stored.to_json(), checkpoint.to_json());
+    assert!(network.archive.read_extrinsic(&checkpoint.digest()).unwrap().is_none());
     network.server.shutdown().await;
 }
 
@@ -418,11 +361,10 @@ async fn an_archive_integrity_sweep_covers_every_artifact() {
 async fn a_checkpoint_without_entries_still_round_trips() {
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
-    let publisher = CheckpointPublisher::new(archive.clone(), None, 1, "validator:e2e");
-    let (checkpoint, submission) = publisher
-        .publish(&[], 0, 1, &ZERO_DIGEST.to_string())
+    let publisher = CheckpointPublisher::new(archive.clone(), 1, "validator:e2e");
+    let checkpoint = publisher
+        .persist(&[], 0, 1, &ZERO_DIGEST.to_string())
         .unwrap();
-    assert!(submission.is_none());
     assert_eq!(checkpoint.entries.len(), 0);
     let restored = CheckpointManifest::from_json(&checkpoint.to_json()).unwrap();
     assert_eq!(restored.digest(), checkpoint.digest());
@@ -510,19 +452,4 @@ async fn a_malformed_body_is_a_validation_error() {
     let text = String::from_utf8_lossy(&response).to_string();
     assert!(text.starts_with("HTTP/1.1 400"));
     network.server.shutdown().await;
-}
-
-#[tokio::test]
-async fn the_offline_transport_reports_a_submission_error() {
-    let transport = Arc::new(OfflineTransport::default());
-    transport.fail_next("node is not synced");
-    let client = SubtensorClient::new(
-        transport,
-        Hotkey::from_seed(Scheme::Sr25519, [13u8; 32]).unwrap(),
-        1,
-        CallIndices::default(),
-        0,
-    );
-    let error = client.set_commitment(b"payload").unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Subtensor);
 }
