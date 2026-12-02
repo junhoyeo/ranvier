@@ -53,7 +53,13 @@ contract DraftV2Test {
         s.height = 0x0102030405060708;
         s.epoch = 5;
         s.mode = 1;
-        s.publicationRecord = d(59);
+        bytes memory publication = V.encodePublication(
+            V.BatchPublicationV2(
+                d(1), d(3), 5, 1, 0x20304, 1796227200, V.Prefix(39, d(28)), 71, V.Prefix(78, d(60)), d(48), d(61)
+            )
+        );
+        check(publication, "publication");
+        s.publicationRecord = sha256(publication);
         s.oldState = boundary(16);
         s.newState = boundary(32);
         s.orderedInputs = d(48);

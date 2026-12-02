@@ -8,6 +8,41 @@ pub struct Prefix {
     pub hash: Digest,
 }
 
+/// Publication-time L1 record, not the digest of a candidate statement or proof.
+pub struct BatchPublicationV2 {
+    pub instance: Digest,
+    pub predecessor: Digest,
+    pub epoch: u64,
+    pub mode: u8,
+    pub l1_height: u64,
+    pub l1_timestamp_secs: u64,
+    pub start: Prefix,
+    pub end: u64,
+    pub visible_tail: Prefix,
+    pub ordered_inputs: Digest,
+    pub policy: Digest,
+}
+
+impl BatchPublicationV2 {
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut out = b"ranvier/qualification/batch-publication/v2\0".to_vec();
+        out.extend(self.instance);
+        out.extend(self.predecessor);
+        out.extend(self.epoch.to_be_bytes());
+        out.push(self.mode);
+        out.extend(self.l1_height.to_be_bytes());
+        out.extend(self.l1_timestamp_secs.to_be_bytes());
+        out.extend(self.start.count.to_be_bytes());
+        out.extend(self.start.hash);
+        out.extend(self.end.to_be_bytes());
+        out.extend(self.visible_tail.count.to_be_bytes());
+        out.extend(self.visible_tail.hash);
+        out.extend(self.ordered_inputs);
+        out.extend(self.policy);
+        out
+    }
+}
+
 #[derive(Default)]
 pub struct Boundary {
     pub version: u64,
