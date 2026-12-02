@@ -1,4 +1,4 @@
-use crate::{access_path_key, verify_value, Hash};
+use crate::{state_read::resource_key, verify_value, Hash};
 use move_core_types::{account_address::AccountAddress, ident_str, language_storage::StructTag};
 use serde::Deserialize;
 
@@ -36,11 +36,9 @@ pub fn verify_account_read(
         name: ident_str!("Account").to_owned(),
         type_args: vec![],
     };
-    // AccessPath.path = BCS(Path::Resource(tag)), discriminant 1.
-    let path = bcs::to_bytes(&(1u8, tag)).map_err(|_| "invalid resource tag")?;
     let value = verify_value(
         parent_root,
-        access_path_key(sender, path)?,
+        resource_key(sender, &tag)?,
         persisted_value,
         siblings,
     )?;
