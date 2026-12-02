@@ -6,6 +6,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+ranvier-type-info-native = { path = "../type-info-native" }
 ranvier-legacy-production-meter = { path = "../legacy-production-meter" }
 ranvier-table-native = { path = "../table-native" }
 aptos-gas-algebra = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }

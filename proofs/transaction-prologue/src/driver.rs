@@ -198,6 +198,13 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
     ));
     if matches!(stage, Stage::PaymentBody(_)) {
         natives.extend(table_natives(AccountAddress::ONE, &mut native_builder));
+        // chain_id_internal needs a full NativeTransactionContext; do not register it without that context.
+        natives.extend(make_table_from_iter(
+            AccountAddress::ONE,
+            ranvier_type_info_native::type_info::make_all(&native_builder)
+                .filter(|(name, _)| name == "type_of" || name == "type_name")
+                .map(|(name, f)| ("type_info".to_owned(), name, f)),
+        ));
     }
     let mut env = RuntimeEnvironment::new_with_config(natives, vm_config);
     if delayed {
