@@ -399,6 +399,7 @@ class InputManifest:
             ),
             "manifest",
         )
+        _require(isinstance(raw["transactions"], (list, tuple)), "transactions: expected an array")
         return cls(
             version=raw["version"],
             network_domain=raw["network_domain"],
