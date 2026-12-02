@@ -3,30 +3,22 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
 import threading
+from dataclasses import replace
 
 import pytest
 
 from helpers import base_state, chain, compile_batch, transfer
 from ranvier import (
     ConflictError,
+    ContentAddressedArchive,
     Coordinator,
     GasParameters,
     InputManifest,
-    InProcessWorker,
     ValidationError,
 )
 from ranvier.coordinator import CoordinatorError, StaleManifestError
-
-
-class CountingWorker(InProcessWorker):
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls = 0
-
-    def execute(self, manifest, state, mode="sequential_only"):
-        self.calls += 1
-        return super().execute(manifest, state, mode)
 
 
 def test_genesis_initializes_head_once(archive) -> None:
@@ -76,13 +68,12 @@ def test_submit_advances_the_canonical_head(archive) -> None:
 
 
 def test_retry_returns_the_stored_receipt_without_re_executing(archive) -> None:
-    worker = CountingWorker()
-    coordinator = Coordinator(archive, worker)
-    coordinator.initialize(base_state())
+    coordinator = chain(archive)
     manifest = compile_batch(coordinator, [transfer("alice", "bob", 10)])
     first = coordinator.submit(manifest)
+    # Replay needs only the archived receipt, not the original execution snapshot.
+    archive.path_for(manifest.parent_state_root).unlink()
     second = coordinator.submit(manifest)
-    assert worker.calls == 1
     assert second.replayed
     assert second.receipt_digest == first.receipt_digest
     assert coordinator.head.height == 1
@@ -135,21 +126,19 @@ def test_epoch_mismatch_is_rejected(archive) -> None:
         coordinator.submit(stale_epoch)
 
 
-def test_head_is_not_advanced_when_the_write_fails(archive, monkeypatch) -> None:
+def test_head_is_not_advanced_when_the_write_fails(archive) -> None:
     coordinator = chain(archive)
     manifest = compile_batch(coordinator, [transfer("alice", "bob", 1)])
     before = coordinator.head
 
-    def explode(head):
-        raise OSError("simulated crash before the head replacement")
-
-    monkeypatch.setattr(coordinator, "_write_head", explode)
+    marker_dir = archive.root / "index" / "receipt"
+    marker_dir.touch()
     with pytest.raises(OSError):
         coordinator.submit(manifest)
     assert coordinator.head == before
     assert not (archive.root / "idempotency").exists()
 
-    monkeypatch.undo()
+    marker_dir.unlink()
     submission = coordinator.submit(manifest)
     assert submission.committed
     assert coordinator.head.height == before.height + 1
@@ -167,25 +156,11 @@ def test_coordinator_serial_baseline_matches_the_worker(archive) -> None:
 
 
 def test_receipt_writes_must_reproduce_the_final_state_root(archive) -> None:
-    class TamperingWorker(InProcessWorker):
-        def execute(self, manifest, state, mode="sequential_only"):
-            receipt = super().execute(manifest, state, mode)
-            return type(receipt)(
-                manifest_digest=receipt.manifest_digest,
-                parent_state_root=receipt.parent_state_root,
-                final_state_root="ff" * 32,
-                mode=receipt.mode,
-                worker_name=receipt.worker_name,
-                worker_version=receipt.worker_version,
-                transactions=receipt.transactions,
-                total_gas_used=receipt.total_gas_used,
-            )
-
-    coordinator = Coordinator(archive, TamperingWorker())
-    coordinator.initialize(base_state())
+    coordinator = chain(archive)
     manifest = compile_batch(coordinator, [transfer("alice", "bob", 1)])
+    receipt = coordinator.run_baseline(manifest)
     with pytest.raises(CoordinatorError):
-        coordinator.submit(manifest)
+        coordinator._verified_state(manifest, coordinator.state(), replace(receipt, final_state_root="ff" * 32))
     assert coordinator.head.height == 0
 
 
@@ -195,6 +170,82 @@ def test_submit_supports_both_comparison_mode(archive) -> None:
     submission = coordinator.submit(manifest, mode="both_comparison")
     assert submission.receipt.mode == "sequential_only"
     assert submission.receipt.final_state_root == coordinator.head.state_root
+
+
+@pytest.mark.parametrize("transactions", [[], [transfer("alice", "bob", 1)]])
+def test_published_commit_survives_index_write_failure_and_later_heads(archive, transactions) -> None:
+    coordinator = chain(archive)
+    original = compile_batch(coordinator, transactions)
+    # Fail after publishing head.json but before persisting the idempotency file.
+    key_dir = archive.root / "idempotency"
+    key_dir.touch()
+    with pytest.raises(FileExistsError):
+        coordinator.submit(original)
+    key_dir.unlink()
+    recovered = Coordinator(ContentAddressedArchive(archive.root))
+    published = recovered.head
+    replay = recovered.submit(original)
+    assert replay.committed and replay.replayed
+    assert replay.receipt_digest == published.receipt_digest
+    assert recovered.head == published
+    assert published.height == 1
+
+    later = compile_batch(recovered, [transfer("bob", "carol", 1)], height=2)
+    recovered.submit(later)
+    assert recovered.head.state_root != published.state_root
+    assert recovered.submit(original) == replay
+    with pytest.raises(ConflictError):
+        recovered.submit(replace(original, gas_parameters=GasParameters(max_gas_per_tx=1, gas_unit_price=1)))
+    assert recovered.head.height == 2
+
+
+def _race_submit(root, digest, barrier, outcomes):
+    archive = ContentAddressedArchive(root)
+    coordinator = Coordinator(archive)
+    manifest = archive.get_manifest(digest)
+    barrier.wait(timeout=10)
+    try:
+        submission = coordinator.submit(manifest)
+    except StaleManifestError:
+        outcomes.put(("stale", None))
+    else:
+        outcomes.put(("replayed" if submission.replayed else "committed", submission.receipt_digest))
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_processes_submitting_to_one_archive(archive, retry) -> None:
+    coordinator = chain(archive)
+    first = compile_batch(coordinator, [transfer("alice", "bob", 1)])
+    second = first if retry else compile_batch(coordinator, [transfer("alice", "carol", 1)])
+    ctx = multiprocessing.get_context("spawn")
+    barrier, outcomes = ctx.Barrier(2), ctx.Queue()
+    writers = [
+        ctx.Process(target=_race_submit, args=(archive.root, manifest.digest, barrier, outcomes))
+        for manifest in (first, second)
+    ]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        writer.join(15)
+        assert writer.exitcode == 0
+    results = dict(outcomes.get(timeout=1) for _ in writers)
+    assert set(results) == {"committed", "replayed" if retry else "stale"}
+    assert coordinator.head.height == 1
+    assert results["committed"] == coordinator.head.receipt_digest
+    if retry:
+        assert results["replayed"] == results["committed"]
+
+
+def test_legacy_direct_submit_with_intact_request_record_can_advance(archive) -> None:
+    coordinator = chain(archive)
+    first = compile_batch(coordinator, [transfer("alice", "bob", 1)])
+    accepted = coordinator.submit(first)
+    archive.path_for(first.digest).unlink()  # pre-upgrade direct submissions lacked this blob
+    second = compile_batch(coordinator, [transfer("bob", "carol", 1)], height=2)
+    recovered = Coordinator(ContentAddressedArchive(archive.root))
+    assert recovered.submit(second).committed
+    assert recovered.submit(first) == replace(accepted, replayed=True)
+    assert recovered.head.height == 2
 
 
 def test_two_submissions_from_one_parent_commit_exactly_once(archive) -> None:

@@ -61,8 +61,9 @@ aptos move compile --package-dir "$MOVE_DIR" --save-metadata
 cargo +1.90.0 run --locked --example vault_smoke -- "$MOVE_DIR/build/Ranvier"
 ```
 
-The example publishes the package on an in-memory test genesis, funds two
-vaults and issues grants to distinct signers. It executes payments from both
+The example publishes the package on an in-memory test genesis. Each owner
+calls `fund_vault<AptosCoin>(&signer, vault_addr, amount)` with its own vault
+address and a funding amount. The owners then issue grants to distinct agents. It executes payments from both
 vaults and a conflicting nonce replay. It checks statuses and recipient
 balances, compares complete transaction outputs, applies both vectors to
 isolated copies of the parent, and compares sparse Merkle roots. It prints the

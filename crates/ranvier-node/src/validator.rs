@@ -28,7 +28,7 @@ use crate::execution::SharedBackend;
 use crate::keys::Hotkey;
 use crate::miner::SignedReceipt;
 use crate::subtensor::{
-    chain_commit_hash, normalize_weights, CallIndices, SubmittedExtrinsic, SubtensorClient,
+    chain_commit_hash, normalize_weights,
 };
 use ranvier_core::executor::{Mode, TransactionTrace};
 use ranvier_core::json::Json;
@@ -945,7 +945,6 @@ fn compare_transactions(expected: &TransactionResult, observed: &TransactionResu
 #[derive(Debug)]
 pub struct CheckpointPublisher {
     archive: Arc<Archive>,
-    client: Option<Arc<SubtensorClient>>,
     netuid: u16,
     validator_hotkey: String,
 }
@@ -953,13 +952,11 @@ pub struct CheckpointPublisher {
 impl CheckpointPublisher {
     pub fn new(
         archive: Arc<Archive>,
-        client: Option<Arc<SubtensorClient>>,
         netuid: u16,
         validator_hotkey: impl Into<String>,
     ) -> Self {
         Self {
             archive,
-            client,
             netuid,
             validator_hotkey: validator_hotkey.into(),
         }
@@ -1007,38 +1004,14 @@ impl CheckpointPublisher {
         Ok(checkpoint)
     }
 
-    /// Archive the checkpoint and submit the native commitment. Without a chain
-    /// client the checkpoint is archived and the submission is skipped, which is
-    /// the offline mode the benchmark and the test suite use.
-    pub fn publish(
+    /// Persist a local checkpoint. No extrinsic is signed, submitted, or journaled.
+    pub fn persist(
         &self,
-        scores: &[BatchScore],
-        epoch: i64,
-        height: i64,
-        parent_checkpoint: &str,
-    ) -> Result<(CheckpointManifest, Option<SubmittedExtrinsic>)> {
+        scores: &[BatchScore], epoch: i64, height: i64, parent_checkpoint: &str,
+    ) -> Result<CheckpointManifest> {
         let checkpoint = self.build(scores, epoch, height, parent_checkpoint)?;
         self.archive.put_checkpoint(&checkpoint)?;
-        let submission = match &self.client {
-            Some(client) => Some(client.set_commitment(&checkpoint.commitment_bytes())?),
-            None => None,
-        };
-        if let Some(submission) = &submission {
-            let mut record = BTreeMap::new();
-            record.insert(
-                "checkpoint".to_string(),
-                Json::Str(checkpoint.digest()),
-            );
-            record.insert("netuid".to_string(), Json::Int(self.netuid as i64));
-            record.insert("extrinsic".to_string(), submission.to_json());
-            record.insert(
-                "call_indices".to_string(),
-                CallIndices::default().to_json(),
-            );
-            self.archive
-                .record_extrinsic(&checkpoint.digest(), &Json::Object(record))?;
-        }
-        Ok((checkpoint, submission))
+        Ok(checkpoint)
     }
 }
 
@@ -1332,7 +1305,7 @@ mod tests {
             .unwrap();
         let mut rejected = accepted.clone();
         rejected.outcome.accepted = false;
-        let publisher = CheckpointPublisher::new(archive, None, 1, "validator:test");
+        let publisher = CheckpointPublisher::new(archive, 1, "validator:test");
         let checkpoint = publisher
             .build(&[accepted.clone(), rejected], 0, 1, &ZERO_DIGEST.to_string())
             .unwrap();
