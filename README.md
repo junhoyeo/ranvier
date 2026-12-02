@@ -1,20 +1,24 @@
 # Ranvier
 
-Ranvier is a prototype for agent payments with scoped spending authority. The Rust node orders, executes and replays payment batches against a local model. A receipt records the model’s output. It does not establish that a transfer settled on Bittensor. **Do not deposit TAO or subnet alpha into this prototype.** See the [comparison of Gamma, x402 and Ranvier](docs/bittensor-payment-comparison.md) for the distinction between a payment and a service credit.
+Ranvier executes signed Move payments under scoped spending grants. Its local native service runs a coordinator with a durable SQLite ledger, a Block-STM miner, and an independent serial validator. The Rust and Python reference models remain available for protocol and incentive experiments. A local receipt is not a Bittensor settlement or a withdrawal claim. **Do not deposit TAO or subnet alpha into this prototype.**
+
+To run the real payment flow, start with the [native process guide](crates/ranvier-node/NATIVE_HTTP.md). The [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md) covers initialization, receipt history, and recovery. The [native execution guide](crates/ranvier-node/NATIVE_EXECUTION.md) describes standalone VM execution without a canonical ledger.
 
 ## Implementation status
 
 | Component | What the implementation does | What this does not establish |
 | --- | --- | --- |
-| Rust node | `ranvier-node` provides coordinator, miner, validator and benchmark roles. It calls `ranvier-core` in process. | The node does not execute its payment batches as signed Aptos transactions. A proof guest and L1 verifier are not part of this path. |
+| Native ledger and services | The native build executes signed Aptos transactions in process. The coordinator compares miner, validator, and local VM results before it commits state, receipt, ordered batch and head in one SQLite transaction. | The configured local coordinator chooses the head. There is no public consensus or L1 validity proof. |
 | Worker and Python | `ranvier-worker` exposes the reference executor over JSON-RPC on stdio. The Python package also provides orchestration and reference execution. | Agreement on shared fixtures tests the model. It is not a proof of VM equivalence. |
-| Move and Aptos | `move/` contains a vault and payment script. The separate `ranvier-aptos-executor` crate pins upstream Aptos dependencies. | Workspace tests do not compile the Move package or run upstream Block-STM. [Issue #1](https://github.com/junhoyeo/ranvier/issues/1) tracks those gates separately. |
+| Move and Aptos | The vault and payment script compile against the pinned Aptos framework. Signed calls have been compared at one and multiple VM workers, including kept aborts. | Default reference builds do not exercise Block-STM. Use `--features aptos-backend` for the native path. |
 | Subtensor | The Rust node archives actual local checkpoints. Its read-only HTTP client cannot submit transactions. Unsigned encoders are tested against [finalized Testnet metadata](https://github.com/junhoyeo/ranvier/issues/4#issuecomment-7351588663). | Local checkpoints and submission hashes do not prove inclusion or finality. A live result requires a network, NetUID, finalized block and storage readback. |
 | Custody and exits | The Move source defines spending controls for assets in an Aptos vault. | It provides no TAO escrow, enforceable withdrawal claim, forced inclusion or terminal exit on Subtensor. |
 
 ## Architecture
 
-One Rust binary provides four roles. The miner and coordinator examples below run as separate processes:
+**Native service:** a signed submitter sends an ordered batch to the coordinator. The coordinator supplies its authenticated parent snapshot to the miner and validator. Only the coordinator writes the ledger. A retry with the original key, parent and signed bytes returns the original receipt after a restart. This service uses separate processes, real loopback HTTP and local test assets; it does not connect to a public chain.
+
+**Reference service:** the four roles and diagram below describe the JSON reference protocol, not the native BCS/SQLite protocol.
 
     +----------------------------------------------------------------------+
     |                          ranvier-node                                |
@@ -126,14 +130,15 @@ coin splits. `fund_vault` withdraws from the signer balance and funds the named
 vault in one call, which lets an operational account top up a treasury vault.
 
 `renew_capability` replaces the terms of an existing capability after expiration,
-revocation, or budget exhaustion. The owner keeps the capability id and the agent,
-resets the spent budget and the nonce table, and grants a new window. Renewal is an
+revocation, or budget exhaustion. The owner assigns a fresh capability ID to the same agent,
+resets the spent budget and grants a new nonce window. Payments naming the old ID are rejected. Renewal is an
 explicit owner action and it is the only path that clears a revocation, so an agent
 cannot recover its own access.
 
 The Rust and Python reference executors model bounded spending with documented
-abort codes, and a self transfer or a vault payment to the vault itself now nets to
-zero instead of crediting the destination without debiting the source.
+abort codes. A successful self-payment leaves the final balance unchanged;
+the sender’s sequence still advances. Withdrawing unspent assets from the Move
+vault does not redeem TAO or subnet alpha on Subtensor.
 
 ## Correctness work in this milestone
 
@@ -203,7 +208,24 @@ The node crate is organized as follows.
 
 ## Getting started
 
-From the repository root, build and test the Rust workspace. The standalone Aptos adapter is excluded.
+### Run the native payment and restart check
+
+From the repository root, use Rust 1.90.0 and Aptos CLI 7.11.1. This example publishes the actual vault on local test genesis, signs transactions, and runs three loopback processes with fresh keys. No public chain endpoint or funded wallet is required.
+
+```sh
+RUN=$(mktemp -d)
+aptos move compile --package-dir move --save-metadata
+cargo +1.90.0 run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+  --example vault_smoke -- move/build/Ranvier --export "$RUN/fixtures"
+cargo +1.90.0 build --locked --features aptos-backend -p ranvier-node --bins
+python3 tools/native_http_acceptance.py "${CARGO_TARGET_DIR:-target}/debug/ranvier-native-http" "$RUN/fixtures"
+```
+
+The check commits payment batch A, restarts the processes, commits B from A’s state, and compares the native outputs and final snapshot against uninterrupted execution. It also checks historical retries and competing submissions. For a ledger that stays on disk after the test exits, follow [persistent loopback setup](crates/ranvier-node/NATIVE_HTTP.md).
+
+### Run the reference node
+
+From the repository root, build and test the Rust workspace without the optional native backend. The standalone Aptos adapter has separate gates.
 
     cargo test --workspace
     cargo build --release
@@ -307,8 +329,8 @@ serial and parallel replay both verify the same receipt.
 
 ## Remaining work
 
-- Integrate and verify a real Aptos execution backend before reporting VM throughput. Compare signed Move transactions at concurrency 1 and N through upstream Block-STM, including writes, events, fees and final state commitments. The existing reference backend does not turn into Block-STM through a configuration change.
-- Build and test the Move package against its pinned framework, then execute the generated script in the VM. These are distinct from Rust/Python model tests.
+- Measure with larger native states and real service workloads before treating local timings as capacity. The native ledger currently materializes a full parent snapshot; the database commit, peer validation, and VM intervals are different costs.
+- Public deployment would require authenticated canonical-state distribution, network and identity policy beyond trusted loopback peers, and enforceable custody, proof and exit rules. Publishing a checkpoint is not a substitute for these.
 - Before enabling live Subtensor writes, bind the SDK signer to the intended genesis hash, finalized metadata and complete signed extension layout. A submission hash establishes at most pool acceptance. Verify inclusion, successful dispatch, and the intended storage value at the same finalized block.
 - Widen the workload generator so the benchmark can show the batch shapes where
   hinted replay has more width, and keep the narrow shapes as the honest lower bound.
