@@ -69,3 +69,17 @@ balances, compares complete transaction outputs, applies both vectors to
 isolated copies of the parent, and compares sparse Merkle roots. It prints the
 write sets, including protocol-level effects. The accounts, balances and gas
 settings are test fixtures only. The example never broadcasts a transaction.
+
+## Native prologue-only oracle
+
+`native_prologue` accepts a complete native parent, its expected root, and canonical signed bytes for a legacy Ed25519 sequence-number script. It invokes `AptosVM::validate_transaction` on the full native state. That API runs the signature, gas and Move prologue checks, but drops the session and tolerates `SEQUENCE_NUMBER_TOO_NEW` for mempool admission. An accepted validator result alone does **not** establish that the prologue succeeded or had no effects.
+
+The example therefore verifies the signature and opens a second native `AptosVM` session with the same transaction metadata and state. It checks that the snapshot features select `0x1::transaction_validation::unified_prologue_v2`, constructs the pinned non-fee-payer arguments and runs the Move function with the same system `UnmeteredGasMeter`. It finishes the session with the environment's change-set configuration and requires an empty `VMChangeSet`, empty returns and empty mutable outputs. The JSON report describes that session only. No payload, epilogue, fee charge, SP1 proof or live chain is involved.
+
+```sh
+ROOT=cdd3d5ced976e70e6a69d8a0a6523ea3f4e012f0bc306da954fb89868356288a
+cargo +1.90.0 run --locked --example native_prologue -- \
+  "$D/after-a.bcs" "$ROOT" "$D/b-alt.signed.bcs"
+```
+
+On the after-A version 9 fixture, signed SHA3-256 `8d89dac6d754a6d2b831f16203dca1a729ecfdf746bddcbab27c308535de9151` passed. At gas feature version 43, the prologue returned no values and produced no resource writes, aggregator writes or deltas, delayed field changes, or events. This is a native oracle, independent of the guest's restricted resource resolver and native table.
