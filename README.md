@@ -9,7 +9,7 @@ Ranvier is a prototype for agent payments with scoped spending authority. The Ru
 | Rust node | `ranvier-node` provides coordinator, miner, validator and benchmark roles. It calls `ranvier-core` in process. | The node does not execute its payment batches as signed Aptos transactions. A proof guest and L1 verifier are not part of this path. |
 | Worker and Python | `ranvier-worker` exposes the reference executor over JSON-RPC on stdio. The Python package also provides orchestration and reference execution. | Agreement on shared fixtures tests the model. It is not a proof of VM equivalence. |
 | Move and Aptos | `move/` contains a vault and payment script. The separate `ranvier-aptos-executor` crate pins upstream Aptos dependencies. | Workspace tests do not compile the Move package or run upstream Block-STM. [Issue #1](https://github.com/junhoyeo/ranvier/issues/1) tracks those gates separately. |
-| Subtensor | The Rust client signs SCALE extrinsics and supports offline and HTTP RPC transports. The benchmark uses the offline transport. | Local checkpoints and submission hashes do not prove inclusion or finality. A live result requires a network, NetUID, finalized block and storage readback. |
+| Subtensor | The Rust node archives actual local checkpoints. Its read-only HTTP client cannot submit transactions. Unsigned encoders are tested against [finalized Testnet metadata](https://github.com/junhoyeo/ranvier/issues/4#issuecomment-7351588663). | Local checkpoints and submission hashes do not prove inclusion or finality. A live result requires a network, NetUID, finalized block and storage readback. |
 | Custody and exits | The Move source defines spending controls for assets in an Aptos vault. | It provides no TAO escrow, enforceable withdrawal claim, forced inclusion or terminal exit on Subtensor. |
 
 ## Architecture
@@ -26,11 +26,11 @@ One Rust binary provides four roles. The miner and coordinator examples below ru
     |        |          signed HTTP transport     |                          |
     |        +--------------------+---------------+                          |
     |                             |                                          |
-    |                    Subtensor client (SCALE extrinsics)                 |
+    |                    Unsigned Subtensor call encoding                   |
     +----------------------------------------------------------------------+
                                   |
                                   v
-                          Subtensor chain
+                     Local checkpoint archive
 
 The execution boundary is a trait. `ExecutionBackend` takes a manifest, a state
 snapshot, and a mode, and returns an execution outcome. `InProcessBackend`
@@ -47,7 +47,7 @@ Each role uses a local archive. A party with the manifest, parent snapshot and r
 - The miner executes the manifest, signs an attestation over the input digest and the
   output digest, publishes an execution hint, and serves the signed receipt.
 - The validator replays the batch, compares every semantic field, scores the miner
-  with the bounded latency utility, commits weights, and publishes checkpoints.
+  with the bounded latency utility, and archives the checkpoint without submitting a transaction.
 - The benchmark measures the same batch through every path in one process.
 
 ## Parallel hinted replay
@@ -193,9 +193,9 @@ The node crate is organized as follows.
   recovery path.
 - `miner.rs` holds receipt construction and attestation.
 - `validator.rs` holds serial and parallel replay, the field comparison, scoring,
-  weight commitments, and checkpoint publication.
-- `subtensor.rs` holds the SCALE encodings, the signed extension layout, the
-  extrinsic builder, and the RPC and offline transports.
+  weight commitments, and local checkpoint archival.
+- `subtensor.rs` holds unsigned SCALE call encoders, a read-only HTTP client, and
+  conformance tests against public runtime metadata. It has no extrinsic writer.
 - `archive.rs` holds the content addressed store and the atomic head write.
 - `scale.rs` holds the SCALE primitives.
 - `benchmark.rs` holds the four way harness.
@@ -255,8 +255,10 @@ Compile and test the Move package with the Aptos CLI.
   public keys.
 - `--caller-seed HEX` lets the validator sign its requests with a known hotkey.
 - `--replay serial|parallel` and `--workers N` select the validator replay mode.
-- `--subtensor-rpc URL` points the Subtensor client at an HTTP RPC endpoint. The word
-  `offline` keeps submissions in memory and records them in the archive journal.
+- `--subtensor-rpc offline` (the default) archives the checkpoint locally. The
+  validator reports `checkpoint_status: archived_locally`; it produces no
+  submission record or transaction hash. Network endpoints are rejected before
+  loading a hotkey. Do not interpret legacy journal entries as inclusion.
 - `--netuid N`, `--tau-ms N`, and `--deadline-ms N` set the subnet id and the scoring
   parameters.
 
@@ -266,7 +268,7 @@ The Rust suite covers the canonical encoding, the state machine, the executor, t
 trace, the hint scheduler including conflicting schedules, the transport including
 header tampering, idempotent retries, conflicts, request freshness, request nonces,
 and receiver binding, the coordinator including concurrent submissions and crash
-recovery, the Subtensor encoding and signing path, and the full coordinator to miner
+recovery, unsigned Subtensor call encoding, and the full coordinator to miner
 to validator to checkpoint flow.
 
 The Python suite covers the same protocol rules in the reference implementation,
@@ -307,10 +309,7 @@ serial and parallel replay both verify the same receipt.
 
 - Integrate and verify a real Aptos execution backend before reporting VM throughput. Compare signed Move transactions at concurrency 1 and N through upstream Block-STM, including writes, events, fees and final state commitments. The existing reference backend does not turn into Block-STM through a configuration change.
 - Build and test the Move package against its pinned framework, then execute the generated script in the VM. These are distinct from Rust/Python model tests.
-- Extend the Subtensor transport with TLS and WebSocket support so the node can reach
-  a public endpoint without a local terminator, and refresh the pallet and call
-  indices when a runtime upgrade changes them. The indices are a configuration
-  struct for that reason.
+- Before enabling live Subtensor writes, bind the SDK signer to the intended genesis hash, finalized metadata and complete signed extension layout. A submission hash establishes at most pool acceptance. Verify inclusion, successful dispatch, and the intended storage value at the same finalized block.
 - Widen the workload generator so the benchmark can show the batch shapes where
   hinted replay has more width, and keep the narrow shapes as the honest lower bound.
 
