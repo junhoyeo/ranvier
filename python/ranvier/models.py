@@ -180,7 +180,7 @@ def _require(condition: bool, message: str) -> None:
         raise ValidationError(message)
 
 
-def _require_digest(value: Any, name: str) -> str:
+def require_digest(value: Any, name: str) -> str:
     _require(isinstance(value, str) and len(value) == HEX_DIGEST_LENGTH, f"{name}: expected 64 hex characters")
     _require(all(character in "0123456789abcdef" for character in value), f"{name}: expected lowercase hex")
     return value
@@ -273,7 +273,7 @@ class BlockContext:
 
     def __post_init__(self) -> None:
         _require_int(self.height, "block.height")
-        _require_digest(self.hash, "block.hash")
+        require_digest(self.hash, "block.hash")
         _require_int(self.timestamp_secs, "block.timestamp_secs")
 
     def to_dict(self) -> dict[str, Any]:
@@ -348,7 +348,7 @@ class InputManifest:
         _require_str(self.network_domain, "network_domain")
         _require_int(self.epoch, "epoch")
         _require_int(self.round, "round")
-        _require_digest(self.parent_state_root, "parent_state_root")
+        require_digest(self.parent_state_root, "parent_state_root")
         _require(isinstance(self.gas_parameters, GasParameters), "gas_parameters: expected GasParameters")
         _require(isinstance(self.vm, VmDescriptor), "vm: expected VmDescriptor")
         _require(isinstance(self.policy_module, PolicyModuleDescriptor), "policy_module: expected PolicyModuleDescriptor")
@@ -560,9 +560,9 @@ class ResultReceipt:
     metrics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _require_digest(self.manifest_digest, "receipt.manifest_digest")
-        _require_digest(self.parent_state_root, "receipt.parent_state_root")
-        _require_digest(self.final_state_root, "receipt.final_state_root")
+        require_digest(self.manifest_digest, "receipt.manifest_digest")
+        require_digest(self.parent_state_root, "receipt.parent_state_root")
+        require_digest(self.final_state_root, "receipt.final_state_root")
         _require(self.mode in MODES, f"receipt.mode: expected one of {MODES}")
         _require_str(self.worker_name, "receipt.worker_name")
         _require_str(self.worker_version, "receipt.worker_version")
@@ -655,9 +655,9 @@ class CheckpointEntry:
     final_state_root: str
 
     def __post_init__(self) -> None:
-        _require_digest(self.manifest_digest, "checkpoint_entry.manifest_digest")
-        _require_digest(self.result_digest, "checkpoint_entry.result_digest")
-        _require_digest(self.final_state_root, "checkpoint_entry.final_state_root")
+        require_digest(self.manifest_digest, "checkpoint_entry.manifest_digest")
+        require_digest(self.result_digest, "checkpoint_entry.result_digest")
+        require_digest(self.final_state_root, "checkpoint_entry.final_state_root")
         _require_str(self.miner_hotkey, "checkpoint_entry.miner_hotkey")
         _require_str(self.validator_hotkey, "checkpoint_entry.validator_hotkey")
         _require_int(self.score_micro, "checkpoint_entry.score_micro")
@@ -706,8 +706,8 @@ class CheckpointManifest:
         _require_int(self.netuid, "checkpoint.netuid")
         _require_int(self.epoch, "checkpoint.epoch")
         _require_int(self.height, "checkpoint.height")
-        _require_digest(self.parent_checkpoint, "checkpoint.parent_checkpoint")
-        _require_digest(self.state_root, "checkpoint.state_root")
+        require_digest(self.parent_checkpoint, "checkpoint.parent_checkpoint")
+        require_digest(self.state_root, "checkpoint.state_root")
         _require_int(self.version, "checkpoint.version", minimum=1)
         _require_int(self.total_transactions, "checkpoint.total_transactions")
         object.__setattr__(self, "entries", tuple(self.entries))
@@ -786,8 +786,8 @@ class IdempotencyKey:
     manifest_digest: str
 
     def __post_init__(self) -> None:
-        _require_digest(self.key, "idempotency.key")
-        _require_digest(self.manifest_digest, "idempotency.manifest_digest")
+        require_digest(self.key, "idempotency.key")
+        require_digest(self.manifest_digest, "idempotency.manifest_digest")
 
     @classmethod
     def from_manifest(cls, manifest: InputManifest) -> "IdempotencyKey":

@@ -29,6 +29,7 @@ from .models import (
     ValidationError,
     canonical_json,
     sha256_hex,
+    require_digest,
 )
 from .state import snapshot_state, state_root, state_to_json
 
@@ -47,8 +48,7 @@ class ContentAddressedArchive:
     # -- raw access ---------------------------------------------------------
 
     def path_for(self, digest: str) -> Path:
-        if not isinstance(digest, str) or len(digest) != 64:
-            raise ValidationError(f"digest: expected 64 hex characters, received {digest!r}")
+        require_digest(digest, "digest")
         return self.root / "blobs" / digest[:2] / digest[2:4] / digest
 
     def put_bytes(self, data: bytes) -> str:
@@ -86,13 +86,13 @@ class ContentAddressedArchive:
 
     # -- typed access -------------------------------------------------------
 
-    def _index_path(self, kind: str, digest: str) -> Path:
-        return self.root / "index" / kind / digest
-
-    def _mark(self, kind: str, digest: str) -> None:
+    @staticmethod
+    def _check_kind(kind: str) -> None:
         if kind not in KINDS:
             raise ValidationError(f"kind: unknown artifact kind {kind}")
-        marker = self._index_path(kind, digest)
+
+    def _mark(self, kind: str, digest: str) -> None:
+        marker = self.root / "index" / kind / digest
         if marker.exists():
             return
         marker.parent.mkdir(parents=True, exist_ok=True)
@@ -102,15 +102,18 @@ class ContentAddressedArchive:
             os.replace(temporary, marker)
 
     def put_object(self, kind: str, value: Any) -> str:
+        self._check_kind(kind)
         body = canonical_json(value)
         digest = self.put_bytes(body)
         self._mark(kind, digest)
         return digest
 
     def get_object(self, kind: str, digest: str) -> Any:
+        self._check_kind(kind)
         return json.loads(self.get_bytes(digest))
 
     def list_digests(self, kind: str) -> list[str]:
+        self._check_kind(kind)
         directory = self.root / "index" / kind
         if not directory.exists():
             return []
