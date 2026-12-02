@@ -1,5 +1,5 @@
-use ranvier_core::settlement_v2::{Boundary, Kind, Leaf, Prefix, Statement};
-use ranvier_core::sha256::hex;
+use ranvier_core::settlement_v2::{BatchPublicationV2, Boundary, Kind, Leaf, Prefix, Statement};
+use ranvier_core::sha256::{hex, sha256};
 
 fn wide(n: u8) -> u128 {
     (1 << 72) + u128::from(n)
@@ -26,6 +26,33 @@ fn boundary(n: u8) -> Boundary {
 
 #[test]
 fn statement_bytes() {
+    let publication = BatchPublicationV2 {
+        instance: [1; 32],
+        predecessor: [3; 32],
+        epoch: 5,
+        mode: 1,
+        l1_height: 0x20304,
+        l1_timestamp_secs: 1796227200,
+        start: Prefix {
+            count: 39,
+            hash: [28; 32],
+        },
+        end: 71,
+        visible_tail: Prefix {
+            count: 78,
+            hash: [60; 32],
+        },
+        ordered_inputs: [48; 32],
+        policy: [61; 32],
+    }
+    .bytes();
+    assert_eq!(
+        hex(&publication),
+        include_str!("../../../contracts/rollup-v2/test/vectors/publication.hex")
+            .trim()
+            .strip_prefix("0x")
+            .unwrap()
+    );
     let s = Statement {
         instance: [1; 32],
         asset: [2; 32],
@@ -35,7 +62,7 @@ fn statement_bytes() {
         mode: 1,
         old: boundary(16),
         new: boundary(32),
-        publication_record: [59; 32],
+        publication_record: sha256(&publication),
         ordered_inputs: [48; 32],
         context: [49; 32],
         effects: [50; 32],

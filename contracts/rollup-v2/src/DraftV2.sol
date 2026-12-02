@@ -8,6 +8,20 @@ library DraftV2 {
         bytes32 digest;
     }
 
+    struct BatchPublicationV2 {
+        bytes32 instance;
+        bytes32 predecessor;
+        uint64 epoch;
+        uint8 mode;
+        uint64 l1Height;
+        uint64 l1TimestampSecs;
+        Prefix start;
+        uint64 end;
+        Prefix visibleTail;
+        bytes32 orderedInputs;
+        bytes32 policy;
+    }
+
     struct Boundary {
         uint64 nativeVersion;
         bytes32 stateRoot;
@@ -72,6 +86,30 @@ library DraftV2 {
             b.mergedPrefix,
             b.supply,
             amounts(b.issued)
+        );
+    }
+
+    function encodePublication(BatchPublicationV2 memory p) internal pure returns (bytes memory) {
+        return bytes.concat(
+            abi.encodePacked(
+                "ranvier/qualification/batch-publication/v2",
+                bytes1(0),
+                p.instance,
+                p.predecessor,
+                p.epoch,
+                p.mode,
+                p.l1Height,
+                p.l1TimestampSecs
+            ),
+            abi.encodePacked(
+                p.start.count,
+                p.start.digest,
+                p.end,
+                p.visibleTail.count,
+                p.visibleTail.digest,
+                p.orderedInputs,
+                p.policy
+            )
         );
     }
 
