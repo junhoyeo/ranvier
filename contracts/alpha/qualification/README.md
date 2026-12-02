@@ -4,7 +4,7 @@ Use only fabricated local stake. This test has no proof, settlement state, user 
 
 ## Reproduce
 
-Requires ARM64 Docker, Foundry (`forge` 1.5.1, Solidity 0.8.30, Paris), `uv`, and the published Wasm. The local Docker socket and a read-only file mount must be available. From the repository root, with the two report paths **not already present**:
+Requires ARM64 Docker, Foundry (`forge` 1.5.1, Solidity 0.8.30, Paris), `uv`, and the published Wasm. The local Docker socket and a read-only file mount must be available. From the repository root, with the three report paths **not already present**:
 
 ```sh
 gh release download v498 -R RaoFoundation/subtensor -p subtensor.wasm --dir /tmp/ranvier-release-498
@@ -12,6 +12,7 @@ docker pull --platform linux/arm64 ghcr.io/raofoundation/subtensor-localnet@sha2
 forge test --offline --root contracts/alpha
 uv run --script contracts/alpha/qualification/native.py /tmp/ranvier-release-498/subtensor.wasm /tmp/ranvier-unit.json
 uv run --script contracts/alpha/qualification/native.py /tmp/ranvier-release-498/subtensor.wasm /tmp/ranvier-shifted.json --shifted
+uv run --script contracts/alpha/qualification/native.py /tmp/ranvier-release-498/subtensor.wasm /tmp/ranvier-epoch.json --epoch
 ```
 
 The driver uses the image's non-fast `node-subtensor` binary (`4.0.0-dev-24df82f1698`) and `SUBTENSOR_LOCALNET_RUNTIME_WASM` to build a fresh **development** raw chain spec. It hashes `:code` in the generated genesis and queries it again from the node. No production chain snapshot, faucet or `eth_call` state override is used. `--pull=never --network none`, no published ports, no inherited wallet mounts, read-only root and local tmpfs (512 MiB). The public Frontier **development** account Alith signs only after the container, genesis, spec, peer count, code and chain ID checks. Manual sealing finalizes one synthetic block per transaction; this does not test public consensus finality. EVM gas/nonce and block metadata are excluded from rollback equality.
@@ -37,4 +38,14 @@ In the pinned [genesis code](https://github.com/RaoFoundation/subtensor/blob/24d
 
 [Unit-ratio receipts and state](evidence/unit-ratio.json) (14 transactions) and [shifted receipts and state](evidence/shifted.json) (9) include EVM transaction hashes, gas used, sealed Substrate and EVM block hashes, phases that reverted and before/after snapshots. `simulated_revert` identifies the revert stage in `eth_call` replay against the unchanged transaction parent; the signed transaction is separately checked by receipt and state. No receipts came from public RPC. The EVM genesis block hash alone does **not** distinguish these different native development states. Use the Substrate genesis hash in each report.
 
-Real runtime success in these shapes is **not** an admission result. The shifted fixture exercises the runtime's share arithmetic, not the emission scheduler. Coverage/lock getters do not establish unconditional transferability. No higher-level proof, runtime gate inside the vault, recovery, actual epoch while a claim is outstanding, forced processing, positive burn, locked-stake transfer, or changing floor price was qualified here. **No public funding, even when this suite passes.**
+**Actual epoch result:** A separate [emission run](evidence/epoch.json) starts with the unit-ratio pool. Its local genesis enables subnet 1 emissions and Null consensus, schedules an epoch at block 6, assigns the registered subnet owner hotkey (immune from miner incentives), sets zero delegate take and owner cut, and divides emissions equally between miner and validator slots to within one part of `u64::MAX`. This isolates the pool-wide validator dividend from rewards that mint new shares. The test does not initialize pending rewards or change balances to simulate an emission. After genesis, only ordinary fixture transactions and empty block sealing are used.
+
+| Block | Native hotkey pool | Vault quote | Book | Beneficiary quote | Runtime evidence |
+|---:|---:|---:|---:|---:|---|
+| 3 | 1,000,000,000 | 1,000,000 | 1,000,000 | 200,000,000 | Real pull outstanding; 1,499,999,997 validator emission pending |
+| 6 | 3,999,999,994 | 3,999,999 | 1,000,000 | 799,999,998 | Epoch index 0→1; pending drained; 2,999,999,994 credited to the hotkey |
+| 7 | 3,999,999,994 | 2,999,999 | 0 | 800,999,998 | One exact 1,000,000 payment; claim spent; surplus not booked |
+
+From block 3 to block 6 every observed individual `AlphaV2` share row and the pool's share denominator stayed byte-identical. The pool value increase equals the runtime's [`AlphaDividendsPerSubnet` credit](https://github.com/RaoFoundation/subtensor/blob/24df82f16984c684f0380344c27c3715995cb1dd/pallets/subtensor/src/coinbase/run_coinbase.rs#L912-L934). This is a measured reward accrual **while custody existed**, not the other fixture's manufactured starting ratio. It tests one eligible, isolated subnet configuration, not every reward/owner/lock path.
+
+Real runtime success in these shapes is **not** an admission result. The shifted fixture exercises the runtime's share arithmetic, not the emission scheduler. Coverage/lock getters do not establish unconditional transferability. No higher-level proof, runtime gate inside the vault, recovery, forced processing, positive burn, locked-stake transfer, or changing floor price was qualified here. **No public funding, even when this suite passes.**
