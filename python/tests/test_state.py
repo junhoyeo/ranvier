@@ -107,6 +107,49 @@ def test_transfer_gas_follows_the_analytical_schedule(archive) -> None:
     assert outcome.receipt.total_gas_used == result.gas_used
 
 
+def execute_with_gas_cap(archive, txs, cap):
+    state = base_state()
+    manifest = compile_batch(chain(archive, state), txs)
+    manifest = dataclasses.replace(manifest, gas_parameters=dataclasses.replace(manifest.gas_parameters, max_gas_per_tx=cap))
+    return ReferenceExecutor().execute(manifest, state, mode="both_comparison")
+
+
+@pytest.mark.parametrize("margin", [-1, 0, 1])
+def test_reference_gas_cap_is_inclusive(archive, margin) -> None:
+    cost = GAS_BASE + 3 * GAS_PER_WRITE + GAS_PER_EVENT + 3 * GAS_PER_READ
+    outcome = execute_with_gas_cap(archive, [transfer("alice", "bob", 1)], cost + margin)
+    result, = outcome.receipt.transactions
+    assert outcome.receipt.total_gas_used == result.gas_used == min(cost, cost + margin)
+    if margin < 0:
+        assert (result.status, result.abort_code) == (STATUS_ABORT, ABORT_CODE["OUT_OF_GAS"])
+        assert not result.writes and not result.events
+        assert result.sequence_number == 0 and outcome.final_state == base_state()
+    else:
+        assert result.status == STATUS_SUCCESS
+        assert outcome.final_state["accounts"]["bob"]["balance"] == 501
+
+
+def test_capped_vault_payment_leaves_sequence_and_capability_available(archive) -> None:
+    txs = [vault_pay("agent:00", "cap:1", 1, "bob", 1), transfer("agent:00", "bob", 1)]
+    outcome = execute_with_gas_cap(archive, txs, 99)
+    payment, transfer_result = outcome.receipt.transactions
+    assert (payment.abort_code, payment.gas_used) == (ABORT_CODE["OUT_OF_GAS"], 99)
+    assert not payment.writes and not payment.events
+    assert transfer_result.status == STATUS_SUCCESS and transfer_result.sequence_number == 1
+    assert outcome.final_state["capabilities"] == base_state()["capabilities"]
+    assert outcome.final_state["accounts"]["vault:alice"] == base_state()["accounts"]["vault:alice"]
+
+
+@pytest.mark.parametrize("sequence,status,code", [
+    (0, STATUS_ABORT, "OUT_OF_GAS"), (1, STATUS_DISCARD, "SEQUENCE_MISMATCH"),
+])
+def test_zero_cap_bounds_aborts_and_preserves_zero_gas_discards(archive, sequence, status, code) -> None:
+    outcome = execute_with_gas_cap(archive, [transfer("alice", "bob", 0, sequence)], 0)
+    result, = outcome.receipt.transactions
+    assert (result.status, result.abort_code, result.gas_used) == (status, ABORT_CODE[code], 0)
+    assert outcome.final_state == base_state()
+
+
 def test_insufficient_funds_aborts_without_writes(archive) -> None:
     outcome = execute(archive, [transfer("alice", "bob", 10_000)])
     result = outcome.receipt.transactions[0]
@@ -289,35 +332,19 @@ def test_parallel_only_re_executes_shared_budget_contention(archive) -> None:
     assert sequential.receipt.digest == parallel.receipt.digest
 
 
-def test_both_comparison_detects_divergence(archive, monkeypatch) -> None:
-    class BrokenExecutor(ReferenceExecutor):
-        def _run_optimistic(self, manifest, state):
-            outcome = super()._run_optimistic(manifest, state)
-            broken = outcome.receipt
-            return type(outcome)(
-                receipt=type(broken)(
-                    manifest_digest=broken.manifest_digest,
-                    parent_state_root=broken.parent_state_root,
-                    final_state_root="00" * 32,
-                    mode=broken.mode,
-                    worker_name=broken.worker_name,
-                    worker_version=broken.worker_version,
-                    transactions=broken.transactions,
-                    total_gas_used=broken.total_gas_used,
-                ),
-                final_state=outcome.final_state,
-            )
+def test_both_comparison_agrees_on_real_contention(archive) -> None:
+    transactions = [transfer("alice", "bob", 10, 0), transfer("alice", "carol", 20, 1)]
+    sequential = execute(archive, transactions, mode="sequential_only")
+    compared = execute(archive, transactions, mode="both_comparison")
+    assert compared.receipt.digest == sequential.receipt.digest
+    assert compared.final_state == sequential.final_state
 
-    state = base_state()
-    coordinator = chain(archive, state)
-    manifest = compile_batch(coordinator, [transfer("alice", "bob", 10)])
-    executor = BrokenExecutor()
-    try:
-        executor.execute(manifest, state, mode="both_comparison")
-    except ExecutionDivergenceError as error:
-        assert "diverged" in str(error) or "different receipts" in str(error)
-    else:  # pragma: no cover - defensive
-        raise AssertionError("both_comparison did not detect the injected divergence")
+
+def test_comparison_rejects_different_executed_receipts(archive) -> None:
+    sequential = execute(archive, [transfer("alice", "bob", 10)], mode="sequential_only")
+    parallel = execute(archive, [transfer("alice", "bob", 11)], mode="parallel_only")
+    with pytest.raises(ExecutionDivergenceError, match="different receipts"):
+        ReferenceExecutor._check_receipts(sequential.receipt, parallel.receipt)
 
 
 def test_execute_rejects_state_that_does_not_match_parent_root(archive) -> None:

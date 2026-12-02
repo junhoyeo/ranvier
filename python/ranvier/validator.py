@@ -23,7 +23,7 @@ import hashlib
 import random
 import time
 from dataclasses import dataclass
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Mapping, Sequence
 
 from .archive import ContentAddressedArchive
 from .models import (
@@ -55,9 +55,7 @@ __all__ = [
     "Validator",
     "bounded_latency_utility",
     "WeightsCommit",
-    "SubtensorWeightClient",
-    "MockSubtensorClient",
-    "CheckpointPublisher",
+    "CheckpointBuilder",
     "ValidationError",
 ]
 
@@ -617,13 +615,6 @@ class Validator:
             scaled[largest] += remainder
         return scaled
 
-    def submit_weights(self, client: "SubtensorWeightClient", netuid: int, weights: Mapping[str, float]) -> "WeightsCommit":
-        commit = self.commit_weights(weights)
-        client.submit_commitment(netuid, commit.commitment)
-        client.submit_reveal(netuid, commit.salt, commit.weights)
-        return commit
-
-
 @dataclass(frozen=True, slots=True)
 class WeightsCommit:
     salt: str
@@ -631,48 +622,17 @@ class WeightsCommit:
     weights: Mapping[str, int]
 
 
-class SubtensorWeightClient(Protocol):
-    def submit_commitment(self, netuid: int, commitment: str) -> str:
-        ...
-
-    def submit_reveal(self, netuid: int, salt: str, weights: Mapping[str, int]) -> str:
-        ...
-
-
-class MockSubtensorClient:
-    """Records commit and reveal extrinsics for tests and dry runs."""
-
-    def __init__(self) -> None:
-        self.commitments: list[tuple[int, str]] = []
-        self.reveals: list[tuple[int, str, dict[str, int]]] = []
-        self.checkpoints: list[tuple[int, str]] = []
-
-    def submit_commitment(self, netuid: int, commitment: str) -> str:
-        self.commitments.append((netuid, commitment))
-        return f"mock-commit-{len(self.commitments)}"
-
-    def submit_reveal(self, netuid: int, salt: str, weights: Mapping[str, int]) -> str:
-        self.reveals.append((netuid, salt, dict(weights)))
-        return f"mock-reveal-{len(self.reveals)}"
-
-    def set_commitment(self, netuid: int, payload: str) -> str:
-        self.checkpoints.append((netuid, payload))
-        return f"mock-checkpoint-{len(self.checkpoints)}"
-
-
-class CheckpointPublisher:
-    """Publishes verified batch digests through Subtensor native commitments."""
+class CheckpointBuilder:
+    """Builds checkpoint manifests from verified batches for local archival."""
 
     def __init__(
         self,
         archive: ContentAddressedArchive,
-        client: Any,
         *,
         netuid: int = 1,
         validator_hotkey: str = "validator:local",
     ) -> None:
         self.archive = archive
-        self.client = client
         self.netuid = netuid
         self.validator_hotkey = validator_hotkey
 
@@ -719,17 +679,3 @@ class CheckpointPublisher:
 
     def _manifest(self, digest: str) -> InputManifest:
         return self.archive.get_manifest(digest)
-
-    def publish(
-        self,
-        scores: Sequence[BatchScore],
-        *,
-        epoch: int,
-        height: int,
-        parent_checkpoint: str = ZERO_DIGEST,
-    ) -> tuple[CheckpointManifest, str]:
-        checkpoint = self.build(scores, epoch=epoch, height=height, parent_checkpoint=parent_checkpoint)
-        self.archive.put_checkpoint(checkpoint)
-        payload = checkpoint.commitment_bytes().hex()
-        extrinsic = self.client.set_commitment(self.netuid, payload)
-        return checkpoint, extrinsic
