@@ -29,19 +29,23 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, BinaryIO, Mapping, Protocol
-
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from typing import Any, BinaryIO, Mapping
 
 from .archive import ContentAddressedArchive
+from .hotkey import (
+    BittensorHotkeySigner,
+    Ed25519Hotkey,
+    HotkeySigner,
+    MinerError,
+    _check_identity,
+    verify_hotkey_signature,
+)
+from .request_auth import EXECUTE_PATH, ExecuteRequestAuth, RequestAuthError, signed_request_headers
 from .models import (
     CanonicalizationError,
     InputManifest,
     MAX_SAFE_INTEGER,
     IntegrityError,
-    RanvierError,
     ResultReceipt,
     ValidationError,
     canonical_json,
@@ -74,99 +78,8 @@ MAX_HTTP_BODY_BYTES = 8 * 1024 * 1024
 HTTP_READ_TIMEOUT_S = 30.0
 
 
-class MinerError(RanvierError):
-    """Raised when the miner cannot produce an attestable receipt."""
-
-
-def _check_identity(hotkey: str, scheme: str) -> None:
-    if scheme not in ("ed25519", "sr25519"):
-        raise ValidationError("hotkey: expected ed25519 or sr25519 scheme")
-    if not isinstance(hotkey, str) or not re.fullmatch(r"[0-9a-f]{64}", hotkey):
-        raise ValidationError("hotkey: expected a lowercase hex public key (32 bytes)")
-
-
 def attestation_message(input_digest: str, output_digest: str) -> bytes:
     return ATTESTATION_DOMAIN + bytes.fromhex(input_digest) + bytes.fromhex(output_digest)
-
-
-class HotkeySigner(Protocol):
-    scheme: str
-
-    def public_key_hex(self) -> str:
-        ...
-
-    def sign(self, message: bytes) -> str:
-        ...
-
-
-class Ed25519Hotkey:
-    """Local development signer. Deterministic key material is allowed for tests."""
-
-    scheme = "ed25519"
-
-    def __init__(self, private_key: Ed25519PrivateKey | None = None, seed: bytes | None = None) -> None:
-        if private_key is not None:
-            self._key = private_key
-        elif seed is not None:
-            self._key = Ed25519PrivateKey.from_private_bytes(seed)
-        else:
-            self._key = Ed25519PrivateKey.generate()
-
-    @classmethod
-    def from_seed_hex(cls, seed_hex: str) -> "Ed25519Hotkey":
-        return cls(seed=bytes.fromhex(seed_hex))
-
-    def public_key_hex(self) -> str:
-        return self._key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
-
-    def sign(self, message: bytes) -> str:
-        return self._key.sign(message).hex()
-
-    @staticmethod
-    def verify(public_key_hex: str, message: bytes, signature_hex: str) -> bool:
-        try:
-            key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(public_key_hex))
-            key.verify(bytes.fromhex(signature_hex), message)
-            return True
-        except (InvalidSignature, ValueError):
-            return False
-
-    @property
-    def ss58_address(self) -> str:
-        return self.public_key_hex()
-
-
-class BittensorHotkeySigner:
-    """Adapter for a real Bittensor v11 wallet hotkey (sr25519).
-
-    ``bittensor`` is imported lazily so the package stays usable on worker hosts
-    that only run the coordination tests. The envelope carries the raw public
-    key and signature. It does not encode the public key as an SS58 address.
-    """
-
-    scheme = "sr25519"
-
-    def __init__(self, wallet: Any | None = None, wallet_name: str = "default", hotkey_name: str = "default") -> None:
-        if wallet is None:
-            try:
-                import bittensor as bt  # type: ignore[import-not-found]
-            except ImportError as exc:  # pragma: no cover - depends on host
-                raise MinerError("bittensor is not installed on this host") from exc
-            wallet = bt.Wallet(name=wallet_name, hotkey=hotkey_name)
-        if wallet.hotkey.crypto_type != 1:
-            raise MinerError("miner: configured wallet hotkey must use sr25519")
-        self._wallet = wallet
-
-    def public_key_hex(self) -> str:
-        public_key = self._wallet.hotkey.public_key
-        return bytes(public_key).hex() if not isinstance(public_key, str) else public_key
-
-    @property
-    def ss58_address(self) -> str:
-        return self._wallet.hotkey.ss58_address
-
-    def sign(self, message: bytes) -> str:
-        return bytes(self._wallet.hotkey.sign(message)).hex()
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,24 +165,9 @@ class SignedReceipt:
     def verify(self, public_key_hex: str | None = None, expected_input: str | None = None) -> bool:
         if public_key_hex is not None and public_key_hex != self.hotkey:
             return False
-        hotkey = self.hotkey
         if expected_input is not None and self.input_digest != expected_input:
             return False
-        if self.scheme == "ed25519":
-            return Ed25519Hotkey.verify(hotkey, self.message, self.signature)
-        if self.scheme == "sr25519":
-            try:
-                from bittensor import sp_core  # type: ignore[import-not-found]
-            except ImportError as exc:
-                raise MinerError("sr25519 verification requires the bittensor optional dependencies") from exc
-            try:
-                address = sp_core.ss58_encode(bytes.fromhex(hotkey))
-                return sp_core.verify_strict(
-                    self.message, bytes.fromhex(self.signature), address, sp_core.CRYPTO_SR25519
-                )
-            except ValueError:
-                return False
-        return False
+        return verify_hotkey_signature(self.hotkey, self.scheme, self.message, self.signature)
 
 
 class Miner:
@@ -323,8 +221,10 @@ class Miner:
 class SignedHttpServer:
     """Minimal HTTP endpoint that serves signed receipts for posted batches."""
 
-    def __init__(self, miner: Miner, host: str = "127.0.0.1", port: int = 0) -> None:
+    def __init__(self, miner: Miner, host: str = "127.0.0.1", port: int = 0, *,
+                 authorized_callers: Mapping[str, str]) -> None:
         self.miner = miner
+        self._auth = ExecuteRequestAuth(miner.archive.root, miner.hotkey_address, miner.hotkey.scheme, authorized_callers)
         self._server = ThreadingHTTPServer((host, port), self._handler_class())
         self._thread: threading.Thread | None = None
 
@@ -340,6 +240,7 @@ class SignedHttpServer:
 
     def _handler_class(self) -> type[BaseHTTPRequestHandler]:
         miner = self.miner
+        auth = self._auth
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -355,7 +256,7 @@ class SignedHttpServer:
                 self._respond(404, {"error": "unknown path"})
 
             def do_POST(self) -> None:  # noqa: N802 - stdlib naming
-                if self.path != "/v1/execute":
+                if self.path != EXECUTE_PATH:
                     self.close_connection = True
                     self._respond(404, {"error": "unknown path"})
                     return
@@ -376,12 +277,21 @@ class SignedHttpServer:
                     return
                 length = int(digits)
                 try:
-                    body = json.loads(self.rfile.read(length))
+                    raw = self.rfile.read(length)
+                    if len(raw) != length:
+                        self.close_connection = True
+                        self._respond(400, {"error": "incomplete_body"})
+                        return
+                    auth.authorize(self.command, self.path, raw, self.headers)
+                    body = json.loads(raw)
                     manifest = InputManifest.from_dict(body["manifest"])
                     state = body.get("state")
                     if state is None:
                         state = miner.archive.get_state(manifest.parent_state_root)
                     signed = miner.execute_batch(manifest, state)
+                except RequestAuthError as exc:
+                    self._respond(exc.status, {"error": exc.reason})
+                    return
                 except TimeoutError:
                     self.close_connection = True
                     self._respond(408, {"error": "request body read timed out"})
@@ -449,9 +359,12 @@ def _read_response(response: BinaryIO) -> Mapping[str, Any]:
 class SignedHttpClient:
     """Client used by validators to collect signed receipts from a miner endpoint."""
 
-    def __init__(self, base_url: str, *, expected_hotkey: str, expected_scheme: str, timeout_s: float = 30.0) -> None:
+    def __init__(self, base_url: str, *, caller: HotkeySigner, expected_hotkey: str,
+                 expected_scheme: str, timeout_s: float = 30.0) -> None:
         # Both values come from the caller's trusted configuration, not /health.
         _check_identity(expected_hotkey, expected_scheme)
+        _check_identity(caller.public_key_hex(), caller.scheme)
+        self.caller = caller
         self.expected_hotkey = expected_hotkey
         self.expected_scheme = expected_scheme
         self.base_url = base_url.rstrip("/")
@@ -468,9 +381,12 @@ class SignedHttpClient:
     ) -> SignedReceipt:
         body = canonical_json({"manifest": manifest.to_dict(), "state": snapshot_state(state) if state is not None else None})
         request = urllib.request.Request(
-            f"{self.base_url}/v1/execute",
+            f"{self.base_url}{EXECUTE_PATH}",
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                **signed_request_headers(body, self.caller, self.expected_hotkey, self.expected_scheme),
+            },
             method="POST",
         )
         try:
