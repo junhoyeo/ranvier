@@ -1,27 +1,40 @@
 # SP1 guest dependency check: no Move proof
 
-At Ranvier `ceaac20a9f346ac976878023488fe47f12efc34f`, the installed SP1 compiler could not type-check the dependencies of the native Aptos execution adapter for `riscv32im-succinct-zkvm-elf`. No Ranvier guest ELF, guest execution trace, program verification key, committed public bytes, or proof was produced. There is no proof time or size to report. A successful verification of an upstream SP1 proof would not change this result.
+At Ranvier `ceaac20a9f346ac976878023488fe47f12efc34f`, one pinned Move verifier library compiled on the supported SP1 RV64 target. The full, unchanged Aptos adapter did not: its locked `getrandom` 0.2.17 configuration rejects this target. No Ranvier guest ELF, guest execution trace, program verification key, committed public bytes, or proof was produced. A successful verification of an upstream proof would not change this result.
 
-## Two independent failures
+## Supported RV64 compiler: one library builds, adapter check fails
 
-The [settlement design](../design/native-alpha-settlement.md) suggests circuit `v6.1.0` at `d83ed91f96701209613720708f36ffce0e98ed33`. [That build](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/build/src/lib.rs) targets `riscv64im-succinct-zkvm-elf`; [its CLI](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/cli/src/lib.rs) selects `succinct-1.96.0-64bit-v3`. That toolchain is **not installed here**. Running `./tools/check_sp1_guest_dependency.sh riscv64im-succinct-zkvm-elf` with the installed compiler fails at target discovery. The RV32 results below concern the installed 5.2.2 toolchain, not a qualification or disqualification of the suggested RV64 circuit. No new toolchain was installed.
+The [settlement design](../design/native-alpha-settlement.md) suggests SP1 `d83ed91f96701209613720708f36ffce0e98ed33` ([circuit `v6.1.0`](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/SP1_CIRCUIT_VERSION), [workspace package `6.10.0`](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/Cargo.toml)). [The default guest target](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/build/src/lib.rs) is `riscv64im-succinct-zkvm-elf`. The [CLI-selected compiler](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/cli/src/lib.rs) is [`succinct-1.96.0-64bit-v3`](https://github.com/succinctlabs/rust/releases/tag/succinct-1.96.0-64bit-v3), tag commit `b34c6ec6349eea303ee60601229383487d84d775`.
 
-The local `cargo-prove` reports [`bb91c6f`](https://github.com/succinctlabs/sp1/commit/bb91c6f64f8b0b8acd59558541fce8336e967881). Its installed `succinct` compiler reports `rustc 1.88.0-dev`, commit **unknown**, LLVM 20.1.5, host `aarch64-apple-darwin`. SHA-256 of that `rustc` executable: `e453a84bef597c107fb9f4062117824c5444c4db43464e2f1fe7d209978737fc`. The Aptos pin is `e33e3c1b9e8c4780b488df66fed58ee990de8b16`. The standalone adapter lockfile SHA-256 is `d9595ecb4e4aacd0611bbb604742d32bc1096140ab50c8f45c99a88778da1559`.
+On Apple Silicon the release archive is **313,088,381 bytes**, SHA-256 `a8e9e9695af87d8d1277e7febb8ca238004d634ff489158b32fe04e71fea63b3`. Regular files total **1,053,397,289 bytes** unpacked; allow additional space for Cargo artifacts and dependencies. We used a fresh directory, without linking a global toolchain or installing a prover. The archive has `bin/rustc`, no Cargo. Its compiler reports Rust 1.96.0-dev, commit unknown, LLVM 22.1.2, plus `target_arch="riscv64"` / `target_os="zkvm"`. This meets the adapter's Rust 1.90 minimum. The Aptos pin is `e33e3c1b9e8c4780b488df66fed58ee990de8b16`; the standalone lockfile SHA-256 is `d9595ecb4e4aacd0611bbb604742d32bc1096140ab50c8f45c99a88778da1559`.
 
-1. **Compiler version.** From `crates/ranvier-aptos-executor`, the command below exited 101 *before compiling the adapter*. It requires Rust 1.90; the locked `enum-ordinalize` and `enum-ordinalize-derive` 4.4.2 require 1.89. Do not bypass the MSRV or treat this as a failure inside the VM. On a new compiler this command can start building the full dependency graph; run the small probe in step 2 first on a resource-limited host.
+Repeat on an Apple Silicon runner with Cargo 1.90.0 and the adapter lockfile's dependencies cached. From the repository root:
 
-   ```sh
-   RUSTC="$(rustup which --toolchain succinct rustc)" \
-     cargo +1.90.0 check --offline --locked --target riscv32im-succinct-zkvm-elf --lib
-   ```
+```sh
+scratch=$(mktemp -d)
+archive="$scratch/rust-toolchain.tar.gz"
+url=https://github.com/succinctlabs/rust/releases/download/succinct-1.96.0-64bit-v3/rust-toolchain-aarch64-apple-darwin.tar.gz
+curl -fLsS --max-filesize 313088381 "$url" -o "$archive" && \
+  printf '%s  %s\n' a8e9e9695af87d8d1277e7febb8ca238004d634ff489158b32fe04e71fea63b3 "$archive" | shasum -a 256 -c - && \
+  mkdir "$scratch/compiler" && tar -xzf "$archive" -C "$scratch/compiler" || exit 1
+export RUSTC="$scratch/compiler/bin/rustc" CARGO_TARGET_DIR="$scratch/target"
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=1
+target=riscv64im-succinct-zkvm-elf
+```
 
-2. **Unsupported target in the pinned crypto graph.** From the repository root, with the Rust toolchains installed and the standalone Cargo graph cached, run:
+| Command (from `crates/ranvier-aptos-executor`) | Measured result |
+| --- | --- |
+| `cargo +1.90.0 build --offline --locked --target "$target" -p move-borrow-graph` | Exit 0, 7.67 s Cargo time; 175,028-byte `.rlib`, SHA-256 `f791bec4103d21ceef02036bc7e5682cbe6b8203cdb1e78e7aad5e28fce042b4`. The archive contains an ELF64 RISC-V **relocatable object**, not an executable guest. |
+| `cargo +1.90.0 check --offline --locked --target "$target" -p move-bytecode-verifier` | Exit 101, 37.01 s wall. `getrandom-0.2.17/src/lib.rs:351`: `target is not supported`. |
+| `cargo +1.90.0 check --offline --locked --target "$target" --lib` | Exit 101, 3.08 s wall reusing the preceding build cache, same error. Did not reach Move execution. |
 
-   ```sh
-   CARGO_TARGET_DIR="$(mktemp -d)" ./tools/check_sp1_guest_dependency.sh
-   ```
+For just the first failing dependency, from the repository root run `./tools/check_sp1_guest_dependency.sh "$target"` with the same `RUSTC` and `CARGO_TARGET_DIR`. It uses the unchanged lockfile; Cargo resolves `getrandom` 0.2.17 with `std`. One path is `ranvier-aptos-executor → aptos-crypto → bls12_381 → rand_core → getrandom`. This is a configuration failure at compile time, not an observed request for entropy during payment execution.
 
-   The script selects only `getrandom` 0.2.17 in the real adapter's lockfile and exits with Cargo's status. The target feature set was `std`. Rust compiled its configuration for `target_os="zkvm"` and hit `compile_error!("target is not supported, ...")` at `getrandom-0.2.17/src/lib.rs:351` (exit 101). The normal dependency path includes `ranvier-aptos-executor → aptos-crypto → bls12_381 0.8.0 → rand_core 0.6.4 → getrandom 0.2.17`. This is a **cross-compilation failure**, not an observed request for entropy during execution of a signed payment. Passing this small check on another toolchain would not establish compatibility of the full VM or equivalence of its authentication, natives, writes, or gas.
+**Next decision point:** the [official guest entrypoint](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/zkvm/entrypoint/Cargo.toml) requests the `custom` feature of `getrandom` 0.2. It was not in this standalone adapter build or the offline cache. In an isolated guest workspace, link the real entrypoint at the exact SP1 revision and check the resolved feature graph before attempting a guest build. Do not stub the entropy backend, bypass signature checks, or assume other native dependencies support the target. A positive library check alone would still not validate authentication, VM outputs, gas, or roots.
+
+### Older local toolchain (separate diagnostic)
+
+The existing global `cargo-prove` was [SP1 5.2.2, `bb91c6f`](https://github.com/succinctlabs/sp1/commit/bb91c6f64f8b0b8acd59558541fce8336e967881), guest `rustc 1.88.0-dev`, LLVM 20.1.5. It cannot load the proposed RV64 target. On its RV32 target, the full adapter check stopped at the MSRV gate: the adapter requires Rust 1.90 and `enum-ordinalize`/`enum-ordinalize-derive` 4.4.2 require 1.89. A separate `getrandom` check on RV32 also failed on the unsupported target. These older failures are not the evidence for the supported RV64 result above.
 
 ## Signed local reference inputs (native VM only)
 
@@ -48,4 +61,4 @@ The two modes returned identical full output BCS and final root for each row. `b
 
 For the single payment, the 669-byte batch digest was `1446372db0ecb4fe299ed4f3a902faf4f904cafb8720aafe1609040b23f2aba5`. The parent version was 9 and the native root changed from `cdd3d5ced976e70e6a69d8a0a6523ea3f4e012f0bc306da954fb89868356288a` to `9d6fb9d5d2330d239b743da5cd0fa5e11fe8e055c9a931880048e3cdd554be73`. Both discarded transactions left their parent root unchanged. The native byte counts and digests above are for this export, not proof public inputs.
 
-Next gate: qualify a guest toolchain at the required Rust version and a compatible, reviewed guest dependency graph. Do not substitute a host verdict, dummy signature check, or caller-supplied root. Before proving, execute the real signed fixtures in the guest and compare canonical status, complete outputs, and computed roots with native execution.
+After the compiler and dependency gates, execute the real signed fixtures in the guest and compare statuses, complete output bytes and computed roots with native execution **before** proving.
