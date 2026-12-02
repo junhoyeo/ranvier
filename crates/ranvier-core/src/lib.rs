@@ -11,6 +11,7 @@ pub mod executor;
 pub mod json;
 pub mod models;
 pub mod rpc;
+pub mod settlement;
 pub mod sha256;
 pub mod state;
 
