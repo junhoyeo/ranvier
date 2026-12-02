@@ -39,13 +39,36 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<SnapshotRows> {
     })
 }
 
+/// Verified full native snapshot and its canonical bytes for independent peers.
+/// Only the checked row decoder below can create an instance.
+pub struct PinnedParent {
+    parent: Parent,
+    root: HashValue,
+    bytes: Vec<u8>,
+}
+
+impl PinnedParent {
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+    pub fn execute(self, batch: &[u8], mode: Mode, workers: usize) -> Result<NativeOutput> {
+        let decoded = Prepared::decode_batch(batch)?;
+        let prepared = Prepared::from_verified(self.parent, self.root, decoded, batch, workers)?;
+        materialize(prepared, mode)
+    }
+}
+
 /// Reconstruct a complete parent, rejecting corrupted or noncanonical rows
 /// instead of handing a partial snapshot to the VM.
-pub fn encode_snapshot_rows(
+pub fn pin_snapshot_rows(
     version: u64,
     entries: Vec<(Vec<u8>, Vec<u8>)>,
     expected_root: &str,
-) -> Result<Vec<u8>> {
+) -> Result<PinnedParent> {
+    ensure!(version < u64::MAX, "native parent version exhausted");
     let mut values = StateSnapshot::new();
     for (key, val) in entries {
         let k: StateKey = bcs::from_bytes(&key)?;
@@ -56,11 +79,22 @@ pub fn encode_snapshot_rows(
         );
         ensure!(values.insert(k, v).is_none(), "duplicate state key");
     }
+    let root = state_commitment(&values)?;
     ensure!(
-        format!("{:x}", state_commitment(&values)?) == expected_root,
+        format!("{root:x}") == expected_root,
         "stored state root mismatch"
     );
-    encode_parent(version, values)
+    let parent = Parent {
+        tag: PARENT_V1,
+        version,
+        values,
+    };
+    let bytes = bcs::to_bytes(&parent)?;
+    Ok(PinnedParent {
+        parent,
+        root,
+        bytes,
+    })
 }
 
 pub struct NativeOutput {
@@ -85,7 +119,10 @@ pub fn execute_native(
     mode: Mode,
     workers: usize,
 ) -> Result<NativeOutput> {
-    let input = Prepared::load(parent, batch, workers)?;
+    materialize(Prepared::load(parent, batch, workers)?, mode)
+}
+
+fn materialize(input: Prepared, mode: Mode) -> Result<NativeOutput> {
     let (outputs, execution_us) = input.run(mode)?;
     ensure!(!outputs.is_empty(), "empty native ledger batch");
     let mut kept = 0;

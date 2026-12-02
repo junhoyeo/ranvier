@@ -36,7 +36,12 @@ A local fixture anchor describes a simulated genesis, not a chain checkpoint.
   no block metadata production, clock advance, or ledger-info attestation here.
 
 `Ledger::snapshot` copies the head and all rows from one read transaction.
-`prepare` runs the native VM outside the SQLite writer transaction. A sealed
+A coordinator that also sends the parent to independent roles calls `pinned_snapshot`
+once, sends `.bytes()` from that immutable snapshot and passes the same owned
+snapshot into `prepare_from_snapshot`. It does not re-read SQLite, decode those
+bytes again or rebuild the parent root. The private snapshot carries the
+verified anchor, complete head and native state. Ordinary local `prepare` uses
+the same path. Execution runs outside the SQLite writer transaction. A sealed
 `Prepared` result carries the local changes; a remote receipt cannot be passed
 off as a changeset. `commit` takes a short `BEGIN IMMEDIATE` transaction,
 rechecks the complete head and idempotency record, and commits writes,
