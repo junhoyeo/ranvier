@@ -1,0 +1,28 @@
+--- a/aptos-move/block-executor/src/executor_utilities.rs
++++ b/aptos-move/block-executor/src/executor_utilities.rs
+@@ -101,0 +102 @@
++    eprintln!("DELAY_TRACE GROUP_METADATA key={group_key:?} read_needs_exchange={is_read_needing_exchange} size={} metadata={:?}", group_size.get(), metadata_op.as_state_value().map(|v|v.metadata().clone()));
+@@ -188 +189,3 @@
+-    thread_rng().gen_range(1 + offset, 1000 + offset) * 1_000_000
++    let start = thread_rng().gen_range(1 + offset, 1000 + offset) * 1_000_000;
++    eprintln!("DELAY_TRACE START sequential={sequential} counter={start}");
++    start
+@@ -218,3 +221,5 @@
+-                ValueWithLayout::Exchanged(value, Some(layout)) => TriompheArc::new(
+-                    replace_ids_with_values(&value, layout.as_ref(), latest_view)?,
+-                ),
++                ValueWithLayout::Exchanged(value, Some(layout)) => {
++                    let patched = replace_ids_with_values(&value, layout.as_ref(), latest_view)?;
++                    eprintln!("DELAY_TRACE GROUP_EXCHANGE key={group_key:?} member={tag:?} before={:02x?} after={:02x?}",value.bytes().map(|b|b.as_ref()),patched.bytes().map(|b|b.as_ref()));
++                    TriompheArc::new(patched)
++                },
+--- a/aptos-move/block-executor/src/value_exchange.rs
++++ b/aptos-move/block-executor/src/value_exchange.rs
+@@ -77,0 +78 @@
++        eprintln!("DELAY_TRACE LIFT txn={} id={id:?} kind={kind:?} width={width} base={base_value:?}",self.txn_idx);
+@@ -105,0 +107 @@
++        eprintln!("DELAY_TRACE RESOLVE txn={} id={identifier:?} value={delayed_field:?}", self.txn_idx);
+--- a/aptos-move/block-executor/src/view.rs
++++ b/aptos-move/block-executor/src/view.rs
+@@ -1885,0 +1886 @@
++                eprintln!("DELAY_TRACE BOUNDED txn={} id={id:?} base={value} prior_delta={base_delta:?} before={before} delta={delta:?} max={max_value}",self.txn_idx);
