@@ -28,7 +28,7 @@ use std::{
     net::SocketAddr,
     path::PathBuf,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     net::{TcpListener, TcpStream},
@@ -158,6 +158,12 @@ fn check(
         &signature(h)?,
     )?)
 }
+async fn timed<F: std::future::Future>(f: F) -> (F::Output, u128) {
+    let start = Instant::now();
+    let result = f.await;
+    (result, start.elapsed().as_micros())
+}
+
 async fn call<T: serde::de::DeserializeOwned>(
     local: &SigningKey,
     peer: &Peer,
@@ -225,9 +231,14 @@ enum Role {
     Miner,
     Validator,
 }
+struct DispatchTimings {
+    lookup_us: u128,
+    snapshot_us: u128,
+}
+
 enum Dispatch {
     Committed(Receipt),
-    Work(Submit, PinnedSnapshot, Bytes),
+    Work(Submit, PinnedSnapshot, Bytes, DispatchTimings),
 }
 
 struct Service {
@@ -236,6 +247,7 @@ struct Service {
     key: SigningKey,
     domain: [u8; 32],
     database: Option<PathBuf>,
+    timings: bool,
     slots: Arc<Semaphore>,
 }
 impl Service {
@@ -357,10 +369,13 @@ impl Service {
             submission.batch.len() <= 4 * 1024 * 1024,
             "native batch exceeds 4 MiB"
         );
+        let started = Instant::now();
         let db = self.ledger()?;
         if let Some(r) = db.lookup(&submission.key, &submission.parent, &submission.batch)? {
             return Ok(Dispatch::Committed(r));
         }
+        let lookup_us = started.elapsed().as_micros();
+        let t = Instant::now();
         let snapshot = db
             .pinned_snapshot()
             .context(ServiceFailure::ParentUnavailable)?;
@@ -368,6 +383,7 @@ impl Service {
             snapshot.head() == &submission.parent,
             ServiceFailure::StaleParent
         );
+        let snapshot_us = t.elapsed().as_micros();
         let work = Work {
             submission: &submission,
             snapshot: snapshot.bytes(),
@@ -376,52 +392,93 @@ impl Service {
             issued: now()?,
             data: &work,
         })?);
-        Ok(Dispatch::Work(submission, snapshot, request))
+        Ok(Dispatch::Work(
+            submission,
+            snapshot,
+            request,
+            DispatchTimings {
+                lookup_us,
+                snapshot_us,
+            },
+        ))
     }
     async fn submit(self: &Arc<Self>, submission: Submit) -> Result<Receipt> {
+        let started = Instant::now();
         let coordinator = self.clone();
         // Snapshot reconstruction and BCS encoding can take substantially longer than HTTP I/O.
-        let (submission, snapshot, request) =
-            match tokio::task::spawn_blocking(move || coordinator.dispatch(submission)).await?? {
-                Dispatch::Committed(receipt) => return Ok(receipt),
-                Dispatch::Work(submission, snapshot, request) => (submission, snapshot, request),
-            };
-        let (miner, validator) = tokio::join!(
-            call::<Evidence>(
+        let (
+            submission,
+            snapshot,
+            request,
+            DispatchTimings {
+                lookup_us,
+                snapshot_us,
+            },
+        ) = match tokio::task::spawn_blocking(move || coordinator.dispatch(submission)).await?? {
+            Dispatch::Committed(receipt) => return Ok(receipt),
+            Dispatch::Work(s, parent, body, timings) => (s, parent, body, timings),
+        };
+        let snapshot_bytes = snapshot.bytes().len();
+        let work_bytes = request.len();
+        let c = self.clone();
+        // This task only prepares a transition from the authenticated immutable
+        // parent. It cannot advance the head while the peers are still executing.
+        let local = tokio::task::spawn_blocking(move || -> Result<_> {
+            let start = Instant::now();
+            let db = c.ledger()?;
+            let prepared = db.prepare_from_snapshot(
+                &submission.key,
+                &submission.parent,
+                snapshot,
+                &submission.batch,
+                Mode::SequentialOnly,
+                1,
+            )?;
+            Ok((db, prepared, start.elapsed().as_micros()))
+        });
+        let peers_start = Instant::now();
+        let ((miner, miner_rtt_us), (validator, validator_rtt_us)) = tokio::join!(
+            timed(call::<Evidence>(
                 &self.key,
                 &self.config.miner,
                 &self.domain,
                 Purpose::Mine,
                 Purpose::MinerReceipt,
                 request.clone()
-            ),
-            call::<Evidence>(
+            )),
+            timed(call::<Evidence>(
                 &self.key,
                 &self.config.validator,
                 &self.domain,
                 Purpose::Validate,
                 Purpose::ValidatorReceipt,
                 request
-            )
+            ))
         );
+        let peers_wall_us = peers_start.elapsed().as_micros();
+        // Join the local task even if a peer failed. Do not release this request's
+        // admission slot while its blocking VM execution is still running.
+        let local = local.await?;
+        if self.timings && (miner.is_err() || validator.is_err()) {
+            if let Ok((_, prepared, prepare_us)) = &local {
+                use std::io::Write;
+                let record = serde_json::json!({
+                    "kind": "native_uncommitted_prepare", "prepare_us": prepare_us,
+                    "vm_us": prepared.execution_us, "peers_wall_us": peers_wall_us,
+                });
+                let _ = writeln!(std::io::stderr().lock(), "{record}");
+            }
+        }
         let miner = miner.context(ServiceFailure::PeersUnavailable)?;
         let validator = validator.context(ServiceFailure::PeersUnavailable)?;
         ensure!(
             miner == validator,
             "independent validator did not reproduce native result"
         );
+        let (db, prepared, prepare_us) = local?;
         let c = self.clone();
         tokio::task::spawn_blocking(move || {
-            let db = c.ledger()?;
-            let s = submission;
-            let prepared = db.prepare_from_snapshot(
-                &s.key,
-                &s.parent,
-                snapshot,
-                &s.batch,
-                Mode::SequentialOnly,
-                1,
-            )?;
+            let vm_us = prepared.execution_us;
             let r = prepared.receipt();
             ensure!(
                 r.head.state_root == miner.final_root
@@ -439,7 +496,21 @@ impl Service {
                     <= MAX_MESSAGE,
                 "commit receipt exceeds HTTP limit"
             );
-            db.commit(prepared)
+            let t = Instant::now();
+            let receipt = db.commit(prepared)?;
+            if c.timings {
+                use std::io::Write;
+                let record = serde_json::json!({
+                    "kind": "native_commit_timings", "sequence": receipt.head.sequence,
+                    "commit_us": t.elapsed().as_micros(), "submit_us": started.elapsed().as_micros(),
+                    "snapshot_bytes": snapshot_bytes, "work_bytes": work_bytes, "lookup_us": lookup_us,
+                    "snapshot_us": snapshot_us, "miner_rtt_us": miner_rtt_us, "validator_rtt_us": validator_rtt_us,
+                    "peers_wall_us": peers_wall_us, "prepare_us": prepare_us, "vm_us": vm_us,
+                });
+                // Diagnostics cannot change the acknowledgement of a durable commit.
+                let _ = writeln!(std::io::stderr().lock(), "{record}");
+            }
+            Ok(receipt)
         })
         .await?
     }
@@ -496,7 +567,13 @@ fn generate(path: &str) -> Result<()> {
     println!("{}", hex(key.verifying_key().as_bytes()));
     Ok(())
 }
-async fn serve(cfg: Config, role: Role, key: SigningKey, db: Option<PathBuf>) -> Result<()> {
+async fn serve(
+    cfg: Config,
+    role: Role,
+    key: SigningKey,
+    db: Option<PathBuf>,
+    timings: bool,
+) -> Result<()> {
     let peer = match role {
         Role::Miner => &cfg.miner,
         Role::Validator => &cfg.validator,
@@ -513,6 +590,7 @@ async fn serve(cfg: Config, role: Role, key: SigningKey, db: Option<PathBuf>) ->
         key,
         role,
         database: db,
+        timings,
         slots: Arc::new(Semaphore::new(1)),
     };
     if matches!(role, Role::Coordinator) {
@@ -531,14 +609,14 @@ async fn main() -> Result<()> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
         ["keygen", path] => generate(path),
-        ["serve", "coordinator", config, key, db] => {
-            serve(Config::load(config)?, Role::Coordinator, secret(key)?, Some(PathBuf::from(db))).await
+        ["serve", "coordinator", config, key, db, opts @ ..] if opts.is_empty() || *opts == ["--timings"] => {
+            serve(Config::load(config)?, Role::Coordinator, secret(key)?, Some(PathBuf::from(db)), !opts.is_empty()).await
         }
         ["serve", "miner", config, key] => {
-            serve(Config::load(config)?, Role::Miner, secret(key)?, None).await
+            serve(Config::load(config)?, Role::Miner, secret(key)?, None, false).await
         }
         ["serve", "validator", config, key] => {
-            serve(Config::load(config)?, Role::Validator, secret(key)?, None).await
+            serve(Config::load(config)?, Role::Validator, secret(key)?, None, false).await
         }
         ["submit", config, key, request_key, expected_head, batch] => {
             let cfg = Config::load(config)?;
@@ -555,7 +633,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         _ => bail!(concat!(
-            "usage: ranvier-native-http keygen FILE | serve coordinator CONFIG KEY DB | ",
+            "usage: ranvier-native-http keygen FILE | serve coordinator CONFIG KEY DB [--timings] | ",
             "serve miner|validator CONFIG KEY | submit CONFIG CLIENT_KEY REQUEST_KEY HEAD.json BATCH.bcs"
         )),
     }

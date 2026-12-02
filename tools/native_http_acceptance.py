@@ -21,8 +21,10 @@ def run(*cmd, check=True):
 
 
 @contextlib.contextmanager
-def service(binary, role, config, key, db=None):
+def service(binary, role, config, key, db=None, *, timings=False):
     cmd = [binary, "serve", role, config, key] + ([db] if db else [])
+    if timings:
+        cmd.append("--timings")
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as p:
         try:
             with selectors.DefaultSelector() as selector:
@@ -43,6 +45,17 @@ def service(binary, role, config, key, db=None):
 
 def read(p):
     return json.loads(p.read_text())
+
+
+def timing_record(proc, kind):
+    with selectors.DefaultSelector() as selector:
+        selector.register(proc.stderr, selectors.EVENT_READ)
+        if not selector.select(5):
+            raise ValueError("native coordinator did not emit --timings record")
+    record = json.loads(proc.stderr.readline())
+    if record.pop("kind") != kind:
+        raise ValueError("wrong coordinator timing record")
+    return record
 
 
 def distinct_ports(count):
@@ -83,9 +96,13 @@ def exercise(binary, fixtures, tmp):
         assert r["batch_digest"] == hashlib.sha3_256((fixtures / f"{batch}.bcs").read_bytes()).hexdigest()
         return r
 
-    with service(binary, "coordinator", config, keys["coordinator"], db), service(binary, "miner", config, keys["miner"]):
+    with service(binary, "coordinator", config, keys["coordinator"], db, timings=True) as coordinator, service(binary, "miner", config, keys["miner"]):
         # The coordinator has a full VM and parent, but cannot commit until the independent validator is available.
         assert submit("payment-a", genesis, "a", check=False).returncode
+        discarded_prepare = timing_record(coordinator, "native_uncommitted_prepare")
+        assert json.loads(run(admin, "head", db, fixtures / "anchor.json").stdout) == read(genesis)
+        with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as readonly:
+            assert readonly.execute("SELECT count(*) FROM windows").fetchone() == (0,)
         with service(binary, "validator", config, keys["validator"]):
             receipt_a = validate(submit("payment-a", genesis, "a"), "payment-a", genesis, "a")
     # A second database at the same real post-A state lets us race two distinct
@@ -149,7 +166,7 @@ def exercise(binary, fixtures, tmp):
         assert race_receipt["parent"] == receipt_a["head"]
         assert json.loads(compete(contenders[winner]).stdout) == race_receipt
         assert compete(contenders[1 - winner]).returncode
-    print(json.dumps({"a_head":receipt_a["head"],"b_head":receipt_b["head"],"b_winners":len(winners),"distinct_batch_winner":contenders[winner][1],"a_output_bytes":len(receipt_a["outputs_bcs"]),"b_output_bytes":len(receipt_b["outputs_bcs"])}))
+    print(json.dumps({"uncommitted_prepare":discarded_prepare,"a_head":receipt_a["head"],"b_head":receipt_b["head"],"b_winners":len(winners),"distinct_batch_winner":contenders[winner][1],"a_output_bytes":len(receipt_a["outputs_bcs"]),"b_output_bytes":len(receipt_b["outputs_bcs"])}))
 
 
 if __name__ == "__main__":
