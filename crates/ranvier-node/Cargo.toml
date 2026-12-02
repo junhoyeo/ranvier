@@ -18,6 +18,7 @@ path = "src/lib.rs"
 
 [dependencies]
 ranvier-core = { path = "../ranvier-core" }
+ranvier-aptos-executor = { path = "../ranvier-aptos-executor", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
 axum = "0.8"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
@@ -29,8 +30,6 @@ rand = "0.8"
 tempfile = "3"
 
 [features]
-# The Aptos Block-STM backend lives outside the default workspace because its
-# pinned aptos-core revision needs a C toolchain. Enabling this feature pulls the
-# backend in through the same ExecutionBackend trait the reference executor
-# implements, so the node code does not change.
-aptos-backend = []
+# Enable native in-process execution of signed Aptos batches. Reference-only
+# builds reject an Aptos request instead of silently changing the backend.
+aptos-backend = ["dep:ranvier-aptos-executor"]

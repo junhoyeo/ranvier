@@ -22,8 +22,9 @@ the pin. When invoking Cargo from the repository root use
 `--manifest-path crates/ranvier-aptos-executor/Cargo.toml`. Cargo does not load
 a nested config from the manifest path. Cargo also does not inherit dependency
 workspace patches: this standalone manifest pins upstream's Merlin fork for
-`aptos-dkg`. A future node workspace must carry that patch and compiler cfg in
-its build root. No root workspace change is needed for the standalone build.
+`aptos-dkg`. The node workspace carries the same patch and build cfg. Its
+native execution and benchmark commands are documented in
+[`ranvier-node/NATIVE_EXECUTION.md`](../ranvier-node/NATIVE_EXECUTION.md).
 
 ## Input and output
 

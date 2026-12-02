@@ -14,17 +14,28 @@ use move_core_types::{
     language_storage::{ModuleId, TypeTag},
     transaction_argument::TransactionArgument as Arg,
 };
-use ranvier_aptos_executor::{apply_outputs, state_commitment, AptosExecutor, ExecutionSettings};
+use ranvier_aptos_executor::{
+    apply_outputs, state_commitment,
+    wire::{encode_batch, encode_parent},
+    AptosExecutor, ExecutionSettings,
+};
 use ranvier_core::Mode;
 use std::collections::BTreeSet;
-use std::{fs, path::PathBuf};
+use std::{fs, io::Write, path::PathBuf};
 
 fn main() -> Result<()> {
+    let mut args = std::env::args_os().skip(1);
     let package = PathBuf::from(
-        std::env::args_os()
-            .nth(1)
-            .context("expected path to build/Ranvier")?,
+        args.next()
+            .context("usage: vault_smoke <build/Ranvier> [--export DIR]")?,
     );
+    let export = if let Some(flag) = args.next() {
+        ensure!(flag == "--export", "expected --export DIR");
+        Some(PathBuf::from(args.next().context("missing --export DIR")?))
+    } else {
+        None
+    };
+    ensure!(args.next().is_none(), "unexpected extra arguments");
     let metadata = fs::read(package.join("package-metadata.bcs"))?;
     let module = fs::read(package.join("bytecode_modules/payment_vault.mv"))?;
     let code = fs::read(package.join("bytecode_scripts/agent_pay.mv"))?;
@@ -55,7 +66,11 @@ fn main() -> Result<()> {
         ..Default::default()
     })?;
     let success = TransactionStatus::Keep(ExecutionStatus::Success);
-    let exec_entry = |signer: &Account, seq, module, name, types, args| -> Result<()> {
+    // Treat test genesis and the directly seeded accounts as local version zero.
+    // Only signed, successfully applied setup transactions advance this fixture
+    // counter; it is not an Aptos ledger version or a checkpoint proof.
+    let mut parent_version = 0u64;
+    let mut exec_entry = |signer: &Account, seq, module, name, types, args| -> Result<()> {
         let entry = EntryFunction::new(module, Identifier::new(name)?, types, args);
         let tx = signer
             .transaction()
@@ -66,7 +81,9 @@ fn main() -> Result<()> {
         let outputs = vm.execute(&state, vec![tx], Mode::SequentialOnly)?;
         let out = &outputs[0];
         ensure!(out.status() == &success, "{name}: {:?}", out.status());
-        state.apply_write_set(out.write_set())
+        state.apply_write_set(out.write_set())?;
+        parent_version += 1;
+        Ok(())
     };
     exec_entry(
         &owner,
@@ -151,6 +168,27 @@ fn main() -> Result<()> {
     }
     let parent = state.to_btree_map();
     let parent_root = state_commitment(&parent)?;
+    // Both files start at the same immutable parent. The independent fixture
+    // omits the final replay; the mixed fixture retains its kept Move abort.
+    let export_files = if let Some(dir) = export {
+        let chain_id = state.get_chain_id()?.id();
+        Some((
+            dir,
+            [
+                ("parent.bcs", encode_parent(parent_version, parent.clone())?),
+                (
+                    "mixed.bcs",
+                    encode_batch(parent_version, parent_root, chain_id, &batch)?,
+                ),
+                (
+                    "independent.bcs",
+                    encode_batch(parent_version, parent_root, chain_id, &batch[..2])?,
+                ),
+            ],
+        ))
+    } else {
+        None
+    };
     let serial = vm.execute(&state, batch.clone(), Mode::SequentialOnly)?;
     let outputs = vm.execute(&state, batch.clone(), Mode::ParallelOnly)?;
     ensure!(
@@ -240,5 +278,19 @@ fn main() -> Result<()> {
         );
     }
     println!("Both recipients gained exactly 17; replay did not transfer assets.");
+    if let Some((dir, files)) = export_files {
+        fs::create_dir(&dir)
+            .with_context(|| format!("create new export directory {}", dir.display()))?;
+        for (name, bytes) in files {
+            let path = dir.join(name);
+            fs::File::create_new(&path)
+                .and_then(|mut file| file.write_all(&bytes))
+                .with_context(|| format!("write new fixture {}", path.display()))?;
+        }
+        println!(
+            "Exported parent and both batches to {} (synthetic local version {parent_version})",
+            dir.display()
+        );
+    }
     Ok(())
 }

@@ -1,0 +1,3 @@
+# The native node feature builds aptos-runtimes at the pinned revision.
+[build]
+rustflags = ["--cfg", "tokio_unstable"]
