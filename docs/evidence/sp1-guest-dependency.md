@@ -1,8 +1,8 @@
-# SP1 guest dependency check: no Move proof
+# SP1 guest check: a bytecode verifier ELF, no Move transition proof
 
-At Ranvier `ceaac20a9f346ac976878023488fe47f12efc34f`, one pinned Move verifier library compiled on the supported SP1 RV64 target. The full, unchanged Aptos adapter did not: its locked `getrandom` 0.2.17 configuration rejects this target. No Ranvier guest ELF, guest execution trace, program verification key, committed public bytes, or proof was produced. A successful verification of an upstream proof would not change this result.
+At Ranvier `ceaac20a9f346ac976878023488fe47f12efc34f`, the [static Move bytecode verifier guest](../../proofs/move-bytecode-verifier/src/main.rs) linked on SP1 RV64. A separate guest that calls the full signed-transaction adapter did not: the first target error with the official SP1 entrypoint was `getrandom` **0.1.16**. No signed transition ran in SP1. There is no transition ELF, program key, guest execution trace, committed public output or proof. An upstream proof verification would not change this result.
 
-## Supported RV64 compiler: one library builds, adapter check fails
+## Supported RV64 compiler and standalone dependency checks
 
 The [settlement design](../design/native-alpha-settlement.md) suggests SP1 `d83ed91f96701209613720708f36ffce0e98ed33` ([circuit `v6.1.0`](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/SP1_CIRCUIT_VERSION), [workspace package `6.10.0`](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/Cargo.toml)). [The default guest target](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/build/src/lib.rs) is `riscv64im-succinct-zkvm-elf`. The [CLI-selected compiler](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/cli/src/lib.rs) is [`succinct-1.96.0-64bit-v3`](https://github.com/succinctlabs/rust/releases/tag/succinct-1.96.0-64bit-v3), tag commit `b34c6ec6349eea303ee60601229383487d84d775`.
 
@@ -30,7 +30,24 @@ target=riscv64im-succinct-zkvm-elf
 
 For just the first failing dependency, from the repository root run `./tools/check_sp1_guest_dependency.sh "$target"` with the same `RUSTC` and `CARGO_TARGET_DIR`. It uses the unchanged lockfile; Cargo resolves `getrandom` 0.2.17 with `std`. One path is `ranvier-aptos-executor → aptos-crypto → bls12_381 → rand_core → getrandom`. This is a configuration failure at compile time, not an observed request for entropy during payment execution.
 
-**Next decision point:** the [official guest entrypoint](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/zkvm/entrypoint/Cargo.toml) requests the `custom` feature of `getrandom` 0.2. It was not in this standalone adapter build or the offline cache. In an isolated guest workspace, link the real entrypoint at the exact SP1 revision and check the resolved feature graph before attempting a guest build. Do not stub the entropy backend, bypass signature checks, or assume other native dependencies support the target. A positive library check alone would still not validate authentication, VM outputs, gas, or roots.
+## Real SP1 entrypoint: static verifier links; full transition does not
+
+`proofs/move-bytecode-verifier` uses `sp1-zkvm = "=6.10.0"`. The crates.io archive checksum is `4a82fd01010cb37e0a3b1ffdac814641dcb39040f5e4eef86bad5ee1edc9b54d`; `.cargo_vcs_info.json` identifies the exact design revision `d83ed91f96701209613720708f36ffce0e98ed33`. Its [real entrypoint](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/zkvm/entrypoint/Cargo.toml) enables `getrandom` 0.2's `custom` feature. The resolved features of 0.2.17 were `custom,std`, and it compiled. The standalone 0.2.17 failure above is **not** the blocker for this linked guest.
+
+The program reads raw Move script bytes with `sp1_zkvm::io::read_vec`, deserializes a pinned `CompiledScript`, and calls `move_bytecode_verifier::verify_script`. It has **no signed transaction, parent state, state transition, or public commitment**. It is not a settlement verifier; do not register this program's key for settlement.
+
+To reproduce the guest build on the isolated compiler above, run the following from the repository root. Cargo 1.97.1 was used as the host driver. The flags mirror the [pinned SP1 build flags](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/build/src/command/utils.rs), including image base `0x78000000`. Cache the committed guest lockfile's dependencies first (`cargo +1.97.1 fetch --locked --manifest-path proofs/move-bytecode-verifier/Cargo.toml` if needed).
+
+```sh
+export RUSTFLAGS='-C passes=lower-atomic -C link-arg=--image-base=2013265920 -C panic=abort --cfg getrandom_backend="custom" -C llvm-args=-misched-prera-direction=bottomup -C llvm-args=-misched-postra-direction=bottomup'
+cargo +1.97.1 build --manifest-path proofs/move-bytecode-verifier/Cargo.toml \
+  --release --locked --offline --target "$target"
+file "$CARGO_TARGET_DIR/$target/release/ranvier-sp1-move-verifier-spike"
+```
+
+The measured artifact was a **1,497,728-byte**, statically linked, little-endian RISC-V ELF64 executable, SHA-256 `e25e1d8109d61516f845f000265c4d3fc351efbcad779b73431cc232adad3a26`. This is an observed artifact hash, not a reproducible-build guarantee. No matching host execution tool was installed. The guest was not run on `agent_pay.mv`; no runtime acceptance, cycle count, program key, or proof was measured.
+
+**Full signed-transition check.** In a separate scratch binary we used the same `sp1-zkvm`, the path dependencies `ranvier-aptos-executor` and `ranvier-core`, and the adapter's pinned Merlin patch. We seeded its lockfile from `crates/ranvier-aptos-executor/Cargo.lock` before resolving the SP1 packages. Its guest reads parent and batch bytes via `io::read_vec` and calls `ranvier_aptos_executor::wire::execute(&parent, &batch, ranvier_core::Mode::SequentialOnly, 1)`. With the flags above plus the adapter's `--cfg tokio_unstable`, `cargo +1.97.1 check --release --offline --locked --target riscv64im-succinct-zkvm-elf` failed after **42.96 s**. Both `aptos-block-executor` and `aptos-crypto` depend on `rand` 0.7.3, which pulls `getrandom` **0.1.16** (`std`); that version emits `compile_error!("target is not supported, ...")` at `src/lib.rs:267`. The SP1 entrypoint's support for other `getrandom` versions did not resolve this dependency. No signatures, native functions, or entropy sources were stubbed.
 
 ### Older local toolchain (separate diagnostic)
 
