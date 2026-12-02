@@ -7,6 +7,7 @@
 
 mod snapshot;
 mod vm;
+pub mod wire;
 pub use snapshot::{apply_outputs, state_commitment, StateSnapshot};
 pub use vm::AptosExecutor;
 
