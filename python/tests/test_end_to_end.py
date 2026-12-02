@@ -5,11 +5,10 @@ from __future__ import annotations
 import time
 
 from ranvier import (
-    CheckpointPublisher,
+    CheckpointBuilder,
     Ed25519Hotkey,
     InProcessWorker,
     Miner,
-    MockSubtensorClient,
     SignedHttpClient,
     SignedHttpServer,
     Validator,
@@ -63,12 +62,12 @@ def test_full_pipeline_over_http(archive) -> None:
         profile="shared_budget_contention",
         manifest_digest=manifest.digest,
     )
-    subtensor = MockSubtensorClient()
-    checkpoint, extrinsic = CheckpointPublisher(archive, subtensor, netuid=1).publish(
+    checkpoint = CheckpointBuilder(archive, netuid=1).build(
         [score], epoch=0, height=1
     )
     assert len(checkpoint.entries) == 1
-    assert extrinsic.startswith("mock-checkpoint")
+    archive.put_checkpoint(checkpoint)
+    assert archive.get_checkpoint(checkpoint.digest) == checkpoint
 
     submission = coordinator.submit(manifest)
     assert submission.committed

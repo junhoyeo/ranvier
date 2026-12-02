@@ -330,12 +330,16 @@ class ReferenceExecutor:
         parallel = self._run_optimistic(manifest, normalized)
         if mode == "parallel_only":
             return parallel
-        if sequential.receipt.digest != parallel.receipt.digest:
+        self._check_receipts(sequential.receipt, parallel.receipt)
+        return sequential
+
+    @staticmethod
+    def _check_receipts(sequential: ResultReceipt, parallel: ResultReceipt) -> None:
+        if sequential.digest != parallel.digest:
             raise ExecutionDivergenceError(
                 "both_comparison: sequential and parallel execution produced different receipts "
-                f"({sequential.receipt.digest} vs {parallel.receipt.digest})"
+                f"({sequential.digest} vs {parallel.digest})"
             )
-        return sequential
 
     def execute_receipt(
         self,

@@ -174,7 +174,7 @@ rule, in Python as well.
       pyproject.toml
       ranvier/                        models, archive, state, worker, coordinator,
                                       miner, validator, benchmark
-      tests/                          pytest suite and the fake worker
+      tests/                          pytest suite and compiled-worker integration tests
     fixtures/parity_batch.json        cross language parity fixture
     tools/generate_parity_fixture.py  fixture generator
     LICENSE
@@ -272,8 +272,8 @@ recovery, unsigned Subtensor call encoding, and the full coordinator to miner
 to validator to checkpoint flow.
 
 The Python suite covers the same protocol rules in the reference implementation,
-including the self transfer and gas limit regressions, and it drives a fake worker
-over the real subprocess protocol.
+including the self transfer and gas limit regressions, and it builds `ranvier-worker` with Cargo and compares the Rust binary’s receipts
+with Python over the real subprocess protocol.
 
 ## Benchmark
 
@@ -289,7 +289,7 @@ batches in total. Every batch was accepted by both replay modes.
 | Coordinator only baseline | 5.615 ms | 5.731 ms |
 | Checkpoint publication (offline) | 270.218 ms | 237.222 ms |
 
-These times do not measure Aptos execution, Subtensor inclusion or L1 finality. The Python benchmark labels its L1 inclusion and finality intervals as simulated.
+These times do not measure Aptos execution, Subtensor inclusion or L1 finality. The Python benchmark measures local checkpoint archival. It does not submit chain transactions or report inclusion or finality intervals.
 
 The miner call, which includes receipt signing and the durable archive write,
 averaged 93.762 ms in that run. The archive write dominates that figure, and
