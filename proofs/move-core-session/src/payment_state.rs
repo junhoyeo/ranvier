@@ -201,9 +201,13 @@ impl ResourceResolver for PaymentResolver<'_> {
         if let Some(layout) = layout {
             if let Some(group) = group {
                 // Authenticate the persisted member, but never give it back to the VM as an ID.
-                let (member, _) = self.grouped(address, group, tag)?;
-                let digest = member
-                    .as_ref()
+                // A rejected read must not mark this group as loaded for later gas accounting.
+                let proof = self.witnesses.resources.get(&(*address, group.clone()));
+                let verified =
+                    VerifiedResourceGroup::read(&self.catalog.root, address, group, proof)
+                        .map_err(error)?;
+                let digest = verified
+                    .member(tag)
                     .map(|b| format!("{:x}", Sha3_256::digest(b)));
                 return Err(error(&format!("unqualified delayed-field exchange: {address} / {tag:?}, concrete_member_sha3={digest:?}, requested_layout={layout:?}")));
             }
