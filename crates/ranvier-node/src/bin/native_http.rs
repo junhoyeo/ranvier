@@ -20,7 +20,7 @@ use ranvier_core::{
     sha256::{hex, hex_decode, sha256},
     Mode,
 };
-use ranvier_node::native_ledger::{Anchor, Head, Ledger, Receipt};
+use ranvier_node::native_ledger::{Anchor, Head, Ledger, PinnedSnapshot, Receipt};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -104,9 +104,9 @@ struct Submit {
     batch: Vec<u8>,
 }
 #[derive(Serialize, Deserialize)]
-struct Work {
-    submission: Submit,
-    snapshot: Vec<u8>,
+struct Work<S = Submit, P = Vec<u8>> {
+    submission: S,
+    snapshot: P,
 }
 #[derive(Serialize, Deserialize, PartialEq)]
 struct Evidence {
@@ -231,6 +231,16 @@ enum Role {
     Miner,
     Validator,
 }
+struct DispatchTimings {
+    lookup_us: u128,
+    snapshot_us: u128,
+}
+
+enum Dispatch {
+    Committed(Receipt),
+    Work(Submit, PinnedSnapshot, Bytes, DispatchTimings),
+}
+
 struct Service {
     config: Config,
     role: Role,
@@ -350,7 +360,7 @@ impl Service {
         )
             .into_response())
     }
-    async fn submit(self: &Arc<Self>, submission: Submit) -> Result<Receipt> {
+    fn dispatch(&self, submission: Submit) -> Result<Dispatch> {
         ensure!(
             !submission.key.is_empty() && submission.key.len() <= 128,
             "native request key must be 1 to 128 bytes"
@@ -362,27 +372,43 @@ impl Service {
         let started = Instant::now();
         let db = self.ledger()?;
         if let Some(r) = db.lookup(&submission.key, &submission.parent, &submission.batch)? {
-            return Ok(r);
+            return Ok(Dispatch::Committed(r));
         }
         let lookup_us = started.elapsed().as_micros();
         let t = Instant::now();
-        let (head, snapshot) = db.snapshot().context(ServiceFailure::ParentUnavailable)?;
-        ensure!(head == submission.parent, ServiceFailure::StaleParent);
-        drop(db);
+        let snapshot = db
+            .pinned_snapshot()
+            .context(ServiceFailure::ParentUnavailable)?;
+        ensure!(
+            snapshot.head() == &submission.parent,
+            ServiceFailure::StaleParent
+        );
         let snapshot_us = t.elapsed().as_micros();
-        let snapshot_bytes = snapshot.len();
         let work = Work {
-            submission,
-            snapshot,
+            submission: &submission,
+            snapshot: snapshot.bytes(),
         };
         let request = Bytes::from(bcs::to_bytes(&Timed {
             issued: now()?,
             data: &work,
         })?);
+        Ok(Dispatch::Work(submission, snapshot, request, DispatchTimings { lookup_us, snapshot_us }))
+    }
+    async fn submit(self: &Arc<Self>, submission: Submit) -> Result<Receipt> {
+        let started = Instant::now();
+        let coordinator = self.clone();
+        // Snapshot reconstruction and BCS encoding can take substantially longer than HTTP I/O.
+        let (submission, snapshot, request, DispatchTimings { lookup_us, snapshot_us }) =
+            match tokio::task::spawn_blocking(move || coordinator.dispatch(submission)).await?? {
+                Dispatch::Committed(receipt) => return Ok(receipt),
+                Dispatch::Work(s, parent, body, timings) => (s, parent, body, timings),
+            };
+        let snapshot_bytes = snapshot.bytes().len();
         let work_bytes = request.len();
         let peers_start = Instant::now();
         let ((miner, miner_rtt_us), (validator, validator_rtt_us)) = tokio::join!(
             timed(call::<Evidence>(
+
                 &self.key,
                 &self.config.miner,
                 &self.domain,
@@ -410,8 +436,15 @@ impl Service {
         tokio::task::spawn_blocking(move || {
             let t = Instant::now();
             let db = c.ledger()?;
-            let s = work.submission;
-            let prepared = db.prepare(&s.key, &s.parent, &s.batch, Mode::SequentialOnly, 1)?;
+            let s = submission;
+            let prepared = db.prepare_from_snapshot(
+                &s.key,
+                &s.parent,
+                snapshot,
+                &s.batch,
+                Mode::SequentialOnly,
+                1,
+            )?;
             let prepare_us = t.elapsed().as_micros();
             let vm_us = prepared.execution_us;
             let r = prepared.receipt();

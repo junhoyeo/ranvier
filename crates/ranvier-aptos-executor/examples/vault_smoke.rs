@@ -223,6 +223,12 @@ fn main() -> Result<()> {
                 ),
                 ("a.out.bcs", bcs::to_bytes(&a_output)?),
                 ("b.out.bcs", bcs::to_bytes(&b_output)?),
+                // Already-consumed signed sequences are discarded without
+                // advancing the native version or changing a state value.
+                (
+                    "discard.bcs",
+                    encode_batch(a_version + 3, b_root, chain_id, &a_txns)?,
+                ),
                 ("final.bcs", encode_parent(a_version + 3, b_state)?),
                 ("anchor.json", serde_json::to_vec(&meta)?),
                 (

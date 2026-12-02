@@ -1,10 +1,10 @@
-/// Single use payment script for a Ranvier agent.
-///
-/// The agent holds no direct custody. The script calls into the audited payment
-/// vault module, which validates the capability policy and moves the funds to the
-/// approved recipient inside the module boundary. The script receives only an
-/// execution receipt, so a compromised agent cannot redirect the transfer after
-/// the policy check.
+// Single use payment script for a Ranvier agent.
+//
+// The agent holds no direct custody. The script calls into the audited payment
+// vault module, which validates the capability policy and moves the funds to the
+// approved recipient inside the module boundary. The script receives only an
+// execution receipt, so a compromised agent cannot redirect the transfer after
+// the policy check.
 script {
     use aptos_framework::aptos_coin::AptosCoin;
     use ranvier::payment_vault;

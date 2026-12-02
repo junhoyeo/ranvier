@@ -1,0 +1,23 @@
+[
+  {"path": "version", "value": 0, "valid": false},
+  {"path": "epoch", "value": true, "valid": false},
+  {"path": "round", "value": -1, "valid": false},
+  {"path": "network_domain", "value": "", "valid": false},
+  {"path": "gas_parameters.gas_unit_price", "value": -1, "valid": false},
+  {"path": "vm.version", "value": "", "valid": false},
+  {"path": "policy_module.version", "value": -1, "valid": false},
+  {"path": "block_context.timestamp_secs", "value": -1, "valid": false},
+  {"path": "transactions", "value": {}, "valid": false},
+  {"path": "transactions.0.sender", "value": "", "valid": false},
+  {"path": "transactions.0.sequence_number", "value": -1, "valid": false},
+  {"path": "transactions.0.payload", "value": [], "valid": false},
+  {"path": "transactions.0.payload", "value": {}, "valid": false},
+  {"path": "transactions.0.payload.kind", "value": 1, "valid": false},
+  {"path": "extra", "value": null, "valid": false},
+  {"path": "vm.extra", "value": null, "valid": false},
+  {"path": "transactions.0.extra", "value": null, "valid": false},
+  {"path": "version", "value": 2, "valid": true},
+  {"path": "epoch", "value": 9007199254740991, "valid": true},
+  {"path": "transactions", "value": [], "valid": true},
+  {"path": "transactions.0.payload", "value": {"kind": "custom", "memo": "ok", "delta": -1}, "valid": true}
+]
