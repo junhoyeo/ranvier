@@ -1,0 +1,98 @@
+{
+  "platform": "Darwin-25.2.0-arm64-arm-64bit-Mach-O",
+  "logical_cpus": 10,
+  "workers": 2,
+  "fixtures": {
+    "anchor.json": {
+      "bytes": 185,
+      "sha256": "0ecb47e7fc191d8d5d1635d624c64e0bbd093db1551c69a9599655986bd86e59"
+    },
+    "parent.bcs": {
+      "bytes": 1300369,
+      "sha256": "4d1f402af1c90c81aae47920dca08ba18b8a756c5301eff4e859db61a2dd6fd9"
+    },
+    "final.bcs": {
+      "bytes": 1303377,
+      "sha256": "19769ec369e9e7aa11b5505cf6c07d189ec0b733d760ad28e0a46bc85cb85295"
+    },
+    "pay.bcs": {
+      "bytes": 18811,
+      "sha256": "e02c1dc99e89807e3f32f5836515c14a002e2bc368cee9652195c9c3c6034f8b"
+    },
+    "pay.out.bcs": {
+      "bytes": 92929,
+      "sha256": "194b677b0c0a5a45d4634240ca89f1c4eabd76c9a40a1076f0e4800cb5065757"
+    }
+  },
+  "variants": {
+    "original": {
+      "binary_sha256": {
+        "ranvier-native-http": "d62e732d5346f37301193f30ccfd2041f82e0b1d9a76eb28db8f044bdf59c6ea",
+        "ranvier-native-ledger": "6d0d1142c394dade1ed4925efcf2e003ac13d28fe0e6d857b465ba570f07cacb"
+      },
+      "samples": [
+        {"serial":{"init_wall_us":30186,"windows":{"pay":{"client_wall_us":82970,"execution_us":41975,"commit_us":8646,"total_us":71615}},"historical_retry":{"client_wall_us":15541,"execution_us":0,"commit_us":0,"total_us":4174},"snapshot_export_wall_us":17659},"http":{"init_wall_us":27238,"windows":{"pay":{"client_wall_us":188380,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1423,"snapshot_us":6924,"miner_rtt_us":103318,"validator_rtt_us":84586,"peers_wall_us":103320,"prepare_us":57536,"vm_us":40009,"commit_us":8201,"submit_us":178331}},"three_roles_startup_wall_us":18716,"coordinator_restart_wall_us":9318,"historical_retry":{"client_wall_us":19610},"snapshot_export_wall_us":38128}},
+        {"http":{"init_wall_us":31685,"windows":{"pay":{"client_wall_us":211918,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1969,"snapshot_us":7674,"miner_rtt_us":126029,"validator_rtt_us":98920,"peers_wall_us":126030,"prepare_us":55315,"vm_us":38592,"commit_us":9350,"submit_us":201293}},"three_roles_startup_wall_us":20557,"coordinator_restart_wall_us":9443,"historical_retry":{"client_wall_us":17105},"snapshot_export_wall_us":17472},"serial":{"init_wall_us":35990,"windows":{"pay":{"client_wall_us":85602,"execution_us":40984,"commit_us":9829,"total_us":73739}},"historical_retry":{"client_wall_us":14249,"execution_us":0,"commit_us":0,"total_us":3859},"snapshot_export_wall_us":16727}},
+        {"serial":{"init_wall_us":28429,"windows":{"pay":{"client_wall_us":81267,"execution_us":39507,"commit_us":8934,"total_us":69622}},"historical_retry":{"client_wall_us":16130,"execution_us":0,"commit_us":0,"total_us":4323},"snapshot_export_wall_us":16507},"http":{"init_wall_us":30361,"windows":{"pay":{"client_wall_us":200290,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1510,"snapshot_us":7351,"miner_rtt_us":109813,"validator_rtt_us":89365,"peers_wall_us":109815,"prepare_us":58526,"vm_us":39090,"commit_us":10445,"submit_us":188693}},"three_roles_startup_wall_us":20410,"coordinator_restart_wall_us":8058,"historical_retry":{"client_wall_us":12434},"snapshot_export_wall_us":16743}},
+        {"http":{"init_wall_us":37532,"windows":{"pay":{"client_wall_us":267474,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1471,"snapshot_us":8330,"miner_rtt_us":156345,"validator_rtt_us":125658,"peers_wall_us":156347,"prepare_us":76431,"vm_us":49800,"commit_us":9350,"submit_us":253166}},"three_roles_startup_wall_us":24638,"coordinator_restart_wall_us":9819,"historical_retry":{"client_wall_us":15350},"snapshot_export_wall_us":41065},"serial":{"init_wall_us":65068,"windows":{"pay":{"client_wall_us":113924,"execution_us":41457,"commit_us":9473,"total_us":87303}},"historical_retry":{"client_wall_us":17965,"execution_us":0,"commit_us":0,"total_us":4801},"snapshot_export_wall_us":17617}},
+        {"serial":{"init_wall_us":30874,"windows":{"pay":{"client_wall_us":93425,"execution_us":38483,"commit_us":18752,"total_us":81442}},"historical_retry":{"client_wall_us":16747,"execution_us":0,"commit_us":0,"total_us":4763},"snapshot_export_wall_us":17187},"http":{"init_wall_us":32962,"windows":{"pay":{"client_wall_us":202729,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1635,"snapshot_us":7989,"miner_rtt_us":109641,"validator_rtt_us":84891,"peers_wall_us":109642,"prepare_us":61244,"vm_us":42360,"commit_us":9691,"submit_us":191264}},"three_roles_startup_wall_us":22337,"coordinator_restart_wall_us":8623,"historical_retry":{"client_wall_us":12356},"snapshot_export_wall_us":16654}},
+        {"http":{"init_wall_us":29082,"windows":{"pay":{"client_wall_us":225277,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1553,"snapshot_us":6866,"miner_rtt_us":130155,"validator_rtt_us":104491,"peers_wall_us":130156,"prepare_us":63090,"vm_us":42588,"commit_us":9965,"submit_us":212968}},"three_roles_startup_wall_us":21240,"coordinator_restart_wall_us":8750,"historical_retry":{"client_wall_us":14601},"snapshot_export_wall_us":19277},"serial":{"init_wall_us":32910,"windows":{"pay":{"client_wall_us":87385,"execution_us":42300,"commit_us":9603,"total_us":74999}},"historical_retry":{"client_wall_us":23992,"execution_us":0,"commit_us":0,"total_us":4290},"snapshot_export_wall_us":17222}}
+      ],
+      "median_client_wall_us": {
+        "serial": {
+          "pay": 86493.5
+        },
+        "http": {
+          "pay": 207323.5
+        }
+      }
+    },
+    "pinned": {
+      "binary_sha256": {
+        "ranvier-native-http": "196f0ebf130c1034a805e1d97a942ad699935caf931a080995a37a09ff4c8501",
+        "ranvier-native-ledger": "1abc4e7df69a7fe11366a02314e132caadaf6e2cb391377491121caf110bb693"
+      },
+      "samples": [
+        {"serial":{"init_wall_us":38681,"windows":{"pay":{"client_wall_us":116699,"execution_us":54353,"commit_us":13390,"total_us":94261}},"historical_retry":{"client_wall_us":16963,"execution_us":0,"commit_us":0,"total_us":4353},"snapshot_export_wall_us":18445},"http":{"init_wall_us":43113,"windows":{"pay":{"client_wall_us":176950,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1486,"snapshot_us":7038,"miner_rtt_us":103268,"validator_rtt_us":85528,"peers_wall_us":103269,"prepare_us":44706,"vm_us":39423,"commit_us":8187,"submit_us":165514}},"three_roles_startup_wall_us":34642,"coordinator_restart_wall_us":7696,"historical_retry":{"client_wall_us":11033},"snapshot_export_wall_us":15292}},
+        {"http":{"init_wall_us":26881,"windows":{"pay":{"client_wall_us":177138,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1389,"snapshot_us":7299,"miner_rtt_us":102780,"validator_rtt_us":82850,"peers_wall_us":102781,"prepare_us":44523,"vm_us":39057,"commit_us":9592,"submit_us":166349}},"three_roles_startup_wall_us":20409,"coordinator_restart_wall_us":7935,"historical_retry":{"client_wall_us":14583},"snapshot_export_wall_us":16243},"serial":{"init_wall_us":26825,"windows":{"pay":{"client_wall_us":75292,"execution_us":39939,"commit_us":9097,"total_us":63728}},"historical_retry":{"client_wall_us":15052,"execution_us":0,"commit_us":0,"total_us":4077},"snapshot_export_wall_us":16310}},
+        {"serial":{"init_wall_us":31696,"windows":{"pay":{"client_wall_us":80027,"execution_us":43756,"commit_us":9346,"total_us":68552}},"historical_retry":{"client_wall_us":17158,"execution_us":0,"commit_us":0,"total_us":4560},"snapshot_export_wall_us":16870},"http":{"init_wall_us":30017,"windows":{"pay":{"client_wall_us":205173,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":3186,"snapshot_us":7718,"miner_rtt_us":117010,"validator_rtt_us":86275,"peers_wall_us":117012,"prepare_us":49959,"vm_us":42031,"commit_us":9331,"submit_us":188051}},"three_roles_startup_wall_us":24349,"coordinator_restart_wall_us":8764,"historical_retry":{"client_wall_us":13990},"snapshot_export_wall_us":17049}},
+        {"http":{"init_wall_us":30166,"windows":{"pay":{"client_wall_us":206365,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1589,"snapshot_us":8496,"miner_rtt_us":125066,"validator_rtt_us":105109,"peers_wall_us":125069,"prepare_us":48106,"vm_us":41890,"commit_us":9025,"submit_us":193623}},"three_roles_startup_wall_us":23348,"coordinator_restart_wall_us":8232,"historical_retry":{"client_wall_us":14578},"snapshot_export_wall_us":17236},"serial":{"init_wall_us":37216,"windows":{"pay":{"client_wall_us":81426,"execution_us":40487,"commit_us":9750,"total_us":68423}},"historical_retry":{"client_wall_us":18495,"execution_us":0,"commit_us":0,"total_us":5194},"snapshot_export_wall_us":24658}},
+        {"serial":{"init_wall_us":32834,"windows":{"pay":{"client_wall_us":85643,"execution_us":39849,"commit_us":14734,"total_us":71375}},"historical_retry":{"client_wall_us":16886,"execution_us":0,"commit_us":0,"total_us":5657},"snapshot_export_wall_us":18332},"http":{"init_wall_us":34624,"windows":{"pay":{"client_wall_us":217516,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1790,"snapshot_us":10068,"miner_rtt_us":122739,"validator_rtt_us":94192,"peers_wall_us":122740,"prepare_us":51766,"vm_us":41904,"commit_us":8842,"submit_us":197709}},"three_roles_startup_wall_us":33608,"coordinator_restart_wall_us":15313,"historical_retry":{"client_wall_us":30122},"snapshot_export_wall_us":19746}},
+        {"http":{"init_wall_us":31898,"windows":{"pay":{"client_wall_us":196682,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1621,"snapshot_us":7085,"miner_rtt_us":114948,"validator_rtt_us":95528,"peers_wall_us":114949,"prepare_us":49360,"vm_us":43366,"commit_us":10200,"submit_us":184313}},"three_roles_startup_wall_us":28723,"coordinator_restart_wall_us":8506,"historical_retry":{"client_wall_us":16393},"snapshot_export_wall_us":20348},"serial":{"init_wall_us":33786,"windows":{"pay":{"client_wall_us":86272,"execution_us":43675,"commit_us":8893,"total_us":71784}},"historical_retry":{"client_wall_us":15444,"execution_us":0,"commit_us":0,"total_us":4410},"snapshot_export_wall_us":17792}}
+      ],
+      "median_client_wall_us": {
+        "serial": {
+          "pay": 83534.5
+        },
+        "http": {
+          "pay": 200927.5
+        }
+      }
+    },
+    "overlap": {
+      "binary_sha256": {
+        "ranvier-native-http": "2a8eade58843f9b394a2604c3b7c038253b90ab8fdd40268300633547bda519f",
+        "ranvier-native-ledger": "1abc4e7df69a7fe11366a02314e132caadaf6e2cb391377491121caf110bb693"
+      },
+      "samples": [
+        {"serial":{"init_wall_us":28592,"windows":{"pay":{"client_wall_us":71954,"execution_us":38081,"commit_us":7918,"total_us":60758}},"historical_retry":{"client_wall_us":14733,"execution_us":0,"commit_us":0,"total_us":4164},"snapshot_export_wall_us":15139},"http":{"init_wall_us":28693,"windows":{"pay":{"client_wall_us":137053,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1559,"snapshot_us":7442,"miner_rtt_us":107042,"validator_rtt_us":87196,"peers_wall_us":107044,"prepare_us":46404,"vm_us":39779,"commit_us":9306,"submit_us":126581}},"three_roles_startup_wall_us":21814,"coordinator_restart_wall_us":8611,"historical_retry":{"client_wall_us":15485},"snapshot_export_wall_us":20583}},
+        {"http":{"init_wall_us":31461,"windows":{"pay":{"client_wall_us":129237,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1367,"snapshot_us":7396,"miner_rtt_us":100388,"validator_rtt_us":83578,"peers_wall_us":100389,"prepare_us":46047,"vm_us":40771,"commit_us":8890,"submit_us":118954}},"three_roles_startup_wall_us":21869,"coordinator_restart_wall_us":8154,"historical_retry":{"client_wall_us":11381},"snapshot_export_wall_us":15818},"serial":{"init_wall_us":29496,"windows":{"pay":{"client_wall_us":80298,"execution_us":40206,"commit_us":11040,"total_us":68078}},"historical_retry":{"client_wall_us":16344,"execution_us":0,"commit_us":0,"total_us":4493},"snapshot_export_wall_us":23916}},
+        {"serial":{"init_wall_us":36872,"windows":{"pay":{"client_wall_us":79079,"execution_us":42110,"commit_us":9019,"total_us":67158}},"historical_retry":{"client_wall_us":15375,"execution_us":0,"commit_us":0,"total_us":4471},"snapshot_export_wall_us":15280},"http":{"init_wall_us":28173,"windows":{"pay":{"client_wall_us":153548,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1397,"snapshot_us":6587,"miner_rtt_us":121572,"validator_rtt_us":89050,"peers_wall_us":121573,"prepare_us":45290,"vm_us":39101,"commit_us":11851,"submit_us":142469}},"three_roles_startup_wall_us":19640,"coordinator_restart_wall_us":7929,"historical_retry":{"client_wall_us":11818},"snapshot_export_wall_us":16326}},
+        {"http":{"init_wall_us":29612,"windows":{"pay":{"client_wall_us":154299,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1711,"snapshot_us":7526,"miner_rtt_us":117653,"validator_rtt_us":87404,"peers_wall_us":117655,"prepare_us":48158,"vm_us":42309,"commit_us":9606,"submit_us":137700}},"three_roles_startup_wall_us":21522,"coordinator_restart_wall_us":10444,"historical_retry":{"client_wall_us":16855},"snapshot_export_wall_us":18132},"serial":{"init_wall_us":32797,"windows":{"pay":{"client_wall_us":80417,"execution_us":43328,"commit_us":8895,"total_us":68598}},"historical_retry":{"client_wall_us":17093,"execution_us":0,"commit_us":0,"total_us":4802},"snapshot_export_wall_us":17382}},
+        {"serial":{"init_wall_us":29614,"windows":{"pay":{"client_wall_us":80492,"execution_us":39548,"commit_us":8809,"total_us":67154}},"historical_retry":{"client_wall_us":16883,"execution_us":0,"commit_us":0,"total_us":4529},"snapshot_export_wall_us":18581},"http":{"init_wall_us":34625,"windows":{"pay":{"client_wall_us":181186,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":2103,"snapshot_us":20078,"miner_rtt_us":123879,"validator_rtt_us":97699,"peers_wall_us":123880,"prepare_us":58351,"vm_us":44984,"commit_us":15518,"submit_us":162908}},"three_roles_startup_wall_us":25438,"coordinator_restart_wall_us":9186,"historical_retry":{"client_wall_us":17656},"snapshot_export_wall_us":16935}},
+        {"http":{"init_wall_us":30825,"windows":{"pay":{"client_wall_us":138525,"sequence":1,"snapshot_bytes":1300369,"work_bytes":1319287,"lookup_us":1373,"snapshot_us":6991,"miner_rtt_us":107803,"validator_rtt_us":85912,"peers_wall_us":107804,"prepare_us":47498,"vm_us":41103,"commit_us":10298,"submit_us":127327}},"three_roles_startup_wall_us":22365,"coordinator_restart_wall_us":8684,"historical_retry":{"client_wall_us":13582},"snapshot_export_wall_us":17701},"serial":{"init_wall_us":34797,"windows":{"pay":{"client_wall_us":79876,"execution_us":40570,"commit_us":9966,"total_us":67139}},"historical_retry":{"client_wall_us":16048,"execution_us":0,"commit_us":0,"total_us":4188},"snapshot_export_wall_us":17820}}
+      ],
+      "median_client_wall_us": {
+        "serial": {
+          "pay": 80087.0
+        },
+        "http": {
+          "pay": 146036.5
+        }
+      }
+    }
+  },
+  "persisted_receipt_bytes": {
+    "pay": 93244
+  }
+}
