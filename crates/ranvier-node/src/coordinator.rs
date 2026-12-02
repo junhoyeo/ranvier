@@ -466,6 +466,7 @@ impl Coordinator {
             )));
         }
 
+        self.archive.put_manifest(manifest)?;
         let receipt_digest = self.archive.put_receipt(&outcome.receipt)?;
         self.archive.put_state(&new_state)?;
 
@@ -511,34 +512,60 @@ impl Coordinator {
         })
     }
 
-    /// Materialize the current head's committed request before a different head
-    /// can replace it. The head and request identity share one atomic rename.
+    /// Legacy direct submissions could publish a receipt and a request record
+    /// without ever archiving their input manifest. Scan only on that upgrade path.
+    fn has_legacy_request(&self, head: &Head, manifest_digest: &str) -> Result<bool> {
+        for entry in std::fs::read_dir(self.archive.root().join("idempotency"))? {
+            let path = entry?.path();
+            if path.extension().and_then(|v| v.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(key) = path.file_stem().and_then(|v| v.to_str()) else { continue };
+            if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                continue;
+            }
+            if let Some(record) = self.archive.get_idempotency(key)? {
+                if record.get("key").and_then(Json::as_str) == Some(key)
+                    && record.get("manifest_digest").and_then(Json::as_str) == Some(manifest_digest)
+                    && record.get("receipt_digest").and_then(Json::as_str) == Some(head.receipt_digest.as_str())
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     fn recover_request_index(&self, raw: &Json, head: &Head, incoming: &InputManifest) -> Result<()> {
-        if head.height == 0 { return Ok(()); }
-        let mut record = if let Some(record) = raw.get("request") {
-            record.clone()
+        if head.height == 0 {
+            return Ok(());
+        }
+        let receipt = self.archive.get_receipt(&head.receipt_digest)?;
+        let key = if let Some(request) = raw.get("request") {
+            if request.get("manifest_digest").and_then(Json::as_str) != Some(receipt.manifest_digest.as_str()) {
+                return Err(Error::integrity("head: request manifest differs from committed receipt"));
+            }
+            request.get("key").and_then(Json::as_str)
+                .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or_else(|| Error::integrity("head: invalid request key"))?.to_owned()
+        } else if incoming.digest() == receipt.manifest_digest {
+            IdempotencyKey::from_manifest(incoming).key
+        } else if self.archive.has(&receipt.manifest_digest) {
+            IdempotencyKey::from_manifest(&self.archive.get_manifest(&receipt.manifest_digest)?).key
+        } else if self.has_legacy_request(head, &receipt.manifest_digest)? {
+            return Ok(());
         } else {
-            // Existing archives have no embedded request. Derive it from the
-            // archived manifest (or its matching retry), never just a state root.
-            let receipt = self.archive.get_receipt(&head.receipt_digest)?;
-            let key = if incoming.digest() == receipt.manifest_digest {
-                IdempotencyKey::from_manifest(incoming)
-            } else {
-                IdempotencyKey::from_manifest(&self.archive.get_manifest(&receipt.manifest_digest)?)
-            };
-            Json::Object(BTreeMap::from([
-                ("key".into(), Json::Str(key.key)),
-                ("manifest_digest".into(), Json::Str(key.manifest_digest)),
+            return Err(Error::integrity("retry the last committed manifest to repair its request entry"));
+        };
+        if self.archive.get_idempotency(&key)?.is_none() {
+            let record = Json::Object(BTreeMap::from([
+                ("key".into(), Json::Str(key.clone())),
+                ("manifest_digest".into(), Json::Str(receipt.manifest_digest)),
                 ("receipt_digest".into(), Json::Str(head.receipt_digest.clone())),
                 ("resulting_state_root".into(), Json::Str(head.state_root.clone())),
                 ("height_after".into(), Json::Int(head.height)),
-            ]))
-        };
-        let key = record.get("key").and_then(Json::as_str)
-            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| Error::integrity("head: invalid request key"))?.to_owned();
-        if self.archive.get_idempotency(&key)?.is_none() {
-            record.as_object_mut().unwrap().insert("recovered".into(), Json::Bool(true));
+                ("recovered".into(), Json::Bool(true)),
+            ]));
             self.archive.put_idempotency(&key, &record)?;
         }
         Ok(())
@@ -791,6 +818,22 @@ mod tests {
             .unwrap()
             .expect("the record was rebuilt");
         assert_eq!(record.get("recovered").and_then(Json::as_bool), Some(true));
+    }
+
+    #[test]
+    fn legacy_direct_submission_does_not_block_the_next_commit() {
+        let (_dir, archive, coordinator) = setup();
+        let first = coordinator.compile_manifest(&[transfer(10)], 1, &"ab".repeat(32), 100, 0, None).unwrap();
+        let accepted = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
+        archive.write_head(&coordinator.head().unwrap().to_json()).unwrap();
+        std::fs::remove_file(archive.path_for(&first.digest()).unwrap()).unwrap();
+
+        let next = coordinator.compile_manifest(&[transfer(5)], 2, &"bc".repeat(32), 101, 1, None).unwrap();
+        coordinator.submit(&next, Mode::SequentialOnly).unwrap();
+        let replay = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
+        assert!(replay.replayed && replay.committed);
+        assert_eq!(replay.receipt_digest, accepted.receipt_digest);
+        assert_eq!(coordinator.head().unwrap().height, 2);
     }
 
     #[test]
