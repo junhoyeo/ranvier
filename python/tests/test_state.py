@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from helpers import base_state, chain, compile_batch, transfer, vault_pay
@@ -94,6 +96,49 @@ def test_transfer_gas_follows_the_analytical_schedule(archive) -> None:
     result = outcome.receipt.transactions[0]
     assert result.gas_used == GAS_BASE + 3 * GAS_PER_WRITE + 1 * GAS_PER_EVENT + 3 * GAS_PER_READ
     assert outcome.receipt.total_gas_used == result.gas_used
+
+
+def execute_with_gas_cap(archive, txs, cap):
+    state = base_state()
+    manifest = compile_batch(chain(archive, state), txs)
+    manifest = replace(manifest, gas_parameters=replace(manifest.gas_parameters, max_gas_per_tx=cap))
+    return ReferenceExecutor().execute(manifest, state, mode="both_comparison")
+
+
+@pytest.mark.parametrize("margin", [-1, 0, 1])
+def test_reference_gas_cap_is_inclusive(archive, margin) -> None:
+    cost = GAS_BASE + 3 * GAS_PER_WRITE + GAS_PER_EVENT + 3 * GAS_PER_READ
+    outcome = execute_with_gas_cap(archive, [transfer("alice", "bob", 1)], cost + margin)
+    result, = outcome.receipt.transactions
+    assert outcome.receipt.total_gas_used == result.gas_used == min(cost, cost + margin)
+    if margin < 0:
+        assert (result.status, result.abort_code) == (STATUS_ABORT, ABORT_CODE["OUT_OF_GAS"])
+        assert not result.writes and not result.events
+        assert result.sequence_number == 0 and outcome.final_state == base_state()
+    else:
+        assert result.status == STATUS_SUCCESS
+        assert outcome.final_state["accounts"]["bob"]["balance"] == 501
+
+
+def test_capped_vault_payment_leaves_sequence_and_capability_available(archive) -> None:
+    txs = [vault_pay("agent:00", "cap:1", 1, "bob", 1), transfer("agent:00", "bob", 1)]
+    outcome = execute_with_gas_cap(archive, txs, 99)
+    payment, transfer_result = outcome.receipt.transactions
+    assert (payment.abort_code, payment.gas_used) == (ABORT_CODE["OUT_OF_GAS"], 99)
+    assert not payment.writes and not payment.events
+    assert transfer_result.status == STATUS_SUCCESS and transfer_result.sequence_number == 1
+    assert outcome.final_state["capabilities"] == base_state()["capabilities"]
+    assert outcome.final_state["accounts"]["vault:alice"] == base_state()["accounts"]["vault:alice"]
+
+
+@pytest.mark.parametrize("sequence,status,code", [
+    (0, STATUS_ABORT, "OUT_OF_GAS"), (1, STATUS_DISCARD, "SEQUENCE_MISMATCH"),
+])
+def test_zero_cap_bounds_aborts_and_preserves_zero_gas_discards(archive, sequence, status, code) -> None:
+    outcome = execute_with_gas_cap(archive, [transfer("alice", "bob", 0, sequence)], 0)
+    result, = outcome.receipt.transactions
+    assert (result.status, result.abort_code, result.gas_used) == (status, ABORT_CODE[code], 0)
+    assert outcome.final_state == base_state()
 
 
 def test_insufficient_funds_aborts_without_writes(archive) -> None:

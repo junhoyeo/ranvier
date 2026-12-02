@@ -5,6 +5,10 @@
 //! a receipt produced here has the same commitment as a receipt produced by the
 //! Python orchestrator. The production worker replaces this engine with the Move
 //! VM through the aptos executor crate; the protocol surface stays the same.
+//!
+//! Analytical gas above `max_gas_per_tx` aborts before applying any effects and
+//! reports the cap as gas used. Equality is allowed; zero-gas discards remain
+//! discards at cap zero. This reference meter does not bound CPU time or charge fees.
 
 use crate::json::{Json, MAX_SAFE_INTEGER};
 use crate::models::{
@@ -32,6 +36,7 @@ pub mod abort {
     pub const TRANSFER_SOURCE_MISMATCH: i64 = 8;
     pub const BALANCE_OVERFLOW: i64 = 9;
     pub const SEQUENCE_EXHAUSTED: i64 = 10;
+    pub const OUT_OF_GAS: i64 = 11;
 
     pub const VAULT_UNKNOWN_CAPABILITY: i64 = 201;
     pub const VAULT_RECIPIENT_NOT_ALLOWED: i64 = 202;
@@ -158,6 +163,9 @@ impl ReferenceExecutor {
                 "manifest: the batch is pinned to {} {}, which this executor ({} {}) cannot claim",
                 manifest.vm.name, manifest.vm.version, self.name, self.version
             )));
+        }
+        if !(0..=MAX_SAFE_INTEGER).contains(&manifest.gas_parameters.max_gas_per_tx) {
+            return Err(ExecError::new("gas.max_gas_per_tx: outside the canonical unsigned range"));
         }
         self.check_parent_state(manifest, state)?;
         let sequential = self.run_sequential(manifest, state)?;
@@ -307,6 +315,21 @@ impl ReferenceExecutor {
     }
 
     fn execute_one(
+        &self,
+        context: &Context<'_>,
+        transaction: &Transaction,
+        state: &Json,
+    ) -> (TransactionResult, BTreeSet<String>) {
+        let (result, reads) = self.evaluate(context, transaction, state);
+        let limit = context.manifest.gas_parameters.max_gas_per_tx;
+        if result.gas_used > limit {
+            let sequence = sequence_or_zero(state, &transaction.sender);
+            return (abort_result(transaction, abort::OUT_OF_GAS, limit, sequence), reads);
+        }
+        (result, reads)
+    }
+
+    fn evaluate(
         &self,
         context: &Context<'_>,
         transaction: &Transaction,
@@ -1103,6 +1126,78 @@ mod tests {
         let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
         let error = ReferenceExecutor::default().execute(&manifest, &state, Mode::SequentialOnly).unwrap_err();
         assert!(error.to_string().contains("entry identifiers"));
+    }
+
+    #[test]
+    fn reference_gas_cap_is_inclusive() {
+        let state = state_fixture();
+        let cost = gas(3, 1, 3);
+        let mut manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
+        for limit in [cost - 1, cost, cost + 1] {
+            manifest.gas_parameters.max_gas_per_tx = limit;
+            let outcome = ReferenceExecutor::default()
+                .execute(&manifest, &state, Mode::BothComparison).unwrap();
+            let result = &outcome.receipt.transactions[0];
+            assert_eq!(result.gas_used, cost.min(limit));
+            assert_eq!(outcome.receipt.total_gas_used, result.gas_used);
+            if limit < cost {
+                assert_eq!(result.status, STATUS_ABORT);
+                assert_eq!(result.abort_code, Some(abort::OUT_OF_GAS));
+                assert!(result.writes.is_empty() && result.events.is_empty());
+                assert_eq!(result.sequence_number, 0);
+                assert_eq!(outcome.final_state, state);
+            } else {
+                assert_eq!(result.status, STATUS_SUCCESS);
+                assert_eq!(state::balance(&outcome.final_state, "bob"), Some(501));
+            }
+        }
+    }
+
+    #[test]
+    fn capped_vault_payment_leaves_sequence_and_capability_available() {
+        let state = state_fixture();
+        let mut manifest = manifest_for(&state, vec![
+            ("agent:00", 0, vault_payload("cap:1", 1, "bob", 1)),
+            ("agent:00", 0, transfer_payload("bob", 1)),
+        ]);
+        manifest.gas_parameters.max_gas_per_tx = gas(3, 1, 3);
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::BothComparison).unwrap();
+        let results = &outcome.receipt.transactions;
+        assert_eq!(results[0].abort_code, Some(abort::OUT_OF_GAS));
+        assert!(results[0].writes.is_empty() && results[0].events.is_empty());
+        assert_eq!(results[1].status, STATUS_SUCCESS);
+        assert_eq!(results[1].sequence_number, 1);
+        assert_eq!(outcome.final_state.get("capabilities"), state.get("capabilities"));
+        assert_eq!(state::balance(&outcome.final_state, "vault:alice"), Some(400));
+    }
+
+    #[test]
+    fn rejects_invalid_gas_caps_from_programmatic_callers() {
+        let state = state_fixture();
+        let mut manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
+        for limit in [-1, MAX_SAFE_INTEGER + 1] {
+            manifest.gas_parameters.max_gas_per_tx = limit;
+            assert!(ReferenceExecutor::default()
+                .execute(&manifest, &state, Mode::SequentialOnly).is_err());
+        }
+    }
+
+    #[test]
+    fn zero_cap_bounds_aborts_and_preserves_zero_cost_discards() {
+        let state = state_fixture();
+        for (sequence, status, code) in [
+            (0, STATUS_ABORT, abort::OUT_OF_GAS),
+            (1, STATUS_DISCARD, abort::SEQUENCE_MISMATCH),
+        ] {
+            let mut manifest = manifest_for(&state, vec![("alice", sequence, transfer_payload("bob", 0))]);
+            manifest.gas_parameters.max_gas_per_tx = 0;
+            let outcome = ReferenceExecutor::default()
+                .execute(&manifest, &state, Mode::BothComparison).unwrap();
+            let result = &outcome.receipt.transactions[0];
+            assert_eq!((result.status.as_str(), result.abort_code, result.gas_used), (status, Some(code), 0));
+            assert_eq!(outcome.final_state, state);
+        }
     }
 
     #[test]
