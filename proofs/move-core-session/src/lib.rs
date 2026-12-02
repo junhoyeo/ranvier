@@ -1,5 +1,6 @@
 pub mod authenticated_link;
 pub mod module_link;
+pub mod payment_state;
 
 use move_binary_format::errors::{Location, VMResult};
 use move_vm_runtime::{

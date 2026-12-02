@@ -40,4 +40,4 @@ The separate [`module-link` diagnostic](MODULE-LINK.md) loads the actual payment
 
 [`authenticated-link`](AUTHENTICATED-LINK.md) binds those direct module reads to a selected Aptos parent root. It still does not execute the script.
 
-[`signed-payment-link`](SIGNED-PAYMENT-LINK.md) uses only the script and arguments inside a signed legacy transaction. It authenticates the sender account and both direct module reads at one root, then reports the signed payment fields and loader result. It does not authorize, execute, or settle a payment.
+[`signed-payment-link`](SIGNED-PAYMENT-LINK.md) uses only the script and arguments inside a signed legacy transaction. It authenticates the sender account and both direct module reads at one root, then resolves three typed storage reads using the signed fields and actual verified table handles. It does not authorize, execute, or settle a payment.

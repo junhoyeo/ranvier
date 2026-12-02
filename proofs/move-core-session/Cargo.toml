@@ -13,6 +13,9 @@ test = false
 bench = false
 
 [dependencies]
+bytes = "1"
+move-table-extension = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 ranvier-signed-account-precheck = { path = "../signed-account-precheck" }
 ranvier-authenticated-module-read = { path = "../authenticated-module-read" }
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
