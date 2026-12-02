@@ -24,6 +24,8 @@ pub mod execution;
 pub mod hint;
 pub mod keys;
 pub mod miner;
+#[cfg(feature = "aptos-backend")]
+pub mod native_ledger;
 pub mod scale;
 pub mod subtensor;
 pub mod transport;
