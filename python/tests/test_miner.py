@@ -152,8 +152,10 @@ def test_sdk_sr25519_receipt_over_http(archive) -> None:
     key = sdk.Keypair.create_from_seed(os.urandom(32), sdk.CRYPTO_SR25519)
     signer = BittensorHotkeySigner(wallet=SimpleNamespace(hotkey=key))
     miner, manifest = build_miner(archive, signer)
-    with SignedHttpServer(miner) as server:
-        client = SignedHttpClient(server.url, expected_hotkey=key.public_key.hex(), expected_scheme="sr25519")
+    caller_key = sdk.Keypair.create_from_seed(os.urandom(32), sdk.CRYPTO_SR25519)
+    caller = BittensorHotkeySigner(wallet=SimpleNamespace(hotkey=caller_key))
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        client = SignedHttpClient(server.url, caller=caller, expected_hotkey=key.public_key.hex(), expected_scheme="sr25519")
         signed = client.execute_batch(manifest)
     assert signed.hotkey == key.public_key.hex()
     assert sdk.verify_strict(signed.message, bytes.fromhex(signed.signature), key.ss58_address, key.crypto_type)
@@ -165,8 +167,9 @@ def test_client_keeps_explicit_empty_state(archive, hotkey, tmp_path) -> None:
     manifest = compile_batch(coordinator, [transfer("alice", "bob", 10)])
     miner = Miner(ContentAddressedArchive(tmp_path / "miner"), InProcessWorker(), hotkey)
     # The miner cannot look up this parent locally; the explicit snapshot is required.
-    with SignedHttpServer(miner) as server:
-        client = SignedHttpClient(server.url, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+    caller = Ed25519Hotkey()
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        client = SignedHttpClient(server.url, caller=caller, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
         signed = client.execute_batch(manifest, {})
     assert signed.receipt.parent_state_root == manifest.parent_state_root
 
@@ -182,10 +185,10 @@ def test_client_requires_requested_identity_and_input(archive, hotkey, monkeypat
 
     monkeypatch.setattr("urllib.request.urlopen", response)
     other = Ed25519Hotkey()
-    client = SignedHttpClient("http://example.invalid", expected_hotkey=other.public_key_hex(), expected_scheme=other.scheme)
+    client = SignedHttpClient("http://example.invalid", caller=Ed25519Hotkey(), expected_hotkey=other.public_key_hex(), expected_scheme=other.scheme)
     with pytest.raises(IntegrityError, match="requested miner identity"):
         client.execute_batch(manifest)
-    client = SignedHttpClient("http://example.invalid", expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+    client = SignedHttpClient("http://example.invalid", caller=Ed25519Hotkey(), expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
     other_manifest = compile_batch(chain(archive), [transfer("alice", "bob", 1)])
     with pytest.raises(IntegrityError, match="requested manifest"):
         client.execute_batch(other_manifest)
@@ -193,8 +196,9 @@ def test_client_requires_requested_identity_and_input(archive, hotkey, monkeypat
 
 def test_signed_http_round_trip(archive, hotkey) -> None:
     miner, manifest = build_miner(archive, hotkey)
-    with SignedHttpServer(miner) as server:
-        client = SignedHttpClient(server.url, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+    caller = Ed25519Hotkey()
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        client = SignedHttpClient(server.url, caller=caller, expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
         assert client.health()["hotkey"] == hotkey.public_key_hex()
         signed = client.execute_batch(manifest)
     assert signed.verify()
@@ -228,7 +232,7 @@ def test_signed_http_client_rejects_a_header_mismatch(archive, hotkey) -> None:
     thread.start()
     try:
         host, port = server.server_address[:2]
-        client = SignedHttpClient(f"http://{host}:{port}", expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
+        client = SignedHttpClient(f"http://{host}:{port}", caller=Ed25519Hotkey(), expected_hotkey=hotkey.public_key_hex(), expected_scheme=hotkey.scheme)
         with pytest.raises(IntegrityError, match=HEADER_SCHEME):
             client.execute_batch(manifest)
     finally:
