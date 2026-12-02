@@ -142,7 +142,7 @@ impl Encoder {
     }
 }
 
-/// A minimal SCALE decoder used by the tests and by the offline transport.
+/// A minimal SCALE decoder for unsigned calls and commitment fields.
 #[derive(Debug, Clone)]
 pub struct Decoder<'a> {
     input: &'a [u8],

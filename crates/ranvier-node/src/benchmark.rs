@@ -21,7 +21,6 @@ use crate::error::Result;
 use crate::execution::reference_backend;
 use crate::keys::{Hotkey, Scheme};
 use crate::miner::Miner;
-use crate::subtensor::{CallIndices, OfflineTransport, SubtensorClient};
 use crate::validator::{
     CheckpointPublisher, ReplayMode, Validator, DEFAULT_DEADLINE_MS, DEFAULT_TAU_MS,
 };
@@ -598,22 +597,13 @@ impl Benchmark {
             &manifest.digest(),
         )?;
 
-        let transport = Arc::new(OfflineTransport::default());
-        let client = Arc::new(SubtensorClient::new(
-            transport,
-            hotkey.clone(),
-            self.config.netuid,
-            CallIndices::default(),
-            0,
-        ));
         let publisher = CheckpointPublisher::new(
             archive.clone(),
-            Some(client),
             self.config.netuid,
             "validator:benchmark",
         );
         let checkpoint_started = Instant::now();
-        let (checkpoint, _submission) = publisher.publish(
+        let checkpoint = publisher.persist(
             std::slice::from_ref(&score),
             round as i64,
             round as i64 + 1,
