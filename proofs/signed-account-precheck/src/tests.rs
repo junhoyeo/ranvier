@@ -65,3 +65,30 @@ fn malformed_or_unsigned_bytes_are_rejected() {
         Some("invalid Ed25519 signature")
     );
 }
+
+#[test]
+fn context_authenticates_both_framework_resources() {
+    let chain = include_bytes!("../fixtures/chain.witness.bcs");
+    let clock = include_bytes!("../fixtures/clock.witness.bcs");
+    assert!(precheck_script_context(&fixture::ROOT, AGENT, AGENT_ACCOUNT, chain, clock).is_ok());
+    assert!(precheck_script_context(&fixture::ROOT, AGENT, AGENT_ACCOUNT, clock, chain).is_err());
+    for (signed, why) in [
+        (
+            include_bytes!("../fixtures/expired.signed.bcs").as_slice(),
+            "transaction expired",
+        ),
+        (
+            include_bytes!("../fixtures/wrong-chain.signed.bcs").as_slice(),
+            "transaction chain ID mismatch",
+        ),
+        (
+            include_bytes!("../fixtures/sequence-limit.signed.bcs").as_slice(),
+            "transaction sequence too large",
+        ),
+    ] {
+        assert_eq!(
+            precheck_script_context(&fixture::ROOT, signed, OWNER_ACCOUNT, chain, clock).err(),
+            Some(why)
+        );
+    }
+}
