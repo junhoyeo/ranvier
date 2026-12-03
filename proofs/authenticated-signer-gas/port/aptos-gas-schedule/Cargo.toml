@@ -1,0 +1,18 @@
+# The build uses the unmodified src/ tree from the Aptos pin; see ../../prepare.sh.
+[package]
+name = "aptos-gas-schedule"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+aptos-gas-algebra = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-global-constants = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+paste = "1.0.7"
+rand = { version = "0.7.3", optional = true }
+
+[features]
+testing = ["dep:rand", "aptos-global-constants/testing"]

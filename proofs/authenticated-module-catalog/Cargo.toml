@@ -1,0 +1,14 @@
+[workspace]
+[package]
+name = "ranvier-authenticated-module-catalog"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
+move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+ranvier-authenticated-module-read = { path = "../authenticated-module-read" }
+
+[target.'cfg(target_os = "zkvm")'.dev-dependencies]
+sp1-zkvm = "=6.10.0"

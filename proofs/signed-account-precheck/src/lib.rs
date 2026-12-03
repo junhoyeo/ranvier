@@ -70,6 +70,9 @@ fn match_account(
     if account.authentication_key != derived {
         return Err("stored authentication key mismatch");
     }
+    if sequence >= (1u64 << 63) {
+        return Err("transaction sequence too large");
+    }
     if account.sequence_number != sequence {
         return Err("stored sequence mismatch");
     }
@@ -120,6 +123,9 @@ pub fn precheck_signed_script(
         chain_id: raw.chain_id,
     })
 }
+
+mod context;
+pub use context::precheck_script_context;
 
 #[cfg(test)]
 mod tests;
