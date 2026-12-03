@@ -60,16 +60,27 @@ abstract contract NativePublicationInboxSettlement is NativePublicationSettlemen
 /// inbox receives driver deposits, forwards them here, and records the ordered
 /// prefix and publications the inherited admission reads; the pinned pair is
 /// the same code the deposits enter, so reserves reconcile as held native
-/// principal = unconsumed deposits + supply + unpaid withdrawals and deposit
-/// refunds. The vault accepts value only from the pinned inbox, so its native
-/// principal can only be the recorded deposit stream minus paid claims.
+/// principal = existential-deposit reserve + unconsumed deposits + supply +
+/// unpaid withdrawals and deposit refunds. That reserve is funded exactly
+/// once by the deployment value as an immutable rao amount read from the
+/// pinned spec, is never deposit principal, and is never claimable, so the
+/// final claim of the fully depleted principal pays in full and the account
+/// keeps exactly the reserve. The vault accepts value only from the pinned
+/// inbox (plus that one constructor funding), so its native principal can
+/// only be the reserve plus the recorded deposit stream minus paid claims.
 contract NativePublicationRedemption is NativePublicationInboxSettlement {
     address private constant MAPPING_PRECOMPILE = address(0x80c);
     address private constant BALANCE_PRECOMPILE = address(0x80e);
     address private constant TRANSFER_PRECOMPILE = address(0x800);
+    uint256 private constant WEI_PER_RAO = 1e9;
 
     /// Runtime codehash of the deployed inbox half of the pair.
     bytes32 public immutable INBOX_CODEHASH;
+
+    /// Separately funded, never-claimable existential-deposit reserve, in
+    /// rao. Funded exactly once by the deployment value and never part of the
+    /// inbox's deposit principal.
+    uint64 public immutable ED_RESERVE;
 
     mapping(uint64 => mapping(uint64 => bool)) public spentPosition;
     mapping(bytes32 => bool) public spentIntent;
@@ -78,6 +89,7 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
 
     struct ReserveAccounting {
         uint256 heldPrincipal;
+        uint256 edReserve;
         uint256 unconsumedDeposits;
         uint256 supplyBacking;
         uint256 unpaidWithdrawals;
@@ -95,6 +107,7 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
     error InsufficientBacking();
     error NotInbox();
     error UnpinnedInbox();
+    error UnfundedEdReserve();
 
     constructor(
         bytes32 instance_,
@@ -109,7 +122,8 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
         uint64 inboxEpoch_,
         uint256 inboxMaturity_,
         uint256 inboxWindow_,
-        uint64 inboxLimit_
+        uint64 inboxLimit_,
+        uint64 edReserve_
     )
         NativePublicationInboxSettlement(
             instance_,
@@ -127,7 +141,13 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
             genesisRoot_,
             genesisVersion_
         )
+        payable
     {
+        // One exact funding of the existential-deposit reserve: the rao
+        // amount read from the pinned spec's runtime, never deposit
+        // principal, never payable through a claim.
+        if (edReserve_ == 0 || msg.value != uint256(edReserve_) * WEI_PER_RAO) revert UnfundedEdReserve();
+        ED_RESERVE = edReserve_;
         INBOX_CODEHASH = address(publications).codehash;
         if (RedemptionInbox(address(publications)).VAULT() != address(this)) revert UnpinnedInbox();
     }
@@ -161,37 +181,50 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
     }
 
     /// Custody enters only as an exact forwarded deposit from the pinned
-    /// inbox. Unsolicited value is rejected so the vault's native principal
-    /// stays the recorded deposit stream minus paid claims; forced external
-    /// credit that bypasses receive (self-destruct style) can only create
-    /// surplus, never a payable claim.
+    /// inbox, on top of the constructor's one existential-deposit funding.
+    /// Unsolicited value is rejected so the vault's native principal stays the
+    /// reserve plus the recorded deposit stream minus paid claims; forced
+    /// external credit that bypasses receive (self-destruct style) can only
+    /// create surplus, never a payable claim.
     receive() external payable {
         if (msg.sender != address(publications)) revert NotInbox();
     }
 
     /// The reserve reconciliation, decomposed exactly as the custody
-    /// invariant: held native principal = unconsumed deposits + supply + unpaid
-    /// withdrawals + unpaid deposit refunds. The identity follows from the
-    /// inherited admission-side conservation check, under which consumed rao
-    /// splits into minted supply, issued deposit refunds, and issued
-    /// withdrawals; fee and escrow flows live inside the represented supply and
-    /// are not separate vault obligations. Equality is expected while value
-    /// enters only through the pinned inbox; the claim path enforces the
-    /// fail-closed inequality instead.
+    /// invariant: held native principal = existential-deposit reserve +
+    /// unconsumed deposits + supply + unpaid withdrawals and deposit refunds.
+    /// The identity follows from the inherited admission-side conservation
+    /// check, under which consumed rao splits into minted supply, issued
+    /// deposit refunds, and issued withdrawals; fee and escrow flows live
+    /// inside the represented supply and are not separate vault obligations.
+    /// The reserve term is the deployment-funded, never-claimable
+    /// existential-deposit floor, so equality holds at every level of
+    /// depletion, down to the terminal state where held is exactly the
+    /// reserve; the claim path enforces the same condition fail-closed.
     function reserveAccounting() external view returns (ReserveAccounting memory) {
         RedemptionInbox inbox_ = RedemptionInbox(address(publications));
         (, uint128 deposited) = inbox_.prefix(inbox_.count());
         ReserveAccounting memory r;
+        r.edReserve = uint256(ED_RESERVE);
         r.unconsumedDeposits = uint256(deposited) - uint256(acceptedBoundary.depositsCumulative);
         r.supplyBacking = uint256(acceptedBoundary.supply);
         r.unpaidWithdrawals = uint256(acceptedBoundary.issuedWithdrawals) - uint256(paidWithdrawals);
         r.unpaidDepositRefunds = uint256(acceptedBoundary.issuedDepositRefunds) - uint256(paidRefunds);
-        r.requiredReserves = r.unconsumedDeposits + r.supplyBacking + r.unpaidWithdrawals + r.unpaidDepositRefunds;
+        r.requiredReserves =
+            r.edReserve + r.unconsumedDeposits + r.supplyBacking + r.unpaidWithdrawals + r.unpaidDepositRefunds;
         r.heldPrincipal =
             InboxBalance498(BALANCE_PRECOMPILE).getFreeBalance(
                 InboxMapping498(MAPPING_PRECOMPILE).addressMapping(address(this))
             );
         return r;
+    }
+
+    /// Whether a vault native free balance of `actual` rao covers the
+    /// remaining payable principal on top of the retained existential-deposit
+    /// reserve. Read-only probe of the exact condition the claim path
+    /// reverts on; no state can change through it.
+    function coversPrincipal(uint256 principal, uint256 paid, uint256 actual) external view returns (bool) {
+        return _covered(principal, paid, actual);
     }
 
     /// Pays one outbox leaf of an accepted head exactly once, with the #140
@@ -245,13 +278,21 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
     }
 
     /// Fail-closed solvency: the vault's native free balance must cover the
-    /// inbox's complete recorded principal minus everything already paid. The
+    /// inbox's complete recorded principal minus everything already paid, on
+    /// top of the existential-deposit reserve the account must retain. The
     /// complete prefix includes deposits not yet consumed by an accepted head;
-    /// surplus balance never adds payable principal.
+    /// surplus balance never adds payable principal. The reserve term is what
+    /// lets the final claim pay in full and leaves exactly the reserve.
     function _checkBacking(uint256 actual) private view {
         RedemptionInbox inbox_ = RedemptionInbox(address(publications));
         (, uint128 principal) = inbox_.prefix(inbox_.count());
-        uint256 paid = uint256(paidWithdrawals) + uint256(paidRefunds);
-        if (paid > uint256(principal) || actual < uint256(principal) - paid) revert InsufficientBacking();
+        if (!_covered(uint256(principal), uint256(paidWithdrawals) + uint256(paidRefunds), actual)) {
+            revert InsufficientBacking();
+        }
+    }
+
+    function _covered(uint256 principal, uint256 paid, uint256 actual) private view returns (bool) {
+        if (paid > principal) return false;
+        return actual >= uint256(ED_RESERVE) + (principal - paid);
     }
 }

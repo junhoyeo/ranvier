@@ -43,11 +43,12 @@ contract RedemptionBrokenBalanceControl {
 }
 
 // An unavailable post-forward readback: the whole deposit must revert and the
-// forwarded value must roll back with it.
+// forwarded value must roll back with it. Reads at or below the funded
+// existential-deposit reserve succeed; any deposit on top fails the readback.
 contract RedemptionReadbackRevertControl {
     function getFreeBalance(bytes32 account) external view returns (uint256) {
         address a = address(uint160(uint256(account)));
-        require(a.balance == 0, "readback unavailable");
+        require(a.balance <= 1e9, "readback unavailable");
         return a.balance / 1e9;
     }
 }
@@ -73,7 +74,10 @@ contract RedemptionReadbackRevertControl {
 ///   the epoch upper bound against a real accepted epoch;
 /// - the reserve identity across an accepted head advance (consumption,
 ///   minted supply, and issued obligations changing), which only the no-head
-///   decomposition is testable now.
+///   decomposition is testable now;
+/// - the actual terminal pay-down: a real claim sequence draining the payable
+///   principal in full, each exact-delta transfer succeeding, and held ending
+///   at exactly edReserve with the account still alive.
 contract NativePublicationRedemptionTest {
     VmRedemption constant vm = VmRedemption(address(uint160(uint256(keccak256("hevm cheat code")))));
     address constant DRIVER = 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac;
@@ -97,7 +101,7 @@ contract NativePublicationRedemptionTest {
         vm.chainId(42);
         vm.roll(10);
         SP1Verifier verifier = new SP1Verifier();
-        redemption = new Redemption(
+        redemption = new Redemption{value: 1e9}(
             INSTANCE,
             KEY,
             proofSystemV61(),
@@ -110,7 +114,8 @@ contract NativePublicationRedemptionTest {
             0,
             2,
             5,
-            4
+            4,
+            1
         );
         vm.deal(DRIVER, 10e9);
     }
@@ -135,11 +140,68 @@ contract NativePublicationRedemptionTest {
         (bytes32 digest, uint128 total) = i.prefix(0);
         require(digest == 0 && total == 0);
         require(redemption.acceptedHead() == 0 && redemption.acceptedHeight() == 0);
+        require(redemption.ED_RESERVE() == 1 && address(redemption).balance == 1e9);
+    }
+
+    // The existential-deposit reserve is funded exactly once at deployment,
+    // never enters the inbox book, and is never claimable. At birth, with no
+    // deposits, the vault sits at exactly the reserve floor: held equals
+    // required equals edReserve, the same terminal state a fully depleted
+    // principal ends in.
+    function testEdReserveFundedAndFloored() public {
+        require(redemption.ED_RESERVE() == 1 && address(redemption).balance == 1e9);
+        require(inbox().count() == 0);
+        Redemption.ReserveAccounting memory r = redemption.reserveAccounting();
+        require(r.edReserve == 1 && r.heldPrincipal == 1 && r.requiredReserves == 1);
+        require(r.unconsumedDeposits == 0 && r.supplyBacking == 0 && r.unpaidWithdrawals == 0 && r.unpaidDepositRefunds == 0);
+        require(r.heldPrincipal == r.requiredReserves);
+        deposit(3);
+        r = redemption.reserveAccounting();
+        require(r.edReserve == 1 && r.unconsumedDeposits == 3);
+        require(r.heldPrincipal == 4 && r.requiredReserves == 4 && r.heldPrincipal == r.requiredReserves);
+    }
+
+    // The funding is exact: unfunded, overfunded, and zero-reserve
+    // deployments all revert, so the reserve can never be ambiguous.
+    function testEdReserveFundingIsExact() public {
+        address verifier = address(redemption.verifier());
+        bytes32 verifierCodehash = verifier.codehash;
+        vm.expectRevert(Redemption.UnfundedEdReserve.selector);
+        new Redemption(
+            INSTANCE, KEY, proofSystemV61(), bytes32(uint256(4)), bytes32(uint256(5)), verifier, verifierCodehash,
+            bytes32(uint256(6)), 0, 0, 2, 5, 4, 1
+        );
+        vm.expectRevert(Redemption.UnfundedEdReserve.selector);
+        new Redemption{value: 2e9}(
+            INSTANCE, KEY, proofSystemV61(), bytes32(uint256(4)), bytes32(uint256(5)), verifier, verifierCodehash,
+            bytes32(uint256(6)), 0, 0, 2, 5, 4, 1
+        );
+        vm.expectRevert(Redemption.UnfundedEdReserve.selector);
+        new Redemption{value: 1e9}(
+            INSTANCE, KEY, proofSystemV61(), bytes32(uint256(4)), bytes32(uint256(5)), verifier, verifierCodehash,
+            bytes32(uint256(6)), 0, 0, 2, 5, 4, 0
+        );
+    }
+
+    // The coverage gate admits exactly the payment that leaves the funded
+    // reserve: with 10 rao of principal and 7 paid, the final 3-rao claim
+    // passes at edReserve + 3 and fails one rao short; nothing remains
+    // payable when held is exactly the reserve. The same condition reverts
+    // inside claim; paying it down to exactly edReserve needs a real
+    // accepted proof.
+    function testVaultPaysDownToExactlyEdReserve() public {
+        deposit(10);
+        require(redemption.coversPrincipal(10, 7, 1 + 3));
+        require(!redemption.coversPrincipal(10, 7, 1 + 2));
+        require(redemption.coversPrincipal(10, 10, 1));
+        require(!redemption.coversPrincipal(10, 11, type(uint256).max));
+        Redemption.ReserveAccounting memory r = redemption.reserveAccounting();
+        require(r.heldPrincipal == 1 + 10 && r.heldPrincipal == r.requiredReserves);
     }
 
     // Deposits forward to the vault and reserves reconcile exactly at every
     // state reachable without proof: supply and issued counters are zero, so
-    // the held principal must equal the unconsumed deposits.
+    // the held principal must equal the reserve plus the unconsumed deposits.
     function testDepositsForwardedAndReservesReconcile() public {
         deposit(3);
         deposit(5);
@@ -148,11 +210,11 @@ contract NativePublicationRedemptionTest {
         (, uint128 total) = i.prefix(2);
         require(total == 8);
         Redemption.ReserveAccounting memory r = redemption.reserveAccounting();
-        require(r.unconsumedDeposits == 8);
+        require(r.edReserve == 1 && r.unconsumedDeposits == 8);
         require(r.supplyBacking == 0 && r.unpaidWithdrawals == 0 && r.unpaidDepositRefunds == 0);
-        require(r.requiredReserves == 8 && r.heldPrincipal == 8);
+        require(r.requiredReserves == 1 + 8 && r.heldPrincipal == 1 + 8);
         require(r.heldPrincipal == r.requiredReserves);
-        require(address(redemption).balance == 8e9);
+        require(address(redemption).balance == 9e9);
     }
 
     function testDepositPrefixChainMatchesCanonicalDigest() public {
@@ -193,19 +255,21 @@ contract NativePublicationRedemptionTest {
         require(!redemption.spentPosition(1, 0) && !redemption.spentIntent(leaf.intent));
         require(redemption.paidWithdrawals() == 0 && redemption.paidRefunds() == 0);
         Redemption.ReserveAccounting memory r = redemption.reserveAccounting();
-        require(r.heldPrincipal == 4 && r.heldPrincipal == r.requiredReserves);
-        require(address(redemption).balance == 4e9);
+        require(r.heldPrincipal == 1 + 4 && r.heldPrincipal == r.requiredReserves);
+        require(address(redemption).balance == 5e9);
     }
 
     // Custody enters only through the pinned inbox.
     function testUnsolicitedVaultValueRejected() public {
         (bool ok,) = address(redemption).call{value: 1e9}("");
-        require(!ok && address(redemption).balance == 0);
+        require(!ok && address(redemption).balance == 1e9);
         NativePublicationInbox i = inbox();
         (ok,) = address(i).call{value: 1e9}("");
         require(!ok && i.count() == 0);
+        // The pre-existing funded reserve does not break the next deposit's
+        // exact-delta check: the delta is differential.
         deposit(1);
-        require(address(redemption).balance == 1e9 && i.count() == 1);
+        require(address(redemption).balance == 2e9 && i.count() == 1);
     }
 
     function testInboxRejectsNonDriverFractionalAndZeroReceiver() public {
@@ -219,7 +283,7 @@ contract NativePublicationRedemptionTest {
         vm.prank(DRIVER);
         (ok,) = address(i).call{value: 1e9}(abi.encodeCall(i.append, (bytes32(0))));
         require(!ok);
-        require(i.count() == 0 && address(redemption).balance == 0);
+        require(i.count() == 0 && address(redemption).balance == 1e9);
     }
 
     // An inexact vault native delta reverts the whole deposit, rolling the
@@ -230,7 +294,7 @@ contract NativePublicationRedemptionTest {
         vm.prank(DRIVER);
         (bool ok, bytes memory data) = address(i).call{value: 1e9}(abi.encodeCall(i.append, (RECEIVER)));
         require(!ok && bytes4(data) == NativePublicationInbox.NativeBalanceMismatch.selector);
-        require(i.count() == 0 && address(redemption).balance == 0);
+        require(i.count() == 0 && address(redemption).balance == 1e9);
     }
 
     // An unavailable post-forward readback reverts the whole deposit; the
@@ -242,7 +306,7 @@ contract NativePublicationRedemptionTest {
         vm.prank(DRIVER);
         (bool ok,) = address(i).call{value: 1e9}(abi.encodeCall(i.append, (RECEIVER)));
         require(!ok);
-        require(i.count() == 0 && address(redemption).balance == 0);
+        require(i.count() == 0 && address(redemption).balance == 1e9);
     }
 
     // Pins the publication-ID derivation a v2 guest must reproduce: domain,
@@ -290,7 +354,7 @@ contract NativePublicationRedemptionTest {
         require(!directOk && !admitted && keccak256(directError) == keccak256(errorData));
         require(redemption.acceptedHeight() == 0 && redemption.acceptedHead() == 0);
         Redemption.ReserveAccounting memory r = redemption.reserveAccounting();
-        require(r.unconsumedDeposits == 1 && r.heldPrincipal == 1 && r.heldPrincipal == r.requiredReserves);
+        require(r.unconsumedDeposits == 1 && r.heldPrincipal == 1 + 1 && r.heldPrincipal == r.requiredReserves);
     }
 
     function testLegacySubmissionStillDisabled() public {
@@ -302,7 +366,7 @@ contract NativePublicationRedemptionTest {
     function testWrongVerifierPinRejected() public {
         V60 oldVerifier = new V60();
         vm.expectRevert(TaoProofSettlement.UnpinnedVerifier.selector);
-        new Redemption(
+        new Redemption{value: 1e9}(
             INSTANCE,
             KEY,
             proofSystemV61(),
@@ -315,7 +379,8 @@ contract NativePublicationRedemptionTest {
             0,
             2,
             5,
-            4
+            4,
+            1
         );
     }
 
@@ -328,7 +393,7 @@ contract NativePublicationRedemptionTest {
         leaf.amount = 1;
         leaf.beneficiary = 0x0101010101010101010101010101010101010101010101010101010101010101;
         (bool ok,) = address(redemption).call{value: 1e9}(abi.encodeCall(Redemption.claim, (leaf, new bytes32[](0))));
-        require(!ok && address(redemption).balance == 0);
+        require(!ok && address(redemption).balance == 1e9);
         require(redemption.paidWithdrawals() == 0 && redemption.paidRefunds() == 0);
     }
 
