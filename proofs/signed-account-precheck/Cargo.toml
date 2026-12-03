@@ -12,6 +12,12 @@ test = false
 bench = false
 
 [[bin]]
+name = "check-signed-apt-fee"
+path = "src/bin/check-signed-apt-fee.rs"
+test = false
+bench = false
+
+[[bin]]
 name = "check-script-context"
 path = "src/bin/check-script-context.rs"
 test = false
