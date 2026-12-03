@@ -26,14 +26,22 @@ def verify(binary: Path, fixture: Path, refund: bool = False) -> None:
             return json.loads(output)
 
         genesis = run("init", fixture / "genesis.bcs")
+        profile = Path(__file__).resolve().parents[2] / "move-profiles/taocoin-local-test/genesis.json"
+        trusted = json.loads(profile.read_text())
+        if (genesis["version"] != 0 or genesis["state_root"] != trusted["genesis_state_root"]
+                or evidence["sha3_256"]["genesis.bcs"] != trusted["parent_bcs_sha3_256"]):
+            raise ValueError("ledger did not start at the independently pinned test genesis")
+        genesis_head = work / "genesis.json"
+        genesis_head.write_text(json.dumps(genesis))
+        setup_args = (genesis_head, "setup", fixture / "setup.bcs", "parallel_only", "2")
+        setup = run("submit", *setup_args)["receipt"]
         head_file = work / "expected.json"
-        head_file.write_text(json.dumps(genesis))
-        setup = run("submit", head_file, "setup", fixture / "setup.bcs", "parallel_only", "2")["receipt"]
         if bytes(setup["outputs_bcs"]) != (fixture / "setup.outputs.bcs").read_bytes():
             raise ValueError("setup output BCS differs from serial execution")
         pre_payment = work / "pre-payment.bcs"
         initial = run("snapshot", pre_payment)
-        if initial != setup["head"] or pre_payment.read_bytes() != (fixture / "parent.bcs").read_bytes():
+        if (initial != setup["head"] or initial["version"] != 5
+                or pre_payment.read_bytes() != (fixture / "parent.bcs").read_bytes()):
             raise ValueError("post-setup head or complete state differs from serial execution")
         head_file.write_text(json.dumps(initial))
         args = (head_file, "sponsored-alpha", fixture / "batch.bcs", "parallel_only", "2")
@@ -47,7 +55,8 @@ def verify(binary: Path, fixture: Path, refund: bool = False) -> None:
         if (reopened != receipt["head"] or reopened["state_root"] != evidence["state_root"]
                 or snapshot.read_bytes() != (fixture / "final.bcs").read_bytes()):
             raise ValueError("reopened head or full state differs from native execution")
-        if run("submit", *args)["receipt"] != receipt or run("head") != reopened:
+        if (run("submit", *setup_args)["receipt"] != setup or run("submit", *args)["receipt"] != receipt
+                or run("head") != reopened):
             raise ValueError("durable replay changed the original receipt/head")
         print(f"SQLite reopen and idempotent replay: version={reopened['version']} root={reopened['state_root']}")
         if refund:
@@ -61,7 +70,7 @@ def verify(binary: Path, fixture: Path, refund: bool = False) -> None:
                 raise ValueError("refund output BCS differs from native oracle")
             after = work / "post-refund.bcs"
             head = run("snapshot", after)
-            if (head != receipt["head"] or head["state_root"] != expected["final_root"]
+            if (head != receipt["head"] or head["version"] != 10 or head["state_root"] != expected["final_root"]
                     or after.read_bytes() != (extra / "final.bcs").read_bytes()):
                 raise ValueError("reopened refund state differs from native oracle")
             print(f"SQLite storage-refund reopen: version={head['version']} root={head['state_root']}")
