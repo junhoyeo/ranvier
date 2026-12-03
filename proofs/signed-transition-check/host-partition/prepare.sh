@@ -34,6 +34,9 @@ if [ "$actual_rev" != "$expected_rev" ]; then
     echo "checkout is $actual_rev, expected $expected_rev" >&2
     exit 2
 fi
+# Normalize before any cd: the resolver runs after cd "$out" and must not
+# reinterpret a relative checkout path against the scratch directory.
+checkout=$(cd "$checkout" && pwd)
 
 # Step 1: the rand/rand_core guest-entropy diagnostic partition (shared).
 # (The shared preparer creates the scratch directory itself.)
