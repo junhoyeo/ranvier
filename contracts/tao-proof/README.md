@@ -19,6 +19,17 @@ is not a Bittensor settlement, a withdrawal claim, or proof of Move execution.
   state root and version. `submit` runs every admission check, then calls the
   pinned verifier over exactly the canonical statement bytes, and only then
   advances the accepted head, boundary, VM root, version, and outbox.
+- `src/NativePublicationInbox.sol` — the deposit-receiving half of the
+  born-pinned custody pair: driver deposits are forwarded to the pinned vault
+  with an exact native free-balance delta check, and the ordered deposit
+  prefix and publication storage the settlement admits against are recorded
+  here. Private-chain controls, genesis-successor publications only.
+- `src/NativePublicationRedemption.sol` — the redemption side derived from
+  `NativePublicationSettlement`: one deployment creates and pins its inbox,
+  receives custody only through that inbox, and pays one outbox leaf of an
+  accepted head exactly once using the #140 claim checks and #145-style exact
+  native transfer, nullifiers, delivery bounds, and rollback. Source only,
+  unqualified; see `NATIVE-PUBLICATION-REDEMPTION.md`.
 - `src/ISP1Verifier.sol`, `src/ITaoDepositRecords.sol` — the required
   interfaces of the pinned verifier and the immutable historical deposit
   records.
@@ -28,7 +39,9 @@ is not a Bittensor settlement, a withdrawal claim, or proof of Move execution.
   regressions, chained continuity (VM root, version, epoch, fees, escrow,
   consumed prefix, replay), a test-only control verifier, and a genuine
   upstream verifier rejection of a real archived proof against an admissible
-  but different statement.
+  but different statement. `NativePublicationRedemption.t.sol` adds negative
+  controls plus the reserve invariant only: no mock verifier and no reachable
+  accepted head anywhere in it.
 
 ## What this does not establish
 
