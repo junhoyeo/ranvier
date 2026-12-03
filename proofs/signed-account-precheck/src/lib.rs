@@ -1,4 +1,5 @@
 //! A precheck for the legacy script and single-sender Ed25519 BCS variants only.
+pub mod apt_fee;
 use curve25519_dalek::scalar::Scalar;
 use ed25519_dalek::{PublicKey, Signature};
 use move_core_types::{

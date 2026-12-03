@@ -5,6 +5,7 @@ use move_core_types::{account_address::AccountAddress, language_storage::StructT
 /// The caller selects a *logical* resource or table row, never a host-supplied key hash.
 pub enum ReadKey<'a> {
     Resource(&'a AccountAddress, &'a StructTag),
+    ResourceGroup(&'a AccountAddress, &'a StructTag),
     TableItem(&'a AccountAddress, &'a [u8]),
 }
 
@@ -22,6 +23,10 @@ pub fn verify_state_read<'a>(
     let witness = witness.ok_or("missing state read witness")?;
     let key = match requested {
         ReadKey::Resource(owner, tag) => resource_key(owner, tag)?,
+        ReadKey::ResourceGroup(owner, tag) => {
+            let path = bcs::to_bytes(&(2u8, tag)).map_err(|_| "invalid group tag")?;
+            access_path_key(owner, path)?
+        }
         // Aptos physical table keys have no length prefix on the already-encoded row key.
         ReadKey::TableItem(handle, row) => hash(b"APTOS::StateKey", &[&[1], handle.as_ref(), row]),
     };
