@@ -1,0 +1,48 @@
+{
+  "controls": {
+    "actual": {
+      "guest_exit": 0,
+      "interpreter_clocks": 247779670,
+      "public_bytes": 328,
+      "public_sha256": "47ea9243f523171012e1cb0c767d7f0a3a0a8a6d6e43f5c6e0b17567758cf954"
+    },
+    "altered-amount": {
+      "guest_exit": 1,
+      "interpreter_clocks": 49026,
+      "public_bytes": 0
+    },
+    "first-only": {
+      "guest_exit": 0,
+      "interpreter_clocks": 215318182,
+      "public_bytes": 328,
+      "public_sha256": "143ed9f52160f5a95c7de51a46b22d7031871456331896c880559b0efad877f7"
+    },
+    "trailing-record": {
+      "guest_exit": 1,
+      "interpreter_clocks": 9986,
+      "public_bytes": 0
+    },
+    "wrong-instance": {
+      "guest_exit": 1,
+      "interpreter_clocks": 13756,
+      "public_bytes": 0
+    },
+    "wrong-snapshot": {
+      "guest_exit": 1,
+      "interpreter_clocks": 55792998,
+      "public_bytes": 0
+    },
+    "wrong-version": {
+      "guest_exit": 1,
+      "interpreter_clocks": 11327675,
+      "public_bytes": 0
+    }
+  },
+  "diagnostic_elf_sha256": "35066c5fd101743fa60e0feb0433b2421e3deaf293bb9f8b3ccd2598f637240b",
+  "genesis_bcs_sha3": "5491cafe1ce26a742eb792078963523163336d12c8ed4db7f7bc2f74b3059eee",
+  "qualification": "offline RV64 interpreter; not a proof or a settlement program key",
+  "runtime": "SP1 6.10.0 RV64; succinct-1.96.0-64bit-v3; host Cargo 1.97.1",
+  "source": "#161 a022335; #162 047b153; #163 graph bc6d661",
+  "system_outputs_bcs_sha3": "26f366ddb91bd36fb78ff6c18d30c92c6fd9f5978326ded5b9928fc8aab72f52",
+  "witness_bcs_sha256": "b9cf973860710a8be8b7836d57e5761b8a6bcc3e5dd93b4bf050f30b071b3d05"
+}
