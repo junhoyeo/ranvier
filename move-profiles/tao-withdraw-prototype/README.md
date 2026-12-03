@@ -44,3 +44,12 @@ historical profile and are never deployed.
 The key-free signed transaction replay is documented in
 `fixtures/tao-withdraw-linear/README.md`. It uses a captured private local
 post-payment snapshot and is not a guest proof or a payout authorization.
+
+## Derivative
+
+`../tao-withdraw-prototype-v2` is the derivative of this module. It adds the
+pre-burn rejection of the all-zero AccountId32 beneficiary that the frozen L1
+leaf admission treats as "missing beneficiary", closing the policy mismatch
+between this entry and the L1 obligation codec. This v1 source and its
+recorded runs stay unchanged; any genesis adopting v2 is a separate framework
+overlay with its own bundle and root.
