@@ -48,3 +48,26 @@ The separately implemented #121 guest is an authentication precheck, not a payme
 A single deny-network proof attempt with the same canonical prover parameters and six actual witness records passed core setup, then exceeded the 6-GiB sampled limit during `proving core`. The guard sent SIGTERM after 105.465 s; the over-limit sample had physical footprint 6,451,590,656 bytes and RSS 5,718,687,744 bytes, while peak sampled RSS was 5,828,444,160 bytes and free disk was 16,818,053,120 bytes. Sampling is not a hard cap. No proof was written and no sponsored proof was verified. Do not interpret the arithmetic proof as proof of this precheck. Logs and fixture references remain in the local `core-only-experiment` and `sponsored-auth-evidence` handoff directories.
 
 On a separately authorized machine with a larger measured resource budget, use the same guarded command above with the independently pinned `check-sponsored` ELF, independently reconstructed expected bytes, and the six input records in this order: `success.root`, `success.signed`, `success.sender.state`, `success.payer.state`, `success.chain`, `success.features.state`. The exact fixture format and semantics are documented in `proofs/signed-account-precheck/SPONSORED.md` from #121. A successful precheck proof still does not authenticate the parent root, perform the VM transition, or establish payment settlement.
+
+### Smaller execution shards: source assessment only
+
+The pinned `sp1-core-executor` 6.10.0 `vm/shapes.rs::ShapeChecker::check_shard_limit` splits on `SP1CoreOpts.sharding_threshold` trace-element or row-height limits (`ELEMENT_THRESHOLD`, `HEIGHT_THRESHOLD`). `SHARD_SIZE` is an event-allocation estimate, not a guaranteed execution-shard boundary. These options are separate from the production FRI parameters: `sp1-prover/src/components.rs::CoreProver::verifier` fixes the canonical core verifier, and `sp1-prover/src/verify.rs::SP1Verifier::verify` checks the supplied VK, shard consistency, contiguity, and completeness. Therefore smaller execution shards are an **unmeasured hypothesis**, not a different or weakened verifier. They might reduce peak shard proving memory, but no lower-threshold sponsored proof has been generated or checked here.
+
+Arbitrarily lowering a threshold can fail before proving: `SplitOpts::new` requires the threshold to cover the ELF-dependent fixed program, byte and range costs, and `SplicingVM::new` additionally requires `HALT_AREA` and `HALT_HEIGHT`. The test-only `generate_records` retains trace chunks and generated execution records before sequential proving, so more, smaller shards do not guarantee a lower overall peak. A future experiment must measure actual record count, trace shapes, peak RSS/footprint, total disk and completion, then use the unmodified SDK verifier and the same wrong-output/wrong-ELF controls. Do not change verifier FRI settings or assume any particular smaller threshold is safe. No smaller-threshold attempt was run on this host.
+
+### Exact default-sizing sponsored retry on a separate authorized macOS host
+
+First check out #121 and this PR, build the same host and guest from their pinned locks, independently reconstruct and authenticate the expected statement, and set `ELF` to the built #121 `check-sponsored`, `EXPECTED` to the independently reconstructed success public bytes, `F` to #121's `proofs/signed-account-precheck/fixtures/sponsored` directory, `PROVER` to this PR's built driver, and `OUT` to a new proof path. Check the ELF and expected SHA-256 values above before running. The following intentionally leaves the default sizing unchanged; adjust the machine's separate external memory/disk/time guard to its authorized budget rather than reusing this shared host or lowering cryptographic checks:
+
+```sh
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  env -i PATH=/usr/bin:/bin HOME="$HOME" TMPDIR=/tmp RAYON_NUM_THREADS=2 TOKIO_WORKER_THREADS=2 \
+  "$PROVER" "$ELF" "$EXPECTED" "$OUT" \
+  "$F/success.root" "$F/success.signed" "$F/success.sender.state" \
+  "$F/success.payer.state" "$F/success.chain" "$F/success.features.state" &
+PID=$!
+# Attach a resource monitor appropriate to the separate host immediately.
+wait "$PID"
+```
+
+This command does not itself enforce a resource cap. Preserve the log and child exit code; success requires the driver's unmodified SDK verification and modified-public-value rejection before it saves `OUT`. Independently repeat #120's `verify-core` with the trusted ELF/expected statement and wrong-output and wrong-ELF controls. Do not run this as an unguarded shared-host job. Any later smaller-shard test is a separate, explicitly measured proposal, not a claim about this default-sized attempt.
