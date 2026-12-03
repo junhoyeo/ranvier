@@ -49,8 +49,8 @@ refund attribution is rejected. Alpha vault and grant go 100→83; provider
 balance goes 0→17; nonce 0 and one receipt are recorded. The second transaction
 is the kept vault abort 204 and changes no Alpha state. Alpha global supply
 view returns `None`, not zero. The restricted direct payment's exact validated
-event set creates zero TAO withdrawal obligations; this says nothing about
-other kinds of input.
+event set creates zero TAO withdrawal obligations and its canonical empty
+outbox root; this says nothing about other kinds of input.
 
 ## Reproduce
 
@@ -69,7 +69,10 @@ transactions, a changed signature, feature 36 re-enabled, and altered gas bytes 
 execution. It executes the exact signed inputs sequentially and compares its
 full native outputs and poststate with independent fixture recordings.
 The reusable return contains measured fee/principal/service effects and ordered
-Alpha effect rows; it has no accepted predecessor or cumulative reserve fields.
+Alpha effect rows; the example emits each row in the existing canonical field
+order and checks it against the existing Alpha digest implementation with a
+separate test-only context. No resulting test digest is an accepted statement.
+The return has no accepted predecessor or cumulative reserve fields.
 No public statement is constructed. The separate namespace-erased SP1
 experiment must be independently qualified; this native result does not prove
 that all delayed-ID consumers are safely guarded. The chain184 withdrawal and
