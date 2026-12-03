@@ -92,6 +92,22 @@ def read_compact(data, offset):
     return value, offset + size
 
 
+def read_raw(data, offset, size):
+    """Plain fixed-width little-endian integer bytes (parity-scale-codec
+    `impl_endians!`); `u64`/`u32` fields are NOT compact."""
+    raw = data[offset : offset + size]
+    check(len(raw) == size, "truncated integer")
+    return int.from_bytes(raw, "little"), offset + size
+
+
+def read_u64(data, offset):
+    return read_raw(data, offset, 8)
+
+
+def read_u32(data, offset):
+    return read_raw(data, offset, 4)
+
+
 class Node:
     """JSON-RPC over `docker exec` curl on the isolated container."""
 
@@ -149,14 +165,15 @@ def scale_header(header):
 
 
 def decode_authority_list(blob):
-    """Decode `Vec<(ed25519_public, u64 weight)>` SCALE bytes."""
+    """Decode `Vec<(ed25519_public, u64 weight)>` SCALE bytes: the `Vec` count
+    is compact, the weight is a plain little-endian `u64`."""
     (count, offset) = read_compact(blob, 0)
     authorities = []
     for _ in range(count):
         check(offset + 32 <= len(blob), "truncated authority id")
         key = blob[offset : offset + 32]
         offset += 32
-        weight, offset = read_compact(blob, offset)
+        weight, offset = read_u64(blob, offset)
         authorities.append((key.hex(), weight))
     check(offset == len(blob), "trailing authority bytes")
     return authorities
@@ -232,7 +249,9 @@ def parse_signed_block(data, offset):
 
 
 def parse_export(data):
-    (count, offset) = read_compact(data, 0)
+    # The pinned export_blocks writer emits the u64 block count with plain
+    # `Encode` (`output.write_all(&len.encode())`), not a Vec compact prefix.
+    (count, offset) = read_u64(data, 0)
     blocks = []
     for _ in range(count):
         block, offset = parse_signed_block(data, offset)
@@ -242,17 +261,19 @@ def parse_export(data):
 
 
 def decode_justification(blob):
-    """Decode finality-grandpa 0.16.3 GrandpaJustification SCALE bytes."""
-    (round_number, offset) = read_compact(blob, 0)
+    """Decode finality-grandpa 0.16.3 GrandpaJustification SCALE bytes: the
+    round is a plain `u64`, commit and precommit numbers are plain `u32`; only
+    the `Vec` counts are compact."""
+    (round_number, offset) = read_u64(blob, 0)
     target_hash = blob[offset : offset + 32]
     offset += 32
-    target_number, offset = read_compact(blob, offset)
+    target_number, offset = read_u32(blob, offset)
     (precommit_count, offset) = read_compact(blob, offset)
     precommits = []
     for _ in range(precommit_count):
         pre_target = blob[offset : offset + 32]
         offset += 32
-        pre_number, offset = read_compact(blob, offset)
+        pre_number, offset = read_u32(blob, offset)
         signature = blob[offset : offset + 64]
         offset += 64
         authority = blob[offset : offset + 32]
@@ -369,8 +390,6 @@ def main():
     container_id = None
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        dbdir = tmp / "db"
-        dbdir.mkdir()
         try:
             spec = json.loads(
                 run(
@@ -412,17 +431,11 @@ def main():
             spec_path = tmp / "qual.json"
             spec_path.write_text(json.dumps(spec))
             check(shutil.disk_usage(ROOT).free > 13 * 1024**3, "disk below launch threshold")
-            container_id = run(
-                docker
-                + [
-                    "-d",
-                    "--name",
-                    node.name,
-                    "-v",
-                    f"{spec_path}:/qual.json:ro",
-                    "-v",
-                    f"{dbdir}:/db",
-                    IMAGE,
+            # The node process is supervised by a shell so the container (and
+            # its tmpfs) survives a clean node shutdown for the export below.
+            node_command = " ".join(
+                [
+                    BINARY,
                     "--chain",
                     "/qual.json",
                     "--alice",
@@ -438,6 +451,25 @@ def main():
                     "--no-prometheus",
                 ]
             )
+            # The chain database is a size-capped tmpfs: a real hard bound with
+            # no host-disk footprint; exceeding the cap fails the node closed.
+            container_id = run(
+                docker
+                + [
+                    "-d",
+                    "--name",
+                    node.name,
+                    "-v",
+                    f"{spec_path}:/qual.json:ro",
+                    "--tmpfs",
+                    f"/db:size={args.db_quota_mb}m",
+                    "--entrypoint",
+                    "/bin/sh",
+                    IMAGE,
+                    "-c",
+                    f"{node_command} & echo $! > /tmp/node.pid; wait",
+                ]
+            )
             started = True
             report["container_id"] = container_id
             info = json.loads(run([*DOCKER, "inspect", container_id]))[0]
@@ -450,27 +482,33 @@ def main():
                 "ports": info["NetworkSettings"].get("Ports"),
                 "image": info["Image"],
             }
-            # Bounded database budget: a watchdog stops the node if the chain
-            # database exceeds the quota or free disk drops to the stop line.
-            report["db_budget"] = {"quota_mb": args.db_quota_mb, "max_used_mb": 0, "free_gib": None}
+            # The real database bound is the tmpfs cap passed above. This
+            # watchdog is a *sampled* reporter and a sampled free-disk guard:
+            # it stops the node if host free disk reaches the 13 GiB stop line.
+            report["db_budget"] = {
+                "kind": "tmpfs-size-cap",
+                "quota_mb": args.db_quota_mb,
+                "sampled_max_used_mb": 0,
+                "sampled_free_gib": None,
+            }
             stop_reason = []
 
             def watch():
                 while not stop_reason:
                     try:
-                        used = sum(
-                            f.stat().st_size for f in dbdir.rglob("*") if f.is_file()
+                        usage = run(
+                            [*DOCKER, "exec", node.name, "du", "-sm", "/db"],
+                            stderr=subprocess.DEVNULL,
                         )
-                    except OSError:
+                        used = int(usage.split()[0]) if usage else 0
+                    except (subprocess.CalledProcessError, ValueError):
                         used = 0
-                    free = shutil.disk_usage(str(dbdir)).free
-                    report["db_budget"]["max_used_mb"] = max(
-                        report["db_budget"]["max_used_mb"], used // (1024 * 1024)
+                    free = shutil.disk_usage("/").free
+                    report["db_budget"]["sampled_max_used_mb"] = max(
+                        report["db_budget"]["sampled_max_used_mb"], used
                     )
-                    report["db_budget"]["free_gib"] = round(free / 1024**3, 2)
-                    if used > args.db_quota_mb * 1024 * 1024:
-                        stop_reason.append(f"database exceeded {args.db_quota_mb} MiB")
-                    elif free <= 13 * 1024**3:
+                    report["db_budget"]["sampled_free_gib"] = round(free / 1024**3, 2)
+                    if free <= 13 * 1024**3:
                         stop_reason.append("free disk reached the 13 GiB stop")
                     if stop_reason:
                         subprocess.run([*DOCKER, "stop", node.name], check=False, timeout=30)
@@ -534,7 +572,7 @@ def main():
                 report["runtime_api_probes"][f"{method}@genesis"] = row
                 if "result" in row:
                     blob = bytes.fromhex(row["result"][2:])
-                    decoded = decode_authority_list(blob) if "authorities" in method else read_compact(blob, 0)[0]
+                    decoded = decode_authority_list(blob) if "authorities" in method else read_u64(blob, 0)[0]
                     report["runtime_api_probes"][f"{method}@genesis"]["decoded"] = (
                         [{"id": k, "weight": w} for k, w in decoded]
                         if isinstance(decoded, list)
@@ -594,32 +632,43 @@ def main():
             )
             row = report["runtime_api_probes"]["GrandpaApi_current_set_id@finalized"]
             if "result" in row:
-                row["decoded"] = read_compact(bytes.fromhex(row["result"][2:]), 0)[0]
+                row["decoded"] = read_u64(bytes.fromhex(row["result"][2:]), 0)[0]
 
-            # Stop the node, then read justifications out of its database.
-            subprocess.run([*DOCKER, "stop", node.name], check=True)
-            export_path = tmp / "export.bin"
+            # Stop only the node process (the container and its tmpfs stay
+            # alive), then export from the released database in place.
             run(
                 [
                     *DOCKER,
-                    "run",
-                    "--rm",
-                    "--pull=never",
-                    "--network",
-                    "none",
-                    "--no-healthcheck",
-                    "--read-only",
-                    "--tmpfs",
-                    "/tmp:size=256m",
-                    "-v",
-                    f"{spec_path}:/qual.json:ro",
-                    "-v",
-                    f"{dbdir}:/db",
-                    "-v",
-                    f"{tmp}:/out",
-                    "--entrypoint",
+                    "exec",
+                    node.name,
+                    "/bin/sh",
+                    "-c",
+                    "kill -TERM $(cat /tmp/node.pid)",
+                ]
+            )
+            exited = False
+            for _ in range(60):
+                state = run(
+                    [
+                        *DOCKER,
+                        "exec",
+                        node.name,
+                        "/bin/sh",
+                        "-c",
+                        "kill -0 $(cat /tmp/node.pid) 2>/dev/null && echo running || echo exited",
+                    ]
+                )
+                if state == "exited":
+                    exited = True
+                    break
+                time.sleep(0.5)
+            check(exited, "node process did not exit after SIGTERM")
+            run(
+                [
+                    *DOCKER,
+                    "exec",
+                    node.name,
                     BINARY,
-                    IMAGE,
                     "export-blocks",
                     "--chain",
                     "/qual.json",
@@ -628,14 +677,15 @@ def main():
                     "--binary",
                     "--to",
                     str(finalized_number),
-                    "/out/export.bin",
+                    "/tmp/export.bin",
                 ]
             )
+            export_path = tmp / "export.bin"
+            run([*DOCKER, "cp", f"{node.name}:/tmp/export.bin", str(export_path)])
             export = export_path.read_bytes()
-            check(
-                len(export) <= args.db_quota_mb * 1024 * 1024 // 4,
-                "export exceeded its bounded budget",
-            )
+            # Hard acceptance bound for the exported bytes: the run fails and
+            # no fixtures are written if it is exceeded.
+            check(len(export) <= 4 * 1024 * 1024, "export exceeded its bounded budget")
             report["export_bytes"] = len(export)
             blocks = parse_export(export)
             check(len(blocks) == finalized_number, "export length mismatch")
@@ -681,9 +731,9 @@ def main():
         finally:
             # Preserve the capture evidence in every outcome, including failure.
             if started:
-                subprocess.run([*DOCKER, "stop", node.name], check=False)
+                subprocess.run([*DOCKER, "stop", node.name], check=False, timeout=30)
                 if not args.keep_container:
-                    subprocess.run([*DOCKER, "rm", node.name], check=False)
+                    subprocess.run([*DOCKER, "rm", node.name], check=False, timeout=30)
             try:
                 (FIXTURES / "evidence.json").write_text(json.dumps(report, indent=2) + "\n")
             except Exception as exc:  # pragma: no cover - evidence preservation

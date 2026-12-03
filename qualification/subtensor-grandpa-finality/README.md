@@ -72,10 +72,14 @@ disposable chain state is discarded after the export is written.
 
 ## Scope guards
 
-- **Bounded database budget.** The driver watches the chain-database
-  directory: a quota (default 512 MiB, `--db-quota-mb`) and the 13 GiB
-  physical-free stop line stop the node and fail the run. The block export is
-  additionally bounded by `--to <finalized number>` and a size check.
+- **Bounded database budget (real bound).** The chain database runs on a
+  size-capped tmpfs (`--db_quota_mb`, default 512 MiB): a kernel-level hard
+  cap with no host-disk footprint; exceeding it fails the node closed. A
+  sampled watchdog additionally reports tmpfs usage and stops the node if
+  host free disk reaches the 13 GiB stop line (it is a *sampled* guard, not a
+  quota). The exported bytes are bounded by `--to <finalized number>` at the
+  source and by a hard 4 MiB acceptance check: an oversized export fails the
+  run and no fixtures are written.
 - **Evidence preservation.** `fixtures/evidence.json` is written in every
   outcome, including failures, before cleanup. Fixtures are only written when
   real justifications were captured.
@@ -86,11 +90,25 @@ disposable chain state is discarded after the export is written.
   unsupported input: unknown digest variants, non-`FRNK` engines, equivocating
   (duplicated) authorities, unknown authorities, `FRNK` authority-set digest
   logs anywhere in the exported chain, non-canonical compacts, trailing bytes,
-  and targets that do not descend from the spec-derived genesis.
+  precommits that do not target the commit target, and targets that do not
+  descend from the spec-derived genesis.
+- **Commit scope.** Upstream only requires each precommit target to be a
+  descendant-or-equal of the commit target (the precommit must support the
+  commit target). This narrow one-authority verifier requires equality: each
+  signed precommit must name the commit target itself, with the number
+  matching the exported header.
 - **No old-root finality.** The only accepted finality anchor is the genesis
   block hash derived in the verifier from the pinned spec (trie root of the
   raw top plus empty-trie extrinsics root). No previously captured root, no
   node-supplied root, and no #180 manual-seal header is accepted as an anchor.
+- **Pinned SCALE types.** Integer encodings follow the pinned
+  `parity-scale-codec` 3.7.5: plain `u64`/`u32` are fixed little-endian
+  (`impl_endians!` in `src/codec.rs`) and `Compact` only where the upstream
+  types use it (`Vec` lengths; the header's `#[codec(compact)] number`).
+  `finality_grandpa::GrandpaJustification` fields (`round`, commit and
+  precommit numbers) and the `export-blocks` block count (`len.encode()` for
+  `u64`) are plain, not compact. The verifier decodes those with the pinned
+  `codec` crate rather than a second hand-encoder.
 - **Test-only keys.** The single authority is the public development Alice
   ed25519 key embedded in the pinned dev chain spec patch. It is a development
   fixture key, not a production authority.
@@ -115,10 +133,17 @@ Static review stage. Neither the isolated node run nor the verifier build has
 been executed yet: physical free disk is below the 13 GiB stop line, and the
 warm target at
 `/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/substrate-proof-verifier/target`
-(from #178) must be shared exclusively with the `l1-record-proof` and
-`verified-deposit-to-move` workers, matching their rustflags, lockfile and
-features, before any incremental build. The pinned subtensor node service
-source is not available locally, so whether interval or manual sealing starts
-the GRANDPA voter on this binary remains an open question that the authorized
-run answers empirically (the binary contains the grandpa voter machinery and
-`--no-grandpa` exists; `sc-finality-grandpa-rpc` method names are absent).
+(from #178) must be used exclusively — the `l1-record-proof` invocation is
+`CARGO_TARGET_DIR=<that target> CARGO_BUILD_JOBS=2 cargo test --offline
+--locked`, git SDK deps, no RUSTFLAGS override, trie-db kept no-std, and the
+tree `.cargo/config.toml` sets `--cfg tokio_unstable` which the sibling
+confirmed is part of the git-unit fingerprint — with family start/end
+announcements, before/after disk measurements and no cleanup of shared
+artifacts. The pinned subtensor node service source is not available locally,
+so whether interval or manual sealing starts the GRANDPA voter on this binary
+remains an open question that the authorized run answers empirically (the
+binary contains the grandpa voter machinery and `--no-grandpa` exists;
+`sc-finality-grandpa-rpc` method names are absent). Until the verifier is
+built and run on the exact tested tip, it must not be used as finality
+evidence, and the first pushed commit (7ca0ccb) is unqualified and will be
+superseded by the tested tip before any PR.
