@@ -1,0 +1,33 @@
+[workspace]
+[package]
+name = "ranvier-signed-transaction-prologue"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ranvier-object-native = { path = "../object-native" }
+ranvier-signer-native-factory = { path = "../signer-native-factory" }
+ranvier-signed-account-precheck = { path = "../signed-account-precheck" }
+ranvier-authenticated-module-read = { path = "../authenticated-module-read" }
+ranvier-sp1-move-core-session = { path = "../move-core-session" }
+ranvier-authenticated-signer-gas = { path = "../authenticated-signer-gas" }
+aptos-gas-schedule = { path = "../authenticated-signer-gas/port/aptos-gas-schedule" }
+aptos-native-interface = { path = "../signer-native-factory/port/native-interface" }
+aptos-types = { package = "ranvier-native-config", path = "../signer-native-factory/port/native-config" }
+smallvec = "1.8"
+once_cell = "1"
+serde = { version = "1", features = ["derive"] }
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
+move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-bytecode-verifier = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-runtime = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-test-utils = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+
+[target.'cfg(target_os = "zkvm")'.dependencies]
+sp1-zkvm = "=6.10.0"
+
+[patch."https://github.com/aptos-labs/aptos-core"]
+move-vm-metrics = { path = "../move-core-session/move-vm-metrics" }

@@ -13,6 +13,10 @@ pub struct VerifiedCatalog<'a> {
     pub(crate) modules: BTreeMap<ModuleId, &'a [u8]>,
 }
 impl<'a> VerifiedCatalog<'a> {
+    pub fn from_module_witnesses(root: [u8; 32], encoded: &'a [u8]) -> Result<Self, &'static str> {
+        let modules = ranvier_authenticated_module_catalog::verify_module_catalog(&root, encoded)?;
+        Ok(Self { root, modules })
+    }
     pub fn new(root: [u8; 32]) -> Self {
         Self {
             root,

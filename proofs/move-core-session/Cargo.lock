@@ -1321,6 +1321,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ranvier-authenticated-module-catalog"
+version = "0.1.0"
+dependencies = [
+ "bcs",
+ "move-core-types",
+ "ranvier-authenticated-module-read",
+]
+
+[[package]]
 name = "ranvier-authenticated-module-read"
 version = "0.1.0"
 dependencies = [
@@ -1357,6 +1366,7 @@ dependencies = [
  "move-vm-runtime",
  "move-vm-test-utils",
  "move-vm-types",
+ "ranvier-authenticated-module-catalog",
  "ranvier-authenticated-module-read",
  "ranvier-signed-account-precheck",
  "serde",
