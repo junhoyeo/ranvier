@@ -20,6 +20,8 @@ interface ClaimSettlement {
 interface ClaimInbox {
     function instance() external view returns (bytes32);
     function VAULT() external view returns (address);
+    function count() external view returns (uint64);
+    function prefix(uint64 count_) external view returns (bytes32, uint128);
 }
 
 interface ClaimNativeTransfer {
@@ -41,6 +43,7 @@ abstract contract AbstractTaoClaims {
     error InvalidClaim();
     error NoAcceptedHead();
     error NativeMismatch();
+    error InsufficientBacking();
 
     constructor(
         address settlement,
@@ -58,6 +61,15 @@ abstract contract AbstractTaoClaims {
         INSTANCE = instance_;
         SETTLEMENT_CODEHASH = settlementCodehash;
         INBOX_CODEHASH = inboxCodehash;
+    }
+
+    function _requireCoverage(uint256 principal, uint256 paid, uint256 actual) internal pure {
+        if (paid > principal || actual < principal - paid) revert InsufficientBacking();
+    }
+
+    function _checkBacking(uint256 actual) private view {
+        (, uint128 principal) = INBOX.prefix(INBOX.count());
+        _requireCoverage(principal, uint256(paidWithdrawals) + uint256(paidRefunds), actual);
     }
 
     function _recordDelivery(uint8 kind, uint64 amount) private {
@@ -111,13 +123,16 @@ abstract contract AbstractTaoClaims {
         if (source == bytes32(0) || source == beneficiary) revert InvalidClaim();
         uint256 beforeSource = InboxBalance498(address(0x80e)).getFreeBalance(source);
         uint256 beforeRecipient = InboxBalance498(address(0x80e)).getFreeBalance(beneficiary);
+        _checkBacking(beforeSource);
         _recordDelivery(uint8(leaf[119]), amount);
         spentPosition[height][index] = true;
         spentIntent[intent] = true;
         ClaimNativeTransfer(address(0x800)).transferKeepAlive(beneficiary, amount);
+        uint256 afterSource = InboxBalance498(address(0x80e)).getFreeBalance(source);
         if (
-            InboxBalance498(address(0x80e)).getFreeBalance(source) + amount != beforeSource
+            afterSource + amount != beforeSource
                 || InboxBalance498(address(0x80e)).getFreeBalance(beneficiary) != beforeRecipient + amount
         ) revert NativeMismatch();
+        _checkBacking(afterSource);
     }
 }

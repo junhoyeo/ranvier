@@ -20,8 +20,15 @@ contract ClaimHarness is AbstractTaoClaims {
         )
     {}
 
+    bool public coveragePassed;
+
     function claim(bytes memory leaf, bytes32[] memory siblings) external {
         _claim(leaf, siblings);
+    }
+
+    function probeCoverage(uint256 principal, uint256 paid, uint256 actual) external {
+        _requireCoverage(principal, paid, actual);
+        coveragePassed = true;
     }
 }
 
@@ -31,6 +38,19 @@ interface VmClaims {
 
 contract AbstractTaoClaimsTest {
     VmClaims constant VM = VmClaims(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    function testDeficitRejectsWithoutStateChange() public {
+        NoHeadSettlement settlement = new NoHeadSettlement();
+        ClaimHarness vault = new ClaimHarness(address(settlement));
+        VM.deal(address(vault), 1 ether);
+        (bool ok, bytes memory data) = address(vault).call(abi.encodeCall(vault.probeCoverage, (1000, 200, 799)));
+        require(!ok && bytes4(data) == AbstractTaoClaims.InsufficientBacking.selector);
+        require(!vault.coveragePassed() && vault.paidWithdrawals() == 0 && vault.paidRefunds() == 0);
+        require(!vault.spentPosition(1, 0) && !vault.spentIntent(bytes32(uint256(7))));
+        require(address(vault).balance == 1 ether);
+        (ok,) = address(vault).call(abi.encodeCall(vault.probeCoverage, (1000, 1001, type(uint256).max)));
+        require(!ok && !vault.coveragePassed());
+    }
 
     function testNoAcceptedHeadNeverMarksCandidate() public {
         NoHeadSettlement settlement = new NoHeadSettlement();
