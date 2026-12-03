@@ -1,0 +1,59 @@
+--- a/build.rs
++++ b/build.rs
+@@ -226,6 +226,7 @@
+     ("x86", None, Some("elf")),
+     ("arm", Some("ios"), Some("ios32")),
+     ("arm", None, Some("linux32")),
++    ("riscv64", Some("zkvm"), None),
+     ("wasm32", None, None),
+ ];
+
+@@ -531,6 +532,9 @@
+     let is_musl = target.env.starts_with("musl");
+
+     let mut c = cc::Build::new();
++    if target.arch == "riscv64" && target.os == "zkvm" {
++        let _ = c.define("RANVIER_SP1_RV64", None);
++    }
+     let _ = c.include("include");
+     match ext {
+         "c" => {
+--- a/include/GFp/base.h
++++ b/include/GFp/base.h
+@@ -87,6 +87,8 @@
+ #elif defined(__MIPSEL__) && defined(__LP64__)
+ #define OPENSSL_64_BIT
+ #define OPENSSL_MIPS64
++#elif defined(RANVIER_SP1_RV64) && defined(__riscv) && __riscv_xlen == 64 && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++#define OPENSSL_64_BIT
+ #elif defined(__wasm__)
+ #define OPENSSL_32_BIT
+ #else
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -69,7 +69,8 @@
+ )]
+ // `#[derive(...)]` uses `trivial_numeric_casts` and `unused_qualifications`
+ // internally.
+-#![deny(missing_docs, unused_qualifications, variant_size_differences)]
++#![deny(missing_docs, variant_size_differences)]
++#![cfg_attr(not(all(target_os = "zkvm", target_arch = "riscv64")), deny(unused_qualifications))]
+ #![forbid(unused_results)]
+ #![no_std]
+
+--- a/src/rand.rs
++++ b/src/rand.rs
+@@ -154,6 +154,13 @@
+     }
+ }
+
++// This guest has no operating-system entropy source. Never fill the buffer or report success.
++#[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
++impl sealed::SecureRandom for SystemRandom {
++    fn fill_impl(&self, _dest: &mut [u8]) -> Result<(), error::Unspecified> { Err(error::Unspecified) }
++}
++
++#[cfg(not(all(target_os = "zkvm", target_arch = "riscv64")))]
+ impl sealed::SecureRandom for SystemRandom {
+     #[inline(always)]
+     fn fill_impl(&self, dest: &mut [u8]) -> Result<(), error::Unspecified> {
