@@ -6,7 +6,8 @@ import {TaoProofSettlement} from "../src/TaoProofSettlement.sol";
 import {TaoProofStatement as S} from "../src/TaoProofStatement.sol";
 import {NativePublicationFixture as Fixture} from "./NativePublicationFixture.sol";
 import {FixtureMappingControl, FixtureBalanceControl} from "./NativePublicationBoundary.t.sol";
-import {SP1Verifier} from "../upstream/src/v6.0.0/SP1VerifierGroth16.sol";
+import {SP1Verifier} from "../upstream/src/v6.1.0/SP1VerifierGroth16.sol";
+import {SP1Verifier as V60} from "../upstream/src/v6.0.0/SP1VerifierGroth16.sol";
 
 interface VmNativeSettlement {
     function roll(uint256) external;
@@ -28,6 +29,10 @@ contract NativePublicationSettlementTest {
     bytes32 constant INPUT = bytes32(uint256(3));
     bytes32 id;
 
+    function proofSystemV61() internal pure returns (bytes32) {
+        return sha256(abi.encodePacked("ranvier/proof-system/sp1-groth16/v6.1.0", bytes1(0)));
+    }
+
     function setUp() public {
         vm.etch(address(0x80c), address(new FixtureMappingControl()).code);
         vm.etch(address(0x80e), address(new FixtureBalanceControl()).code);
@@ -38,7 +43,7 @@ contract NativePublicationSettlementTest {
         settlement = new Settlement(
             INSTANCE,
             KEY,
-            S.sp1Groth16V6(),
+            proofSystemV61(),
             bytes32(uint256(4)),
             bytes32(uint256(5)),
             address(verifier),
@@ -54,7 +59,7 @@ contract NativePublicationSettlementTest {
     function statement() internal pure returns (S.Statement memory s) {
         s.instance = INSTANCE;
         s.vkey = KEY;
-        s.proofSystem = S.sp1Groth16V6();
+        s.proofSystem = proofSystemV61();
         s.executionSpec = bytes32(uint256(4));
         s.feePolicy = bytes32(uint256(5));
         s.height = 1;
@@ -109,12 +114,30 @@ contract NativePublicationSettlementTest {
         address verifier = address(settlement.verifier());
         bytes32 verifierHash = verifier.codehash;
         bytes32 sourceHash = address(fixture).codehash;
-        bytes32 proofSystem = S.sp1Groth16V6();
+        bytes32 proofSystem = proofSystemV61();
+        V60 oldVerifier = new V60();
+        address wrongVerifier = address(oldVerifier);
+        bytes32 wrongVerifierHash = wrongVerifier.codehash;
+        vm.expectRevert(TaoProofSettlement.UnpinnedVerifier.selector);
+        new Settlement(
+            INSTANCE,
+            KEY,
+            proofSystem,
+            bytes32(uint256(4)),
+            bytes32(uint256(5)),
+            wrongVerifier,
+            wrongVerifierHash,
+            address(fixture),
+            sourceHash,
+            bytes32(uint256(6)),
+            0
+        );
+        bytes32 v60Tag = S.sp1Groth16V6();
         vm.expectRevert(TaoProofSettlement.WrongProofSystem.selector);
         new Settlement(
             INSTANCE,
             KEY,
-            bytes32(uint256(9)),
+            v60Tag,
             bytes32(uint256(4)),
             bytes32(uint256(5)),
             verifier,

@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {TaoProofSettlement} from "./TaoProofSettlement.sol";
 import {TaoProofStatement as S} from "./TaoProofStatement.sol";
+import {SP1Verifier as SP1V61} from "../upstream/src/v6.1.0/SP1VerifierGroth16.sol";
 
 /// Interface to the exact, code-pinned private-chain publication fixture.
 /// This is not a vault and its deposits are not production custody.
@@ -64,7 +65,12 @@ contract NativePublicationSettlement is TaoProofSettlement {
             genesisVersion_
         )
     {
-        if (proofSystem_ != S.sp1Groth16V6()) revert WrongProofSystem();
+        if (proofSystem_ != sha256(abi.encodePacked("ranvier/proof-system/sp1-groth16/v6.1.0", bytes1(0)))) {
+            revert WrongProofSystem();
+        }
+        // Pin the runtime generated from the vendored upstream source, not a
+        // caller-selected (address, codehash) pair or a proxy's identity.
+        if (verifier_.codehash != keccak256(type(SP1V61).runtimeCode)) revert UnpinnedVerifier();
         publications = INativePublicationRecords(records_);
         if (publications.vkey() != vkey_ || publications.verifier() != verifier_) revert PublicationInvalid();
     }
