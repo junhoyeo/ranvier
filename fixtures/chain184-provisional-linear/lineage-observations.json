@@ -1,0 +1,281 @@
+[
+  {
+    "kind": "provisional-system-issuance",
+    "version": 1,
+    "state_root": "1a9b7acec81dfcc4d0603922365e71df655377eccef07fd4b3f4c4e874d101b8",
+    "supply_before": {
+      "total": "0",
+      "coin": "0",
+      "fungible": "0"
+    },
+    "supply_after": {
+      "total": "100000",
+      "coin": "0",
+      "fungible": "100000"
+    },
+    "payer_before": 0,
+    "payer_after": 0,
+    "holding_before": 0,
+    "holding_after": 0,
+    "net_fee": null,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 0,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 0,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(Success)"
+  },
+  {
+    "kind": "provisional-system-issuance",
+    "version": 2,
+    "state_root": "cf3d3d1de0e3f212aa89161397aadc8aee33cb26cab93855a855a965fafc9052",
+    "supply_before": {
+      "total": "100000",
+      "coin": "0",
+      "fungible": "100000"
+    },
+    "supply_after": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "payer_before": 0,
+    "payer_after": 1000000000,
+    "holding_before": 0,
+    "holding_after": 0,
+    "net_fee": null,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 0,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 0,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(Success)"
+  },
+  {
+    "kind": "setup",
+    "version": 3,
+    "state_root": "74565e471c2856b2a1aa8dcd3b6213f8f31bac6501aa127864dd7851ddd43fa9",
+    "supply_before": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "supply_after": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "payer_before": 1000000000,
+    "payer_after": 999352200,
+    "holding_before": 0,
+    "holding_after": 647800,
+    "net_fee": 647800,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 320000,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 325440,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(Success)"
+  },
+  {
+    "kind": "setup",
+    "version": 4,
+    "state_root": "5d9d1bb909881c73513c8426b1819c68afac258066ad2060bc0c0943ff443183",
+    "supply_before": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "supply_after": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "payer_before": 999352200,
+    "payer_after": 999302400,
+    "holding_before": 647800,
+    "holding_after": 697600,
+    "net_fee": 49800,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 40000,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 9160,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(Success)"
+  },
+  {
+    "kind": "setup",
+    "version": 5,
+    "state_root": "4a533f274526971819f76b4a27717348afec7c1eed1f922d9ba40aa61c043696",
+    "supply_before": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "supply_after": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "payer_before": 999302400,
+    "payer_after": 999252900,
+    "holding_before": 697600,
+    "holding_after": 747100,
+    "net_fee": 49500,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 40000,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 9120,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(Success)"
+  },
+  {
+    "kind": "setup",
+    "version": 6,
+    "state_root": "a5464b731c31deaba890ab3f24f013c64e0b1f2b8c7af9275751c5cea59f4f4e",
+    "supply_before": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "supply_after": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "payer_before": 999252900,
+    "payer_after": 999251500,
+    "holding_before": 747100,
+    "holding_after": 748500,
+    "net_fee": 1400,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 0,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 0,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(Success)"
+  },
+  {
+    "kind": "setup",
+    "version": 7,
+    "state_root": "9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917",
+    "supply_before": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "supply_after": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "payer_before": 999251500,
+    "payer_after": 999201200,
+    "holding_before": 748500,
+    "holding_after": 798800,
+    "net_fee": 50300,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 40000,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 9680,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(Success)"
+  },
+  {
+    "kind": "payment",
+    "version": 8,
+    "state_root": "acdc3347901355cd8eea5381aa0e1ea55e5b4593e5698340b3d945337b0e42fb",
+    "supply_before": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "supply_after": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "payer_before": 999201200,
+    "payer_after": 999055100,
+    "holding_before": 798800,
+    "holding_after": 944900,
+    "net_fee": 146100,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 120000,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 24320,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(Success)"
+  },
+  {
+    "kind": "payment",
+    "version": 9,
+    "state_root": "a36f4934f8ab5cd6b7b6a95949bfef05fe5d65e0fa5be331d1b63f1730d5dab1",
+    "supply_before": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "supply_after": {
+      "total": "1000100000",
+      "coin": "0",
+      "fungible": "1000100000"
+    },
+    "payer_before": 999055100,
+    "payer_after": 999054400,
+    "holding_before": 944900,
+    "holding_after": 945600,
+    "net_fee": 700,
+    "storage_principal": {
+      "slot": {
+        "added_rao": 0,
+        "removed_rao": 0
+      },
+      "bytes": {
+        "added_rao": 0,
+        "removed_rao": 0
+      }
+    },
+    "status": "Keep(MoveAbort { location: 76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554::payment_vault, code: 204, info: Some(AbortInfo { reason_name: \"E_BUDGET_EXCEEDED\", description: \"\" }) })"
+  }
+]
