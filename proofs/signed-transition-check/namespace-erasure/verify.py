@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+import errno
 import hashlib
 import os
 import shutil
@@ -14,6 +15,19 @@ import subprocess
 
 def sha(path):
     return hashlib.sha3_256(path.read_bytes()).hexdigest()
+
+
+def exited_during_sample(proc, attached, error):
+    # libproc can report ESRCH just before waitpid reports the same child's exit.
+    if proc.poll() is not None:
+        return True
+    if attached and error == errno.ESRCH:
+        try:
+            proc.wait(timeout=0.15)
+            return True
+        except subprocess.TimeoutExpired:
+            pass
+    return False
 
 
 def run_monitored(runner, elf, public, inputs, log):
@@ -46,8 +60,9 @@ def run_monitored(runner, elf, public, inputs, log):
                 if elapsed >= 180 or shutil.disk_usage(log.parent).free <= 10.5 * 2**30:
                     raise RuntimeError("time or free disk guard reached")
                 name = ctypes.create_string_buffer(4096)
+                ctypes.set_errno(0)
                 if lib.proc_pidpath(proc.pid, name, len(name)) <= 0:
-                    if proc.poll() is not None:
+                    if exited_during_sample(proc, samples > 0, ctypes.get_errno()):
                         break
                     raise OSError("could not identify interpreter")
                 path = Path(os.fsdecode(name.value)).resolve()
@@ -61,8 +76,9 @@ def run_monitored(runner, elf, public, inputs, log):
                 if path != runner:
                     raise RuntimeError(f"unexpected executable: {path}")
                 info = (ctypes.c_uint64 * 20)()
+                ctypes.set_errno(0)
                 if lib.proc_pid_rusage(proc.pid, 2, ctypes.byref(info)) != 0:
-                    if proc.poll() is not None:
+                    if exited_during_sample(proc, samples > 0, ctypes.get_errno()):
                         break
                     raise OSError("could not sample interpreter")
                 samples += 1
