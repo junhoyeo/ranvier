@@ -123,7 +123,7 @@ fn account(
         }
     }
 }
-/// Authenticating only existing sender/payer Ed25519 accounts, no secondary signers.
+/// Authenticate sender/payer Ed25519 accounts, including feature-gated defaults; no secondary signers.
 /// Caller independently authenticates parent and execution domain, and must enforce all remaining VM rules.
 pub fn precheck(
     root: &[u8; 32],

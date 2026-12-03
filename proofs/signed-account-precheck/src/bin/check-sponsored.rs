@@ -11,6 +11,7 @@ pub fn main() {
         &root, &signed, &sender, &payer, &chain, &features,
     )
     .expect("sponsored authentication");
+    assert_eq!(fields.chain_id, 79, "unexpected test chain ID");
     sp1_zkvm::io::commit_slice(b"ranvier/test-taocoin/v1/0379c8c3142fb974a4eceb7310059b6150fc6b7035353e318868d198e2e057ec/sponsored-auth-precheck/v1");
     sp1_zkvm::io::commit_slice(&fields.parent_root);
     sp1_zkvm::io::commit_slice(&fields.signed_bcs_sha3);
