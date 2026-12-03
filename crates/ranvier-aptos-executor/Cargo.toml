@@ -32,11 +32,21 @@ rayon = "1"
 anyhow = "1"
 num_cpus = "1"
 
+# Only the native comparison needs the source prepared from the pinned Aptos checkout.
+[features]
+prepared-entry-reference = []
+
+[[example]]
+name = "native_payment_entry"
+required-features = ["prepared-entry-reference"]
+
 [dev-dependencies]
 aptos-aggregator = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 ed25519-dalek = "1.0.1"
 aptos-framework = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-gas-meter = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-metrics = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+once_cell = "1"
 aptos-gas-algebra = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-gas-schedule = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-move-stdlib = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }

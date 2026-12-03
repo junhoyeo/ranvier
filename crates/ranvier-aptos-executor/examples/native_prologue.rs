@@ -24,7 +24,7 @@ use move_vm_types::gas::UnmeteredGasMeter;
 use ranvier_aptos_executor::{wire::decode_snapshot, StateSnapshot};
 use std::{env, fs};
 
-struct Parent {
+pub(crate) struct Parent {
     version: u64,
     values: StateSnapshot,
 }
@@ -44,6 +44,12 @@ impl TStateView for Parent {
 }
 
 fn main() -> Result<()> {
+    run(|_, _, _, _, _| Ok(()))
+}
+
+pub(crate) fn run(
+    after: impl FnOnce(&Parent, &AptosEnvironment, &AptosVM, &SignedTransaction, &[u8]) -> Result<()>,
+) -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [snapshot, expected_root, signed] = args.as_slice() else {
         anyhow::bail!("usage: native_prologue PARENT.bcs ROOT_HEX SIGNED.bcs");
@@ -127,6 +133,7 @@ fn main() -> Result<()> {
             .context("cannot serialize prologue argument")
     })
     .collect::<Result<Vec<_>>>()?;
+    let serialized_sender = args[0].clone();
     let ret = session.execute_function_bypass_visibility(
         &"0x1::transaction_validation".parse()?,
         ident_str!("unified_prologue_v2"),
@@ -161,5 +168,5 @@ fn main() -> Result<()> {
         "unexpected prologue effects: {record}"
     );
     println!("{record}");
-    Ok(())
+    after(&parent, &env, &vm, &checked, &serialized_sender)
 }
