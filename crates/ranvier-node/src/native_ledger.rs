@@ -1,7 +1,7 @@
 //! Local canonical native state. The coordinator is the sole logical writer;
 //! miners and validators execute against an immutable exported parent instead.
 use anyhow::{bail, ensure, Context, Result};
-use ranvier_aptos_executor::{wire, APTOS_PIN};
+use ranvier_aptos_executor::wire;
 use ranvier_core::Mode;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -117,10 +117,10 @@ impl Ledger {
             "empty native ledger domain"
         );
         let image = wire::decode_snapshot(genesis)?;
-        match &image.test_tao {
-            Some(spec) => ensure!(anchor.domain == spec.ledger_domain(), "wrong test TaoCoin anchor domain"),
-            None => ensure!(!anchor.domain.starts_with(ranvier_aptos_executor::profile::TEST_TAO_DOMAIN), "legacy genesis cannot use a test TaoCoin domain"),
-        }
+        ranvier_aptos_executor::profile::validate_ledger_domain(
+            &anchor.domain,
+            image.test_tao.as_ref(),
+        )?;
         ensure!(
             image.chain_id == anchor.chain_id
                 && image.root == anchor.genesis_root
@@ -147,7 +147,11 @@ impl Ledger {
         tx.execute_batch(SCHEMA)?;
         tx.execute(
             "INSERT INTO ledger VALUES (1,?,?,?)",
-            params![bcs::to_bytes(anchor)?, APTOS_PIN, bcs::to_bytes(&head)?],
+            params![
+                bcs::to_bytes(anchor)?,
+                ranvier_aptos_executor::profile::ledger_build_id(&anchor.domain)?,
+                bcs::to_bytes(&head)?
+            ],
         )?;
         {
             let mut stmt = tx.prepare("INSERT INTO state VALUES (?,?)")?;
@@ -187,7 +191,8 @@ impl Ledger {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?;
         ensure!(
-            p == APTOS_PIN && a == bcs::to_bytes(&self.anchor)?,
+            p == ranvier_aptos_executor::profile::ledger_build_id(&self.anchor.domain)?
+                && a == bcs::to_bytes(&self.anchor)?,
             "native ledger trust anchor or build mismatch"
         );
         let head: Head = bcs::from_bytes(&h)?;
@@ -266,6 +271,10 @@ impl Ledger {
         let parent = snapshot.head;
         ensure!(parent == *expected, "stale native parent");
         let out = snapshot.parent.execute(batch, mode, workers)?;
+        ranvier_aptos_executor::profile::validate_ledger_domain(
+            &self.anchor.domain,
+            out.test_tao.as_ref(),
+        )?;
         ensure!(
             out.chain_id == self.anchor.chain_id,
             "wrong chain for ledger"
