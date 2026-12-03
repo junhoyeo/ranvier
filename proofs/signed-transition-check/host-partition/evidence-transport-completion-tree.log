@@ -1,0 +1,98 @@
+# aptos-transport-zkvm-split completion — guest/all-targets cargo tree evidence
+# overlay: prepare.sh at feat/host-transport-split (transport completion gates applied)
+# driver: cargo 1.98.0 (stable), RUSTC = pinned SP1 succinct-1.96.0-64bit-v3 rustc
+
+## guest target (riscv64im-succinct-zkvm-elf, -e normal, inverse)
+--- -i tokio
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i mio
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i socket2@0.5.10
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i socket2@0.6.5
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i tonic
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i hyper
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i hyper-util
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i poem
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i hostname
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i rusty-fork
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i wait-timeout
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i dudect-bencher
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i ring@0.17.14
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+--- -i ring@0.16.20 (reported, not gated)
+ring v0.16.20
+├── aptos-types v0.0.3 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-types)
+│   ├── aptos-aggregator v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+--- -i atty@0.2.14 (reported, not gated)
+atty v0.2.14
+└── clap v2.34.0
+    └── structopt v0.3.26
+        └── serde-generate v0.20.6 (https://github.com/aptos-labs/serde-reflection?rev=73b6bbf748334b71ff6d7d09d06a29e3062ca075#73b6bbf7)
+            └── aptos-sdk-builder v0.2.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+                └── aptos-framework v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-framework)
+
+## all targets (inverse; gated deps must still resolve from overlay crates)
+--- -i tokio
+tokio v1.54.1
+├── aptos-logger v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-logger)
+│   ├── aptos-block-executor v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+--- -i dudect-bencher
+dudect-bencher v0.6.0
+└── aptos-crypto v0.0.3 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-crypto)
+    ├── aptos-block-executor v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+--- -i ring@0.16.20
+ring v0.16.20
+├── aptos-crypto v0.0.3 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-crypto)
+│   ├── aptos-block-executor v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+--- -i hostname
+hostname v0.3.1
+└── aptos-logger v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-logger)
+    ├── aptos-block-executor v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+--- -i proptest
+proptest v1.12.0
+└── aptos-storage-interface v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-storage-interface)
+    └── ranvier-aptos-executor v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/crates/ranvier-aptos-executor)
+--- -i aptos-secure-net
+aptos-secure-net v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+└── aptos-storage-interface v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-storage-interface)
+    └── ranvier-aptos-executor v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/crates/ranvier-aptos-executor)
+--- -i poem-openapi
+poem-openapi v5.1.16
+└── aptos-types v0.0.3 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-types)
+    ├── aptos-aggregator v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)

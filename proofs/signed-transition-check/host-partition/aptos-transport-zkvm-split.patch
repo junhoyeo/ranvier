@@ -39,11 +39,10 @@
  move-stackless-bytecode = { workspace = true }
  move-vm-runtime = { workspace = true }
  move-vm-types = { workspace = true }
-@@ -78,6 +74,17 @@
- tiny-keccak = { workspace = true }
+@@ -79,6 +75,17 @@
  toml = { workspace = true }
  triomphe = { workspace = true }
-+
+ 
 +# Target-only partition: the Move prover stack (prover module, Boogie
 +# backend, lab) is host tooling; excluded from the SP1 guest target
 +# (riscv64im-succinct-zkvm-elf, target_os = "zkvm"). All other targets,
@@ -54,9 +53,10 @@
 +move-prover-boogie-backend = { workspace = true }
 +move-prover-bytecode-pipeline = { workspace = true }
 +move-prover-lab = { workspace = true }
- 
++
  [dev-dependencies]
  aptos-aggregator = { workspace = true, features = ["testing"] }
+ aptos-crypto = { workspace = true, features = ["fuzzing"] }
 --- a/aptos-framework/src/lib.rs
 +++ b/aptos-framework/src/lib.rs
 @@ -18,6 +18,7 @@
@@ -69,22 +69,126 @@
  mod released_framework;
 --- a/aptos-logger/Cargo.toml
 +++ b/aptos-logger/Cargo.toml
-@@ -30,9 +30,14 @@
+@@ -23,17 +23,25 @@
+ console-subscriber = { workspace = true, optional = true }
+ erased-serde = { workspace = true }
+ futures = { workspace = true }
+-hostname = { workspace = true }
+ once_cell = { workspace = true }
+ prometheus = { workspace = true }
+ serde = { workspace = true }
  serde_json = { workspace = true }
  strum = { workspace = true }
  strum_macros = { workspace = true }
 -tokio = { workspace = true }
  tracing = { workspace = true }
  tracing-subscriber = { workspace = true }
-+
-+# Target-only partition: host transport/network dependency, excluded from
-+# the SP1 guest target (riscv64im-succinct-zkvm-elf, target_os = "zkvm").
-+# All other targets, including native builds, keep it unchanged.
-+[target.'cfg(not(target_os = "zkvm"))'.dependencies]
-+tokio = { workspace = true }
  
++# Target-only partition: host transport/network and OS-hostname
++# dependencies, excluded from the SP1 guest target
++# (riscv64im-succinct-zkvm-elf, target_os = "zkvm"). All other targets,
++# including native builds, keep them unchanged. The guest has no tokio
++# runtime and no OS hostname; log metadata omits the hostname field there
++# (see src/aptos_logger.rs).
++[target.'cfg(not(target_os = "zkvm"))'.dependencies]
++hostname = { workspace = true }
++tokio = { workspace = true }
++
  [dev-dependencies]
  pretty_assertions = { workspace = true }
+ 
+--- a/aptos-logger/src/aptos_logger.rs
++++ b/aptos-logger/src/aptos_logger.rs
+@@ -36,6 +36,7 @@
+     time::Duration,
+ };
+ use strum_macros::EnumString;
++#[cfg(not(target_os = "zkvm"))]
+ use tokio::time;
+ 
+ const RUST_LOG: &str = "RUST_LOG";
+@@ -44,6 +45,7 @@
+ /// Default size of log write channel, if the channel is full, logs will be dropped
+ pub const CHANNEL_SIZE: usize = 10000;
+ const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
++#[cfg(not(target_os = "zkvm"))]
+ const FILTER_REFRESH_INTERVAL: Duration =
+     Duration::from_secs(5 /* minutes */ * 60 /* seconds */);
+ 
+@@ -195,6 +197,10 @@
+             .map(fmt::format)
+             .map(|s| TruncatedLogString::from(s).into());
+ 
++        // Target-only partition: the OS hostname is host log metadata.
++        // The guest target has no OS hostname; the field stays None there
++        // (omitted from serialized entries) instead of a fake value.
++        #[cfg(not(target_os = "zkvm"))]
+         static HOSTNAME: Lazy<Option<String>> = Lazy::new(|| {
+             hostname::get()
+                 .ok()
+@@ -204,7 +210,10 @@
+         static NAMESPACE: Lazy<Option<String>> =
+             Lazy::new(|| env::var("KUBERNETES_NAMESPACE").ok());
+ 
++        #[cfg(not(target_os = "zkvm"))]
+         let hostname = HOSTNAME.as_deref();
++        #[cfg(target_os = "zkvm")]
++        let hostname = None;
+         let namespace = NAMESPACE.as_deref();
+ 
+         let peer_id: Option<&str>;
+@@ -793,11 +802,18 @@
+ /// Periodically rebuilds the filter and replaces the current logger filter.
+ /// This is useful for dynamically changing log levels at runtime via existing
+ /// environment variables such as `RUST_LOG_TELEMETRY`.
++// Target-only partition: a tokio::time background task (host-only runtime
++// log-filter refresh). Its only caller outside this crate is the host-only
++// aptos-telemetry service, which is not in the SP1 guest graph. On the
++// guest target the type does not exist, so any guest caller fails to
++// compile (fail-closed).
++#[cfg(not(target_os = "zkvm"))]
+ pub struct LoggerFilterUpdater {
+     logger: Arc<AptosData>,
+     logger_builder: AptosDataBuilder,
+ }
+ 
++#[cfg(not(target_os = "zkvm"))]
+ impl LoggerFilterUpdater {
+     pub fn new(logger: Arc<AptosData>, logger_builder: AptosDataBuilder) -> Self {
+         Self {
+--- a/aptos-logger/src/lib.rs
++++ b/aptos-logger/src/lib.rs
+@@ -135,12 +135,16 @@
+ #![deny(unsafe_code)]
+ 
+ pub mod prelude {
++    // Target-only partition: spawn_named! spawns a tokio task and is absent
++    // from the SP1 guest target; the re-export follows the macro gate.
++    #[cfg(not(target_os = "zkvm"))]
++    pub use crate::spawn_named;
+     pub use crate::{
+         aptos_logger::FileWriter,
+         debug, error, info, sample,
+         sample::{SampleRate, Sampling},
+         security::SecurityEvent,
+-        spawn_named, trace, warn,
++        trace, warn,
+     };
+ }
+ 
+@@ -157,9 +161,9 @@
+ 
+ mod security;
+ 
+-pub use crate::aptos_logger::{
+-    AptosData as Logger, AptosDataBuilder, LoggerFilterUpdater, Writer, CHANNEL_SIZE,
+-};
++#[cfg(not(target_os = "zkvm"))]
++pub use crate::aptos_logger::LoggerFilterUpdater;
++pub use crate::aptos_logger::{AptosData as Logger, AptosDataBuilder, Writer, CHANNEL_SIZE};
+ pub use aptos_log_derive::Schema;
+ pub use event::Event;
+ pub use filter::{Filter, LevelFilter};
 --- a/aptos-logger/src/macros.rs
 +++ b/aptos-logger/src/macros.rs
 @@ -3,7 +3,7 @@
@@ -151,19 +255,32 @@
  aptos-types = { workspace = true }
  arr_macro = { workspace = true }
  bcs = { workspace = true }
-@@ -34,6 +33,12 @@
+@@ -28,13 +27,23 @@
+ itertools = { workspace = true }
+ once_cell = { workspace = true }
+ parking_lot = { workspace = true }
+-proptest = { workspace = true }
+-proptest-derive = { workspace = true }
+ rand = { workspace = true }
  rayon = { workspace = true }
  serde = { workspace = true }
  thiserror = { workspace = true }
-+
-+# Target-only partition: host transport/network dependency, excluded from
-+# the SP1 guest target (riscv64im-succinct-zkvm-elf, target_os = "zkvm").
-+# All other targets, including native builds, keep it unchanged.
+ 
++# Target-only partition: host transport/network dependency and host-only
++# test tooling, excluded from the SP1 guest target
++# (riscv64im-succinct-zkvm-elf, target_os = "zkvm"). All other targets,
++# including native builds, keep them unchanged. proptest/proptest-derive
++# are used only by cfg(test)/fuzzing-gated derives and test modules; the
++# guest graph does not build them (upstream proptest pulls rusty-fork ->
++# wait-timeout, which has no zkvm support).
 +[target.'cfg(not(target_os = "zkvm"))'.dependencies]
 +aptos-secure-net = { workspace = true }
- 
++proptest = { workspace = true }
++proptest-derive = { workspace = true }
++
  [dev-dependencies]
  aptos-types = { workspace = true, features = ["fuzzing"] }
+ bytes = { workspace = true }
 --- a/aptos-storage-interface/src/lib.rs
 +++ b/aptos-storage-interface/src/lib.rs
 @@ -89,6 +89,7 @@
@@ -184,20 +301,20 @@
  poem-openapi-derive = { workspace = true }
  proptest = { workspace = true, optional = true }
  proptest-derive = { workspace = true, optional = true }
-@@ -72,6 +71,13 @@
- strum_macros = { workspace = true }
+@@ -73,6 +72,13 @@
  thiserror = { workspace = true }
  tracing = { workspace = true }
-+
+ 
 +# Target-only partition: the OpenAPI (poem) runtime is REST-API host
 +# tooling; excluded from the SP1 guest target. Only the OpenAPI
 +# derive impls are gated (cfg_attr); serde and all crypto paths are
 +# unchanged.
 +[target.'cfg(not(target_os = "zkvm"))'.dependencies]
 +poem-openapi = { workspace = true }
- 
++
  [dev-dependencies]
  ahash = { workspace = true }
+ aptos-crypto = { workspace = true, features = ["fuzzing", "testing"] }
 --- a/aptos-types/src/jwks/jwk/mod.rs
 +++ b/aptos-types/src/jwks/jwk/mod.rs
 @@ -11,6 +11,7 @@
