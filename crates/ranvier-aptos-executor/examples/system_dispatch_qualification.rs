@@ -20,18 +20,18 @@ use move_vm_types::gas::UnmeteredGasMeter;
 
 /// One observed record. This struct does not prove eligibility or finality.
 #[derive(Clone, Copy)]
-pub(super) struct Deposit {
-    pub(super) instance: [u8; 32],
-    pub(super) receiver: AccountAddress,
-    pub(super) refund: AccountAddress,
-    pub(super) index: u64,
-    pub(super) rao: u64,
+pub(crate) struct Deposit {
+    pub(crate) instance: [u8; 32],
+    pub(crate) receiver: AccountAddress,
+    pub(crate) refund: AccountAddress,
+    pub(crate) index: u64,
+    pub(crate) rao: u64,
 }
 
 /// Mirrors the pinned Aptos validator system transaction output path, with a
 /// fixed private Move function and no signer. A distinct session id is derived
 /// from the domain and the record, never from a user transaction.
-pub(super) fn dispatch(state: &impl StateView, record: &Deposit) -> Result<TransactionOutput> {
+pub(crate) fn dispatch(state: &impl StateView, record: &Deposit) -> Result<TransactionOutput> {
     let env = AptosEnvironment::new(state);
     let vm = AptosVM::new(&env, state);
     let resolver = state.as_move_resolver();
@@ -91,10 +91,10 @@ pub(super) fn dispatch(state: &impl StateView, record: &Deposit) -> Result<Trans
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub(super) struct Parent {
-    pub(super) tag: [u8; 8],
-    pub(super) version: u64,
-    pub(super) values: ranvier_aptos_executor::StateSnapshot,
+pub(crate) struct Parent {
+    pub(crate) tag: [u8; 8],
+    pub(crate) version: u64,
+    pub(crate) values: ranvier_aptos_executor::StateSnapshot,
 }
 impl aptos_types::state_store::TStateView for Parent {
     type Key = aptos_types::state_store::state_key::StateKey;

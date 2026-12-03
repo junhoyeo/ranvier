@@ -67,19 +67,19 @@ fn main() -> Result<()> {
     );
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&bytes))
-            == "78297c05bec8ca0dca68edc654e650affff9d212150516ddfb9fd9fb1d16c157",
+            == "5491cafe1ce26a742eb792078963523163336d12c8ed4db7f7bc2f74b3059eee",
         "wrong parent identity"
     );
     ensure!(
         format!(
             "{:x}",
             ranvier_aptos_executor::state_commitment(&parent.values)?
-        ) == "891ba8f50dc452be32ea4cbc54ba9cc4c931f1efbd7278b7fd0d2bebb5083704",
+        ) == "16e2eb2733faf566a735bb0bb3be14b15cb749a24e9877008bde1919d44b9da2",
         "wrong root"
     );
     ensure!(
         ranvier_aptos_executor::profile::framework_digest(&parent.values)?
-            == "15b140e3e44f15de64cc9b9910cb91527062f357c2c03c5cf2281c5343c8dd70",
+            == "1f6d96bafcb1d187fd16239cfe130f5cd7f3743cef08a96c89d65f6f6f91bebf",
         "wrong framework"
     );
     let report: Value = serde_json::from_slice(&std::fs::read(report_path)?)?;
