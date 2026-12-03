@@ -52,6 +52,17 @@ pub fn execute(witness_bytes: &[u8], envelope: &[u8], c: Context) -> Result<Vec<
     let witness = WitnessState::new(root, c.pre_version, witness_bytes)?;
     let ordered = HashValue::sha3_256_of(envelope);
     let signed = super::chain184_envelope::open_payment_sparse(&witness, envelope, ordered)?;
+    // Solidity publication timestamp is uint256 seconds; signed Aptos expiry
+    // is u64 seconds and the authenticated Move clock is u64 microseconds.
+    let stamp = &c.publication.timestamp;
+    ensure!(stamp[..24].iter().all(|b| *b == 0), "publication timestamp exceeds expiry range");
+    let publication_seconds = u64::from_be_bytes(stamp[24..].try_into()?);
+    let clock = CurrentTimeMicroseconds::fetch_config(&witness).context("missing parent clock")?;
+    ensure!(u128::from(clock.microseconds) <= u128::from(publication_seconds) * 1_000_000,
+        "parent clock after publication");
+    let txns: Vec<SignedTransaction> = bcs::from_bytes(&signed)?;
+    ensure!(txns.iter().all(|tx| tx.expiration_timestamp_secs() > publication_seconds),
+        "transaction expired at publication");
     let projection = super::chain184_sparse_qualification::derive_on_witness(&witness, &signed)?;
     let t = &projection.transition;
     let p = &c.publication;

@@ -33,6 +33,16 @@ and fee policy is `ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797
 | post root/version | sparse write application; pre-version plus kept count |
 | publication ID | native inbox domain, chain ID, inbox address and publication fields, SHA256; contract checks stored publication |
 
+Publication timestamp is the L1 block timestamp in seconds. Every signed
+transaction must expire strictly after that timestamp. The authenticated parent
+`CurrentTimeMicroseconds` must be at most the timestamp multiplied by 1,000,000;
+the multiplication is performed in u128 after rejecting timestamps outside u64.
+This binds time ordering but does not prove a maximum clock lag. The sparse
+witness must open the parent clock. The Python reference accepts separately
+exported `parent_clock_microseconds` and `expiration_timestamp_secs` fields;
+it does not authenticate them. The source vectors cover equality, expiration,
+and a parent clock one microsecond after publication.
+
 The #182 fee policy transfers storage principal into the holding account and
 rejects refunds. The guest checks the derived transfer against holding balance
 change and increments `fee_account_transferred` by that whole inflow; both

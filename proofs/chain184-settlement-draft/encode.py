@@ -60,8 +60,17 @@ def alpha_row(e):
     out += b"".join(uint(e[k], 8) for k in ("sequence", "nonce", "requested", "paid", "grant_id", "grant_total"))
     return out + uint(e["status"], 1) + uint(e["abort_code"], 8) + alpha_state(e["before"]) + alpha_state(e["after"])
 
+def check_publication_time(publication_seconds, parent_microseconds, expirations):
+    if not 0 <= publication_seconds < 2**64 or not 0 <= parent_microseconds < 2**64:
+        raise ValueError("time outside supported range")
+    if parent_microseconds > publication_seconds * 1_000_000:
+        raise ValueError("parent clock after publication")
+    if len(expirations) != 2 or any(not 0 <= expiry < 2**64 or expiry <= publication_seconds for expiry in expirations):
+        raise ValueError("transaction expired at publication")
+
 def from_observations(c, p, o, envelope):
     """Encode independently exported execution observations; this does not run or verify the VM."""
+    check_publication_time(p["timestamp"], o["parent_clock_microseconds"], o["expiration_timestamp_secs"])
     instance = "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb"
     ordered = hashlib.sha3_256(envelope).hexdigest()
     if ordered != p["ordered_inputs"].removeprefix("0x").lower(): raise ValueError("publication mismatch")
