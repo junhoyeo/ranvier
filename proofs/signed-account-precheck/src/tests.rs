@@ -34,6 +34,9 @@ fn stored_key_is_authoritative_even_when_different_from_address() {
         AccountAddress::from_hex_literal("0xa11ce").unwrap()
     );
     assert_eq!(checked.sequence_number, 4);
+    let (value, siblings): (&[u8], Vec<[u8; 32]>) = bcs::from_bytes(OWNER_ACCOUNT).unwrap();
+    let stored = verify_account_read(&fixture::ROOT, &checked.sender, value, &siblings).unwrap();
+    assert_eq!(checked.authentication_key, stored.authentication_key);
     let wrong_key = include_bytes!("../fixtures/wrong-key.signed.bcs");
     assert_eq!(
         precheck_signed_script(&fixture::ROOT, wrong_key, AGENT_ACCOUNT).err(),

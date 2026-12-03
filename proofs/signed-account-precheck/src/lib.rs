@@ -46,7 +46,22 @@ enum Authenticator {
 }
 
 /// Signed fields only. This is not a Move signer or a VM-validated transaction.
-pub struct PrecheckedScript {
+pub struct PrecheckedScript(SignedScriptFields);
+
+// Read-only fields keep gas, size, script, and authenticated root bound together
+// when this object is passed between checks. There is deliberately no DerefMut.
+impl std::ops::Deref for PrecheckedScript {
+    type Target = SignedScriptFields;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+pub struct SignedScriptFields {
+    pub parent_root: [u8; 32],
+    pub signed_bcs_sha3: [u8; 32],
+    pub authentication_key: [u8; 32],
+    pub raw_transaction_size: u64,
     pub sender: AccountAddress,
     pub sequence_number: u64,
     pub script: Script,
@@ -60,7 +75,7 @@ fn match_account(
     account: AccountAuthorization,
     key: &PublicKey,
     sequence: u64,
-) -> Result<(), &'static str> {
+) -> Result<[u8; 32], &'static str> {
     // Scheme byte 0 is legacy Ed25519. A rotated key need not hash to the sender's address.
     let derived: [u8; 32] = Sha3_256::new()
         .chain(key.as_bytes())
@@ -76,7 +91,7 @@ fn match_account(
     if account.sequence_number != sequence {
         return Err("stored sequence mismatch");
     }
-    Ok(())
+    Ok(derived)
 }
 
 pub fn precheck_signed_script(
@@ -111,9 +126,14 @@ pub fn precheck_signed_script(
     let (value, siblings): (&[u8], Vec<[u8; 32]>) =
         bcs::from_bytes(account_witness_bcs).map_err(|_| "invalid account witness BCS")?;
     let account = verify_account_read(parent_root, &raw.sender, value, &siblings)?;
-    match_account(account, &key, raw.sequence_number)?;
+    let authentication_key = match_account(account, &key, raw.sequence_number)?;
     let Payload::Script(script) = raw.payload;
-    Ok(PrecheckedScript {
+    Ok(PrecheckedScript(SignedScriptFields {
+        parent_root: *parent_root,
+        authentication_key,
+        signed_bcs_sha3: Sha3_256::digest(signed_bcs).into(),
+        // The signing message is the 32-byte domain digest followed by raw transaction BCS.
+        raw_transaction_size: (message.len() - 32) as u64,
         sender: raw.sender,
         sequence_number: raw.sequence_number,
         script,
@@ -121,7 +141,7 @@ pub fn precheck_signed_script(
         gas_unit_price: raw.gas_unit_price,
         expiration_timestamp_secs: raw.expiration_timestamp_secs,
         chain_id: raw.chain_id,
-    })
+    }))
 }
 
 mod context;

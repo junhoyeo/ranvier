@@ -2,6 +2,8 @@
 
 The [payment script's first native](../move-core-session/MODULE-LINK.md) is `0x1::signer::borrow_address`. Its pinned implementation charges `SIGNER_BORROW_ADDRESS_BASE` before calling `SignerRef::borrow_signer`. This guest evaluates that **one gas expression** against the actual parent; it does not invoke the signer native, create a signer or compute a transaction fee.
 
+The separate [preliminary gas diagnostic](LEGACY-GAS.md) checks a typed signed legacy transaction against this schedule. It does not use the signer base charge as a transaction fee.
+
 ## Which code ran
 
 * **Native host:** [`signer_gas_witness`](../../crates/ranvier-aptos-executor/examples/signer_gas_witness.rs) opens four required resources from the same version-9 parent using the native Aptos types and `SparseMerkleProof::verify`: `GasScheduleV2`, `Features`, `ChainId` and `ConfigurationResource`. As in the pinned default VM environment, timed features use the last **reconfiguration** timestamp, not the transaction expiry or wall clock. The exporter uses the real `SafeNativeBuilder` and `aptos_move_stdlib::natives::all_natives` and checks that the resulting native function table contains exactly one `0x1::signer::borrow_address`. It does not call this function. If a required resource is absent it fails instead of using defaults. This fixture has no timed-feature override.
