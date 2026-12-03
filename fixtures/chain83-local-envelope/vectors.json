@@ -1,0 +1,39 @@
+{
+  "kind": "ranvier/chain83-local-envelope/vectors/v1",
+  "tag": "RVQBAT01",
+  "chain_id": 83,
+  "scope": "local-only-diagnostic",
+  "schema_version": 1,
+  "aptos_pin": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+  "execution_spec_id": "db55ac6c83770408454d6d5f23ad4f2523db1d834194ef2adda3c1c0818d8efb",
+  "fee_policy_id": "e263283b25dd6fd19082cd785e4afa1209c4aefa171fcb415aa95d5e0797cae2",
+  "fee_policy": "ranvier/chain83-local/fee/v1/holding-store-zero-refund",
+  "genesis_root": "16e2eb2733faf566a735bb0bb3be14b15cb749a24e9877008bde1919d44b9da2",
+  "framework_digest": "1f6d96bafcb1d187fd16239cfe130f5cd7f3743cef08a96c89d65f6f6f91bebf",
+  "module_bytecode_digest": "60e21b193bc4df2b91137043ce292420637fe8b4e38435c43e1e4bb812e0956a",
+  "gas_preimage_sha3": "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc",
+  "features_preimage_sha3": "6dfb77183d283a1bec48419a2b2b32a0d53678204e2a2ce400a1b0302aea935e",
+  "windows": [
+    {
+      "name": "payment-v7-9",
+      "envelope": "payment-envelope.bcs",
+      "parent_version": 7,
+      "parent_root": "8e8c7a4f42c3aaeb36bf2a13677845422836a2d075e57802d48d43da30fad57c",
+      "parent_sha3": "8006f2c12dd61b953819a29ba17fd2daf54204af426f75a639459ec189a60402",
+      "input_count": 2,
+      "ordered_inputs": "75bf86f6558aea4de735c4e1af94147db62173f190b82576734111d278af102e",
+      "transactions": "../taocoin-combined-local-observations/alpha-payment-transactions.bcs"
+    },
+    {
+      "name": "withdrawal-v9-10",
+      "envelope": "withdrawal-envelope.bcs",
+      "parent": "../tao-withdraw-linear/parent.bcs",
+      "parent_version": 9,
+      "parent_root": "4f55acbfa2b1dd186832341099cc6fd947d4b884847402dba3b935deac66aac9",
+      "parent_sha3": "5bd0ca74603fc0a90875cad32febe4b873e66b63a9f63e45d861f44a77a3dabe",
+      "input_count": 1,
+      "ordered_inputs": "1768e20fc64f1f71766d08cf4ca724f8defa24e7aed8ace342017c58e33fe886",
+      "transactions": "../taocoin-combined-local-observations/withdrawal-transactions.bcs"
+    }
+  ]
+}
