@@ -8,6 +8,8 @@ class PublicationTime(unittest.TestCase):
     def test_expired_transaction(self):
         with self.assertRaises(ValueError):
             check_publication_time(100, 100_000_000, [101, 100], [100, 100])
+    def test_capability_one_second_after_boundary(self):
+        check_publication_time(100, 0, [101, 101], [101, 101])
     def test_expired_capability(self):
         with self.assertRaises(ValueError):
             check_publication_time(100, 99_000_000, [101, 102], [100, 99])
