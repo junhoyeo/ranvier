@@ -14,6 +14,8 @@ All three digests below are lowercase hex of SHA3-256 over `ASCII(tag) || 0x00 |
 
 The native batch tag `RVRBAT01` binds the execution-spec ID in the build field, followed by the chain, parent version, parent root and exact ordered signed transaction bytes. The legacy `RVABAT01` tag still binds its upstream revision instead. A legacy tag against a TaoCoin parent, and a Ranvier tag against an AptosCoin parent, fail closed. Ranvier results include their `execution_spec`; historical results do not acquire new fields. The ledger domain `ranvier/test-taocoin/v1/<execution_spec_id>` is paired with an independently trusted genesis root in the existing anchor. SQLite records the spec ID and the role signatures bind the domain/anchor. A coincident chain ID or an untrusted manifest supplied alongside an untrusted root is **not** proof of origin.
 
+The qualified profile is checked in at execution spec `0379c8c3142fb974a4eceb7310059b6150fc6b7035353e318868d198e2e057ec` (framework module digest `b8bc21d865e6fd93e90323e03a7e2136cf91c7353393dcb6d37dce8072ce413d`, fee policy `aaffd2bd54e97f97427ca06e4ccb513c65b07105992738e815c4518e29e1346a`). Its [genesis manifest](../move-profiles/taocoin-local-test/genesis.json) pins the separately measured chain-79 genesis root and release bundle. Unrecognized framework bytecode, gas schedule or features are not accepted under the v1 profile; future changes must be explicitly qualified.
+
 ## Reproduction
 
 Using a genesis and payment export from the corresponding Ranvier test framework build:
