@@ -40,3 +40,7 @@ check paired-FA and Coin supply separately as well as total supply and sender
 balance. They do not establish sponsored transaction behavior, gas exclusion,
 proof binding, or L1 backing. The generated test sources are isolated from the
 historical profile and are never deployed.
+
+The key-free signed transaction replay is documented in
+`fixtures/tao-withdraw-linear/README.md`. It uses a captured private local
+post-payment snapshot and is not a guest proof or a payout authorization.
