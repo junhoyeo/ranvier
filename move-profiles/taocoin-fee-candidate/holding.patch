@@ -1,6 +1,11 @@
 --- a/aptos-framework/sources/aptos_account.move
 +++ b/aptos-framework/sources/aptos_account.move
-@@ -314,0 +315,11 @@
+@@ -314,0 +315,16 @@
++    /// Create the holding store during genesis, before fee epilogues run.
++    public(friend) fun initialize_fee_holding_store(owner: address) {
++        ensure_primary_fungible_store_exists(owner);
++    }
++
 +    /// Move existing TaoCoin between primary stores for the fee epilogue.
 +    public(friend) fun transfer_for_gas(source: address, recipient: address, amount: u64) {
 +        if (amount != 0) {
@@ -54,10 +59,11 @@
 +    // Net refunds remain disabled until per-slot escrow is authenticated and settled.
 +    public(friend) fun mint_and_refund(_account: address, _refund: u64) {
 +        abort error::not_implemented(ENO_LONGER_SUPPORTED)
-@@ -113,0 +99,3 @@
+@@ -113,0 +99,4 @@
 +        let (_holding, _capability) = account::create_resource_account(
 +            aptos_framework, b"ranvier fee holding"
 +        );
++        aptos_account::initialize_fee_holding_store(holding_address());
 --- a/aptos-framework/sources/transaction_fee.spec.move
 +++ b/aptos-framework/sources/transaction_fee.spec.move
 @@ -74,69 +73,0 @@

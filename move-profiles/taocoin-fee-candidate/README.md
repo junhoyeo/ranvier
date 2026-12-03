@@ -6,6 +6,12 @@ This overlay applies to the zero-genesis candidate materialized framework, not t
 
 Apply only to an independently materialized zero-genesis source tree at its `aptos-move/framework` directory with `git apply --unidiff-zero --check` and `git apply --unidiff-zero`; compile and verify its own genesis and runtime identity before local experiments. It is not a published framework identity and must never reuse the zero-genesis bundle digest or root. Upstream gas paths intentionally bypass frozen-store checks, as does this candidate transfer. No actual issuance or funded transaction has been tested.
 
-## Local boot evidence
+## Historical local boot evidence
+
+The first overlay revision lazily created the holding primary store and failed signed execution with `Unexpected storage allocation after respawning session`. The current overlay precreates the store at genesis. Its identity has changed and is not covered by the old probe pins below.
 
 The local pinned compiler produced bundle SHA3-256 `b9d075b685b0aee4ebe900215ed81f303673420811c5d7a3487a5419fb9dd673`. The native boot probe in `crates/ranvier-aptos-executor/examples/fee_holding_boot.rs` checks that exact bundle, resulting root `bb98fab970a9087b204071a5e96b9076b8c5fc422070c270b5600cb9b6274ebe`, framework digest `f9b9db81d52495ca6bd4d8ff758511c3f278118726f4ebf9235a9c96d8ee9d9f`, all three zero supply views, and holding account authentication and offer fields. These pins identify this experimental build only; they do not qualify an active domain. This probe does not test withdrawal resistance, a paid transaction, a storage refund, slot settlement, or authority outside the inspected resources.
+
+## Combined-profile canary, not a settlement
+
+A corrected combined local genesis precreated the holding store and accepted privately replayed deposit records. `fee_candidate_sponsored` exercised a separate signed control fork from its version-2 parent: a sponsored success and kept abort credited the holding store by the exact gross charge and left all three supply views unchanged. It also verified that a signed attempt to call the private deposit function was kept-rejected as a non-entry function, charged gas, and did not change deposit cursor or supply. The success included a storage charge: the gross holding balance is not yet separated into earned fees and refundable collateral. No nonzero storage refund, slot escrow, Alpha payment, or proof is established by this canary.
