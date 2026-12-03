@@ -10,11 +10,15 @@ interface Vm {
 // Internal library entry points called only by the test, never a deployable vault API.
 contract Harness {
     function pull(bytes32 h, uint16 n, uint64 a) external {
-        AlphaStake.pullExact(h, n, a);
+        AlphaStake.pullExact(h, n, a, 0);
+    }
+
+    function release(bytes32 b, uint64 a, uint256 book) external {
+        AlphaStake.releaseExact(bytes32(0), 1, b, a, book);
     }
 
     function burn(bytes32 h, uint16 n, uint64 a) external {
-        AlphaStake.burnExact(h, n, a);
+        AlphaStake.burnExact(h, n, a, a);
     }
 }
 
@@ -27,6 +31,13 @@ contract AlphaStakeTest {
         vault.pull(bytes32(0), 0, 1);
         vm.expectRevert(AlphaStake.InvalidPosition.selector);
         vault.burn(bytes32(0), 0, 1);
+    }
+
+    function testReleaseRejectsEmptyBeneficiaryAndUnbookedAmount() public {
+        vm.expectRevert(AlphaStake.InvalidPosition.selector);
+        vault.release(bytes32(0), 1, 1);
+        vm.expectRevert(AlphaStake.InsufficientPosition.selector);
+        vault.release(bytes32(uint256(1)), 3, 2);
     }
 
     function testRejectsZeroOrUnrepresentableAmount() public {

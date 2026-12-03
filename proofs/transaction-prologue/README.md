@@ -44,4 +44,6 @@ The two reports matched the native build byte for byte (SHA-256 `9a4631c41ec1da5
 
 The [independent native reference](../../crates/ranvier-aptos-executor/examples/native_prologue.rs) used the **full pinned Aptos VM** to validate `b-alt`, then executed the same prologue in a full Aptos session over the authenticated snapshot and called `SessionExt::finish`. It returned zero values/mutable outputs, resource writes, aggregator writes/deltas, delayed changes and events. This is a prologue-only comparison. No normalized write sets, simulated final output, or signed-payload gas result are involved.
 
+The separate [payload-entry validation library](PAYLOAD-ENTRY.md) checks the signed script arguments after a successful prologue. It does not execute the payment.
+
 The separate [payment-body diagnostic](PAYMENT-BODY.md) runs genuine metered user bytecode only after this prologue. It is not an epilogue or transaction output.

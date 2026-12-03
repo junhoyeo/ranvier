@@ -193,10 +193,13 @@ impl ResourceResolver for PaymentResolver<'_> {
             .resources
             .get(tag.name.as_str())
             .ok_or_else(|| error("unsupported resource definition"))?;
-        if *arity != tag.type_args.len() || metadata != module.metadata || layout.is_some() {
-            return Err(error(
-                "unsupported resource type, metadata or delayed fields",
-            ));
+        if *arity != tag.type_args.len() || metadata != module.metadata {
+            return Err(error("resource type or metadata mismatch"));
+        }
+        if layout.is_some() {
+            return Err(error(&format!(
+                "unsupported delayed field layout for {address} / {tag:?}"
+            )));
         }
         if let Some(group) = group {
             return self.grouped(address, group, tag);
@@ -319,3 +322,7 @@ impl PaymentResolver<'_> {
 #[cfg(test)]
 #[path = "payment_state_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "payment_supply_tests.rs"]
+mod supply_tests;
