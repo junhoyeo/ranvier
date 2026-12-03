@@ -7,6 +7,7 @@
 //! so it can be audited and built on any host, including the ones that only run
 //! the coordination layer.
 
+pub mod alpha_effects;
 pub mod executor;
 pub mod json;
 pub mod models;
