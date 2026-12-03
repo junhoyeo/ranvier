@@ -6,6 +6,6 @@ sp1_zkvm::entrypoint!(main);
 pub fn main() {
     let parent = sp1_zkvm::io::read_vec();
     let batch = sp1_zkvm::io::read_vec();
-    ranvier_aptos_executor::wire::execute(&parent, &batch, ranvier_core::Mode::SequentialOnly, 1)
+    ranvier_aptos_executor::wire::execute_serial_transition(&parent, &batch)
         .expect("native signed transaction execution");
 }

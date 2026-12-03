@@ -1,10 +1,10 @@
 # Why the pinned signed guest still does not build
 
-This compile-only SP1 guest calls the real `ranvier_aptos_executor::wire::execute` on parent-state and signed-batch bytes. It has **no public output**. Do not register a key for it. No transaction ran on RV64 in these checks; no program key, output comparison or proof was produced. The existing native adapter and its lockfile are untouched.
+This compile-only SP1 guest calls `ranvier_aptos_executor::wire::execute_serial_transition` on parent-state and signed-batch bytes, using the same signed VM and ledger finalization as the native executor without host timing. It has **no public output**. Do not register a key for it. No transaction ran on RV64 in these checks; no program key, output comparison or proof was produced. The existing native adapter and its lockfile are untouched.
 
 ## Result
 
-On `riscv64im-succinct-zkvm-elf` with `sp1-zkvm = 6.10.0` and Aptos `e33e3c1b9e8c4780b488df66fed58ee990de8b16`:
+The following earlier checks used the timed `wire::execute` entrypoint. On `riscv64im-succinct-zkvm-elf` with `sp1-zkvm = 6.10.0` and Aptos `e33e3c1b9e8c4780b488df66fed58ee990de8b16`:
 
 | Check | Result |
 | --- | --- |
