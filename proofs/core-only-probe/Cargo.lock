@@ -3893,6 +3893,7 @@ name = "sp1-core-only-experiment"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "hashbrown 0.14.5",
  "sp1-core-executor",
  "sp1-core-executor-runner",
  "sp1-core-machine",
