@@ -207,8 +207,36 @@ fn main() -> Result<()> {
         )?;
         Ok(bcs::from_bytes(&v[0])?)
     };
+    let metadata: move_core_types::language_storage::TypeTag =
+        "0x1::fungible_asset::Metadata".parse()?;
+    let read_fa_supply = |state: &Parent| -> Result<u128> {
+        let v = view(
+            state,
+            "fungible_asset",
+            "supply",
+            vec![metadata.clone()],
+            vec![bcs::to_bytes(&AccountAddress::TEN)?],
+        )?;
+        bcs::from_bytes::<Option<u128>>(&v[0])?.ok_or_else(|| anyhow::anyhow!("missing FA supply"))
+    };
+    let read_fa_balance = |state: &Parent| -> Result<u64> {
+        let v = view(
+            state,
+            "primary_fungible_store",
+            "balance",
+            vec![metadata.clone()],
+            vec![
+                bcs::to_bytes(&receiver)?,
+                bcs::to_bytes(&AccountAddress::TEN)?,
+            ],
+        )?;
+        Ok(bcs::from_bytes(&v[0])?)
+    };
     ensure!(
-        read_supply(&parent)? == 0 && read_balance(&parent)? == 0,
+        read_supply(&parent)? == 0
+            && read_balance(&parent)? == 0
+            && read_fa_supply(&parent)? == 0
+            && read_fa_balance(&parent)? == 0,
         "genesis must be zero supply and balance"
     );
     let mut prefix = DepositPrefix::default();
@@ -276,7 +304,9 @@ fn main() -> Result<()> {
         );
         ensure!(
             read_supply(&parent)? == next.cumulative_rao
-                && u128::from(read_balance(&parent)?) == next.cumulative_rao,
+                && u128::from(read_balance(&parent)?) == next.cumulative_rao
+                && read_fa_supply(&parent)? == next.cumulative_rao
+                && u128::from(read_fa_balance(&parent)?) == next.cumulative_rao,
             "mint conservation mismatch"
         );
         let idx = view(&parent, "tao_deposit", "next_index", vec![], vec![])?;
