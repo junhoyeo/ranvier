@@ -1,5 +1,7 @@
 # Precheck a signed legacy script against its sender account
 
+For the separate guest that additionally authenticates the signed chain ID and expiration against the same parent, see [signed transaction context](CONTEXT.md).
+
 `precheck_signed_script(root, signed_bcs, account_witness_bcs)` verifies that the **current authentication key** stored in `0x1::account::Account` under the signed sender address matches `SHA3-256(public_key || 0x00)`, and that the stored sequence equals the signed sequence. It verifies the legacy Ed25519 signature first. It never compares the key hash to the sender address: a rotated account keeps its address. It returns the signed script, arguments, sender and context fields, **not a signer**.
 
 The guest decodes the canonical full signed bytes: only payload variant 0 (`Script`) and authenticator variant 0 (single-sender `Ed25519`) at Aptos `e33e3c1` are implemented. It rejects all other variants and noncanonical encodings. The restricted layout uses pinned Move `AccountAddress`, `TypeTag` and `TransactionArgument` and pinned BCS. Verification signs the typed raw transaction body with the `APTOS::RawTransaction` seed, rejects a noncanonical scalar, then calls pinned Dalek `verify_strict`. [The account reader](../authenticated-module-read/ACCOUNT.md) verifies the full persisted value against the supplied root before interpreting the authentication key and sequence. The witness never selects which account is read.
