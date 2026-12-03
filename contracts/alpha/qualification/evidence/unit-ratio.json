@@ -1,0 +1,1001 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "shifted": false,
+  "transactions": [
+    {
+      "label": "deploy",
+      "substrate_block": "0x1b23dc4be4d307a5de4057c9170c529ab25be746f80d785374656e70cad93e50",
+      "tx": "0x13c75e3bdbc03a9e800bc71f8fe68a0cddb51df91c36271496e1098a998989ff",
+      "status": "0x1",
+      "gas": 1615844,
+      "evm_block": "0x868686307bf4fb6b456abe2f101736e4e65f5520f4e89f728bf7b5c46576ec13",
+      "simulated_revert": null
+    },
+    {
+      "label": "approve",
+      "substrate_block": "0x6566ac7635eb8c66478bd6af2841df6b9dece6624efd7247e9f7592b34754b5a",
+      "tx": "0xb2cab06abbe9a54c2e2b89c243e5f47d6a70cd67173183ddef07a1cf41ab2916",
+      "status": "0x1",
+      "gas": 24861,
+      "evm_block": "0x5c76764133049d1f1a4e5412532df7d2005b8ad0e73b6032635e45dafe908346",
+      "simulated_revert": null
+    },
+    {
+      "label": "pull below floor",
+      "substrate_block": "0xd0a7e60b58238861e9a912834552d5241da9b6db2f73a4822a7e85cf9b07a300",
+      "tx": "0x67105e8f3c8c681d615947e9f02f94b0c968d83287ef6afae95a03b5d8a069a9",
+      "status": "0x0",
+      "gas": 9845053,
+      "evm_block": "0x9eb11c0bf4bbfce0fc8ecfc4003349e759c2374b3e985c67309ffa949b8a1191",
+      "simulated_revert": null,
+      "before": {
+        "owner": 500000000,
+        "owner_shares": "0x000050efe2d6e41a1b00000000000000f4ffffffffffffff",
+        "vault": 0,
+        "vault_shares": null,
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 5000000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 0,
+        "count": 0,
+        "exit0": [
+          0,
+          false
+        ],
+        "exit1": [
+          0,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      },
+      "after": {
+        "owner": 500000000,
+        "owner_shares": "0x000050efe2d6e41a1b00000000000000f4ffffffffffffff",
+        "vault": 0,
+        "vault_shares": null,
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 5000000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 0,
+        "count": 0,
+        "exit0": [
+          0,
+          false
+        ],
+        "exit1": [
+          0,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      }
+    },
+    {
+      "label": "pull at floor then outer revert",
+      "substrate_block": "0x383b3dc1137e42e1622159dab763e8fc01ad6cbe2ffe4afd1a1cc3316dd70b5e",
+      "tx": "0x4f95fb38fbc987f7feb75a6e969cfcb83923cf6e754285b71f1ff51c6ba8eb5f",
+      "status": "0x0",
+      "gas": 190201,
+      "evm_block": "0xf9d50bc460d47b8c1d9fe3e1ae0714863b02b8f0fa36e7ca49144a1bd287c6b8",
+      "simulated_revert": "0x96cd050f",
+      "before": {
+        "owner": 500000000,
+        "owner_shares": "0x000050efe2d6e41a1b00000000000000f4ffffffffffffff",
+        "vault": 0,
+        "vault_shares": null,
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 5000000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 0,
+        "count": 0,
+        "exit0": [
+          0,
+          false
+        ],
+        "exit1": [
+          0,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      },
+      "after": {
+        "owner": 500000000,
+        "owner_shares": "0x000050efe2d6e41a1b00000000000000f4ffffffffffffff",
+        "vault": 0,
+        "vault_shares": null,
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 5000000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 0,
+        "count": 0,
+        "exit0": [
+          0,
+          false
+        ],
+        "exit1": [
+          0,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      }
+    },
+    {
+      "label": "pull at floor",
+      "substrate_block": "0x1ee49d173462d28b9410dc69de4faa87be6e9c0342747ff554cffb83ada25843",
+      "tx": "0x22438ac99868ca03e800b0d698089d564f6666297acd2897813e780016ca274d",
+      "status": "0x1",
+      "gas": 190164,
+      "evm_block": "0x2c4dbaf03f6d4b0b5316b0f95e04fee6c8cca23febe80bc9881934bceaec1758",
+      "simulated_revert": null,
+      "before": {
+        "owner": 500000000,
+        "owner_shares": "0x000050efe2d6e41a1b00000000000000f4ffffffffffffff",
+        "vault": 0,
+        "vault_shares": null,
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 5000000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 0,
+        "count": 0,
+        "exit0": [
+          0,
+          false
+        ],
+        "exit1": [
+          0,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      },
+      "after": {
+        "owner": 499900000,
+        "owner_shares": "0x0000c6916a9181191b00000000000000f4ffffffffffffff",
+        "vault": 100000,
+        "vault_shares": "0x0000a0dec5adc9353600000000000000f0ffffffffffffff",
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4900000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 100000,
+        "count": 1,
+        "exit0": [
+          100000,
+          false
+        ],
+        "exit1": [
+          0,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      }
+    },
+    {
+      "label": "pull above floor",
+      "substrate_block": "0x5122477ae53b64a714e148331bd0a68c0336c44f54dbc2492f687588d2ed0005",
+      "tx": "0x03e113ead89cf660cb3a2c07c68f493871d3bf98b234ed5cd5367183f848f741",
+      "status": "0x1",
+      "gas": 155964,
+      "evm_block": "0x72d1d9f7c8e258320729038a83f190df0f363b422a469a373477139b05dbcf1b",
+      "simulated_revert": null,
+      "before": {
+        "owner": 499900000,
+        "owner_shares": "0x0000c6916a9181191b00000000000000f4ffffffffffffff",
+        "vault": 100000,
+        "vault_shares": "0x0000a0dec5adc9353600000000000000f0ffffffffffffff",
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4900000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 100000,
+        "count": 1,
+        "exit0": [
+          100000,
+          false
+        ],
+        "exit1": [
+          0,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      },
+      "after": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 200001,
+        "vault_shares": "0x0080e66ad94992d70a00000000000000f1ffffffffffffff",
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 200001,
+        "count": 2,
+        "exit0": [
+          100000,
+          false
+        ],
+        "exit1": [
+          100001,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      }
+    },
+    {
+      "label": "pay then outer revert",
+      "substrate_block": "0x8ed2e5fd929af4330ac601bd0163c3d81b9015cd8edaa69dc47437cb25f4a531",
+      "tx": "0x33e9390ab79f685512ea605665d6de98bc6ae212fdd86678888cc029edbaddea",
+      "status": "0x0",
+      "gas": 131372,
+      "evm_block": "0x05f505a4e9480e56d3a1b2765fff7e0b2e505ddceb4d7628f1e7e2080fc87f7e",
+      "simulated_revert": "0x96cd050f",
+      "before": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 200001,
+        "vault_shares": "0x0080e66ad94992d70a00000000000000f1ffffffffffffff",
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 200001,
+        "count": 2,
+        "exit0": [
+          100000,
+          false
+        ],
+        "exit1": [
+          100001,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      },
+      "after": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 200001,
+        "vault_shares": "0x0080e66ad94992d70a00000000000000f1ffffffffffffff",
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 200001,
+        "count": 2,
+        "exit0": [
+          100000,
+          false
+        ],
+        "exit1": [
+          100001,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      }
+    },
+    {
+      "label": "pay first",
+      "substrate_block": "0xf4fc74c3f5fe4413419d5d47d1ae39a74a1d3dbb7eed34fa6cbc09a4f7cc37c6",
+      "tx": "0xcb1bc2a07deaf3c57f8055563a1642ce386a5c5c867291b43a540f529c8380c7",
+      "status": "0x1",
+      "gas": 131339,
+      "evm_block": "0xc979b4354e6bc065deff8a306481e9a286db670c2ed12458f0b3cef94989c867",
+      "simulated_revert": null,
+      "before": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 200001,
+        "vault_shares": "0x0080e66ad94992d70a00000000000000f1ffffffffffffff",
+        "recipient": 200000000,
+        "recipient_shares": "0x000020c65abc8ed70a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 200001,
+        "count": 2,
+        "exit0": [
+          100000,
+          false
+        ],
+        "exit1": [
+          100001,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      },
+      "after": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 100001,
+        "vault_shares": "0x0080d607acebca6b0500000000000000f1ffffffffffffff",
+        "recipient": 200100000,
+        "recipient_shares": "0x0000aa23d301f2d80a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 100001,
+        "count": 2,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      }
+    },
+    {
+      "label": "reject replay",
+      "substrate_block": "0xc61660e9eb54198ec39d25d01fb2fffae09980f70e7fc9d0304158ad72c20faf",
+      "tx": "0x98861346dbfdd8e4c94597014c7c8324b1162a224df67f4010a3e6185c9cb315",
+      "status": "0x0",
+      "gas": 26459,
+      "evm_block": "0x7e82e52fbf1090b5b98255a6348b579b83a5441fa83cc1cf2767e25e0fc9c697",
+      "simulated_revert": null,
+      "before": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 100001,
+        "vault_shares": "0x0080d607acebca6b0500000000000000f1ffffffffffffff",
+        "recipient": 200100000,
+        "recipient_shares": "0x0000aa23d301f2d80a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 100001,
+        "count": 2,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      },
+      "after": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 100001,
+        "vault_shares": "0x0080d607acebca6b0500000000000000f1ffffffffffffff",
+        "recipient": 200100000,
+        "recipient_shares": "0x0000aa23d301f2d80a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 100001,
+        "count": 2,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      }
+    },
+    {
+      "label": "pay second",
+      "substrate_block": "0x6d4fbce2da14d73f26a5a4db76236d24afbe8f21a8642e783ce313aab3127cfe",
+      "tx": "0x53c9eb10c276992bf8f363cd6e4cf8563efd7bd0188e286100f5cc026bb55e7b",
+      "status": "0x1",
+      "gas": 117801,
+      "evm_block": "0x402819c2bf7d77a7f9fc72a33c867d5f488e439dff64d6f9c804a39b418ca854",
+      "simulated_revert": null,
+      "before": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 100001,
+        "vault_shares": "0x0080d607acebca6b0500000000000000f1ffffffffffffff",
+        "recipient": 200100000,
+        "recipient_shares": "0x0000aa23d301f2d80a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 100001,
+        "count": 2,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          false
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      },
+      "after": {
+        "owner": 499799999,
+        "owner_shares": "0x00f0965f094b1e181b00000000000000f4ffffffffffffff",
+        "vault": 0,
+        "vault_shares": null,
+        "recipient": 200200001,
+        "recipient_shares": "0x0010d955344855da0a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4799999,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 0,
+        "count": 2,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          true
+        ],
+        "exit2": [
+          0,
+          false
+        ],
+        "exit3": [
+          0,
+          false
+        ]
+      }
+    },
+    {
+      "label": "pull backing for partition",
+      "substrate_block": "0x97ef573235928fda2464c95e11734cf4e476ef4670fb25f6da112f8f38645657",
+      "tx": "0xcbf1cb63192228f97abd819df9bfd8d2db6e6dd2a74ce592fb38fbe0cf61d707",
+      "status": "0x1",
+      "gas": 173064,
+      "evm_block": "0x3a4ffb0487eb434c99ca7bc556a42eccdd244c8c133fceb02f3b2d8aaf0eec6c",
+      "simulated_revert": null
+    },
+    {
+      "label": "partition credited claim",
+      "substrate_block": "0xea3f1b4f04d355e064187c0b17625c17746d1038dfb578bed708de4c4a6bd519",
+      "tx": "0x7b0848418f96179055dab273c25390be34faea40c7012e3419481ccb54af51cf",
+      "status": "0x1",
+      "gas": 55962,
+      "evm_block": "0x2268333e2e1ada8edeba0cd208751f847b785ae6f9f89f1646f9a12039c49f6a",
+      "simulated_revert": null
+    },
+    {
+      "label": "pay below floor",
+      "substrate_block": "0x3b97a8f394454f645fa1e8a34c0d886698e7fd14b32d4d32a5abf2e1264a7992",
+      "tx": "0x0f8f3f8d78369b78959517360547c759a05698d4e910f5892416899a7ce3d078",
+      "status": "0x0",
+      "gas": 9845212,
+      "evm_block": "0xe6d5107c5b9b6ff0b2a2d8603c39eca124b152be304960c2c4b1ac2a765e43f7",
+      "simulated_revert": "0xa5f3553600000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+      "before": {
+        "owner": 499600000,
+        "owner_shares": "0x0000287901c157151b00000000000000f4ffffffffffffff",
+        "vault": 199999,
+        "vault_shares": "0x00805921dc2e8bd70a00000000000000f1ffffffffffffff",
+        "recipient": 200200001,
+        "recipient_shares": "0x0010d955344855da0a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4600000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 199999,
+        "count": 4,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          true
+        ],
+        "exit2": [
+          100000,
+          false
+        ],
+        "exit3": [
+          99999,
+          false
+        ]
+      },
+      "after": {
+        "owner": 499600000,
+        "owner_shares": "0x0000287901c157151b00000000000000f4ffffffffffffff",
+        "vault": 199999,
+        "vault_shares": "0x00805921dc2e8bd70a00000000000000f1ffffffffffffff",
+        "recipient": 200200001,
+        "recipient_shares": "0x0010d955344855da0a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4600000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 199999,
+        "count": 4,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          true
+        ],
+        "exit2": [
+          100000,
+          false
+        ],
+        "exit3": [
+          99999,
+          false
+        ]
+      }
+    },
+    {
+      "label": "pay partition at floor",
+      "substrate_block": "0xdcfd0f85ea1242920c4f8b5992d3d69210290d7c7a078f3905e05bd8668c3872",
+      "tx": "0xe669c0c3a603e682bf63dff622a542a76de28ab3894a66d3f2d3b4713240e7f9",
+      "status": "0x1",
+      "gas": 131351,
+      "evm_block": "0x005ab6f6515e643e2f57e41360df03eea7db7c06e253bd049fc1006052931bec",
+      "simulated_revert": null,
+      "before": {
+        "owner": 499600000,
+        "owner_shares": "0x0000287901c157151b00000000000000f4ffffffffffffff",
+        "vault": 199999,
+        "vault_shares": "0x00805921dc2e8bd70a00000000000000f1ffffffffffffff",
+        "recipient": 200200001,
+        "recipient_shares": "0x0010d955344855da0a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4600000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 199999,
+        "count": 4,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          true
+        ],
+        "exit2": [
+          100000,
+          false
+        ],
+        "exit3": [
+          99999,
+          false
+        ]
+      },
+      "after": {
+        "owner": 499600000,
+        "owner_shares": "0x0000287901c157151b00000000000000f4ffffffffffffff",
+        "vault": 99999,
+        "vault_shares": "0x0000df6ed326a6353600000000000000f0ffffffffffffff",
+        "recipient": 200300001,
+        "recipient_shares": "0x001063b3ac8db8db0a00000000000000f4ffffffffffffff",
+        "other": 300000000,
+        "other_shares": "0x00003029881a56431000000000000000f4ffffffffffffff",
+        "pool_shares": "0x0000a0dec5adc9353600000000000000f4ffffffffffffff",
+        "pool": 1000000000,
+        "allowance": 4600000,
+        "reject_locked": true,
+        "vault_lock": [
+          false,
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0,
+          0,
+          false
+        ],
+        "collateral": [
+          0,
+          []
+        ],
+        "book": 99999,
+        "count": 4,
+        "exit0": [
+          100000,
+          true
+        ],
+        "exit1": [
+          100001,
+          true
+        ],
+        "exit2": [
+          100000,
+          true
+        ],
+        "exit3": [
+          99999,
+          false
+        ]
+      }
+    }
+  ],
+  "substrate_genesis": "0x9d353778d770335ae7c68cfc925b636b42dbfc47e7273dd2a26e788cf49ed518",
+  "evm_genesis": "0x81327987f57b71253d7a5807c018344a8b4c9ff797ed71716d7f4502084e0212",
+  "spec_version": 498,
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "chain_id": 42,
+  "peers": 0,
+  "vault": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "outcome": "pass"
+}
