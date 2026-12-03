@@ -1,0 +1,92 @@
+name: Verify Ranvier
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: '1.90.0'
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  parity:
+    name: Rust / Python parity
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Fetch build dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          python -m venv "$RUNNER_TEMP/parity-venv"
+          # Fetch only third-party wheels here. Never execute the checkout's build backend online.
+          "$RUNNER_TEMP/parity-venv/bin/python" -m pip download --only-binary=:all: \
+            --dest "$RUNNER_TEMP/wheels" 'setuptools>=68' wheel 'pytest>=8' 'cryptography>=41' 'bittensor==11.3.7'
+      - name: Check committed goldens, Rust tests and Python tests
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          py="$RUNNER_TEMP/parity-venv/bin/python"
+          export PIP_NO_INDEX=1 PIP_FIND_LINKS="$RUNNER_TEMP/wheels"
+          "$py" -m pip install 'setuptools>=68' wheel
+          "$py" -m pip install --no-build-isolation -e './python[dev,bittensor]'
+          "$py" -m pip check
+          "$py" -c 'import bittensor.sp_core'
+          cargo build --locked -p ranvier-node --bin ranvier-node
+          "$py" tools/generate_parity_fixture.py --node "$CARGO_TARGET_DIR/debug/ranvier-node"
+          git diff --exit-code HEAD -- fixtures/
+          cargo test --locked --workspace
+          cd python
+          "$py" -m pytest -q
+
+  native:
+    name: Signed Move payments survive restart
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch native toolchain and pinned dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          sudo apt-get update -q
+          sudo apt-get install --no-install-recommends -y protobuf-compiler cmake pkg-config libssl-dev libclang-dev
+          archive="$RUNNER_TEMP/aptos.zip"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/aptos-labs/aptos-core/releases/download/aptos-cli-v7.11.1/aptos-cli-7.11.1-Ubuntu-24.04-x86_64.zip
+          echo "72dba97fc8f81ecc3081230f36f07ce370a6dcb1cf7fdcf4a18b66a0fb1654be  $archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/aptos-bin"
+          unzip -q "$archive" -d "$RUNNER_TEMP/aptos-bin"
+          "$RUNNER_TEMP/aptos-bin/aptos" --version
+          "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move --fetch-deps-only
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ranvier-aptos-executor/Cargo.toml
+      - name: Compile and test the Move vault
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          "$aptos" move test --package-dir move --skip-fetch-latest-git-deps
+          "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
+      - name: Export signed A/B payments and independent serial oracle
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          cargo run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+            --example vault_smoke -- move/build/Ranvier --export "$RUNNER_TEMP/fixtures"
+      - name: Exercise the native ledger and all three processes
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          cargo build --locked -p ranvier-node --features aptos-backend --bins
+          RANVIER_TEST_LEDGER_FIXTURES="$RUNNER_TEMP/fixtures" \
+            cargo test --locked -p ranvier-node --features aptos-backend --test native_ledger -- --ignored
+          python3 tools/native_http_acceptance.py "$CARGO_TARGET_DIR/debug/ranvier-native-http" "$RUNNER_TEMP/fixtures"

@@ -321,6 +321,9 @@ impl Service {
                     );
                     let out =
                         wire::execute_native(&w.snapshot, &w.submission.batch, mode, threads)?;
+                    ranvier_aptos_executor::profile::validate_ledger_domain(
+                        &c.config.anchor.domain, out.test_tao.as_ref(),
+                    )?;
                     ensure!(
                         out.parent_version == w.submission.parent.version
                             && out.parent_root == w.submission.parent.state_root

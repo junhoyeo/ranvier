@@ -12,6 +12,7 @@ pub mod json;
 pub mod models;
 pub mod rpc;
 pub mod settlement;
+pub mod settlement_v2;
 pub mod sha256;
 pub mod state;
 

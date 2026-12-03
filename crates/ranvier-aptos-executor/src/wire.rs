@@ -25,6 +25,12 @@ use std::time::Instant;
 // Different file types and incompatible future formats must not be interchangeable.
 const PARENT_V1: [u8; 8] = *b"RVAPAR01";
 const BATCH_V1: [u8; 8] = *b"RVABAT01";
+const TEST_TAO_BATCH_V1: [u8; 8] = *b"RVRBAT01";
+
+/// A discriminator for dispatch; callers still have to validate the envelope against its parent.
+pub fn is_test_tao_batch(bytes: &[u8]) -> bool {
+    bytes.starts_with(&TEST_TAO_BATCH_V1)
+}
 
 #[derive(Serialize, Deserialize)]
 struct Parent {
@@ -53,7 +59,7 @@ impl TStateView for Parent {
 #[derive(Serialize, Deserialize)]
 struct Batch {
     tag: [u8; 8],
-    aptos_pin: String,
+    build_identity: String,
     chain_id: u8,
     parent_version: u64,
     parent_root: HashValue,
@@ -75,10 +81,44 @@ pub fn encode_batch(
     chain_id: u8,
     txns: &[SignedTransaction],
 ) -> Result<Vec<u8>> {
+    encode(
+        BATCH_V1,
+        APTOS_PIN,
+        parent_version,
+        parent_root,
+        chain_id,
+        txns,
+    )
+}
+
+pub fn encode_test_tao_batch(
+    spec: &crate::profile::TestTaoSpec,
+    parent_version: u64,
+    parent_root: HashValue,
+    txns: &[SignedTransaction],
+) -> Result<Vec<u8>> {
+    encode(
+        TEST_TAO_BATCH_V1,
+        &spec.execution_spec_id,
+        parent_version,
+        parent_root,
+        crate::profile::TEST_TAO_CHAIN_ID,
+        txns,
+    )
+}
+
+fn encode(
+    tag: [u8; 8],
+    identity: &str,
+    parent_version: u64,
+    parent_root: HashValue,
+    chain_id: u8,
+    txns: &[SignedTransaction],
+) -> Result<Vec<u8>> {
     let transactions = txns.iter().map(bcs::to_bytes).collect::<Result<_, _>>()?;
     Ok(bcs::to_bytes(&Batch {
-        tag: BATCH_V1,
-        aptos_pin: APTOS_PIN.into(),
+        tag,
+        build_identity: identity.into(),
         chain_id,
         parent_version,
         parent_root,
@@ -87,6 +127,7 @@ pub fn encode_batch(
 }
 
 struct Prepared {
+    test_tao: Option<crate::profile::TestTaoSpec>,
     parent: Parent,
     txns: Vec<SignedTransaction>,
     parent_root: HashValue,
@@ -114,11 +155,21 @@ impl Prepared {
 
     fn decode_batch(batch_bytes: &[u8]) -> Result<Batch> {
         ensure!(
-            batch_bytes.starts_with(&BATCH_V1),
+            batch_bytes.starts_with(&BATCH_V1) || is_test_tao_batch(batch_bytes),
             "not a native Aptos batch v1"
         );
         let batch: Batch = bcs::from_bytes(batch_bytes).context("invalid Aptos batch BCS")?;
-        ensure!(batch.aptos_pin == APTOS_PIN, "Aptos build pin mismatch");
+        if batch.tag == BATCH_V1 {
+            ensure!(
+                batch.build_identity == APTOS_PIN,
+                "Aptos build pin mismatch"
+            );
+        } else {
+            ensure!(
+                batch.chain_id == crate::profile::TEST_TAO_CHAIN_ID,
+                "wrong Ranvier test chain id"
+            );
+        }
         ensure!(
             batch.chain_id > 1,
             "offline node execution requires a non-mainnet chain id"
@@ -141,6 +192,17 @@ impl Prepared {
             root == batch.parent_root,
             "Aptos parent state root mismatch"
         );
+        let test_tao = crate::profile::classify(&parent.values)?;
+        match &test_tao {
+            Some(spec) => ensure!(
+                batch.tag == TEST_TAO_BATCH_V1 && batch.build_identity == spec.execution_spec_id,
+                "test TaoCoin batch/parent execution spec mismatch"
+            ),
+            None => ensure!(
+                batch.tag == BATCH_V1,
+                "Ranvier batch requires test TaoCoin framework"
+            ),
+        }
         let chain = ChainId::fetch_config(&parent).context("missing chain id in Aptos parent")?;
         ensure!(
             chain.id() == batch.chain_id,
@@ -168,6 +230,7 @@ impl Prepared {
             ..Default::default()
         })?;
         Ok(Self {
+            test_tao,
             parent,
             txns,
             executor,
@@ -199,6 +262,7 @@ impl Prepared {
     ) -> Result<serde_json::Value> {
         let mut state = self.parent.values.clone();
         apply_outputs(&mut state, outputs);
+        crate::profile::check_unchanged(&self.test_tao, &state)?;
         let final_root = state_commitment(&state)?;
         let canonical = bcs::to_bytes(outputs)?;
         let statuses: Vec<String> = outputs
@@ -214,12 +278,15 @@ impl Prepared {
             })
             .collect();
         let mut result = serde_json::json!({
-            "backend": AptosExecutor::BACKEND, "aptos_pin": APTOS_PIN,
+            "backend": if self.test_tao.is_some() { "Ranvier" } else { AptosExecutor::BACKEND }, "aptos_pin": APTOS_PIN,
             "parent_version": self.parent.version, "chain_id": self.chain_id, "timestamp_us": self.timestamp_us,
             "parent_state_root": format!("{:x}", self.parent_root), "batch_digest": format!("{:x}", self.batch_digest),
             "outputs_digest": format!("{:x}", HashValue::sha3_256_of(&canonical)),
             "final_state_root": format!("{final_root:x}"), "transaction_count": self.txns.len(), "statuses": statuses,
         });
+        if let Some(spec) = &self.test_tao {
+            result["execution_spec"] = serde_json::to_value(spec)?;
+        }
         if include_bytes {
             result["outputs_bcs"] = ranvier_core::sha256::hex(&canonical).into();
         }
