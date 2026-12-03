@@ -101,6 +101,7 @@ pub fn pin_snapshot_rows(
 }
 
 pub struct NativeOutput {
+    pub test_tao: Option<crate::profile::TestTaoSpec>,
     pub parent_version: u64,
     pub parent_root: String,
     pub chain_id: u8,
@@ -159,6 +160,7 @@ fn materialize(input: Prepared, mode: Mode) -> Result<NativeOutput> {
     let final_root = format!("{:x}", state_commitment(&post)?);
     let outputs_bcs = bcs::to_bytes(&outputs)?;
     Ok(NativeOutput {
+        test_tao: input.test_tao,
         parent_version: input.parent.version,
         parent_root: format!("{:x}", input.parent_root),
         chain_id: input.chain_id,
