@@ -197,6 +197,11 @@ fn main() -> Result<()> {
             index: cursor.count,
             rao: amount,
         };
+        let gap = Deposit {
+            index: record.index + 1,
+            ..record
+        };
+        system::expect_not_contiguous(system::dispatch(&parent, &gap))?;
         let out = system::dispatch(&parent, &record)?;
         println!(
             "index={i} status={:?} writes={} events={}",
@@ -207,10 +212,7 @@ fn main() -> Result<()> {
         ranvier_aptos_executor::apply_outputs(&mut parent.values, std::slice::from_ref(&out));
         outputs.push(out);
         parent.version += 1;
-        ensure!(
-            system::dispatch(&parent, &record).is_err(),
-            "replay accepted"
-        );
+        system::expect_not_contiguous(system::dispatch(&parent, &record))?;
         ensure!(
             supply(&parent)? == next.cumulative_rao && balance(&parent, receiver)? == amount,
             "supply or recipient mismatch"

@@ -90,6 +90,25 @@ pub(crate) fn dispatch(state: &impl StateView, record: &Deposit) -> Result<Trans
         .map_err(|e| anyhow::anyhow!("materialization: {e}"))
 }
 
+/// Require the exact Move abort, not merely any failed VM or materialization call.
+pub(crate) fn expect_not_contiguous(result: Result<TransactionOutput>) -> Result<()> {
+    use move_binary_format::errors::{Location, VMError};
+    use move_core_types::vm_status::StatusCode;
+    let error = result
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("out-of-order deposit accepted"))?;
+    let vm = error
+        .downcast_ref::<VMError>()
+        .ok_or_else(|| anyhow::anyhow!("non-Move rejection: {error:#}"))?;
+    ensure!(
+        vm.major_status() == StatusCode::ABORTED
+            && vm.sub_status() == Some(3)
+            && matches!(vm.location(), Location::Module(id) if id == &"0x1::tao_deposit".parse()?),
+        "unexpected rejection: {vm:?}"
+    );
+    Ok(())
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Parent {
     pub(crate) tag: [u8; 8],
@@ -307,10 +326,7 @@ fn main() -> Result<()> {
             index: record.index + 1,
             ..record
         };
-        ensure!(
-            dispatch(&parent, &gap).is_err(),
-            "gap unexpectedly accepted"
-        );
+        expect_not_contiguous(dispatch(&parent, &gap))?;
         let wrong_receiver = TaoDeposit {
             move_receiver: [0x23; 32],
             ..deposit
@@ -330,10 +346,7 @@ fn main() -> Result<()> {
         ranvier_aptos_executor::apply_outputs(&mut parent.values, std::slice::from_ref(&output));
         outputs.push(output);
         parent.version += 1;
-        ensure!(
-            dispatch(&parent, &record).is_err(),
-            "replay unexpectedly accepted"
-        );
+        expect_not_contiguous(dispatch(&parent, &record))?;
         ensure!(
             read_supply(&parent)? == next.cumulative_rao
                 && u128::from(read_balance(&parent)?) == next.cumulative_rao
