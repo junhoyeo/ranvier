@@ -1,0 +1,1079 @@
+   Compiling rand_core v0.5.1 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand_core-0.5.1)
+   Compiling ring v0.16.20 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20)
+warning: unnecessary parentheses around match arm expression
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/build.rs:629:21
+    |
+629 |         "x86_64" => ("win64"),
+    |                     ^       ^
+    |
+    = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
+help: remove these parentheses
+    |
+629 -         "x86_64" => ("win64"),
+629 +         "x86_64" => "win64",
+    |
+
+warning: unnecessary parentheses around match arm expression
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/build.rs:630:18
+    |
+630 |         "x86" => ("win32"),
+    |                  ^       ^
+    |
+help: remove these parentheses
+    |
+630 -         "x86" => ("win32"),
+630 +         "x86" => "win32",
+    |
+
+   Compiling rand_chacha v0.2.2
+   Compiling rand v0.7.3 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3)
+warning: unexpected `cfg` condition name: `features`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/distributions/mod.rs:283:7
+    |
+283 | #[cfg(features = "nightly")]
+    |       ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: `#[warn(unexpected_cfgs)]` on by default
+help: there is a config with a similar name and value
+    |
+283 - #[cfg(features = "nightly")]
+283 + #[cfg(feature = "nightly")]
+    |
+
+warning: unexpected `cfg` condition name: `std`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/distributions/utils.rs:245:11
+    |
+245 | #[cfg(not(std))]
+    |           ^^^ help: found config with similar value: `feature = "std"`
+    |
+    = help: expected names are: `docsrs`, `feature`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `std`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/distributions/utils.rs:299:19
+    |
+299 |         #[cfg(not(std))]
+    |                   ^^^ help: found config with similar value: `feature = "std"`
+...
+367 | scalar_float_impl!(f32, u32);
+    | ---------------------------- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `scalar_float_impl` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition name: `std`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/distributions/utils.rs:299:19
+    |
+299 |         #[cfg(not(std))]
+    |                   ^^^ help: found config with similar value: `feature = "std"`
+...
+368 | scalar_float_impl!(f64, u64);
+    | ---------------------------- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `scalar_float_impl` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unused import: `rand_chacha::ChaCha20Core as Core`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/rngs/std.rs:14:16
+   |
+14 | pub(crate) use rand_chacha::ChaCha20Core as Core;
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ring` (build script) generated 2 warnings
+   Compiling curve25519-dalek v3.2.0
+warning: trait `Float` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/distributions/utils.rs:246:18
+    |
+246 | pub(crate) trait Float: Sized {
+    |                  ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `lanes`, `extract`, and `replace` are never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/distributions/utils.rs:255:8
+    |
+253 | pub(crate) trait FloatAsSIMD: Sized {
+    |                  ----------- associated items in this trait
+254 |     #[inline(always)]
+255 |     fn lanes() -> usize {
+    |        ^^^^^
+...
+263 |     fn extract(self, index: usize) -> Self {
+    |        ^^^^^^^
+...
+268 |     fn replace(self, index: usize, new_value: Self) -> Self {
+    |        ^^^^^^^
+
+warning: method `all` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/distributions/utils.rs:276:8
+    |
+274 | pub(crate) trait BoolAsSIMD: Sized {
+    |                  ---------- method in this trait
+275 |     fn any(self) -> bool;
+276 |     fn all(self) -> bool;
+    |        ^^^
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/seq/mod.rs:114:27
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/rand-0.7.3/src/seq/mod.rs:405:27
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: `rand` (lib) generated 10 warnings (run `cargo fix --lib -p rand` to apply 3 suggestions)
+   Compiling num-bigint v0.3.3
+   Compiling move-command-line-common v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/move-command-line-common)
+warning: unused import: `once_cell::sync::Lazy`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/move-command-line-common/src/env.rs:5:5
+  |
+5 | use once_cell::sync::Lazy;
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `move-command-line-common` (lib) generated 1 warning (run `cargo fix --lib -p move-command-line-common` to apply 1 suggestion)
+   Compiling move-ir-types v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling ed25519-dalek v1.0.1
+   Compiling x25519-dalek v1.2.0 (https://github.com/aptos-labs/x25519-dalek?rev=b9cdbaf36bf2a83438d9f660e5a708c82ed60d8e#b9cdbaf3)
+   Compiling aptos-crypto v0.0.3 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-crypto)
+   Compiling move-bytecode-source-map v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+warning: unused doc comment
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/src/aead/chacha.rs:110:9
+    |
+110 | /         /// XXX: Although this takes an `Iv`, this actually uses it like a
+111 | |         /// `Counter`.
+    | |______________________^
+112 | /         extern "C" {
+113 | |             fn GFp_ChaCha20_ctr32(
+114 | |                 out: *mut u8,
+115 | |                 in_: *const u8,
+...   |
+119 | |             );
+120 | |         }
+    | |_________- rustdoc does not generate documentation for extern blocks
+    |
+    = help: use `//` for a plain comment
+    = note: `#[warn(unused_doc_comments)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `cpu_features` is never read
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/src/digest.rs:49:5
+   |
+38 | pub(crate) struct BlockContext {
+   |                   ------------ field in this struct
+...
+49 |     cpu_features: cpu::Features,
+   |     ^^^^^^^^^^^^
+   |
+   = note: `BlockContext` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/src/arithmetic/bigint.rs:344:19
+    |
+344 |     fn as_partial(&self) -> PartialModulus<M> {
+    |                   ^^^^^     ^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |                   |
+    |                   the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+344 |     fn as_partial(&self) -> PartialModulus<'_, M> {
+    |                                            +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/src/pkcs8.rs:50:21
+   |
+50 |     fn alg_id_value(&self) -> untrusted::Input {
+   |                     ^^^^^     ^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                     |
+   |                     the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+50 |     fn alg_id_value(&self) -> untrusted::Input<'_> {
+   |                                               ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/src/pkcs8.rs:59:22
+   |
+59 |     pub fn curve_oid(&self) -> untrusted::Input {
+   |                      ^^^^^     ^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                      |
+   |                      the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+59 |     pub fn curve_oid(&self) -> untrusted::Input<'_> {
+   |                                                ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/src/rsa/signing.rs:418:20
+    |
+418 |     pub fn modulus(&self) -> io::Positive {
+    |                    ^^^^^     ^^^^^^^^^^^^ the same lifetime is hidden here
+    |                    |
+    |                    the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+418 |     pub fn modulus(&self) -> io::Positive<'_> {
+    |                                          ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/ring-0.16.20/src/rsa/signing.rs:426:21
+    |
+426 |     pub fn exponent(&self) -> io::Positive {
+    |                     ^^^^^     ^^^^^^^^^^^^ the same lifetime is hidden here
+    |                     |
+    |                     the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+426 |     pub fn exponent(&self) -> io::Positive<'_> {
+    |                                           ++++
+
+warning: `ring` (lib) generated 7 warnings (run `cargo fix --lib -p ring` to apply 5 suggestions)
+   Compiling legacy-move-compiler v0.0.1 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling jsonwebtoken v8.3.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256)
+warning: unused import: `ring::constant_time::verify_slices_are_equal`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/mod.rs:1:5
+  |
+1 | use ring::constant_time::verify_slices_are_equal;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `sign_hmac` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/mod.rs:16:15
+   |
+16 | pub(crate) fn sign_hmac(alg: hmac::Algorithm, key: &[u8], message: &[u8]) -> String {
+   |               ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `alg_to_ec_verification` is never used
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/ecdsa.rs:8:15
+  |
+8 | pub(crate) fn alg_to_ec_verification(
+  |               ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `alg_to_ec_signing` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/ecdsa.rs:19:15
+   |
+19 | pub(crate) fn alg_to_ec_signing(alg: Algorithm) -> &'static signature::EcdsaSigningAlgorithm {
+   |               ^^^^^^^^^^^^^^^^^
+
+warning: function `sign` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/ecdsa.rs:29:8
+   |
+29 | pub fn sign(
+   |        ^^^^
+
+warning: function `alg_to_ec_verification` is never used
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/eddsa.rs:8:15
+  |
+8 | pub(crate) fn alg_to_ec_verification(alg: Algorithm) -> &'static signature::EdDSAParameters {
+  |               ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `sign` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/eddsa.rs:19:8
+   |
+19 | pub fn sign(key: &[u8], message: &[u8]) -> Result<String> {
+   |        ^^^^
+
+warning: function `alg_to_rsa_signing` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/rsa.rs:21:15
+   |
+21 | pub(crate) fn alg_to_rsa_signing(alg: Algorithm) -> &'static dyn signature::RsaEncoding {
+   |               ^^^^^^^^^^^^^^^^^^
+
+warning: function `sign` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/crypto/rsa.rs:36:15
+   |
+36 | pub(crate) fn sign(
+   |               ^^^^
+
+warning: method `as_bytes` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/decoding.rs:190:19
+    |
+ 58 | impl DecodingKey {
+    | ---------------- method in this implementation
+...
+190 |     pub(crate) fn as_bytes(&self) -> &[u8] {
+    |                   ^^^^^^^^
+
+warning: field `content` is never read
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/encoding.rs:17:5
+   |
+15 | pub struct EncodingKey {
+   |            ----------- field in this struct
+16 |     pub(crate) family: AlgorithmFamily,
+17 |     content: Vec<u8>,
+   |     ^^^^^^^
+   |
+   = note: `EncodingKey` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: method `inner` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/jsonwebtoken-rs256/src/encoding.rs:94:19
+   |
+20 | impl EncodingKey {
+   | ---------------- method in this implementation
+...
+94 |     pub(crate) fn inner(&self) -> &[u8] {
+   |                   ^^^^^
+
+warning: `jsonwebtoken` (lib) generated 12 warnings (run `cargo fix --lib -p jsonwebtoken` to apply 1 suggestion)
+   Compiling move-model v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-dkg v0.2.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg)
+warning: unused import: `HasEncryptionPublicParams`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:19:13
+   |
+19 |             HasEncryptionPublicParams,
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `anyhow::bail`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:32:5
+   |
+32 | use anyhow::bail;
+   |     ^^^^^^^^^^^^
+
+warning: unused imports: `Signature`, `sample_field_element`, `scrape::LowDegreeTest`, and `utils`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:37:13
+   |
+37 |             sample_field_element, sample_field_elements, unsafe_random_point, unsafe_random_points,
+   |             ^^^^^^^^^^^^^^^^^^^^
+...
+40 |         scrape::LowDegreeTest,
+   |         ^^^^^^^^^^^^^^^^^^^^^
+...
+45 |     utils, CryptoMaterialError, SecretSharingConfig as _, Signature, SigningKey, Uniform,
+   |     ^^^^^                                                 ^^^^^^^^^
+
+warning: unused imports: `PairingOutput` and `VariableBaseMSM`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:49:24
+   |
+49 |     pairing::{Pairing, PairingOutput},
+   |                        ^^^^^^^^^^^^^
+50 |     AffineRepr, CurveGroup, VariableBaseMSM,
+   |                             ^^^^^^^^^^^^^^^
+
+warning: unused import: `AdditiveGroup`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:52:14
+   |
+52 | use ark_ff::{AdditiveGroup, Fp, FpConfig};
+   |              ^^^^^^^^^^^^^
+
+warning: unused imports: `LowDegreeTest`, `batch_verify_soks`, `g2_multi_exp`, `get_nonzero_powers_of_tau`, and `random_scalars`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:5:28
+   |
+ 5 |     algebra::polynomials::{get_nonzero_powers_of_tau, shamir_secret_share},
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 8 |         contribution::{batch_verify_soks, Contribution, SoK},
+   |                        ^^^^^^^^^^^^^^^^^
+...
+11 |         LowDegreeTest, Player, ThresholdConfigBlstrs,
+   |         ^^^^^^^^^^^^^
+...
+15 |         g1_multi_exp, g2_multi_exp,
+   |                       ^^^^^^^^^^^^
+...
+18 |             random_scalars,
+   |             ^^^^^^^^^^^^^^
+
+warning: unused import: `anyhow::bail`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:22:5
+   |
+22 | use anyhow::bail;
+   |     ^^^^^^^^^^^^
+
+warning: unused import: `multi_pairing`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:25:14
+   |
+25 |     blstrs::{multi_pairing, random_scalar},
+   |              ^^^^^^^^^^^^^
+
+warning: unused import: `Gt`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:30:42
+   |
+30 | use blstrs::{G1Projective, G2Projective, Gt};
+   |                                          ^^
+
+warning: unused import: `group::Group`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:31:5
+   |
+31 | use group::Group;
+   |     ^^^^^^^^^^^^
+
+warning: unused imports: `Add` and `Neg`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:35:16
+   |
+35 | use std::ops::{Add, Mul, Neg, Sub};
+   |                ^^^       ^^^
+
+warning: unused imports: `HasMultiExp`, `LowDegreeTest`, `batch_verify_soks`, and `g2_multi_exp`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:8:24
+   |
+ 8 |         contribution::{batch_verify_soks, Contribution, SoK},
+   |                        ^^^^^^^^^^^^^^^^^
+...
+11 |         LowDegreeTest, Player, ThresholdConfigBlstrs, WeightedConfigBlstrs,
+   |         ^^^^^^^^^^^^^
+...
+15 |         g1_multi_exp, g2_multi_exp,
+   |                       ^^^^^^^^^^^^
+...
+19 |         HasMultiExp,
+   |         ^^^^^^^^^^^
+
+warning: unused import: `multi_pairing`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:25:14
+   |
+25 |     blstrs::{multi_pairing, random_scalar},
+   |              ^^^^^^^^^^^^^
+
+warning: unused import: `Gt`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:31:71
+   |
+31 | use blstrs::{pairing, G1Affine, G1Projective, G2Affine, G2Projective, Gt};
+   |                                                                       ^^
+
+warning: unused import: `Group`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:32:20
+   |
+32 | use group::{Curve, Group};
+   |                    ^^^^^
+
+warning: unused import: `Neg`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:34:26
+   |
+34 | use std::ops::{Add, Mul, Neg, Sub};
+   |                          ^^^
+
+warning: unused import: `HasMultiExp`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/insecure_field/transcript.rs:14:9
+   |
+14 |         HasMultiExp,
+   |         ^^^^^^^^^^^
+
+warning: unused import: `anyhow::bail`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/insecure_field/transcript.rs:17:5
+   |
+17 | use anyhow::bail;
+   |     ^^^^^^^^^^^^
+
+warning: unused imports: `HasMultiExp` and `polynomials::get_powers_of_tau`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/bls/mod.rs:5:48
+  |
+5 |     algebra::{lagrange::lagrange_coefficients, polynomials::get_powers_of_tau},
+  |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+8 |     utils::{g1_multi_exp, HasMultiExp},
+  |                           ^^^^^^^^^^^
+
+warning: unused import: `random_scalar`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/bls/mod.rs:12:43
+   |
+12 | use aptos_crypto::blstrs::{multi_pairing, random_scalar};
+   |                                           ^^^^^^^^^^^^^
+
+warning: unused imports: `g2_multi_exp` and `polynomials::get_powers_of_tau`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:5:48
+   |
+ 5 |     algebra::{lagrange::lagrange_coefficients, polynomials::get_powers_of_tau},
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+11 |     utils::{g1_multi_exp, g2_multi_exp, parallel_multi_pairing, random::random_nonzero_scalar},
+   |                           ^^^^^^^^^^^^
+
+warning: unused import: `random_scalar`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:15:43
+   |
+15 | use aptos_crypto::blstrs::{multi_pairing, random_scalar};
+   |                                           ^^^^^^^^^^^^^
+
+warning: unused variable: `sc`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:472:9
+    |
+472 |         sc: &Self::SecretSharingConfig,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_sc`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `pp`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:473:9
+    |
+473 |         pp: &Self::PublicParameters,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_pp`
+
+warning: unused variable: `spks`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:474:9
+    |
+474 |         spks: &Vec<Self::SigningPubKey>,
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_spks`
+
+warning: unused variable: `eks`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:475:9
+    |
+475 |         eks: &Vec<Self::EncryptPubKey>,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_eks`
+
+warning: unused variable: `session_ids`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/transcript.rs:476:9
+    |
+476 |         session_ids: &Vec<A>,
+    |         ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_session_ids`
+
+warning: unused variable: `sc`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:249:9
+    |
+249 |         sc: &Self::SecretSharingConfig,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_sc`
+
+warning: unused variable: `pp`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:250:9
+    |
+250 |         pp: &Self::PublicParameters,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_pp`
+
+warning: unused variable: `spks`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:251:9
+    |
+251 |         spks: &Vec<Self::SigningPubKey>,
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_spks`
+
+warning: unused variable: `eks`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:252:9
+    |
+252 |         eks: &Vec<Self::EncryptPubKey>,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_eks`
+
+warning: unused variable: `auxs`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/unweighted_protocol.rs:253:9
+    |
+253 |         auxs: &Vec<A>,
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_auxs`
+
+warning: unused variable: `sc`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:291:9
+    |
+291 |         sc: &Self::SecretSharingConfig,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_sc`
+
+warning: unused variable: `pp`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:292:9
+    |
+292 |         pp: &Self::PublicParameters,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_pp`
+
+warning: unused variable: `spks`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:293:9
+    |
+293 |         spks: &Vec<Self::SigningPubKey>,
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_spks`
+
+warning: unused variable: `eks`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:294:9
+    |
+294 |         eks: &Vec<Self::EncryptPubKey>,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_eks`
+
+warning: unused variable: `auxs`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/das/weighted_protocol.rs:295:9
+    |
+295 |         auxs: &Vec<A>,
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_auxs`
+
+warning: unused variable: `sc`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/insecure_field/transcript.rs:161:9
+    |
+161 |         sc: &Self::SecretSharingConfig,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_sc`
+
+warning: unused variable: `pp`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/insecure_field/transcript.rs:162:9
+    |
+162 |         pp: &Self::PublicParameters,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_pp`
+
+warning: unused variable: `eks`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/insecure_field/transcript.rs:164:9
+    |
+164 |         eks: &Vec<Self::EncryptPubKey>,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_eks`
+
+warning: unused variable: `pp`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/bls/mod.rs:112:9
+    |
+112 |         pp: &Self::PublicParameters,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_pp`
+
+warning: unused variable: `apk`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/bls/mod.rs:113:9
+    |
+113 |         apk: &Self::AugmentedPubKeyShare,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_apk`
+
+warning: unused variable: `msg`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/bls/mod.rs:114:9
+    |
+114 |         msg: &[u8],
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: unused variable: `proof`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/bls/mod.rs:115:9
+    |
+115 |         proof: &Self::ProofShare,
+    |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_proof`
+
+warning: unused variable: `pp`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:149:9
+    |
+149 |         pp: &Self::PublicParameters,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_pp`
+
+warning: unused variable: `pk`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:150:9
+    |
+150 |         pk: Self::PubKeyShare,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_pk`
+
+warning: unused variable: `delta`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:152:9
+    |
+152 |         delta: Self::Delta,
+    |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_delta`
+
+warning: unused variable: `pp`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:282:9
+    |
+282 |         pp: &Self::PublicParameters,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_pp`
+
+warning: unused variable: `apks`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:284:9
+    |
+284 |         apks: &[Option<Self::AugmentedPubKeyShare>],
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_apks`
+
+warning: unused variable: `msg`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:285:9
+    |
+285 |         msg: &[u8],
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: unused variable: `proof`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/weighted_vuf/pinkas/mod.rs:286:9
+    |
+286 |         proof: &Self::Proof,
+    |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_proof`
+
+warning: constant `DEFAULT_ELL_FOR_TESTING` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/chunky/public_parameters.rs:180:7
+    |
+180 | const DEFAULT_ELL_FOR_TESTING: u8 = 16; // TODO: made this a const to emphasize that the parameter is completely fixed wherever thi...
+    |       ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `batch_verify_soks` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/contribution.rs:28:8
+   |
+28 | pub fn batch_verify_soks<Gr, A>(
+   |        ^^^^^^^^^^^^^^^^^
+
+warning: function `pok_batch_verify` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-dkg/src/pvss/schnorr.rs:69:8
+   |
+69 | pub fn pok_batch_verify<'a, Gr>(
+   |        ^^^^^^^^^^^^^^^^
+
+warning: `aptos-dkg` (lib) generated 54 warnings (run `cargo fix --lib -p aptos-dkg` to apply 51 suggestions)
+   Compiling aptos-types v0.0.3 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types)
+warning: static `SAMPLE_JWT_HEADER_JSON` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:27:19
+   |
+27 | pub(crate) static SAMPLE_JWT_HEADER_JSON: Lazy<String> = Lazy::new(|| {
+   |                   ^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: static `SAMPLE_JWT_HEADER_B64` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:36:19
+   |
+36 | pub(crate) static SAMPLE_JWT_HEADER_B64: Lazy<String> =
+   |                   ^^^^^^^^^^^^^^^^^^^^^
+
+warning: static `SAMPLE_JWT_PARSED` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:130:19
+    |
+130 | pub(crate) static SAMPLE_JWT_PARSED: Lazy<Claims> =
+    |                   ^^^^^^^^^^^^^^^^^
+
+warning: static `SAMPLE_JWK` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:133:19
+    |
+133 | pub(crate) static SAMPLE_JWK: Lazy<RSA_JWK> = Lazy::new(insecure_test_rsa_jwk);
+    |                   ^^^^^^^^^^
+
+warning: constant `SAMPLE_UID_KEY` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:139:18
+    |
+139 | pub(crate) const SAMPLE_UID_KEY: &str = "sub";
+    |                  ^^^^^^^^^^^^^^
+
+warning: static `SAMPLE_PEPPER` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:149:19
+    |
+149 | pub(crate) static SAMPLE_PEPPER: Lazy<Pepper> = Lazy::new(|| Pepper::from_number(76));
+    |                   ^^^^^^^^^^^^^
+
+warning: static `SAMPLE_PK` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:163:19
+    |
+163 | pub(crate) static SAMPLE_PK: Lazy<KeylessPublicKey> = Lazy::new(|| {
+    |                   ^^^^^^^^^
+
+warning: static `SAMPLE_PROOF` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:183:19
+    |
+183 | pub(crate) static SAMPLE_PROOF: Lazy<Groth16Proof> = Lazy::new(|| {
+    |                   ^^^^^^^^^^^^
+
+warning: static `SAMPLE_PROOF_NO_EXTRA_FIELD` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:196:19
+    |
+196 | pub(crate) static SAMPLE_PROOF_NO_EXTRA_FIELD: Lazy<Groth16Proof> = Lazy::new(|| {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: static `SAMPLE_UPGRADED_VK` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:205:19
+    |
+205 | pub(crate) static SAMPLE_UPGRADED_VK: Lazy<PreparedVerifyingKey<Bn254>> = Lazy::new(|| {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: static `SAMPLE_PROOF_FOR_UPGRADED_VK` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-types/src/keyless/circuit_testcases.rs:278:19
+    |
+278 | pub(crate) static SAMPLE_PROOF_FOR_UPGRADED_VK: Lazy<Groth16Proof> = Lazy::new(|| {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   Compiling aptos-gas-schedule v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-aggregator v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-vm-types v0.0.1 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm-types)
+warning: `aptos-types` (lib) generated 11 warnings
+   Compiling aptos-logger v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-logger)
+   Compiling aptos-native-interface v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-move-stdlib v0.1.1 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-framework v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-framework)
+warning: unused import: `aptos_crypto::HashValue`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-framework/src/release_bundle.rs:8:5
+  |
+8 | use aptos_crypto::HashValue;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `aptos_types::account_address::AccountAddress`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-framework/src/release_bundle.rs:9:5
+  |
+9 | use aptos_types::account_address::AccountAddress;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   Compiling aptos-table-natives v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+warning: function `path_relative_to_crate` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-framework/src/lib.rs:47:15
+   |
+47 | pub(crate) fn path_relative_to_crate(path: PathBuf) -> PathBuf {
+   |               ^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling aptos-vm-logging v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-vm-environment v0.0.1 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-gas-meter v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-mvhashmap v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-runtimes v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-runtimes)
+warning: unused imports: `AtomicUsize` and `Ordering`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-runtimes/src/lib.rs:5:25
+  |
+5 | use std::sync::atomic::{AtomicUsize, Ordering};
+  |                         ^^^^^^^^^^^  ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `aptos-runtimes` (lib) generated 1 warning (run `cargo fix --lib -p aptos-runtimes` to apply 1 suggestion)
+   Compiling aptos-block-executor v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-block-executor)
+warning: unexpected `cfg` condition name: `fuzzing`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-block-executor/src/code_cache_global.rs:71:7
+   |
+71 | #[cfg(fuzzing)]
+   |       ^^^^^^^ help: found config with similar value: `feature = "fuzzing"`
+   |
+   = help: expected names are: `docsrs`, `feature`, and `test` and 31 more
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(fuzzing)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: `#[warn(unexpected_cfgs)]` on by default
+
+warning: unexpected `cfg` condition name: `fuzzing`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-block-executor/src/code_cache_global.rs:250:7
+    |
+250 | #[cfg(fuzzing)]
+    |       ^^^^^^^ help: found config with similar value: `feature = "fuzzing"`
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(fuzzing)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `fuzzing`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-block-executor/src/code_cache_global_manager.rs:53:7
+   |
+53 | #[cfg(fuzzing)]
+   |       ^^^^^^^ help: found config with similar value: `feature = "fuzzing"`
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(fuzzing)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unused import: `aptos_vm_logging::alert`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-block-executor/src/code_cache_global_manager.rs:23:5
+   |
+23 | use aptos_vm_logging::alert;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unexpected `cfg` condition name: `fuzzing`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-block-executor/src/code_cache_global_manager.rs:329:11
+    |
+329 |     #[cfg(fuzzing)]
+    |           ^^^^^^^ help: found config with similar value: `feature = "fuzzing"`
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(fuzzing)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `fuzzing`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-block-executor/src/code_cache_global_manager.rs:336:11
+    |
+336 |     #[cfg(fuzzing)]
+    |           ^^^^^^^ help: found config with similar value: `feature = "fuzzing"`
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(fuzzing)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `fuzzing`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-block-executor/src/code_cache_global_manager.rs:356:18
+    |
+356 |         if #[cfg(fuzzing)] {
+    |                  ^^^^^^^ help: found config with similar value: `feature = "fuzzing"`
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(fuzzing)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: `aptos-block-executor` (lib) generated 7 warnings (run `cargo fix --lib -p aptos-block-executor` to apply 1 suggestion)
+   Compiling aptos-experimental-runtimes v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-memory-usage-tracker v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-scratchpad v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-scratchpad)
+warning: unused imports: `TIMER` and `dropper::SUBTREE_DROPPER`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-scratchpad/src/sparse_merkle/mod.rs:84:5
+   |
+84 |     dropper::SUBTREE_DROPPER,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+85 |     metrics::{GENERATION, TIMER},
+   |                           ^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `TimerHelper`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-scratchpad/src/sparse_merkle/mod.rs:92:45
+   |
+92 | use aptos_metrics_core::{IntGaugeVecHelper, TimerHelper};
+   |                                             ^^^^^^^^^^^
+
+warning: `aptos-scratchpad` (lib) generated 2 warnings (run `cargo fix --lib -p aptos-scratchpad` to apply 2 suggestions)
+   Compiling aptos-experimental-layered-map v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map)
+warning: unused import: `dropper::DROPPER`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map/src/layer.rs:5:5
+  |
+5 |     dropper::DROPPER,
+  |     ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `metrics::TIMER`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map/src/map/new_layer_impl.rs:6:5
+  |
+6 |     metrics::TIMER,
+  |     ^^^^^^^^^^^^^^
+
+warning: unused import: `aptos_metrics_core::TimerHelper`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map/src/map/new_layer_impl.rs:12:5
+   |
+12 | use aptos_metrics_core::TimerHelper;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `metrics::TIMER`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map/src/node.rs:4:13
+  |
+4 | use crate::{metrics::TIMER, r#ref::Ref, KeyHash};
+  |             ^^^^^^^^^^^^^^
+
+warning: unused import: `aptos_metrics_core::TimerHelper`
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map/src/node.rs:5:5
+  |
+5 | use aptos_metrics_core::TimerHelper;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: static `DROPPER` is never used
+ --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map/src/dropper.rs:9:19
+  |
+9 | pub(crate) static DROPPER: Lazy<AsyncConcurrentDropper> =
+  |                   ^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `use_case` is never used
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map/src/layer.rs:162:19
+    |
+112 | impl<K: ArcAsyncDrop, V: ArcAsyncDrop> MapLayer<K, V> {
+    | ----------------------------------------------------- method in this implementation
+...
+162 |     pub(crate) fn use_case(&self) -> &'static str {
+    |                   ^^^^^^^^
+
+warning: static `TIMER` is never used
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-experimental-layered-map/src/metrics.rs:11:12
+   |
+11 | pub static TIMER: Lazy<HistogramVec> = Lazy::new(|| {
+   |            ^^^^^
+
+warning: `aptos-experimental-layered-map` (lib) generated 8 warnings (run `cargo fix --lib -p aptos-experimental-layered-map` to apply 5 suggestions)
+   Compiling aptos-storage-interface v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-storage-interface)
+   Compiling aptos-vm v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm)
+warning: unused import: `view_with_change_set::ExecutorViewWithChangeSet`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm/src/aptos_vm.rs:21:13
+   |
+21 |             view_with_change_set::ExecutorViewWithChangeSet,
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused imports: `PerBlockRandomness`, `state_key::StateKey`, and `write_set::WriteOp`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm/src/aptos_vm.rs:75:18
+   |
+75 |     randomness::{PerBlockRandomness, Randomness},
+   |                  ^^^^^^^^^^^^^^^^^^
+76 |     state_store::{state_key::StateKey, StateView, TStateView},
+   |                   ^^^^^^^^^^^^^^^^^^^
+...
+92 |     write_set::WriteOp,
+   |     ^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `claims::assert_err`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm/src/aptos_vm.rs:118:5
+    |
+118 | use claims::assert_err;
+    |     ^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `StructTag`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm/src/aptos_vm.rs:131:34
+    |
+131 |     language_storage::{ModuleId, StructTag, TypeTag},
+    |                                  ^^^^^^^^^
+
+warning: unused import: `rand::RngCore`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm/src/aptos_vm.rs:153:5
+    |
+153 | use rand::RngCore;
+    |     ^^^^^^^^^^^^^
+
+warning: unused import: `str::FromStr`
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm/src/aptos_vm.rs:158:5
+    |
+158 |     str::FromStr,
+    |     ^^^^^^^^^^^^
+
+warning: unused import: `AsExecutorView`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm/src/aptos_vm.rs:23:28
+   |
+23 |         AptosMoveResolver, AsExecutorView, AsResourceGroupView, MoveVmExt, SessionExt, SessionId,
+   |                            ^^^^^^^^^^^^^^
+
+warning: unused import: `AsResourceGroupView`
+  --> ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/aptos-vm/src/aptos_vm.rs:23:44
+   |
+23 |         AptosMoveResolver, AsExecutorView, AsResourceGroupView, MoveVmExt, SessionExt, SessionId,
+   |                                            ^^^^^^^^^^^^^^^^^^^
+
+warning: `aptos-vm` (lib) generated 8 warnings (run `cargo fix --lib -p aptos-vm` to apply 6 suggestions)
+   Compiling ranvier-core v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/adapter/ranvier-core)
+warning: `aptos-framework` (lib) generated 3 warnings (run `cargo fix --lib -p aptos-framework` to apply 2 suggestions)
+   Compiling ranvier-aptos-executor v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/adapter/ranvier-aptos-executor)
+   Compiling ranvier-sp1-transition-spike v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/guest)
+    Finished `release` profile [optimized] target(s) in 2m 19s

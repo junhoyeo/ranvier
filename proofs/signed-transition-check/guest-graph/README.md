@@ -81,13 +81,15 @@ cargo build --release --offline --target riscv64im-succinct-zkvm-elf
 The linked ELF is `$CARGO_TARGET_DIR/riscv64im-succinct-zkvm-elf/release/ranvier-sp1-transition-spike`.
 It is not bit-reproducible (paths and artifact ordering affect the image);
 identity is established by the tree digests, the lockfile, and interpreter
-behavior. Run it offline through the repo runner
-(`proofs/execute-host`) on the branded corpus:
+behavior. Run it offline through the repo runner (`proofs/execute-host`,
+source at this revision) on the branded corpus. The recorded run used the
+already-built runner binary with SHA-256
+`f9ebcb3492b9e243608afaaea8c1eae73c6daeb0e3e6d507a97578cc72e9e635`
+(`cargo build` inside `proofs/execute-host` rebuilds it from the same source):
 
 ```sh
-cargo build -p ranvier-guest-execute          # host runner
 $RUNNER $ELF /tmp/public.bcs <parent.bcs> <batch.bcs>
-# expected: non-zero exit with "unsupported time" / zero public bytes
+# expected: exit=1, "time not implemented on this platform", public_bytes=0
 ```
 
 The corpus inputs for the recorded run are
@@ -116,8 +118,17 @@ and `batch.bcs` `000177d15926f64f233cf111ed498e88bd37020cbbfb33405dc8596763cfb35
   `jsonwebtoken`, `ring` and the adapter executor are byte-identical to the
   frozen measured trees.
 
-Evidence logs for the baseline build and corpus run are committed beside this
-README as `evidence-*.log`.
+The recorded baseline release build (2026-12-04, warm shared target,
+`CARGO_BUILD_JOBS=2`): `cargo build --locked --release --offline --target
+riscv64im-succinct-zkvm-elf` exited 0 in 2m19s; the linked ELF is
+25,871,008 bytes with SHA-256
+`48a4f034cb280787e35bb23f2237ad98a13e22ccededf0e433163f871ab7f5c0`. Through
+the pinned runner on the branded corpus it reproduces the known no-output
+diagnostic: exit 1, `time not implemented on this platform`, zero public
+bytes, `global_clk=96121806` (the frozen measured run: 96118754; the original
+measured ELF: 96118651 — deterministic fail-closed halt, not bit-equality).
+Evidence logs for the prepare reproduction, build, and corpus run are
+committed beside this README as `evidence-*.log`.
 
 ## Boundaries
 
