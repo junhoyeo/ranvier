@@ -24,6 +24,9 @@ pub const TEST_TAO_EXECUTION_SPEC_ID: &str =
     "0379c8c3142fb974a4eceb7310059b6150fc6b7035353e318868d198e2e057ec";
 pub const TAO_TYPE: &str = "0x1::tao_coin::TaoCoin";
 pub const TEST_TAO_DOMAIN: &str = "ranvier/test-taocoin/";
+/// Reserved for a future, independently qualified zero-supply genesis. Until that
+/// profile exists, never interpret this namespace as a legacy Aptos ledger.
+pub const CANDIDATE_TAO_DOMAIN: &str = "ranvier/candidate-taocoin/";
 const TEST_FEE_POLICY: &str = "ranvier/test-taocoin/fee/v1/net-burn-storage-refund";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -187,6 +190,10 @@ pub fn test_tao_spec(state: &StateSnapshot) -> Result<TestTaoSpec> {
 }
 
 pub fn validate_ledger_domain(domain: &str, spec: Option<&TestTaoSpec>) -> Result<()> {
+    ensure!(
+        !domain.starts_with(CANDIDATE_TAO_DOMAIN),
+        "candidate TaoCoin genesis is not qualified"
+    );
     match spec {
         Some(spec) => ensure!(
             domain == spec.ledger_domain(),
@@ -203,6 +210,10 @@ pub fn validate_ledger_domain(domain: &str, spec: Option<&TestTaoSpec>) -> Resul
 /// Legacy archives store the upstream VM pin. Ranvier archives store the committed
 /// execution-spec ID instead, so a pre-existing archive cannot be relabeled on open.
 pub fn ledger_build_id(domain: &str) -> Result<&str> {
+    ensure!(
+        !domain.starts_with(CANDIDATE_TAO_DOMAIN),
+        "candidate TaoCoin genesis is not qualified"
+    );
     if !domain.starts_with(TEST_TAO_DOMAIN) {
         return Ok(APTOS_PIN);
     }
