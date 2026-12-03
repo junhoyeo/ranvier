@@ -1,0 +1,37 @@
+# Paths in this manifest resolve inside a stage produced by ../prepare.py,
+# not inside the repository. prepare.py copies this crate to <stage>/guest
+# unchanged; every overlay directory is a sibling of the guest crate there.
+[workspace]
+[package]
+name = "ranvier-sp1-transition-spike"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ranvier-aptos-executor = { path = "../adapter/ranvier-aptos-executor" }
+ranvier-core = { path = "../adapter/ranvier-core" }
+sp1-zkvm = "=6.10.0"
+
+[patch.crates-io]
+jsonwebtoken = { path = "../jsonwebtoken-rs256" }
+ring_016_port = { package = "ring", path = "../ring-0.16.20" }
+merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+rand = { path = "../rand-0.7.3" }
+rand_core = { path = "../rand_core-0.5.1" }
+
+[patch."https://github.com/aptos-labs/aptos-core"]
+aptos-vm = { path = "../aptos-vm" }
+aptos-block-executor = { path = "../aptos-block-executor" }
+aptos-crypto = { path = "../aptos-crypto" }
+aptos-storage-interface = { path = "../aptos-storage-interface" }
+aptos-logger = { path = "../aptos-logger" }
+aptos-runtimes = { path = "../aptos-runtimes" }
+aptos-dkg = { path = "../aptos-dkg" }
+aptos-framework = { path = "../aptos-framework" }
+aptos-types = { path = "../aptos-types" }
+aptos-vm-types = { path = "../aptos-vm-types" }
+move-command-line-common = { path = "../move-command-line-common" }
+
+aptos-scratchpad = { path = "../aptos-scratchpad" }
+aptos-experimental-layered-map = { path = "../aptos-experimental-layered-map" }
