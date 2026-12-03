@@ -154,3 +154,43 @@ fn invalid_signature_is_discarded_without_mutating_parent_or_consuming_sequence(
         format!("{:x}", f.expected_final_root)
     );
 }
+
+#[test]
+fn untimed_serial_transition_matches_native_for_success_abort_and_rejection() {
+    use ranvier_aptos_executor::wire::{execute_native, execute_serial_transition};
+    let f = &*FIXTURE;
+    let account = Account::new_from_seed(&mut KeyGen::from_seed([29; 32]));
+    let mut script = empty_script();
+    script.code.code = vec![Bytecode::LdU64(42), Bytecode::Abort];
+    let mut bytecode = vec![];
+    script.serialize(&mut bytecode).unwrap();
+    let abort = account
+        .transaction()
+        .sequence_number(0)
+        .gas_unit_price(100)
+        .script(Script::new(bytecode, vec![], vec![]))
+        .sign();
+    for txn in [f.valid.clone(), abort] {
+        let batch = encode_batch(VERSION, f.root, f.chain, &[txn]).unwrap();
+        let serial = execute_serial_transition(&f.parent, &batch).unwrap();
+        let native = execute_native(&f.parent, &batch, Mode::SequentialOnly, 1).unwrap();
+        assert_eq!(serial.outputs_bcs, native.outputs_bcs);
+        assert_eq!(serial.final_root, native.final_root);
+        assert_eq!(serial.outputs_digest, native.outputs_digest);
+        let outputs: Vec<aptos_types::transaction::TransactionOutput> =
+            bcs::from_bytes(&serial.outputs_bcs).unwrap();
+        assert!(matches!(outputs[0].status(), TransactionStatus::Keep(_)));
+    }
+    let bad = encode_batch(VERSION + 1, f.root, f.chain, &[f.valid.clone()]).unwrap();
+    let serial_error = format!(
+        "{:#}",
+        execute_serial_transition(&f.parent, &bad).err().unwrap()
+    );
+    let native_error = format!(
+        "{:#}",
+        execute_native(&f.parent, &bad, Mode::SequentialOnly, 1)
+            .err()
+            .unwrap()
+    );
+    assert_eq!(serial_error, native_error);
+}
