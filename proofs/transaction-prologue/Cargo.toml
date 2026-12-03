@@ -6,6 +6,8 @@ edition = "2021"
 publish = false
 
 [dependencies]
+ranvier-aggregator-v1-native = { path = "../aggregator-v1-native" }
+hex = "0.4"
 ranvier-type-info-native = { path = "../type-info-native" }
 ranvier-legacy-production-meter = { path = "../legacy-production-meter" }
 ranvier-table-native = { path = "../table-native" }

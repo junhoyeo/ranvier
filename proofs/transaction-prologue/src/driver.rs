@@ -13,6 +13,10 @@ use crate::abort_cleanup;
 use aptos_gas_algebra::Gas;
 use aptos_native_interface::SafeNativeBuilder;
 use as_move_value::AsMoveValue;
+use ranvier_aggregator_v1_native::{
+    aggregator, AggregatorChangeV1, NativeAggregatorContext, SupplyResolver, TAggregatorV1View,
+    UnsupportedDelayedFields,
+};
 use ranvier_legacy_production_meter::{fresh_meter, AptosGasMeter, GasAlgebra};
 use ranvier_table_native::{
     sequence_script_session_hash, table_natives, NativeTableContext, SessionPhase,
@@ -126,7 +130,7 @@ struct Report {
 #[derive(Clone, Copy)]
 pub enum Stage<'a> {
     Prologue,
-    PaymentBody(&'a [u8]),
+    PaymentBody(&'a [u8], &'a [u8]),
     AbortFee(&'a [u8]),
     FailureEpilogue(&'a [u8]),
 }
@@ -203,6 +207,13 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
     ));
     if !matches!(stage, Stage::Prologue) {
         natives.extend(table_natives(AccountAddress::ONE, &mut native_builder));
+        if matches!(stage, Stage::PaymentBody(_, _)) {
+            natives.extend(make_table_from_iter(
+                AccountAddress::ONE,
+                aggregator::make_all(&native_builder)
+                    .map(|(name, f)| ("aggregator".to_owned(), name, f)),
+            ));
+        }
         // chain_id_internal needs a full NativeTransactionContext; do not register it without that context.
         natives.extend(make_table_from_iter(
             AccountAddress::ONE,
@@ -298,7 +309,7 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             .is_empty(),
         "unexpected prologue writes"
     );
-    if let Stage::PaymentBody(payload_rows)
+    if let Stage::PaymentBody(payload_rows, _)
     | Stage::AbortFee(payload_rows)
     | Stage::FailureEpilogue(payload_rows) = stage
     {
@@ -337,6 +348,14 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             matches!(stage, Stage::FailureEpilogue(_)).then(|| bcs::to_bytes(&rows).unwrap());
         let resolver = PaymentResolver::new(&catalog, rows).expect("user state resolver");
         let mut cache = TransactionDataCache::empty();
+        let v1 = match stage {
+            Stage::PaymentBody(_, witness) => Some(SupplyResolver::new(
+                root,
+                (!witness.is_empty()).then_some(witness),
+            )),
+            _ => None,
+        };
+        let delayed_resolver = UnsupportedDelayedFields;
         let mut extensions = NativeContextExtensions::default();
         extensions.add(object::NativeObjectContext::default());
         let session_hash = sequence_script_session_hash(
@@ -346,6 +365,14 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             &tx.script.code,
         );
         extensions.add(NativeTableContext::new(session_hash, &resolver));
+        if let Some(v1) = &v1 {
+            extensions.add(NativeAggregatorContext::new(
+                session_hash,
+                v1,
+                delayed,
+                &delayed_resolver,
+            ));
+        }
         let result = dispatch_loader!(&modules, loader, {
             let func = loader
                 .load_script(
@@ -378,6 +405,31 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
                 &loader,
             )
         });
+        // On a failed body these are discarded intermediate observations, never applied to the parent.
+        let pending_v1 = if let Some(v1) = &v1 {
+            let agg_changes = extensions
+                .remove::<NativeAggregatorContext>()
+                .into_change_set()
+                .expect("aggregator changes");
+            assert!(
+                agg_changes.delayed_field_changes.is_empty()
+                    && agg_changes.reads_needing_exchange.is_empty()
+                    && agg_changes.group_reads_needing_exchange.is_empty(),
+                "unqualified delayed exchange"
+            );
+            for (key, change) in &agg_changes.aggregator_v1_changes {
+                let AggregatorChangeV1::Merge(delta) = change else {
+                    panic!("unexpected V1 operation for the signed APT fixture")
+                };
+                let op = v1
+                    .try_convert_aggregator_v1_delta_into_write_op(key, delta)
+                    .expect("V1 supply opening and delta materialization");
+                eprintln!("intermediate V1 observation: key={} delta={delta:?} write_op_bcs={} (not committed)", hex::encode(key.encoded()), hex::encode(bcs::to_bytes(&op).unwrap()));
+            }
+            !agg_changes.aggregator_v1_changes.is_empty()
+        } else {
+            false
+        };
         let outcome = match result {
             Err(e) if e.major_status() == move_core_types::vm_status::StatusCode::ABORTED => {
                 let move_binary_format::errors::Location::Module(id) = e.location() else {
@@ -390,6 +442,10 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             }
             Err(e) => panic!("payment body not qualified: {e:?}"),
             Ok(values) => {
+                assert!(
+                    !pending_v1,
+                    "body returned pending V1 writes; settlement not qualified"
+                );
                 assert!(
                     values.return_values.is_empty() && values.mutable_reference_outputs.is_empty()
                 );

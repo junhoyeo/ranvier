@@ -196,9 +196,21 @@ impl ResourceResolver for PaymentResolver<'_> {
         if *arity != tag.type_args.len() || metadata != module.metadata {
             return Err(error("resource type or metadata mismatch"));
         }
-        if layout.is_some() {
+        if let Some(layout) = layout {
+            if let Some(group) = group {
+                // Authenticate the persisted member, but never give it back to the VM as an ID.
+                // A rejected read must not mark this group as loaded for later gas accounting.
+                let proof = self.witnesses.resources.get(&(*address, group.clone()));
+                let verified =
+                    VerifiedResourceGroup::read(&self.catalog.root, address, group, proof)
+                        .map_err(error)?;
+                let digest = verified
+                    .member(tag)
+                    .map(|b| format!("{:x}", Sha3_256::digest(b)));
+                return Err(error(&format!("unqualified delayed-field exchange: {address} / {tag:?}, concrete_member_sha3={digest:?}, requested_layout={layout:?}")));
+            }
             return Err(error(&format!(
-                "unsupported delayed field layout for {address} / {tag:?}"
+                "unsupported delayed resource {address} / {tag:?}"
             )));
         }
         if let Some(group) = group {
