@@ -1,0 +1,469 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "transactions": [
+    {
+      "label": "deploy",
+      "substrate_block": "0x398db0d11c63ddb46036e86d9e6c842b68d51c3cd1c9f5f1ebd857ed4daa46ad",
+      "tx": "0xc1b5c63120b949e7f6136c3fbfc509befcaa18dd2ee6c3cbe49330afd87eaa98",
+      "status": "0x1",
+      "gas": 809571,
+      "evm_block": "0x4d4df5d87b9a9e306dee4590971e2151011d1c9f09eb81db102c7e835e2a3ae3",
+      "input_value": 0
+    },
+    {
+      "label": "measure outer VALUE and native credit",
+      "substrate_block": "0x03e8009d34c532475008d4c811aeba5f7a2b3e69ae7b89daa7257969fbbb4e76",
+      "tx": "0x29ae210470a9185469b293da2f0762b6cd8d4a76109ba5d1f6dffa6eca47ef9b",
+      "status": "0x1",
+      "gas": 43297,
+      "evm_block": "0x8c19698b62dd8ec0f8a857c860bf3f7b7641517d74de6d69ecd3068fdebdf137",
+      "input_value": 200000000000000,
+      "before": {
+        "vault_rao": 0,
+        "probe_rao": 0,
+        "recipient_rao": 0,
+        "driver_rao": 1999991904290,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 0,
+        "deposits": []
+      },
+      "after": {
+        "vault_rao": 0,
+        "probe_rao": 200000,
+        "recipient_rao": 0,
+        "driver_rao": 1999991301802,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000000,
+        "deposits": []
+      },
+      "driver_nonprincipal_delta_rao": 402488,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "measure outer VALUE and native credit",
+      "substrate_block": "0x6293b189ac1828bb211cc3fd31037c1fd28468dbf44b6702e59ecc1bdff4273d",
+      "tx": "0x2438023518b5f9661d51b793475a8ef17a6dd14f6aa7d7f42efe809d1102c41a",
+      "status": "0x1",
+      "gas": 26197,
+      "evm_block": "0x746f65ff6c4a674523fa78ba3521089738757e9a88c2b56c7210b0e984354f7b",
+      "input_value": 200000000000001,
+      "before": {
+        "vault_rao": 0,
+        "probe_rao": 200000,
+        "recipient_rao": 0,
+        "driver_rao": 1999991301802,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000000,
+        "deposits": []
+      },
+      "after": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999990875887,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000001,
+        "deposits": []
+      },
+      "driver_nonprincipal_delta_rao": 225915,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "reject zero or fractional rao",
+      "substrate_block": "0xc3a81642041238e47933ce23b0243bbb4e58d58083d834eff92f34d5e5708c75",
+      "tx": "0xa978cf05057baeab07279a1720d7c46908a5e78e6c386a3d401523d386ec741a",
+      "status": "0x0",
+      "gas": 21317,
+      "evm_block": "0x39f4d0f43eb85945ece307a8029284722d7f69528863c4a77a3b4365d47c78b3",
+      "input_value": 0,
+      "parent_simulation_error": "InexactValue()",
+      "before": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999990875887,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000001,
+        "deposits": []
+      },
+      "after": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999990705357,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000001,
+        "deposits": []
+      },
+      "driver_nonprincipal_delta_rao": 170530,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "reject zero or fractional rao",
+      "substrate_block": "0xf55cf8dd9831395ea95138a43c58834bb08635d8ee046c3a330eec9eeed86193",
+      "tx": "0x66a9cc45ed32925a1868ef26d1e1b7bff3659a2f8a7697670dfc76785695de29",
+      "status": "0x0",
+      "gas": 21511,
+      "evm_block": "0x5a505fe42ef7cf305e19efe44ac9b7f8e98e4f97621620a93e7105443a49fd5a",
+      "input_value": 1,
+      "parent_simulation_error": "InexactValue()",
+      "before": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999990705357,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000001,
+        "deposits": []
+      },
+      "after": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999990545729,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000001,
+        "deposits": []
+      },
+      "driver_nonprincipal_delta_rao": 159628,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "reject zero or fractional rao",
+      "substrate_block": "0x9d9acad13fac297d4bd595c109e9720d875caaea10c3cc8e5c0cea8f02088089",
+      "tx": "0x5aa296600ffc8d68b3f9ca2136d6e5a11191cd54be201995678ddd4b1e6a0c65",
+      "status": "0x0",
+      "gas": 21511,
+      "evm_block": "0x817cf5407a91e7d24693da1c7a24ee2f9be1b1a9130a020cc2b9bc939525b676",
+      "input_value": 100000000000001,
+      "parent_simulation_error": "InexactValue()",
+      "before": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999990545729,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000001,
+        "deposits": []
+      },
+      "after": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999990397654,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000001,
+        "deposits": []
+      },
+      "driver_nonprincipal_delta_rao": 148075,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "append exact native deposit",
+      "substrate_block": "0x161877f2f7aa88c2851e1a6e245c484146b6a0536b7cc18c8e63e13e12037c2e",
+      "tx": "0x63f5646a83d4b1aa5db5836a2e88512526a55c26a921115f0c798af0f392bf4a",
+      "status": "0x1",
+      "gas": 90584,
+      "evm_block": "0x3ea250bfaab0800040dba26e9d31b59e5f78c2934ad0c2ea68ea40fc5ab744c8",
+      "input_value": 100000000000000,
+      "before": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999990397654,
+        "book": 0,
+        "next_return": 0,
+        "count": 0,
+        "solidity_value": 200000000000001,
+        "deposits": []
+      },
+      "after": {
+        "vault_rao": 100000,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999989719226,
+        "book": 100000,
+        "next_return": 0,
+        "count": 1,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000
+        ]
+      },
+      "driver_nonprincipal_delta_rao": 578428,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "append exact native deposit",
+      "substrate_block": "0x69d6f8a0a8e2b609b52f306d62701a2c8da3182be7bb4982895978d76a5e2070",
+      "tx": "0x6047f6470519afb79c107264e0ee493f43c9e9dc48f47cb4a15719ea6cc374ae",
+      "status": "0x1",
+      "gas": 39334,
+      "evm_block": "0x2415dd74afd21526405b3c4176724138461352cf6997d9b98010145e61ee56ca",
+      "input_value": 100001000000000,
+      "before": {
+        "vault_rao": 100000,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999989719226,
+        "book": 100000,
+        "next_return": 0,
+        "count": 1,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000
+        ]
+      },
+      "after": {
+        "vault_rao": 200001,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999989386190,
+        "book": 200001,
+        "next_return": 0,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "driver_nonprincipal_delta_rao": 233035,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "reject out-of-order test return",
+      "substrate_block": "0x721700ef321048bf974e96fb571feb7550ceac1cf7359c743e9f1a0b49ae3897",
+      "tx": "0xd39f28245e6402bcfdfc596ecdeffbeefb3c1fbbc23ab6632bad4b7125d49f31",
+      "status": "0x0",
+      "gas": 23747,
+      "evm_block": "0x7534f4f68b270b3fead7c12e4ef249e3364b92e250c1bd5cbb0387923390a8d3",
+      "input_value": 0,
+      "before": {
+        "vault_rao": 200001,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999989386190,
+        "book": 200001,
+        "next_return": 0,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "after": {
+        "vault_rao": 200001,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999989255676,
+        "book": 200001,
+        "next_return": 0,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "driver_nonprincipal_delta_rao": 130514,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "outer revert after native payment and cursor advance",
+      "substrate_block": "0xe908d98a6ad05be0d5fbf3578eddd0c28d0c1d8b53a0ca64b4ca257778775096",
+      "tx": "0xce70c3ac186f13dd9053307028499f0bf331ccd652a0d19df2c2f8382e64f286",
+      "status": "0x0",
+      "gas": 98245,
+      "evm_block": "0xa3bc901cf88102336e92f9d072cad0b064fb13d9b3584f16a519d606e623a4cc",
+      "input_value": 0,
+      "parent_simulation_error": "AfterExactReturn()",
+      "before": {
+        "vault_rao": 200001,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999989255676,
+        "book": 200001,
+        "next_return": 0,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "after": {
+        "vault_rao": 200001,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999988754793,
+        "book": 200001,
+        "next_return": 0,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "driver_nonprincipal_delta_rao": 500883,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "pay only FIFO input to fixed test recipient",
+      "substrate_block": "0x000defa3026e500db1b48a3d9db31d81afafefd69e46cf971c85c66fc439cd48",
+      "tx": "0xaab08f0b8d8b04f2e11f39c064018c79c63893fb5e550b6af935657ae824208d",
+      "status": "0x1",
+      "gas": 97274,
+      "evm_block": "0xd785c857fda6ee22351cdd731538642d0c9a5fbdfcaf772d0e2cac5b3bcab034",
+      "input_value": 0,
+      "before": {
+        "vault_rao": 200001,
+        "probe_rao": 400000,
+        "recipient_rao": 0,
+        "driver_rao": 1999988754793,
+        "book": 200001,
+        "next_return": 0,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "after": {
+        "vault_rao": 100001,
+        "probe_rao": 400000,
+        "recipient_rao": 100000,
+        "driver_rao": 1999988268423,
+        "book": 100001,
+        "next_return": 1,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "driver_nonprincipal_delta_rao": 486370,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "pay only FIFO input to fixed test recipient",
+      "substrate_block": "0x4495e29e78420dfaa8d89b40d32a91c5902817c7911ad1a04051acd07ba3ddfa",
+      "tx": "0x17f76090bbbe762efb376ff26a69f37bed3fd6f17676471fc8196c3dee6f0061",
+      "status": "0x1",
+      "gas": 50436,
+      "evm_block": "0xc95b017780b6b044eeb12f53376ce192451a0635550aed5c2864ab864881a269",
+      "input_value": 0,
+      "before": {
+        "vault_rao": 100001,
+        "probe_rao": 400000,
+        "recipient_rao": 100000,
+        "driver_rao": 1999988268423,
+        "book": 100001,
+        "next_return": 1,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "after": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 200001,
+        "driver_rao": 1999988016243,
+        "book": 0,
+        "next_return": 2,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "driver_nonprincipal_delta_rao": 252180,
+      "receipt_gas_price_wei": 20000000000
+    },
+    {
+      "label": "reject replay",
+      "substrate_block": "0xd908cedad7b894e62deedf59517dfc0ef73f7e047a32e942debadd468a6cc9cd",
+      "tx": "0xceb3a1b503232f4938751d39aab13e5968b45a14c03bd399fd518ed42130bba9",
+      "status": "0x0",
+      "gas": 23747,
+      "evm_block": "0x1154be3159bd959f7073ca323668e7c07c7fa393455ddf523a0d123ff5f6b64c",
+      "input_value": 0,
+      "before": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 200001,
+        "driver_rao": 1999988016243,
+        "book": 0,
+        "next_return": 2,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "after": {
+        "vault_rao": 0,
+        "probe_rao": 400000,
+        "recipient_rao": 200001,
+        "driver_rao": 1999987897508,
+        "book": 0,
+        "next_return": 2,
+        "count": 2,
+        "solidity_value": 200000000000001,
+        "deposits": [
+          100000,
+          100001
+        ]
+      },
+      "driver_nonprincipal_delta_rao": 118735,
+      "receipt_gas_price_wei": 20000000000
+    }
+  ],
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "evm_genesis": "0x81327987f57b71253d7a5807c018344a8b4c9ff797ed71716d7f4502084e0212",
+  "spec_version": 498,
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "chain_id": 42,
+  "peers": 0,
+  "creation_bytecode_sha256": "7630ed5f85366c1a634b46e9c83deb4b0a0637ec4daf6b6fc1e823bcb9ba63c8",
+  "vault": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "probe": "0x549192cC71A0C4FC1FC7BbCFAb76b89dEBdc91A4",
+  "recipient": "0x000000000000000000000000000000000000bEEF",
+  "native_accounts": {
+    "vault": "0xc075a6a1dcae43c88cd3b7ed4eeedddeea6a54530d396e20f7ea9f61c03acfe3",
+    "probe": "0xc3cd98c7467d94c53da160a238254b6bbd547758013d1f72fcb809edfa93c44a",
+    "recipient": "0x4604925e955405c8e648f751afb16ce8d38b05125eaa6e67083482852117802c",
+    "driver": "0xa02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a9"
+  },
+  "outcome": "pass"
+}

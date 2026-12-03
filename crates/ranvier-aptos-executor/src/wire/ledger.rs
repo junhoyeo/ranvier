@@ -8,6 +8,7 @@ pub fn batch_digest(bytes: &[u8]) -> String {
 
 /// Native BCS-encoded StateKey and StateValue, including storage metadata.
 pub struct SnapshotRows {
+    pub test_tao: Option<crate::profile::TestTaoSpec>,
     pub version: u64,
     pub chain_id: u8,
     pub root: String,
@@ -26,12 +27,14 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<SnapshotRows> {
         .id();
     ensure!(chain_id > 1, "native ledger is non-mainnet only");
     let root = format!("{:x}", state_commitment(&parent.values)?);
+    let test_tao = crate::profile::classify(&parent.values)?;
     let entries = parent
         .values
         .into_iter()
         .map(|(k, v)| Ok((bcs::to_bytes(&k)?, bcs::to_bytes(&v)?)))
         .collect::<Result<_>>()?;
     Ok(SnapshotRows {
+        test_tao,
         version: parent.version,
         chain_id,
         root,
@@ -98,6 +101,7 @@ pub fn pin_snapshot_rows(
 }
 
 pub struct NativeOutput {
+    pub test_tao: Option<crate::profile::TestTaoSpec>,
     pub parent_version: u64,
     pub parent_root: String,
     pub chain_id: u8,
@@ -152,9 +156,11 @@ fn materialize(input: Prepared, mode: Mode) -> Result<NativeOutput> {
     }
     let mut post = input.parent.values;
     apply_outputs(&mut post, &outputs);
+    crate::profile::check_unchanged(&input.test_tao, &post)?;
     let final_root = format!("{:x}", state_commitment(&post)?);
     let outputs_bcs = bcs::to_bytes(&outputs)?;
     Ok(NativeOutput {
+        test_tao: input.test_tao,
         parent_version: input.parent.version,
         parent_root: format!("{:x}", input.parent_root),
         chain_id: input.chain_id,

@@ -1,0 +1,43 @@
+{
+  "slot_payload_bytes": 4096,
+  "slot_deposit_rao": 207240,
+  "minimum_gas_unit_price_rao": 100,
+  "fee_payer": "0x3c52b58f3afaeec111bfa14981a0ab8fbee70751534f14f37d6f9b9d673943de",
+  "parent_root": "d4c5034e8d85858145bac1103ced3a0eec1385156a4ab239145a680c7b7ae177",
+  "final_root": "578b9eb1138c5bcaaaefd601bcf4e2f6a363adeb4e5248784883cfcc184fb907",
+  "transactions": [
+    {
+      "operation": "publish",
+      "gas_used": 715,
+      "gas_unit_price_rao": 100,
+      "gross_charge_rao": 71500,
+      "storage_charge_rao": 70760,
+      "storage_refund_rao": 0,
+      "net_fee_rao": 71500,
+      "sponsor_before_rao": 999105500,
+      "sponsor_after_rao": 999034000
+    },
+    {
+      "operation": "create",
+      "gas_used": 2081,
+      "gas_unit_price_rao": 100,
+      "gross_charge_rao": 208100,
+      "storage_charge_rao": 207240,
+      "storage_refund_rao": 0,
+      "net_fee_rao": 208100,
+      "sponsor_before_rao": 999034000,
+      "sponsor_after_rao": 998825900
+    },
+    {
+      "operation": "remove",
+      "gas_used": 5,
+      "gas_unit_price_rao": 100,
+      "gross_charge_rao": 500,
+      "storage_charge_rao": 0,
+      "storage_refund_rao": 207240,
+      "net_fee_rao": -206740,
+      "sponsor_before_rao": 998825900,
+      "sponsor_after_rao": 999032640
+    }
+  ]
+}
