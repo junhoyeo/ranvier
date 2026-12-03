@@ -83,6 +83,16 @@ fn splice_chunk_sequential<T: MinimalTrace>(
     result
 }
 
+fn reject_guest_subproofs(codes: impl IntoIterator<Item = SyscallCode>) -> Result<()> {
+    ensure!(
+        codes
+            .into_iter()
+            .all(|code| code != SyscallCode::VERIFY_SP1_PROOF),
+        "guest subproof verification is not supported by core-only proving"
+    );
+    Ok(())
+}
+
 fn ordered_shards<K: Ord, V>(mut shards: Vec<(K, V)>) -> Vec<V> {
     shards.sort_by(|a, b| a.0.cmp(&b.0));
     shards.into_iter().map(|(_, proof)| proof).collect()
@@ -187,13 +197,12 @@ fn main() -> Result<()> {
                 )
                 .map_err(|e| anyhow::anyhow!("trace chunk: {e}"))?;
 
-                ensure!(
+                reject_guest_subproofs(
                     record
                         .syscall_events
                         .iter()
-                        .all(|(event, _)| event.syscall_code != SyscallCode::VERIFY_SP1_PROOF),
-                    "guest subproof verification is not supported by core-only proving"
-                );
+                        .map(|(event, _)| event.syscall_code),
+                )?;
                 if done {
                     ensure!(is_last, "completed trace has trailing splices");
                     ensure!(
@@ -322,7 +331,13 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::ordered_shards;
+    use super::{ordered_shards, reject_guest_subproofs, SyscallCode};
+
+    #[test]
+    fn observed_guest_subproof_request_is_rejected() {
+        assert!(reject_guest_subproofs([SyscallCode::VERIFY_SP1_PROOF]).is_err());
+        assert!(reject_guest_subproofs([]).is_ok());
+    }
 
     #[test]
     fn ordering_preserves_duplicate_keys_and_stable_order() {
