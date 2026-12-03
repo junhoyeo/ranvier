@@ -1,0 +1,212 @@
+{
+  "scope": "Unfunded storage fixture on an isolated manual-seal node. No native stake, authenticated guard or finality proof.",
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "genesis": "0xadb1256e19823c545dc314dce1715579de535a370c03e7c886593ecdb39932ea",
+  "sha256": {
+    "497": "a335ac30eeadb3829486179a3162387d167984efff4ae3ee787de1b4e9da1e21",
+    "498": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e"
+  },
+  "deployment": {
+    "tx": "0xcf0f42accdfbed75ed1d6641d3baf38f01bbd92824bec051da602765145f99d4",
+    "substrate_block": "0xc003404cf7e1ecefbe3039abb0bdb264e9cac12ef1fb38c24750eec6035b75a8",
+    "evm_block": "0xc8af7dffa174f42cc7ad67b1289f828751876982bccd3a99b35af96a8b17cad5",
+    "contract": "0xc01ee7f10ea4af4673cfff62710e1d7792aba8f3",
+    "height": 1,
+    "gas": 397360
+  },
+  "before": {
+    "spec": 497,
+    "code_hash": "0x1ef826aebed0d77300b7da09d4e3b23ad507317d72c8c01d827537643dbf2c15",
+    "substrate_block": "0xc003404cf7e1ecefbe3039abb0bdb264e9cac12ef1fb38c24750eec6035b75a8",
+    "evm_block": "0xc8af7dffa174f42cc7ad67b1289f828751876982bccd3a99b35af96a8b17cad5",
+    "height": "0x1",
+    "contract_code_keccak": "0x9c2a9841db16cfd992acf2edad82eb0bca542918b4102abb1ddf642ef6210ede",
+    "slots": [
+      "0x00000000000000000000000700000000000000000000000000000000000000a1",
+      "0x00000000000000000000000300000000000000000000000000000000000000b2",
+      "0x00000000000000000000000500000000000000000000000000000000000000a1",
+      "0x0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "methods": {
+      "pending()": "0x00000000000000000000000000000000000000000000000000000000000000a10000000000000000000000000000000000000000000000000000000000000007",
+      "unpaid()": "0x00000000000000000000000000000000000000000000000000000000000000b20000000000000000000000000000000000000000000000000000000000000003",
+      "represented()": "0x00000000000000000000000000000000000000000000000000000000000000a10000000000000000000000000000000000000000000000000000000000000005",
+      "deposit()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "finalize()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "claim()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "freeze()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x47a2375f"
+      },
+      "frozen()": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "deadline()": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    }
+  },
+  "upgrade": {
+    "tx": "0x2a8d8cbc0621c2983f59d14128d20aae48dd8e6cb5c441b922ba1e71e89a4efd",
+    "block": "0x9cddd51e971e9d3de2cd73f8ea207265e839d1ac6bb596931ade9a63565e3c54",
+    "included_index": 2,
+    "runtime": 498,
+    "code": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d"
+  },
+  "upgrade_events": [
+    {
+      "event_index": "0508",
+      "module_id": "Balances",
+      "event_id": "Withdraw",
+      "attributes": {
+        "who": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        "amount": 42663488
+      }
+    },
+    {
+      "event_index": "0002",
+      "module_id": "System",
+      "event_id": "CodeUpdated",
+      "attributes": null
+    },
+    {
+      "event_index": "0c00",
+      "module_id": "Sudo",
+      "event_id": "Sudid",
+      "attributes": {
+        "sudo_result": {
+          "Ok": []
+        }
+      }
+    },
+    {
+      "event_index": "0507",
+      "module_id": "Balances",
+      "event_id": "Deposit",
+      "attributes": {
+        "who": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        "amount": 42663488
+      }
+    },
+    {
+      "event_index": "0600",
+      "module_id": "TransactionPayment",
+      "event_id": "TransactionFeePaid",
+      "attributes": {
+        "who": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        "actual_fee": 0,
+        "tip": 0
+      }
+    },
+    {
+      "event_index": "0000",
+      "module_id": "System",
+      "event_id": "ExtrinsicSuccess",
+      "attributes": {
+        "dispatch_info": {
+          "weight": {
+            "ref_time": 164708906000,
+            "proof_size": 76948
+          },
+          "class": "Operational",
+          "pays_fee": "No"
+        }
+      }
+    }
+  ],
+  "after": {
+    "spec": 498,
+    "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+    "substrate_block": "0x870ae90308b47922e4316caefa2b1da50eb801ca12722abdf45417851c78d60d",
+    "evm_block": "0x8912099554a440eb804c66081bbcb8a3a99d62caa96b2994a276a1e3ad1cb906",
+    "height": "0x3",
+    "contract_code_keccak": "0x9c2a9841db16cfd992acf2edad82eb0bca542918b4102abb1ddf642ef6210ede",
+    "slots": [
+      "0x00000000000000000000000700000000000000000000000000000000000000a1",
+      "0x00000000000000000000000300000000000000000000000000000000000000b2",
+      "0x00000000000000000000000500000000000000000000000000000000000000a1",
+      "0x0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "methods": {
+      "pending()": "0x00000000000000000000000000000000000000000000000000000000000000a10000000000000000000000000000000000000000000000000000000000000007",
+      "unpaid()": "0x00000000000000000000000000000000000000000000000000000000000000b20000000000000000000000000000000000000000000000000000000000000003",
+      "represented()": "0x00000000000000000000000000000000000000000000000000000000000000a10000000000000000000000000000000000000000000000000000000000000005",
+      "deposit()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "finalize()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "claim()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "freeze()": "0x",
+      "frozen()": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "deadline()": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    }
+  },
+  "activation": {
+    "tx": "0x55461db014af15ddf7661177f65fc126f109f8fb978b614874144613e6b36e67",
+    "substrate_block": "0x52fc66e1ce66f0000e01aa36fdab58adce9ceef7c2712a198ea760b8d27e6b9a",
+    "evm_block": "0x3e0c408a47df93c5dfce5c9fd81385ceffa9cf045f2718509cc6e71fd20eac69",
+    "contract": null,
+    "height": 4,
+    "gas": 43580
+  },
+  "frozen": {
+    "spec": 498,
+    "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+    "substrate_block": "0x52fc66e1ce66f0000e01aa36fdab58adce9ceef7c2712a198ea760b8d27e6b9a",
+    "evm_block": "0x3e0c408a47df93c5dfce5c9fd81385ceffa9cf045f2718509cc6e71fd20eac69",
+    "height": "0x4",
+    "contract_code_keccak": "0x9c2a9841db16cfd992acf2edad82eb0bca542918b4102abb1ddf642ef6210ede",
+    "slots": [
+      "0x00000000000000000000000700000000000000000000000000000000000000a1",
+      "0x00000000000000000000000300000000000000000000000000000000000000b2",
+      "0x00000000000000000000000500000000000000000000000000000000000000a1",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+    ],
+    "methods": {
+      "pending()": "0x00000000000000000000000000000000000000000000000000000000000000a10000000000000000000000000000000000000000000000000000000000000007",
+      "unpaid()": "0x00000000000000000000000000000000000000000000000000000000000000b20000000000000000000000000000000000000000000000000000000000000003",
+      "represented()": "0x00000000000000000000000000000000000000000000000000000000000000a10000000000000000000000000000000000000000000000000000000000000005",
+      "deposit()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "finalize()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "claim()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x0d622e0f"
+      },
+      "freeze()": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x47a2375f"
+      },
+      "frozen()": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "deadline()": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    }
+  }
+}
