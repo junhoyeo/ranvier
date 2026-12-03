@@ -1,0 +1,117 @@
+{
+  "scope": "Ephemeral, isolated synthetic Subtensor spec 498 dev chain, only a verifier deployment and no-value proof verification (no custody or settlement). Independent of the code-only eth_call run.",
+  "substrateGenesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "evmGenesis": "0x81327987f57b71253d7a5807c018344a8b4c9ff797ed71716d7f4502084e0212",
+  "chainId": "0x2a",
+  "runtimeStorageHash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "nodeImage": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "proofSha256": "85f1b3dfda716dd3f9033a3c9495b3efbe4458ed1124eb73a1e8c02f10dd276c",
+  "initCodeKeccak256": "0x2c877efb6678ecc3f5b17d8a02db6e8555645415bfc84165f5befad4501ea56f",
+  "deployedRuntimeKeccak256": "0x15d7660480242b0bbf155e1a250f2e697c2f89613c3bedbee2d04c24a5dfb90e",
+  "lastFinalizedSubstrateBlock": "0x1bd2f8aba61e9bc04a0be42261cf85cd045b479888afe00a5d2746cdd70d00db",
+  "noOverrides": {
+    "valid": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": "0x"
+    },
+    "wrong_values": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x7fcdd1f4"
+      }
+    },
+    "wrong_key": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32603,
+        "message": "VM Exception while processing transaction: revert",
+        "data": "0x7fcdd1f4"
+      }
+    }
+  },
+  "transactions": {
+    "deploy": {
+      "substrateBlockHash": "0x875cde9e41cce467f28a068ecb453ef7c97bc0291e850e633b1e2626e425a7f8",
+      "receipt": {
+        "transactionHash": "0x337ae48652043553c4b04abcfc1bc0229c99c214350f86f8d76fa358d389209b",
+        "transactionIndex": "0x0",
+        "blockHash": "0xbdc48eea3c5ba441014a88296606aeaf607988ed079732e0cb9438bbc6640962",
+        "from": "0xf24ff3a9cf04c71dbc94d0b566f7a27b94566cac",
+        "to": null,
+        "blockNumber": "0x1",
+        "cumulativeGasUsed": "0x1794d8",
+        "gasUsed": "0x1794d8",
+        "contractAddress": "0xc01ee7f10ea4af4673cfff62710e1d7792aba8f3",
+        "logs": [],
+        "logsBloom": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "status": "0x1",
+        "effectiveGasPrice": "0x2540be400",
+        "type": "0x0"
+      },
+      "nonce": 0,
+      "value": "0x0",
+      "gasLimit": 5000000,
+      "gasPrice": 10000000000,
+      "transactionType": "EIP-155 legacy",
+      "inputBytes": 6941,
+      "blockExtrinsicSizes": [
+        11,
+        1192,
+        7150
+      ],
+      "systemEventsScale": "0x2002050f00ca9a3b00000000000000000000000022acc34ced5802000000010000000000429a02d7659800000000020000000508a02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a980f0fa02000000000000020000000003c075a6a1dcae43c88cd3b7ed4eeedddeea6a54530d396e20f7ea9f61c03acfe30000020000000507a02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a910200f02000000000000020000001500f24ff3a9cf04c71dbc94d0b566f7a27b94566cacc01ee7f10ea4af4673cfff62710e1d7792aba8f3337ae48652043553c4b04abcfc1bc0229c99c214350f86f8d76fa358d389209b00010000000200000000000700d698640e29a4000100",
+      "terminalExtrinsicSuccess": {
+        "offsetBytes": 264,
+        "extrinsicIndex": 2,
+        "weight": {
+          "refTime": 61817280000,
+          "proofSize": 10506
+        }
+      }
+    },
+    "verification": {
+      "substrateBlockHash": "0x1bd2f8aba61e9bc04a0be42261cf85cd045b479888afe00a5d2746cdd70d00db",
+      "receipt": {
+        "transactionHash": "0x4e28500104439d8bc4e9cc636e5130ab6f5a31ff75ad08b590456d378f91da2e",
+        "transactionIndex": "0x0",
+        "blockHash": "0x870a809f48b28b0c90730cfe12e0162ea87dc4bf7b09afbee2fda756a06ad642",
+        "from": "0xf24ff3a9cf04c71dbc94d0b566f7a27b94566cac",
+        "to": "0xc01ee7f10ea4af4673cfff62710e1d7792aba8f3",
+        "blockNumber": "0x2",
+        "cumulativeGasUsed": "0x3c3cb",
+        "gasUsed": "0x3c3cb",
+        "contractAddress": null,
+        "logs": [],
+        "logsBloom": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "status": "0x1",
+        "effectiveGasPrice": "0x2540be400",
+        "type": "0x0"
+      },
+      "nonce": 1,
+      "value": "0x0",
+      "gasLimit": 1000000,
+      "gasPrice": 10000000000,
+      "transactionType": "EIP-155 legacy",
+      "inputBytes": 644,
+      "blockExtrinsicSizes": [
+        11,
+        1192,
+        873
+      ],
+      "systemEventsScale": "0x1c02050f00ca9a3b00000000000000000000000022acc34ced5802000000010000000000429a02d7659800000000020000000508a02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a956208e00000000000000020000000507a02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a9320f6b00000000000000020000001500f24ff3a9cf04c71dbc94d0b566f7a27b94566cacc01ee7f10ea4af4673cfff62710e1d7792aba8f34e28500104439d8bc4e9cc636e5130ab6f5a31ff75ad08b590456d378f91da2e000000000002000000000007c0a6404c026dec000100",
+      "terminalExtrinsicSuccess": {
+        "offsetBytes": 224,
+        "extrinsicIndex": 2,
+        "weight": {
+          "refTime": 9869240000,
+          "proofSize": 15131
+        }
+      }
+    }
+  }
+}

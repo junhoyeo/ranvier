@@ -55,3 +55,7 @@ use move_core_types::vm_status::VMStatus;
 """))
 vm = source('aptos-move/aptos-vm/src/aptos_vm.rs')
 emit('reference_signers.rs', vm[vm.index('pub(crate) struct SerializedSigners'):vm.index('pub(crate) fn serialized_signer')])
+
+# Keep the native FeeStatement layout and methods; Move reflection traits are not needed here.
+fee = source('types/src/fee_statement.rs')
+emit('fee_statement.rs', fee[:fee.index('use crate::')] + fee[fee.index('use serde::'):fee.index('impl MoveEventV2Type')])

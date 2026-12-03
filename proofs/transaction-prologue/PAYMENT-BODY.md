@@ -42,3 +42,5 @@ cmp "$D/native-owner.bcs" "$D/guest-owner.bcs"
 ```
 
 Missing owner lookup coverage must not be interpreted as the policy abort. Without the owner absence proof the guest fails the storage read and writes no file. The host's insecure-RNG warning is from the pinned SP1 implementation; the application never requests randomness or accepts an entropy override.
+
+The [abort cleanup diagnostics](ABORT-CLEANUP.md) compare the production meter at abort with the canonical native fee event and execute the system epilogue up to its first unsupported delayed-field read.

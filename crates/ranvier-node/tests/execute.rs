@@ -103,13 +103,15 @@ fn execute_rejects_missing_values_and_unknown_flags_before_io() {
 }
 
 #[test]
-fn network_roles_reject_an_aptos_request_before_setup() {
+fn network_roles_reject_native_profiles_before_setup() {
     let dir = tempdir().unwrap();
     for role in ["miner", "validator", "coordinator"] {
-        failure(
-            node(dir.path(), &[role, "--backend=aptos", "--listen=invalid"]),
-            "supports only reference",
-        );
+        for backend in ["--backend=aptos", "--backend=ranvier"] {
+            failure(
+                node(dir.path(), &[role, backend, "--listen=invalid"]),
+                "supports only reference",
+            );
+        }
         failure(
             node(dir.path(), &[role, "--backend", "--listen=invalid"]),
             "--backend requires a value",
@@ -150,21 +152,51 @@ fn aptos_benchmark_validates_its_own_options_before_io() {
 
 #[cfg(not(feature = "aptos-backend"))]
 #[test]
-fn aptos_requires_a_native_build() {
+fn native_profiles_require_a_native_build() {
     let dir = tempdir().unwrap();
     for command in ["execute", "benchmark"] {
-        failure(
-            node(
-                dir.path(),
-                &[
-                    command,
-                    "--backend=aptos",
-                    "--state=missing",
-                    "--input=missing",
-                    "--workers=2",
-                ],
-            ),
-            "aptos-backend feature",
-        );
+        for backend in ["--backend=aptos", "--backend=ranvier"] {
+            failure(
+                node(
+                    dir.path(),
+                    &[
+                        command,
+                        backend,
+                        "--state=missing",
+                        "--input=missing",
+                        "--workers=2",
+                    ],
+                ),
+                "aptos-backend feature",
+            );
+        }
+    }
+}
+
+#[cfg(feature = "aptos-backend")]
+#[test]
+fn native_profiles_reject_each_others_batch_tags_before_execution() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("state"), []).unwrap();
+    for command in ["execute", "benchmark"] {
+        for (backend, other_tag) in [
+            ("--backend=aptos", b"RVRBAT01"),
+            ("--backend=ranvier", b"RVABAT01"),
+        ] {
+            fs::write(dir.path().join("batch"), other_tag).unwrap();
+            failure(
+                node(
+                    dir.path(),
+                    &[
+                        command,
+                        backend,
+                        "--state=state",
+                        "--input=batch",
+                        "--workers=2",
+                    ],
+                ),
+                "batch does not match requested",
+            );
+        }
     }
 }

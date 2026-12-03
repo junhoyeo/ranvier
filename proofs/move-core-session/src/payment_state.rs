@@ -194,9 +194,7 @@ impl ResourceResolver for PaymentResolver<'_> {
             .get(tag.name.as_str())
             .ok_or_else(|| error("unsupported resource definition"))?;
         if *arity != tag.type_args.len() || metadata != module.metadata {
-            return Err(error(
-                "unsupported resource type, metadata or delayed fields",
-            ));
+            return Err(error("resource type or metadata mismatch"));
         }
         if let Some(layout) = layout {
             if let Some(group) = group {
