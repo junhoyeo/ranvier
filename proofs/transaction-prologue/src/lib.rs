@@ -1,4 +1,5 @@
 //! Signed transaction diagnostics. The payment body can run only after a successful system prologue.
+mod abort_cleanup;
 mod payment_entry;
 
 use move_core_types::vm_status::VMStatus;

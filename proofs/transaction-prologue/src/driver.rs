@@ -9,6 +9,7 @@ mod permissioned_signer;
 #[rustfmt::skip]
 #[path="upstream/prod_configs.rs"]
 mod prod_configs;
+use crate::abort_cleanup;
 use aptos_gas_algebra::Gas;
 use aptos_native_interface::SafeNativeBuilder;
 use as_move_value::AsMoveValue;
@@ -122,9 +123,12 @@ struct Report {
     proven_balance: u64,
 }
 
+#[derive(Clone, Copy)]
 pub enum Stage<'a> {
     Prologue,
     PaymentBody(&'a [u8]),
+    AbortFee(&'a [u8]),
+    FailureEpilogue(&'a [u8]),
 }
 
 pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
@@ -161,7 +165,7 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
     // Initialize before system validation, as AptosVM does. Legacy signature auth is not a metered Move call.
     let payload_meter = match stage {
         Stage::Prologue => None,
-        Stage::PaymentBody(_) => Some(
+        _ => Some(
             fresh_meter(&tx, gas, i.approved, features)
                 .expect("production meter")
                 .0,
@@ -180,6 +184,7 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
         &config.timed,
         prod_configs::aptos_prod_ty_builder(config.version, &config.params),
     );
+    let emit_fee = config.features.is_emit_fee_statement_enabled();
     let delayed = config.features.is_aggregator_v2_delayed_fields_enabled();
     let mut native_builder = SafeNativeBuilder::new(
         config.version,
@@ -196,7 +201,7 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             .map(|(n, f)| ("permissioned_signer".to_owned(), n, f))
             .chain(object::make_all(&native_builder).map(|(n, f)| ("object".to_owned(), n, f))),
     ));
-    if matches!(stage, Stage::PaymentBody(_)) {
+    if !matches!(stage, Stage::Prologue) {
         natives.extend(table_natives(AccountAddress::ONE, &mut native_builder));
     }
     let mut env = RuntimeEnvironment::new_with_config(natives, vm_config);
@@ -286,7 +291,10 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             .is_empty(),
         "unexpected prologue writes"
     );
-    if let Stage::PaymentBody(payload_rows) = stage {
+    if let Stage::PaymentBody(payload_rows)
+    | Stage::AbortFee(payload_rows)
+    | Stage::FailureEpilogue(payload_rows) = stage
+    {
         let mut meter = payload_meter.expect("meter constructed before validation");
         // The validated fixture took the AA-enabled branch. Non-abstract validation spent 0 user gas.
         let cap = meter.vm_gas_params().txn.max_aa_gas;
@@ -318,6 +326,8 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
                 "duplicate table witness"
             );
         }
+        let epilogue_rows =
+            matches!(stage, Stage::FailureEpilogue(_)).then(|| bcs::to_bytes(&rows).unwrap());
         let resolver = PaymentResolver::new(&catalog, rows).expect("user state resolver");
         let mut cache = TransactionDataCache::empty();
         let mut extensions = NativeContextExtensions::default();
@@ -401,6 +411,61 @@ pub fn run(root: [u8; 32], encoded: &[u8], stage: Stage<'_>) -> Vec<u8> {
             .algebra()
             .check_consistency()
             .expect("meter consistency");
+        if matches!(stage, Stage::AbortFee(_) | Stage::FailureEpilogue(_)) {
+            let BodyOutcome::MoveAbort { id, code } = &outcome else {
+                panic!("requires MoveAbort");
+            };
+            assert_eq!(id, &"0xa11ce::payment_vault".parse::<ModuleId>().unwrap());
+            assert_eq!(*code, 201, "unsupported abort");
+            // At a nonzero signed sequence should_create_account_resource cannot run the abort hook.
+            assert_ne!(tx.sequence_number, 0, "abort hook not supported");
+            let remaining = meter.balance();
+            let statement = abort_cleanup::FeeStatement::new(
+                max.checked_sub(remaining)
+                    .expect("balance exceeds max")
+                    .into(),
+                meter.execution_gas_used().into(),
+                meter.io_gas_used().into(),
+                meter.storage_fee_used().into(),
+                0, // ZERO_STORAGE_REFUND in AptosVM::finish_aborted_transaction.
+            );
+            if matches!(stage, Stage::AbortFee(_)) {
+                return bcs::to_bytes(&(
+                    b"RVABFE01",
+                    root,
+                    tx.signed_bcs_sha3,
+                    tx.sender,
+                    id,
+                    code,
+                    u64::from(remaining),
+                    statement,
+                ))
+                .unwrap();
+            }
+            let hash = abort_cleanup::run_epilogue(
+                &tx,
+                serialized_sender,
+                remaining,
+                &statement,
+                emit_fee,
+                &catalog,
+                bcs::from_bytes(&epilogue_rows.unwrap()).unwrap(),
+                &modules,
+                &mut context,
+            );
+            // Even a returned epilogue here is not Aptos SessionExt::finish or a canonical output.
+            return bcs::to_bytes(&(
+                b"RVABEP01",
+                root,
+                tx.signed_bcs_sha3,
+                tx.sender,
+                id,
+                code,
+                hash,
+                statement,
+            ))
+            .unwrap();
+        }
         return bcs::to_bytes(&(
             b"RVMBOD01",
             root,
