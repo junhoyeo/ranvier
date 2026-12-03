@@ -55,12 +55,35 @@ disposition is an in-supply transfer and refundable escrow, never
 burn-and-credit, and is checked separately from new issuance.
 
 The guest must derive the fee and escrow counters from **actual native
-execution outputs and slot metadata**: the Move epilogue exposes the gross
-charge (gas price × units) and the storage refund, not a separate storage
-charge. The counters must never be fabricated from net deltas or reported
-balances. The wiring here is a binding checker only — it verifies the
-counters' monotonicity and consistency; it cannot prove their derivation
-without the full guest, which is why funded deployment stays blocked.
+execution outputs and slot metadata**: the exact split requires the native VM
+`FeeStatement` fields `storage_fee_octas`, `total_charge_gas_units`,
+`storage_fee_refund_octas`, and `gas_unit_price`, together with the
+authenticated fee-holding and escrow slot pre/post values, because the Move
+epilogue only exposes the gross charge (gas price × units) and the storage
+refund — it cannot derive the storage charge itself.
+
+The VM `FeeStatement` breakdown is informational: its components may not add
+to the gross exactly, because conversion rounding can make the split
+inexact. Before any counter is treated as an exact split, the guest must
+enforce a bounded, checked rounding policy. The gross-charge bound applies
+to **inflows only**: the `fee_account_transferred` and `escrow_deposited`
+deltas may never sum above the transaction's gross charge, rounding is
+applied in one explicit direction with the residual accounted, and a delta
+that cannot be justified within the bound fails the transition. Escrow
+refunds are bounded separately, against the authenticated refundable
+deposits and available escrow — never against the current gross charge,
+because deleting storage funded by an earlier transaction refunds more
+than the current charge (the native regression
+`crates/ranvier-aptos-executor/examples/support/tao_refund.rs` requires
+`refund == deposit && refund > gross` for slot removal). No guest currently
+enforces any of this; it is part of the funded-activation blocker list. The
+counters must never be fabricated from net deltas or reported balances, and
+no external
+`FeeStatement` commitment exists in v1: the derivation formulas and the exact
+slot transfers are enforced inside the proven transition itself. The wiring
+here is a binding checker only — it verifies the counters' monotonicity and
+consistency; it cannot prove their derivation without the full guest, which
+is why funded deployment stays blocked.
 
 ### Digest definitions
 
@@ -146,9 +169,12 @@ native API is not treated as one anywhere in this crate.
 
 Not yet derivable by any guest, and therefore defined only as canonical bytes
 here, with the derivation contract frozen for the guest workstream:
-- the fee and escrow counters, which must come from actual epilogue outputs
-  (gross charge, storage refund) and slot metadata — the wiring checks them
-  but cannot prove their derivation;
+- the fee and escrow counters, which must come from the native VM
+  `FeeStatement` fields (`storage_fee_octas`, `total_charge_gas_units`,
+  `storage_fee_refund_octas`, `gas_unit_price`) and the authenticated
+  fee-holding and escrow slot pre/post values — the epilogue's gross charge
+  and storage refund cannot derive the storage charge, and the wiring checks
+  the counters but cannot prove their derivation;
 - the two `TaoBoundary` values and their conservation transition (the reserve
   accounting model exists in `tao_reserves.rs`; the guest must derive the
   boundaries from executed effects, not from the model);
@@ -272,10 +298,14 @@ the guest workstream's measured boundaries:
 2. No full-VM transition proof exists; component qualifications are not it.
 3. Deposit consumption maturity/cutoff is not enforced here; the prefix check
    reads immutable history only.
-4. The payout side, its instance-wide intent nullifiers, per-position spent
+4. No guest enforces a bounded checked rounding policy for the fee split
+   against the informational `FeeStatement` breakdown; inflows may never
+   exceed the gross charge, and refunds are bounded against authenticated
+   refundable deposits and available escrow, not the current charge.
+5. The payout side, its instance-wide intent nullifiers, per-position spent
    marks, and exact native movement accounting are a separate fail-closed
    workstream, not finished here.
-5. No public deployment, funding, or custody may occur until the pins are
+6. No public deployment, funding, or custody may occur until the pins are
    paired with audited artifacts and a reviewed deployment.
 
 ## Reproduce
