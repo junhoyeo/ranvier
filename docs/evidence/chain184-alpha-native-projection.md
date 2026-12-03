@@ -49,8 +49,8 @@ refund attribution is rejected. Alpha vault and grant go 100→83; provider
 balance goes 0→17; nonce 0 and one receipt are recorded. The second transaction
 is the kept vault abort 204 and changes no Alpha state. Alpha global supply
 view returns `None`, not zero. The restricted direct payment's exact validated
-event set creates zero TAO withdrawal obligations; this says nothing about
-other kinds of input.
+event set creates zero TAO withdrawal obligations and its canonical empty
+outbox root; this says nothing about other kinds of input.
 
 ## Reproduce
 
