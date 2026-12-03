@@ -1,0 +1,11 @@
+[package]
+name = "ranvier-rv64-rsa-check"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+ring = { path = "../ring-0.16.20" }
+sp1-zkvm = "=6.10.0"
