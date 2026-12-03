@@ -1,0 +1,165 @@
+--- a/src/value_serde.rs
++++ b/src/value_serde.rs
+@@ -92,6 +92,8 @@
+ /// A (de)serializer context for a single Move [Value], containing optional extensions. If
+ /// extension is not provided, but required at (de)serialization time, (de)serialization fails.
+ pub struct ValueSerDeContext<'a> {
++    pub(crate) inventory_op: &'static str,
++    pub(crate) inventory_caller: Option<&'static std::panic::Location<'static>>,
+     pub(crate) function_extension: Option<FunctionValueExtensionWithContext<'a>>,
+     pub(crate) delayed_fields_extension: Option<DelayedFieldsExtension<'a>>,
+     pub(crate) legacy_signer: bool,
+@@ -103,6 +105,7 @@
+     /// Default (de)serializer that disallows delayed fields.
+     pub fn new(max_value_nested_depth: Option<u64>) -> Self {
+         Self {
++            inventory_op: "unknown", inventory_caller: None,
+             function_extension: None,
+             delayed_fields_extension: None,
+             legacy_signer: false,
+@@ -139,6 +142,7 @@
+     /// Returns the same extension but without allowing the delayed fields.
+     pub(crate) fn clone_without_delayed_fields(&self) -> Self {
+         Self {
++            inventory_op:self.inventory_op, inventory_caller:self.inventory_caller,
+             function_extension: self.function_extension.clone(),
+             delayed_fields_extension: None,
+             legacy_signer: self.legacy_signer,
+@@ -185,11 +189,13 @@
+     /// Serializes a [Value] based on the provided layout. For legacy reasons, all serialization
+     /// errors are mapped to [None]. If [DelayedFieldsExtension] is set, and there are too many
+     /// delayed fields, an error may be returned.
++    #[track_caller]
+     pub fn serialize(
+-        self,
++        mut self,
+         value: &Value,
+         layout: &MoveTypeLayout,
+     ) -> PartialVMResult<Option<Vec<u8>>> {
++        self.inventory_op="serialize"; self.inventory_caller=Some(std::panic::Location::caller());
+         let value = SerializationReadyValue {
+             ctx: &self,
+             layout,
+@@ -219,7 +225,9 @@
+
+     /// Returns the serialized size of a [Value] with the associated layout. All errors are mapped
+     /// to [StatusCode::VALUE_SERIALIZATION_ERROR].
+-    pub fn serialized_size(self, value: &Value, layout: &MoveTypeLayout) -> PartialVMResult<usize> {
++    #[track_caller]
++    pub fn serialized_size(mut self, value: &Value, layout: &MoveTypeLayout) -> PartialVMResult<usize> {
++        self.inventory_op="serialized_size"; self.inventory_caller=Some(std::panic::Location::caller());
+         let value = SerializationReadyValue {
+             ctx: &self,
+             layout,
+@@ -235,18 +243,22 @@
+     }
+
+     /// Deserializes the bytes using the provided layout into a Move [Value].
+-    pub fn deserialize(self, bytes: &[u8], layout: &MoveTypeLayout) -> Option<Value> {
++    #[track_caller]
++    pub fn deserialize(mut self, bytes: &[u8], layout: &MoveTypeLayout) -> Option<Value> {
++        self.inventory_op="deserialize"; self.inventory_caller=Some(std::panic::Location::caller());
+         let seed = DeserializationSeed { ctx: &self, layout };
+         bcs::from_bytes_seed(seed, bytes).ok()
+     }
+
+     /// Deserializes the bytes using the provided layout into a Move [Value], returning
+     /// the proper underlying error on failure.
++    #[track_caller]
+     pub fn deserialize_or_err(
+-        self,
++        mut self,
+         bytes: &[u8],
+         layout: &MoveTypeLayout,
+     ) -> PartialVMResult<Value> {
++        self.inventory_op="deserialize_or_err"; self.inventory_caller=Some(std::panic::Location::caller());
+         let seed = DeserializationSeed { ctx: &self, layout };
+         bcs::from_bytes_seed(seed, bytes).map_err(|e| {
+             PartialVMError::new(StatusCode::FAILED_TO_DESERIALIZE_RESOURCE)
+--- a/src/values/values_impl.rs
++++ b/src/values/values_impl.rs
+@@ -579,7 +579,7 @@
+
+             // Native values can be copied because this is how read_ref operates,
+             // and copying is an internal API.
+-            DelayedFieldID { id } => DelayedFieldID { id: *id },
++            DelayedFieldID { id } => { ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_copy","index":move_index(id),"width":move_width(id)})); DelayedFieldID { id: *id } },
+
+             ClosureValue(Closure(fun, captured)) => {
+                 let captured = captured
+@@ -757,6 +757,7 @@
+             // of the network. Note that the error returned here is not an
+             // invariant violation but a runtime error.
+             (DelayedFieldID { .. }, DelayedFieldID { .. }) => {
++                ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_compare"}));
+                 return Err(PartialVMError::new(StatusCode::VM_EXTENSION_ERROR)
+                     .with_message("cannot compare delayed values".to_string()))
+             },
+@@ -842,6 +843,7 @@
+             // Disallow comparison for delayed values.
+             // (see `ValueImpl::equals` above for details on reasoning behind it)
+             (DelayedFieldID { .. }, DelayedFieldID { .. }) => {
++                ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_compare"}));
+                 return Err(PartialVMError::new(StatusCode::VM_EXTENSION_ERROR)
+                     .with_message("cannot compare delayed values".to_string()))
+             },
+@@ -2589,11 +2591,14 @@
+ impl_vm_value_cast!(ContainerRef, ContainerRef);
+ impl_vm_value_cast!(IndexedRef, IndexedRef);
+
++fn move_index(id:&DelayedFieldID)->u32 { crate::delayed_values::delayed_field_id::ExtractUniqueIndex::extract_unique_index(id) }
++fn move_width(id:&DelayedFieldID)->u32 { crate::delayed_values::delayed_field_id::ExtractWidth::extract_width(id) }
++
+ impl VMValueCast<DelayedFieldID> for Value {
+     #[cfg_attr(feature = "inline-vm-casts", inline)]
+     fn cast(self) -> PartialVMResult<DelayedFieldID> {
+         match self {
+-            Value::DelayedFieldID { id } => Ok(id),
++            Value::DelayedFieldID { id } => { ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_cast_id","index":move_index(&id),"width":move_width(&id)})); Ok(id) },
+             v => Err(
+                 PartialVMError::new(StatusCode::INTERNAL_TYPE_ERROR).with_message(format!(
+                     "cannot cast non-delayed value {:?} into identifier",
+@@ -4698,6 +4703,7 @@
+         use MoveTypeLayout as L;
+
+         self.ctx.check_depth(self.depth).map_err(S::Error::custom)?;
++        if let Value::DelayedFieldID{id}=self.value { ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_serialize_leaf","mode":match &self.ctx.delayed_fields_extension {None=>"disabled",Some(ext) if ext.mapping.is_some()=>"mapped",Some(_)=>"raw"},"serde_op":self.ctx.inventory_op,"caller":self.ctx.inventory_caller.map(|l|format!("{}:{}:{}",l.file(),l.line(),l.column())),"layout":format!("{:?}",self.layout),"index":move_index(id),"width":move_width(id)})); }
+         match (self.layout, self.value) {
+             // Primitive types.
+             (L::U8, Value::U8(x)) => serializer.serialize_u8(*x),
+@@ -5037,6 +5043,7 @@
+
+             // Delayed values should always use custom deserialization.
+             L::Native(kind, layout) => {
++                ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_deserialize_leaf","mode":match &self.ctx.delayed_fields_extension {None=>"disabled",Some(ext) if ext.mapping.is_some()=>"mapped",Some(_)=>"raw"},"serde_op":self.ctx.inventory_op,"caller":self.ctx.inventory_caller.map(|l|format!("{}:{}:{}",l.file(),l.line(),l.column())),"layout":format!("{:?}",self.layout)}));
+                 match &self.ctx.delayed_fields_extension {
+                     Some(delayed_fields_extension) => {
+                         delayed_fields_extension
+@@ -5064,6 +5071,7 @@
+                                 id
+                             },
+                         };
++                        ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_deserialized_id","index":move_index(&id),"width":move_width(&id)}));
+                         Ok(Value::delayed_value(id))
+                     },
+                     None => {
+@@ -5475,7 +5483,7 @@
+             ContainerRef(r) => r.visit_impl(visitor, depth),
+             IndexedRef(r) => r.visit_impl(visitor, depth),
+             ClosureValue(c) => c.visit_impl(visitor, depth),
+-            DelayedFieldID { id } => visitor.visit_delayed(depth, *id),
++            DelayedFieldID { id } => { ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_visit","visitor":std::any::type_name_of_val(visitor),"index":move_index(id),"width":move_width(id)})); visitor.visit_delayed(depth,*id) },
+         }
+     }
+ }
+--- a/src/delayed_values/delayed_field_id.rs
++++ b/src/delayed_values/delayed_field_id.rs
+@@ -41,6 +41,8 @@
+         Self::new_with_width(unique_index, 8)
+     }
+
++    #[track_caller]
+     pub fn as_u64(&self) -> u64 {
++        ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_raw_bits","width":self.width,"index":self.unique_index,"caller":std::panic::Location::caller().to_string()}));
+         ((self.unique_index as u64) << BITS_FOR_SIZE) | self.width as u64
+     }

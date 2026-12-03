@@ -1,0 +1,122 @@
+{
+  "aptos_revision": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+  "scope": "Source inventory for the single sequential ConcurrentSupply<u128> pair. Not a runtime allowlist or universal escape proof. Line references below are within the exact pinned aptos-core commit.",
+  "operations": [
+    {
+      "operation": "type-directed lifting",
+      "status": "conditional",
+      "detail": "0x1::aggregator_v2::Aggregator marks only field 0, not max_value. ConcurrentSupply.current is Aggregator<u128>; no raw byte scanning.",
+      "cites": [
+        "third_party/move/move-core/types/src/value.rs:209-230",
+        "third_party/move/move-vm/runtime/src/storage/ty_layout_converter.rs:528-548",
+        "aptos-move/framework/aptos-framework/sources/fungible_asset.move:117-122",
+        "aptos-move/block-executor/src/view.rs:1244-1257"
+      ]
+    },
+    {
+      "operation": "Move copy, reference, equality, ordering",
+      "status": "equivariant or uniform reject",
+      "detail": "Copy retains identity; references preserve the delayed variant. Comparing delayed leaves raises VM_EXTENSION_ERROR irrespective of ID (earlier unequal fields may short circuit). No primitive conversion in these paths.",
+      "cites": [
+        "third_party/move/move-vm/types/src/values/values_impl.rs:582",
+        "third_party/move/move-vm/types/src/values/values_impl.rs:759-762",
+        "third_party/move/move-vm/types/src/values/values_impl.rs:844-847",
+        "third_party/move/move-vm/types/src/values/values_impl.rs:1948-1955",
+        "third_party/move/move-vm/types/src/values/values_impl.rs:2592-2601"
+      ]
+    },
+    {
+      "operation": "validation and allocation",
+      "status": "numeric predicate",
+      "detail": "Allocation increments counter; require every renamed index to satisfy start <= index < current at the same point, no collisions or overflow. Width independently checked upon decoding. Native range check does not establish provenance by itself.",
+      "cites": [
+        "aptos-move/block-executor/src/view.rs:1895-1929",
+        "aptos-move/framework/src/natives/aggregator_natives/helpers_v2.rs:57-85",
+        "third_party/move/move-vm/types/src/delayed_values/delayed_field_id.rs:163-203"
+      ]
+    },
+    {
+      "operation": "try_add/try_sub",
+      "status": "conditional",
+      "detail": "Base charge constant. Native uses ID for validated lookup; bounded math uses amount, logical value and ordinary max, not ID. Require same map entry, previous delta, resolution outcome and session semantics. Sequential path only.",
+      "cites": [
+        "aptos-move/framework/aptos-framework/sources/fungible_asset.move:1347-1356",
+        "aptos-move/framework/aptos-framework/sources/fungible_asset.move:1373-1383",
+        "aptos-move/framework/src/natives/aggregator_natives/aggregator_v2.rs:171-202",
+        "aptos-move/framework/src/natives/aggregator_natives/aggregator_v2.rs:217-248",
+        "aptos-move/aptos-aggregator/src/delayed_field_extension.rs:48-108",
+        "aptos-move/block-executor/src/view.rs:1876-1891"
+      ]
+    },
+    {
+      "operation": "typed intermediary bytes and materialization",
+      "status": "explicit numeric encoding",
+      "detail": "Without mapping, emits as_u64 zero-extended to u128; bytes necessarily differ. With mapping resolves id to logical value. Intermediate bytes are NOT equivariant as raw bytes; retain layout and replace prior to any commitment, output or bytewise comparison.",
+      "cites": [
+        "third_party/move/move-vm/types/src/delayed_values/delayed_field_id.rs:44-45",
+        "third_party/move/move-vm/types/src/delayed_values/delayed_field_id.rs:138-142",
+        "third_party/move/move-vm/types/src/values/values_impl.rs:4822-4859",
+        "third_party/move/move-vm/types/src/value_serde.rs:160-182",
+        "aptos-move/block-executor/src/view.rs:1317-1336",
+        "aptos-move/block-executor/src/value_exchange.rs:86-115"
+      ]
+    },
+    {
+      "operation": "BCS to_bytes; serialized_size",
+      "status": "reject / size invariant for u128",
+      "detail": "Default serializer has no delayed extension. to_bytes cannot expose delayed leaves. serialized_size explicitly enables raw serde but only returns length, 16 for the u128 leaf. Constant size computed on type.",
+      "cites": [
+        "aptos-move/framework/move-stdlib/src/natives/bcs.rs:93-113",
+        "aptos-move/framework/move-stdlib/src/natives/bcs.rs:133-170",
+        "aptos-move/framework/move-stdlib/src/natives/bcs.rs:180-190",
+        "third_party/move/move-vm/types/src/value_serde.rs:103-110",
+        "third_party/move/move-vm/types/src/values/values_impl.rs:4852-4859",
+        "third_party/move/move-vm/types/src/delayed_values/delayed_field_id.rs:138-142"
+      ]
+    },
+    {
+      "operation": "SHA2/SHA3",
+      "status": "not equivariant on raw IDs",
+      "detail": "Move hash natives take byte vectors; no conversion from a delayed value here. Renaming proves nothing for hashing an arbitrary buffer containing intermediate ID bytes; no such fixture flow established.",
+      "cites": [
+        "aptos-move/framework/move-stdlib/src/natives/hash.rs:27-67"
+      ]
+    },
+    {
+      "operation": "events/table values and keys",
+      "status": "reject untracked escape",
+      "detail": "Event natives intentionally produce raw-ID representation plus optional layout; block-executor materializes events carrying a layout. Table keys use no delayed serde; values do carry layout. No evidence canonical events contain ID; do not admit new delayed carriers on this evidence.",
+      "cites": [
+        "aptos-move/framework/src/natives/event.rs:114-141",
+        "aptos-move/framework/src/natives/event.rs:289-312",
+        "aptos-move/block-executor/src/executor_utilities.rs:251-275",
+        "aptos-move/framework/table-natives/src/lib.rs:669-696"
+      ]
+    },
+    {
+      "operation": "gas and VM memory",
+      "status": "invariant for these visits",
+      "detail": "All three production size visitors ignore the ID, charge u64-size/packed-u64 under same depth. VM memory charges use abstract heap sizes; physical host memory use is not a consensus metric. Does not establish whole-run gas parity on its own.",
+      "cites": [
+        "third_party/move/move-vm/types/src/values/values_impl.rs:5478",
+        "aptos-move/aptos-gas-schedule/src/gas_schedule/misc.rs:209-213",
+        "aptos-move/aptos-gas-schedule/src/gas_schedule/misc.rs:513-517",
+        "aptos-move/aptos-gas-schedule/src/gas_schedule/misc.rs:745-749",
+        "aptos-move/aptos-gas-schedule/src/gas_schedule/misc.rs:956-977",
+        "aptos-move/aptos-memory-usage-tracker/src/lib.rs:236-259"
+      ]
+    },
+    {
+      "operation": "other operations",
+      "status": "outside restricted proof",
+      "detail": "Aggregator read resolves the value; snapshot/derived operations may allocate additional IDs and use widths; derived-string ID serialization formats the numeric ID. Forbid unmodeled layouts, native paths and multiple carriers; concurrent scheduling not audited.",
+      "cites": [
+        "aptos-move/framework/src/natives/aggregator_natives/aggregator_v2.rs:298-320",
+        "aptos-move/framework/src/natives/aggregator_natives/aggregator_v2.rs:334-355",
+        "aptos-move/framework/src/natives/aggregator_natives/aggregator_v2.rs:490-520",
+        "third_party/move/move-vm/types/src/delayed_values/delayed_field_id.rs:48-74",
+        "aptos-move/block-executor/src/view.rs:1865-1875"
+      ]
+    }
+  ]
+}

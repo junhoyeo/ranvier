@@ -1,0 +1,38 @@
+--- a/src/interpreter.rs
++++ b/src/interpreter.rs
+@@ -1958,6 +1958,7 @@
+         let code = self.function.code();
+         loop {
+             for instruction in &code[self.pc as usize..] {
++                ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_pc","function": self.function.name_as_pretty_string(), "pc":self.pc, "instruction":format!("{:?}",instruction)}));
+                 trace!(
+                     &self.function,
+                     &self.locals,
+@@ -2008,11 +2009,13 @@
+                         if interpreter.operand_stack.pop_as::<bool>()? {
+                             gas_meter.charge_br_true(Some(*offset))?;
+                             self.pc = *offset;
++                            ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_branch","taken":true}));
+                             trace_recorder.record_branch_outcome(true);
+                             trace_recorder.record_successful_instruction(instruction);
+                             break;
+                         } else {
+                             gas_meter.charge_br_true(None)?;
++                            ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_branch","taken":false}));
+                             trace_recorder.record_branch_outcome(false);
+                             // Success of instruction is recorded when we exit the dispatch.
+                         }
+@@ -2021,11 +2024,13 @@
+                         if !interpreter.operand_stack.pop_as::<bool>()? {
+                             gas_meter.charge_br_false(Some(*offset))?;
+                             self.pc = *offset;
++                            ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_branch","taken":true}));
+                             trace_recorder.record_branch_outcome(true);
+                             trace_recorder.record_successful_instruction(instruction);
+                             break;
+                         } else {
+                             gas_meter.charge_br_false(None)?;
++                            ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_branch","taken":false}));
+                             trace_recorder.record_branch_outcome(false);
+                             // Success of instruction is recorded when we exit the dispatch.
+                         }
