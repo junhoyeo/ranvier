@@ -100,6 +100,43 @@ contract LocalDepositPublicationTest {
         require(keccak256(vault.publicValues(id, statement(0))) != keccak256(vault.publicValues(newer, statement(0))));
     }
 
+    /// A real, internally consistent publication, separate from codec-only vectors.
+    function testPublicationContextAndHistoricalCutoff() public {
+        append(10); // block 10: mature at publication
+        vm.roll(11);
+        append(20); // visible at publication, but not yet mature
+        vm.roll(12);
+        vm.warp(1234);
+        bytes32 id = vault.publish(INPUT, 1, HEAD, 7, 0);
+        L.Publication memory p = vault.publication(id);
+        require(p.height == 12 && p.timestamp == 1234 && p.cutoff == 10 && p.visibleCount == 2);
+        require(p.cutoff <= p.height && vault.prefixHeight(1) == 10 && vault.prefixHeight(2) == 11);
+        require(p.orderedInputs == INPUT && p.inputCount == 1 && p.predecessor == HEAD && p.epoch == 7 && p.mode == 0);
+        require(vault.publicationId(block.chainid, address(vault), INSTANCE, p) == id);
+        S.Statement memory s = statement(1);
+        require(check(id, s));
+        require(!check(id, statement(2))); // visible does not imply mature
+        p.cutoff = 11;
+        bytes32 forgedId = vault.publicationId(block.chainid, address(vault), INSTANCE, p);
+        require(!check(forgedId, statement(2))); // no caller-selected cutoff
+        S.Statement memory x = statement(1);
+        x.oldState.depositsCount = 1;
+        x.oldState.depositsDigest = x.newState.depositsDigest;
+        x.oldState.depositsCumulative = x.newState.depositsCumulative;
+        x.newState.depositsCount = 0; // regressed end and stale old cursor
+        require(!check(id, x));
+        x = statement(1);
+        x.oldState.depositsDigest = bytes32(uint256(123)); // wrong historical slot
+        require(!check(id, x));
+        x = statement(1);
+        x.vkey = bytes32(uint256(7));
+        require(!check(id, x));
+        vm.roll(17); // inclusive window endpoint
+        require(check(id, s));
+        vm.roll(18);
+        require(!check(id, s));
+    }
+
     function testRustSolidityVectors() public view {
         L.Publication memory p = L.Publication(
             bytes32(uint256(type(uint256).max / 255 * 4)),
