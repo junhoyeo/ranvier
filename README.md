@@ -4,6 +4,12 @@ Ranvier executes signed Move payments under scoped spending grants. Its local na
 
 To run the real payment flow, start with the [native process guide](crates/ranvier-node/NATIVE_HTTP.md). The [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md) covers initialization, receipt history, and recovery. The [native execution guide](crates/ranvier-node/NATIVE_EXECUTION.md) describes standalone VM execution without a canonical ledger.
 
+## Gas and service assets
+
+Ranvier's new local framework profile separates two balances. **Test TaoCoin** (`0x1::tao_coin::TaoCoin`) is gas: 9 decimals, one raw unit per test rao. Represented Alpha is the service-payment denomination in the design; a local fixture token is not a claim on native subnet stake. A gas payer can sponsor an agent without receiving control over its service-payment grant.
+
+The test profile and legacy AptosCoin fixture are different native genesis states, not display aliases. See [execution identity](docs/taocoin-execution-identity.md) and [framework build and custody limits](move-profiles/taocoin-local-test/README.md). The checked-in older measurements still describe test AptosCoin, not TaoCoin performance. No local balance is redeemable TAO or Alpha on Subtensor.
+
 ## Implementation status
 
 | Component | What the implementation does | What this does not establish |
