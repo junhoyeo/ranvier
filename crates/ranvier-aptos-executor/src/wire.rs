@@ -1,6 +1,7 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
-mod deposit_transition;
+pub mod deposit_transition;
 mod ledger;
+pub mod sparse_deposit_transition;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };
