@@ -1,0 +1,695 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["xxhash==3.6.0"]
+# ///
+"""Capture real GRANDPA finality from a new isolated spec-498 authority dev chain.
+
+This driver starts a fresh disposable development chain with the pinned release
+runtime, GRANDPA enabled (no `--no-grandpa`), and interval sealing. It does not
+reuse, re-label or extend the manual-seal chain captured for #180: the database,
+container and blocks are new. The pinned dev genesis is identical (same spec and
+same release Wasm), so the independently derivable trust anchor is the pinned
+genesis hash, not any prior capture. No public RPC, no network, no pull, no
+operator key and no transaction is used. The node runs with one authority
+(5Caq1V1MnhfNNoGza9sqx1so37LNq2N5xMeR7xpVpv7Nqgnf, weight 1, the development
+Alice ed25519 key embedded in the pinned dev chain spec patch).
+
+The captured evidence is raw: exported SignedBlock records (headers and FRNK
+justifications read from the node database after stopping the node) plus the
+RPC observations. Verification is NOT done here; it is done offline by
+`src/lib.rs` (cargo test) against the spec-derived genesis, authority set and
+set id. The node's own reports are only cross-checks.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import xxhash
+
+IMAGE = "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422"
+IMAGE_ID = "sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422"
+BINARY = "/target/non-fast-runtime/release/node-subtensor"
+SHA256 = "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e"
+CODE_HASH = "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d"
+GENESIS = "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650"
+# Public development fixture key from the pinned dev chain spec patch; never a
+# wallet read from the environment.
+ALICE_GRANDPA_ED25519 = "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4"
+ALICE_GRANDPA_SS58 = "5Caq1V1MnhfNNoGza9sqx1so37LNq2N5xMeR7xpVpv7Nqgnf"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "fixtures"
+SOCKET = Path("/var/run/docker.sock")
+if not SOCKET.is_socket():
+    SOCKET = Path.home() / ".docker/run/docker.sock"
+DOCKER = ["docker", "--host", f"unix://{SOCKET}"]
+
+
+def check(condition, why):
+    if not condition:
+        raise ValueError(why)
+
+
+def run(args, **kwargs):
+    return subprocess.check_output(args, text=True, **kwargs).strip()
+
+
+def twox128(name):
+    return b"".join(
+        xxhash.xxh64(name.encode(), seed=i).intdigest().to_bytes(8, "little")
+        for i in range(2)
+    )
+
+
+def compact(value):
+    if value < 1 << 6:
+        return bytes([value << 2])
+    if value < 1 << 14:
+        return ((value << 2) | 1).to_bytes(2, "little")
+    if value < 1 << 30:
+        return ((value << 2) | 2).to_bytes(4, "little")
+    raw = value.to_bytes((value.bit_length() + 7) // 8, "little")
+    return bytes([((len(raw) - 4) << 2) | 3]) + raw
+
+
+def read_compact(data, offset):
+    check(offset < len(data), "truncated compact")
+    mode = data[offset] & 3
+    size = (1, 2, 4)[mode] if mode < 3 else (data[offset] >> 2) + 5
+    raw = data[offset : offset + size]
+    check(len(raw) == size, "truncated compact")
+    value = int.from_bytes(raw, "little") >> 2 if mode < 3 else int.from_bytes(raw[1:], "little")
+    check(compact(value) == raw, "noncanonical compact")
+    return value, offset + size
+
+
+class Node:
+    """JSON-RPC over `docker exec` curl on the isolated container."""
+
+    def __init__(self, name):
+        self.name = name
+        self.ready = False
+
+    def batch(self, calls):
+        body = [
+            {"jsonrpc": "2.0", "id": i, "method": method, "params": params}
+            for i, (method, params) in enumerate(calls)
+        ]
+        raw = run(
+            [
+                *DOCKER,
+                "exec",
+                "-i",
+                self.name,
+                "curl",
+                "-fsS",
+                "--max-time",
+                "15",
+                "-H",
+                "Content-Type:application/json",
+                "--data",
+                "@-",
+                "http://127.0.0.1:9944",
+            ],
+            input=json.dumps(body),
+        )
+        return sorted(json.loads(raw), key=lambda item: item["id"])
+
+    def rpc(self, method, *args):
+        (row,) = self.batch([(method, list(args))])
+        check("result" in row, row)
+        return row["result"]
+
+    def raw_rpc(self, method, *args):
+        """One call preserving error bodies for API-availability evidence."""
+        (row,) = self.batch([(method, list(args))])
+        return row
+
+
+def scale_header(header):
+    """Re-encode a JSON-RPC header exactly as SCALE, like #180's driver."""
+    logs = header["digest"]["logs"]
+    return (
+        bytes.fromhex(header["parentHash"][2:])
+        + compact(int(header["number"], 16))
+        + bytes.fromhex(header["stateRoot"][2:])
+        + bytes.fromhex(header["extrinsicsRoot"][2:])
+        + compact(len(logs))
+        + b"".join(bytes.fromhex(log[2:]) for log in logs)
+    )
+
+
+def decode_authority_list(blob):
+    """Decode `Vec<(ed25519_public, u64 weight)>` SCALE bytes."""
+    (count, offset) = read_compact(blob, 0)
+    authorities = []
+    for _ in range(count):
+        check(offset + 32 <= len(blob), "truncated authority id")
+        key = blob[offset : offset + 32]
+        offset += 32
+        weight, offset = read_compact(blob, offset)
+        authorities.append((key.hex(), weight))
+    check(offset == len(blob), "trailing authority bytes")
+    return authorities
+
+
+def parse_signed_block(data, offset):
+    """Parse one exported SignedBlock: header, extrinsics, justifications."""
+    start = offset
+    parent = data[offset : offset + 32]
+    offset += 32
+    number, offset = read_compact(data, offset)
+    state_root = data[offset : offset + 32]
+    offset += 32
+    extrinsics_root = data[offset : offset + 32]
+    offset += 32
+    (log_count, offset) = read_compact(data, offset)
+    logs = []
+    for _ in range(log_count):
+        variant = data[offset]
+        offset += 1
+        if variant in (4, 5, 6):  # Consensus, Seal, PreRuntime (engine + payload)
+            engine = data[offset : offset + 4]
+            offset += 4
+            (length, offset) = read_compact(data, offset)
+            payload = data[offset : offset + length]
+            offset += length
+            logs.append(bytes([variant]) + engine + compact(length) + payload)
+        elif variant == 0:  # Other
+            (length, offset) = read_compact(data, offset)
+            payload = data[offset : offset + length]
+            offset += length
+            logs.append(bytes([variant]) + compact(length) + payload)
+        elif variant == 8:  # RuntimeEnvironmentUpdated
+            logs.append(bytes([variant]))
+        else:
+            raise ValueError(f"unsupported digest variant {variant} at {offset - 1}")
+    header_scale = (
+        parent + compact(number) + state_root + extrinsics_root + compact(log_count)
+    ) + b"".join(logs)
+    header_hash = hashlib.blake2b(header_scale, digest_size=32).digest()
+    (extrinsic_count, offset) = read_compact(data, offset)
+    extrinsic_sizes = []
+    for _ in range(extrinsic_count):
+        (length, offset) = read_compact(data, offset)
+        offset += length
+        extrinsic_sizes.append(length)
+    justifications = []
+    option = data[offset]
+    offset += 1
+    if option == 1:
+        (count, offset) = read_compact(data, offset)
+        for _ in range(count):
+            engine = data[offset : offset + 4].decode()
+            offset += 4
+            (length, offset) = read_compact(data, offset)
+            justifications.append((engine, data[offset : offset + length]))
+            offset += length
+    elif option != 0:
+        raise ValueError("bad justification option")
+    block = {
+        "number": number,
+        "hash": "0x" + header_hash.hex(),
+        "parent": "0x" + parent.hex(),
+        "state_root": "0x" + state_root.hex(),
+        "extrinsics_root": "0x" + extrinsics_root.hex(),
+        "log_variants": [log[0] for log in logs],
+        "extrinsics": extrinsic_count,
+        "header_scale": header_scale,
+        "justifications": justifications,
+        "bytes": offset - start,
+    }
+    return block, offset
+
+
+def parse_export(data):
+    (count, offset) = read_compact(data, 0)
+    blocks = []
+    for _ in range(count):
+        block, offset = parse_signed_block(data, offset)
+        blocks.append(block)
+    check(offset == len(data), "trailing export bytes")
+    return blocks
+
+
+def decode_justification(blob):
+    """Decode finality-grandpa 0.16.3 GrandpaJustification SCALE bytes."""
+    (round_number, offset) = read_compact(blob, 0)
+    target_hash = blob[offset : offset + 32]
+    offset += 32
+    target_number, offset = read_compact(blob, offset)
+    (precommit_count, offset) = read_compact(blob, offset)
+    precommits = []
+    for _ in range(precommit_count):
+        pre_target = blob[offset : offset + 32]
+        offset += 32
+        pre_number, offset = read_compact(blob, offset)
+        signature = blob[offset : offset + 64]
+        offset += 64
+        authority = blob[offset : offset + 32]
+        offset += 32
+        precommits.append(
+            {
+                "target_hash": "0x" + pre_target.hex(),
+                "target_number": pre_number,
+                "signature": "0x" + signature.hex(),
+                "authority": "0x" + authority.hex(),
+            }
+        )
+    (ancestry_count, offset) = read_compact(blob, offset)
+    votes_ancestries = []
+    for _ in range(ancestry_count):
+        header, offset = parse_signed_block_just_header(blob, offset)
+        votes_ancestries.append(header)
+    check(offset == len(blob), "trailing justification bytes")
+    return {
+        "round": round_number,
+        "target_hash": "0x" + target_hash.hex(),
+        "target_number": target_number,
+        "precommits": precommits,
+        "votes_ancestries": votes_ancestries,
+    }
+
+
+def parse_signed_block_just_header(data, offset):
+    """Header-only parse used for votes_ancestries inside justifications."""
+    parent = data[offset : offset + 32]
+    offset += 32
+    number, offset = read_compact(data, offset)
+    state_root = data[offset : offset + 32]
+    offset += 32
+    extrinsics_root = data[offset : offset + 32]
+    offset += 32
+    (log_count, offset) = read_compact(data, offset)
+    logs = []
+    for _ in range(log_count):
+        variant = data[offset]
+        offset += 1
+        if variant in (4, 5, 6):
+            offset += 4
+            (length, offset) = read_compact(data, offset)
+            logs.append(bytes([variant]) + data[offset : offset + length])
+            offset += length
+        elif variant == 0:
+            (length, offset) = read_compact(data, offset)
+            logs.append(bytes([variant]) + data[offset : offset + length])
+            offset += length
+        elif variant == 8:
+            logs.append(bytes([variant]))
+        else:
+            raise ValueError(f"unsupported digest variant {variant} at {offset - 1}")
+    scale = parent + compact(number) + state_root + extrinsics_root + compact(log_count) + b"".join(logs)
+    return {
+        "hash": "0x" + hashlib.blake2b(scale, digest_size=32).hexdigest(),
+        "parent": "0x" + parent.hex(),
+        "number": number,
+        "state_root": "0x" + state_root.hex(),
+        "extrinsics_root": "0x" + extrinsics_root.hex(),
+        "log_variants": [log[0] for log in logs],
+    }, offset
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("wasm", type=Path)
+    parser.add_argument("--want-finalized", type=int, default=4)
+    parser.add_argument("--timeout", type=int, default=150)
+    parser.add_argument("--interval-ms", type=int, default=1000)
+    parser.add_argument("--db-quota-mb", type=int, default=512)
+    parser.add_argument("--keep-container", action="store_true")
+    args = parser.parse_args()
+    wasm = args.wasm.resolve()
+    check(hashlib.sha256(wasm.read_bytes()).hexdigest() == SHA256, "wrong Wasm")
+    check(FIXTURES.is_dir(), "missing fixtures directory")
+    check(not (FIXTURES / "evidence.json").exists(), "fixtures already captured")
+    check(shutil.disk_usage(ROOT).free > 13 * 1024**3, "requires more than 13 GiB free")
+    check(SOCKET.is_socket(), "local Docker Unix socket unavailable")
+    check(
+        run([*DOCKER, "image", "inspect", IMAGE, "--format", "{{.Id}}"]) == IMAGE_ID,
+        "pinned local image missing",
+    )
+    node = Node("ranvier-grandpa-" + secrets.token_hex(6))
+    report = {
+        "image": IMAGE,
+        "release_sha256": SHA256,
+        "container": node.name,
+        "outcome": "failed",
+        "sealing": f"interval={args.interval_ms}",
+        "grandpa_disabled": False,
+        "grandpa_rpc_probes": {},
+        "runtime_api_probes": {},
+        "timeline": [],
+    }
+    docker = [
+        *DOCKER,
+        "run",
+        "--pull=never",
+        "--network",
+        "none",
+        "--no-healthcheck",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:size=256m",
+        "--memory=3g",
+        "--cpus=2",
+        "--pids-limit=256",
+        "--entrypoint",
+        BINARY,
+    ]
+    started = False
+    container_id = None
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        dbdir = tmp / "db"
+        dbdir.mkdir()
+        try:
+            spec = json.loads(
+                run(
+                    docker
+                    + [
+                        "-v",
+                        f"{wasm}:/qual/runtime.wasm:ro",
+                        "-e",
+                        "SUBTENSOR_LOCALNET_RUNTIME_WASM=/qual/runtime.wasm",
+                        IMAGE,
+                        "build-spec",
+                        "--chain",
+                        "dev",
+                        "--raw",
+                        "--disable-default-bootnode",
+                    ]
+                )
+            )
+            top = spec["genesis"]["raw"]["top"]
+            check(
+                hashlib.sha256(bytes.fromhex(top["0x3a636f6465"][2:])).hexdigest() == SHA256,
+                "spec code mismatch",
+            )
+            check(
+                not spec["bootNodes"] and not spec["codeSubstitutes"],
+                "unexpected overrides",
+            )
+            grandpa_key = "0x" + (twox128("Grandpa") + twox128("Authorities")).hex()
+            check(grandpa_key in top, "grandpa authorities missing from raw spec")
+            authorities = decode_authority_list(bytes.fromhex(top[grandpa_key][2:]))
+            check(
+                authorities == [(ALICE_GRANDPA_ED25519, 1)],
+                f"unexpected genesis grandpa authority set: {authorities}",
+            )
+            report["spec_authorities"] = [
+                {"id": key, "weight": weight} for key, weight in authorities
+            ]
+            report["spec_set_id"] = 0
+            spec_path = tmp / "qual.json"
+            spec_path.write_text(json.dumps(spec))
+            check(shutil.disk_usage(ROOT).free > 13 * 1024**3, "disk below launch threshold")
+            container_id = run(
+                docker
+                + [
+                    "-d",
+                    "--name",
+                    node.name,
+                    "-v",
+                    f"{spec_path}:/qual.json:ro",
+                    "-v",
+                    f"{dbdir}:/db",
+                    IMAGE,
+                    "--chain",
+                    "/qual.json",
+                    "--alice",
+                    "--base-path",
+                    "/db",
+                    "--unsafe-force-node-key-generation",
+                    "--rpc-methods",
+                    "unsafe",
+                    "--sealing",
+                    f"interval={args.interval_ms}",
+                    "--no-mdns",
+                    "--no-telemetry",
+                    "--no-prometheus",
+                ]
+            )
+            started = True
+            report["container_id"] = container_id
+            info = json.loads(run([*DOCKER, "inspect", container_id]))[0]
+            check(info["HostConfig"]["NetworkMode"] == "none", "network isolation missing")
+            check(not info["HostConfig"].get("PortBindings"), "published ports")
+            check(not info["NetworkSettings"].get("Ports"), "exposed ports")
+            check(info["Image"] == IMAGE_ID, "wrong image")
+            report["docker_inspect_isolation"] = {
+                "network": "none",
+                "ports": info["NetworkSettings"].get("Ports"),
+                "image": info["Image"],
+            }
+            # Bounded database budget: a watchdog stops the node if the chain
+            # database exceeds the quota or free disk drops to the stop line.
+            report["db_budget"] = {"quota_mb": args.db_quota_mb, "max_used_mb": 0, "free_gib": None}
+            stop_reason = []
+
+            def watch():
+                while not stop_reason:
+                    try:
+                        used = sum(
+                            f.stat().st_size for f in dbdir.rglob("*") if f.is_file()
+                        )
+                    except OSError:
+                        used = 0
+                    free = shutil.disk_usage(str(dbdir)).free
+                    report["db_budget"]["max_used_mb"] = max(
+                        report["db_budget"]["max_used_mb"], used // (1024 * 1024)
+                    )
+                    report["db_budget"]["free_gib"] = round(free / 1024**3, 2)
+                    if used > args.db_quota_mb * 1024 * 1024:
+                        stop_reason.append(f"database exceeded {args.db_quota_mb} MiB")
+                    elif free <= 13 * 1024**3:
+                        stop_reason.append("free disk reached the 13 GiB stop")
+                    if stop_reason:
+                        subprocess.run([*DOCKER, "stop", node.name], check=False, timeout=30)
+                        return
+                    time.sleep(2.0)
+
+            watchdog = threading.Thread(target=watch, daemon=True)
+            watchdog.start()
+            for _ in range(90):
+                if stop_reason:
+                    raise ValueError(f"watchdog stopped the node: {stop_reason[0]}")
+                try:
+                    if node.rpc("eth_chainId") == "0x2a":
+                        break
+                except subprocess.CalledProcessError:
+                    check(
+                        subprocess.run(
+                            [*DOCKER, "inspect", node.name],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=10,
+                        ).returncode
+                        == 0,
+                        "node exited before RPC",
+                    )
+                time.sleep(0.5)
+            genesis = node.rpc("chain_getBlockHash", 0)
+            code = node.rpc("state_getStorageHash", "0x3a636f6465", genesis)
+            runtime = node.rpc("state_getRuntimeVersion", genesis)
+            check(
+                code == CODE_HASH
+                and genesis == GENESIS
+                and runtime.get("specVersion") == 498
+                and runtime.get("stateVersion") == 1
+                and runtime.get("transactionVersion") == 2
+                and node.rpc("eth_chainId") == "0x2a"
+                and node.rpc("system_health")["peers"] == 0,
+                "identity mismatch",
+            )
+            check(node.rpc("chain_getBlockHash") == genesis, "not fresh genesis")
+            report.update(
+                substrate_genesis=genesis,
+                spec_version=runtime["specVersion"],
+                state_version=runtime["stateVersion"],
+                transaction_version=runtime["transactionVersion"],
+                code_hash=code,
+                chain_id=42,
+                peers=0,
+            )
+            node.ready = True
+
+            # Finality proof API availability: exact responses are the evidence.
+            for method, params in (
+                ("grandpa_proveFinality", [genesis]),
+                ("grandpa_roundState", []),
+                ("grandpa_subscribeJustifications", []),
+            ):
+                report["grandpa_rpc_probes"][method] = node.raw_rpc(method, *params)
+            for method in ("GrandpaApi_grandpa_authorities", "GrandpaApi_current_set_id"):
+                row = node.raw_rpc("state_call", method, "0x", genesis)
+                report["runtime_api_probes"][f"{method}@genesis"] = row
+                if "result" in row:
+                    blob = bytes.fromhex(row["result"][2:])
+                    decoded = decode_authority_list(blob) if "authorities" in method else read_compact(blob, 0)[0]
+                    report["runtime_api_probes"][f"{method}@genesis"]["decoded"] = (
+                        [{"id": k, "weight": w} for k, w in decoded]
+                        if isinstance(decoded, list)
+                        else decoded
+                    )
+
+            deadline = time.monotonic() + args.timeout
+            finalized = genesis
+            while time.monotonic() < deadline:
+                if stop_reason:
+                    raise ValueError(f"watchdog stopped the node: {stop_reason[0]}")
+                finalized = node.rpc("chain_getFinalizedHead")
+                fin_header = node.rpc("chain_getHeader", finalized)
+                finalized_number = int(fin_header["number"], 16)
+                report["timeline"].append(
+                    {
+                        "elapsed": round(time.monotonic() - (deadline - args.timeout), 1),
+                        "finalized": finalized,
+                        "finalized_number": finalized_number,
+                    }
+                )
+                if finalized_number >= args.want_finalized:
+                    break
+                time.sleep(1.0)
+            finalized_number = int(node.rpc("chain_getHeader", finalized)["number"], 16)
+            report["finalized_head"] = finalized
+            report["finalized_number"] = finalized_number
+            report["timeout"] = finalized_number < args.want_finalized
+
+            if finalized_number == 0:
+                # Blocked interface: the pinned node did not advance GRANDPA
+                # finality in this mode. Record and stop without exporting.
+                report["outcome"] = "blocked-no-finality"
+                print(json.dumps({"outcome": report["outcome"], "finalized": 0}))
+                return
+
+            headers = {}
+            for n in range(0, finalized_number + 1):
+                block = node.rpc("chain_getBlockHash", n)
+                header = node.rpc("chain_getHeader", block)
+                encoded = scale_header(header)
+                check(
+                    "0x" + hashlib.blake2b(encoded, digest_size=32).hexdigest() == block,
+                    "SCALE header hash mismatch",
+                )
+                headers[n] = {"hash": block, "header": header, "scale": "0x" + encoded.hex()}
+            report["rpc_headers"] = headers
+            report["runtime_api_probes"]["GrandpaApi_grandpa_authorities@finalized"] = node.raw_rpc(
+                "state_call", "GrandpaApi_grandpa_authorities", "0x", finalized
+            )
+            row = report["runtime_api_probes"]["GrandpaApi_grandpa_authorities@finalized"]
+            if "result" in row:
+                decoded = decode_authority_list(bytes.fromhex(row["result"][2:]))
+                row["decoded"] = [{"id": k, "weight": w} for k, w in decoded]
+            report["runtime_api_probes"]["GrandpaApi_current_set_id@finalized"] = node.raw_rpc(
+                "state_call", "GrandpaApi_current_set_id", "0x", finalized
+            )
+            row = report["runtime_api_probes"]["GrandpaApi_current_set_id@finalized"]
+            if "result" in row:
+                row["decoded"] = read_compact(bytes.fromhex(row["result"][2:]), 0)[0]
+
+            # Stop the node, then read justifications out of its database.
+            subprocess.run([*DOCKER, "stop", node.name], check=True)
+            export_path = tmp / "export.bin"
+            run(
+                [
+                    *DOCKER,
+                    "run",
+                    "--rm",
+                    "--pull=never",
+                    "--network",
+                    "none",
+                    "--no-healthcheck",
+                    "--read-only",
+                    "--tmpfs",
+                    "/tmp:size=256m",
+                    "-v",
+                    f"{spec_path}:/qual.json:ro",
+                    "-v",
+                    f"{dbdir}:/db",
+                    "-v",
+                    f"{tmp}:/out",
+                    "--entrypoint",
+                    BINARY,
+                    IMAGE,
+                    "export-blocks",
+                    "--chain",
+                    "/qual.json",
+                    "--base-path",
+                    "/db",
+                    "--binary",
+                    "--to",
+                    str(finalized_number),
+                    "/out/export.bin",
+                ]
+            )
+            export = export_path.read_bytes()
+            check(
+                len(export) <= args.db_quota_mb * 1024 * 1024 // 4,
+                "export exceeded its bounded budget",
+            )
+            report["export_bytes"] = len(export)
+            blocks = parse_export(export)
+            check(len(blocks) == finalized_number, "export length mismatch")
+            for n, block in enumerate(blocks, start=1):
+                check(block["number"] == n, "export block order mismatch")
+                check(
+                    block["hash"] == headers[n]["hash"],
+                    f"export header differs from RPC header at {n}",
+                )
+                check(
+                    block["state_root"] == headers[n]["header"]["stateRoot"],
+                    f"export state root differs at {n}",
+                )
+            report["exported_blocks"] = [
+                {
+                    "number": b["number"],
+                    "hash": b["hash"],
+                    "parent": b["parent"],
+                    "justifications": [
+                        {"engine": engine, "hex": "0x" + blob.hex()}
+                        for engine, blob in b["justifications"]
+                    ],
+                }
+                for b in blocks
+            ]
+            justifications = []
+            for b in blocks:
+                for engine, blob in b["justifications"]:
+                    check(engine == "FRNK", f"unexpected justification engine {engine}")
+                    decoded = decode_justification(blob)
+                    decoded["hex"] = "0x" + blob.hex()
+                    decoded["block_number"] = b["number"]
+                    decoded["block_hash"] = b["hash"]
+                    justifications.append(decoded)
+            report["justifications"] = justifications
+            report["outcome"] = "pass" if justifications else "blocked-no-justification"
+            if justifications:
+                (FIXTURES / "subtensor.wasm").write_bytes(wasm.read_bytes())
+                (FIXTURES / "genesis-top.json").write_text(
+                    json.dumps({k: v for k, v in top.items() if k != "0x3a636f6465"}, sort_keys=True)
+                )
+                (FIXTURES / "export.bin").write_bytes(export)
+        finally:
+            # Preserve the capture evidence in every outcome, including failure.
+            if started:
+                subprocess.run([*DOCKER, "stop", node.name], check=False)
+                if not args.keep_container:
+                    subprocess.run([*DOCKER, "rm", node.name], check=False)
+            try:
+                (FIXTURES / "evidence.json").write_text(json.dumps(report, indent=2) + "\n")
+            except Exception as exc:  # pragma: no cover - evidence preservation
+                print(f"could not write evidence: {exc}", file=sys.stderr)
+    print(json.dumps({"outcome": report["outcome"], "finalized": report.get("finalized_number"), "justifications": len(report.get("justifications", []))}))
+
+
+if __name__ == "__main__":
+    main()
