@@ -117,6 +117,10 @@ impl Ledger {
             "empty native ledger domain"
         );
         let image = wire::decode_snapshot(genesis)?;
+        match &image.test_tao {
+            Some(spec) => ensure!(anchor.domain == spec.ledger_domain(), "wrong test TaoCoin anchor domain"),
+            None => ensure!(!anchor.domain.starts_with(ranvier_aptos_executor::profile::TEST_TAO_DOMAIN), "legacy genesis cannot use a test TaoCoin domain"),
+        }
         ensure!(
             image.chain_id == anchor.chain_id
                 && image.root == anchor.genesis_root
