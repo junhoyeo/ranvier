@@ -26,15 +26,15 @@ The 17 increase in the FA branch is observed alongside a 17 decrease in the actu
 
 ## Candidate bytes
 
-SHA-256 preimage: ASCII `ranvier/alpha-effects/v1` and a zero byte; instance `[32]`; epoch and height (u64 BE); native full-batch SHA3 `[32]`; complete native `Vec<TransactionOutput>` SHA3 `[32]`; pre- and post-state roots `[32]`; row count (u64 BE); then rows in transaction order. Every row is: signed transaction SHA3, BCS TypeTag SHA3, paired metadata address, fixture code SHA3, vault code SHA3, owner, agent, sponsor, payee (nine fixed 32-byte fields); sequence, nonce, requested amount, paid amount, grant ID, grant total (six u64 BE); status byte (0 success, 1 kept abort); abort code u64 BE (zero on success); then before and after state. Each state is vault balance, grant remaining and receipt count (u64 BE each), nonce-0 and nonce-1 flags (one byte each), payee balance (u64 BE). There is no padding or text hex. Row position is its position in this ordered list. Full output digest preserves the exact native status, events and complete writes separately from this narrow projection.
+SHA-256 preimage: ASCII `ranvier/qualification/fixture-alpha-effects/v1` and a zero byte; instance `[32]`; epoch and height (u64 BE); native full-batch SHA3 `[32]`; complete native `Vec<TransactionOutput>` SHA3 `[32]`; pre- and post-state roots `[32]`; row count (u64 BE); then rows in transaction order. Every row is: signed transaction SHA3, BCS TypeTag SHA3, paired metadata address, fixture code SHA3, vault code SHA3, owner, agent, sponsor, payee (nine fixed 32-byte fields); sequence, nonce, requested amount, paid amount, grant ID, grant total (six u64 BE); status byte (0 success, 1 kept abort); abort code u64 BE (zero on success); then before and after state. Each state is vault balance, grant remaining and receipt count (u64 BE each), nonce-0 and nonce-1 flags (one byte each), payee balance (u64 BE). There is no padding or text hex. Row position is its position in this ordered list. Full output digest preserves the exact native status, events and complete writes separately from this narrow projection.
 
 With test-only instance `11` repeated 32 times, epoch 0 and heights 1/1/2 for full/success/abort, respectively, the independent Rust and Python encoders match these vectors:
 
 | Native corpus | Candidate SHA-256 |
 | --- | --- |
-| v5 full batch (success, abort 204) | `f48b9fe792064f527089c1464f23d9009c6122589b98adf11de2391f0fd6c40c` |
-| v5 split success | `e7cb846d819ad6bf3f11dfd116b1c63350f2e174d2e1f464e543606b7c56ae87` |
-| v6 split abort | `775ab2d62aed03d29a777af4bf7871b3fcb88940b28538289427f8450bc2312a` |
+| v5 full batch (success, abort 204) | `3137a04034765d56bafe6976f99d77f0c9e27dca8effa7aa8a942d8c96f28c46` |
+| v5 split success | `42387e95ccb5226b586d6be56e7fb41e86f584071bd6fa6e25f37b10db1a6f73` |
+| v6 split abort | `250dc145d160bdcecfd54ee49a1915fda3fe550c0a38edb2f711bb910575cd0f` |
 
 The v6 parent is `split/success.post.bcs` with root `a42f7d245fffefd512884eb353be7dc3dd4bcbd4a45d0972969e9029ba41c364`. In the full batch the two selected state tuples `(vault, grant remaining, receipts, nonce0, nonce1, payee balance)` are `(100,100,0,false,false,0) → (83,83,1,true,false,17) → unchanged`. The native projection was independently cross-checked with #108 `readback.json`, but JSON is not an input to derivation. Wrong parent, wrong supplied root, changed signed asset identifier, swapped valid inputs, and wrong outputs rejected. A changed signed identifier fails signature verification; that does not independently exercise every possible signed wrong-asset transaction.
 

@@ -74,7 +74,7 @@ fn native_combined_vector_and_bound_fields() {
     let expected = calc(&input);
     assert_eq!(
         hex(&expected),
-        "f48b9fe792064f527089c1464f23d9009c6122589b98adf11de2391f0fd6c40c"
+        "3137a04034765d56bafe6976f99d77f0c9e27dca8effa7aa8a942d8c96f28c46"
     );
     let mut altered = input.clone();
     altered.swap(0, 1);

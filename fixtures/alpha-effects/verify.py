@@ -18,7 +18,7 @@ def state(values):
     return u64(vault) + u64(remaining) + u64(receipts) + bytes([nonce0, nonce1]) + u64(payee)
 
 def digest(data):
-    out = bytearray(b"ranvier/alpha-effects/v1\0")
+    out = bytearray(b"ranvier/qualification/fixture-alpha-effects/v1\0")
     out += bytes.fromhex(data["instance"]) + u64(data["epoch"]) + u64(data["height"])
     for field in ("batch_sha3", "outputs_sha3", "pre_root", "post_root"):
         out += bytes.fromhex(data[field])

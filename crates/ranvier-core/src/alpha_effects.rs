@@ -3,7 +3,7 @@
 //! verified VM transition; hashing caller-supplied rows proves nothing.
 use crate::sha256::Sha256;
 
-pub const DOMAIN: &[u8] = b"ranvier/alpha-effects/v1\0";
+pub const DOMAIN: &[u8] = b"ranvier/qualification/fixture-alpha-effects/v1\0";
 pub type Digest = [u8; 32];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaymentState {
