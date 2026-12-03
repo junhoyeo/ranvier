@@ -1,5 +1,16 @@
 use anyhow::Result;
-use ranvier_aptos_executor::wire::withdrawal_projection::{execute, ContextPin};
+use aptos_crypto::HashValue;
+use aptos_types::transaction::SignedTransaction;
+use ranvier_aptos_executor::wire::chain83_local::{chain83_local_spec, encode_chain83_local_batch};
+use ranvier_aptos_executor::wire::withdrawal_projection::{execute, execute_envelope, ContextPin};
+use ranvier_aptos_executor::StateSnapshot;
+
+#[derive(serde::Deserialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: StateSnapshot,
+}
 use ranvier_core::tao_statement::TaoBoundary;
 use std::{fs, path::PathBuf};
 fn hex(s: &str) -> [u8; 32] {
@@ -32,6 +43,42 @@ fn local_withdraw_and_replay() -> Result<()> {
         },
     };
     let result = execute(&parent, &tx, &pin)?;
+    let envelope = fs::read(dir.join("../chain83-local-envelope/withdrawal-envelope.bcs"))?;
+    let qualified = execute_envelope(&parent, &envelope, &pin)?;
+    assert_eq!(
+        qualified.ordered_inputs,
+        hex("1768e20fc64f1f71766d08cf4ca724f8defa24e7aed8ace342017c58e33fe886")
+    );
+    assert_eq!(
+        qualified.execution_spec_id,
+        "db55ac6c83770408454d6d5f23ad4f2523db1d834194ef2adda3c1c0818d8efb"
+    );
+    assert_eq!(
+        qualified.fee_policy_id,
+        "e263283b25dd6fd19082cd785e4afa1209c4aefa171fcb415aa95d5e0797cae2"
+    );
+    assert_eq!(qualified.execution.outputs_bcs, result.outputs_bcs);
+    assert_eq!(qualified.execution.post_root, result.post_root);
+    assert_eq!(qualified.execution.outbox_root, result.outbox_root);
+    let mut wrong_domain = envelope.clone();
+    wrong_domain[2] ^= 1;
+    assert!(execute_envelope(&parent, &wrong_domain, &pin).is_err());
+    let snapshot: Parent = bcs::from_bytes(&parent)?;
+    assert_eq!(snapshot.tag, *b"RVAPAR01");
+    let spec = chain83_local_spec(&snapshot.values)?;
+    let withdrawal: SignedTransaction = bcs::from_bytes(&tx)?;
+    let replay_tx: SignedTransaction =
+        bcs::from_bytes(&fs::read(dir.join("replay-transaction.bcs"))?)?;
+    let reversed = encode_chain83_local_batch(
+        &spec,
+        snapshot.version,
+        HashValue::new(pin.root),
+        &[replay_tx, withdrawal],
+    )?;
+    assert!(execute_envelope(&parent, &reversed, &pin).is_err());
+    pin.root[0] ^= 1;
+    assert!(execute_envelope(&parent, &envelope, &pin).is_err());
+    pin.root[0] ^= 1;
     assert_eq!(
         result.post_root,
         hex("36d7c54df8464b38a0e78a4a22466b89c2f2d74525be161d6be76dd53c613b1b")
@@ -65,6 +112,19 @@ fn local_withdraw_and_replay() -> Result<()> {
         &fs::read(dir.join("replay-transaction.bcs"))?,
         &pin,
     )?;
+    let replay_parent: Parent = bcs::from_bytes(&result.post_parent)?;
+    let replay_spec = chain83_local_spec(&replay_parent.values)?;
+    let replay_tx: SignedTransaction =
+        bcs::from_bytes(&fs::read(dir.join("replay-transaction.bcs"))?)?;
+    let replay_envelope = encode_chain83_local_batch(
+        &replay_spec,
+        replay_parent.version,
+        HashValue::new(pin.root),
+        &[replay_tx],
+    )?;
+    let qualified_replay = execute_envelope(&result.post_parent, &replay_envelope, &pin)?;
+    assert!(qualified_replay.execution.leaves.is_empty());
+    assert_eq!(qualified_replay.execution.outputs_bcs, replay.outputs_bcs);
     assert_eq!(replay.post_version, 11);
     assert!(replay.leaves.is_empty());
     assert_eq!(replay.new.supply, result.new.supply);
