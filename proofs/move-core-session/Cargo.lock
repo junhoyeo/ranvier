@@ -1268,10 +1268,13 @@ dependencies = [
 name = "ranvier-sp1-move-core-session"
 version = "0.1.0"
 dependencies = [
+ "bcs",
  "move-binary-format",
  "move-core-types",
  "move-vm-runtime",
  "move-vm-test-utils",
+ "serde",
+ "sha3",
  "sp1-zkvm",
 ]
 

@@ -35,3 +35,5 @@ On SP1 6.10.0's `MinimalExecutorRunner`, the 5,005,384-byte ELF (`sha256:000af33
 | `0800000000000000` | `VMError { major_status: ABORTED, sub_status: Some(42) }` at script offset 6; exit 1 | 246812 | 0 |
 
 SP1 printed its standard insecure-RNG warning on both inputs. No custom entropy provider was installed. This fixture has no Move operations that request randomness, authentication or secrets; these results do not qualify entropy for other programs. No proof or program key was generated.
+
+The separate [`module-link` diagnostic](MODULE-LINK.md) loads the actual payment script against module bytes exported from the native fixture. It does not execute a payment.
