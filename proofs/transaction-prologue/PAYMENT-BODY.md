@@ -12,7 +12,7 @@ The public BCS record is `(domain = b"RVMBOD01", parent_root, signed_transaction
 
 ## Funded agent: a different path
 
-`b-alt` passes the prologue, executes the vault and capability checks, and reaches `coin::deposit` at `payment_vault::execute_payment` offset 118. With only the vault and capability/nonce openings the resolver refuses a missing coin-conversion map. With the real `0x1::coin::CoinConversionMap` and its authenticated APT type-info table opening, the loader on this tip stops at unregistered `0x1::type_info::type_of`. This is a missing native, not a Move abort and not a payment success. The source map's table handle is `0x19e024f0a7ab09c9de6c524bec711ea46431b068d7fa6f119affb617d2406029`; the proven APT row opens the address `0xa`. No type reflection result, supply, balance, delayed-field ID, or entropy was injected.
+`b-alt` passes the prologue, executes the vault and capability checks, and reaches `coin::deposit` at `payment_vault::execute_payment` offset 118. With only the vault and capability/nonce openings the resolver refuses a missing coin-conversion map. With the real `0x1::coin::CoinConversionMap`, the original `0x1::type_info::type_of` native, and its authenticated APT type-info table opening, the code returns the paired object address and enters the coin supply path. The new boundary is [the unregistered `0x1::aggregator::sub`](COIN-CONVERSION.md). This is a missing native, not a Move abort and not a payment success. The source map's table handle is `0x19e024f0a7ab09c9de6c524bec711ea46431b068d7fa6f119affb617d2406029`; the proven APT row opens the address `0xa`. No type reflection result, supply, balance, delayed-field ID, or entropy was injected.
 
 ## Reproduce
 

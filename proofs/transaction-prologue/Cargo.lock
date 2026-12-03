@@ -1534,6 +1534,7 @@ dependencies = [
  "ranvier-signer-native-factory",
  "ranvier-sp1-move-core-session",
  "ranvier-table-native",
+ "ranvier-type-info-native",
  "serde",
  "smallvec",
  "sp1-zkvm",
@@ -1596,6 +1597,20 @@ dependencies = [
  "smallvec",
  "sp1-zkvm",
  "triomphe",
+]
+
+[[package]]
+name = "ranvier-type-info-native"
+version = "0.1.0"
+dependencies = [
+ "aptos-gas-schedule",
+ "aptos-native-interface",
+ "better_any",
+ "move-core-types",
+ "move-vm-runtime",
+ "move-vm-types",
+ "smallvec",
+ "sp1-zkvm",
 ]
 
 [[package]]
