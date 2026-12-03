@@ -1,3 +1,5 @@
+pub mod module_link;
+
 use move_binary_format::errors::{Location, VMResult};
 use move_vm_runtime::{
     data_cache::{MoveVmDataCacheAdapter, TransactionDataCache},

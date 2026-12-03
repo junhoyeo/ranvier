@@ -1265,6 +1265,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ranvier-authenticated-module-read"
+version = "0.1.0"
+dependencies = [
+ "bcs",
+ "move-core-types",
+ "serde",
+ "sha3",
+ "sp1-zkvm",
+]
+
+[[package]]
 name = "ranvier-sp1-move-core-session"
 version = "0.1.0"
 dependencies = [
@@ -1273,6 +1284,7 @@ dependencies = [
  "move-core-types",
  "move-vm-runtime",
  "move-vm-test-utils",
+ "ranvier-authenticated-module-read",
  "serde",
  "sha3",
  "sp1-zkvm",

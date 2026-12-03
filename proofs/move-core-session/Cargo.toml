@@ -6,6 +6,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+ranvier-authenticated-module-read = { path = "../authenticated-module-read" }
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
 serde = { version = "1", features = ["derive"] }
 sha3 = "0.9"
