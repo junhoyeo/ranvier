@@ -12,6 +12,10 @@ fn legacy_domains_and_tags_are_disjoint() {
     );
     assert!(profile::ledger_build_id("ranvier/test-taocoin/v1/unpinned").is_err());
     assert!(profile::validate_ledger_domain("ranvier/test-taocoin/v1/arbitrary", None).is_err());
+    assert!(profile::ledger_build_id("ranvier/candidate-taocoin/v1/unpinned").is_err());
+    assert!(
+        profile::validate_ledger_domain("ranvier/candidate-taocoin/v1/unpinned", None).is_err()
+    );
     assert!(profile::test_tao_spec(&StateSnapshot::new()).is_err());
     assert!(!wire::is_test_tao_batch(b"RVABAT01"));
 }

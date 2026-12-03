@@ -1,10 +1,12 @@
 # Why the pinned signed guest still does not build
 
-This compile-only SP1 guest calls the real `ranvier_aptos_executor::wire::execute` on parent-state and signed-batch bytes. It has **no public output**. Do not register a key for it. No transaction ran on RV64 in these checks; no program key, output comparison or proof was produced. The existing native adapter and its lockfile are untouched.
+This compile-only SP1 guest calls `ranvier_aptos_executor::wire::execute_serial_fixture_payment` on parent-state and signed-batch bytes. Its experimental admission accepts only the unbacked chain-79 fixture profile, exact recorded fixture module hashes, `0xa11ce::fixture_alpha::pay`, and Ed25519 sender/fee-payer authenticators without secondary signers. It then calls the unchanged upstream signature verification and VM; admission itself is not signature verification. It is not a general Aptos guest or a funded-chain policy. The native unrestricted executor remains unchanged.
+
+It has **no public output**. Do not register a key for it. No transaction ran on RV64 in these checks; no program key, guest output comparison or proof was produced. Before authorization, bind its actual scope and parent root into an independently verified statement and qualify the full guest. In particular, admission does not establish that transitive VM and Move paths cannot use keyless cryptography: the pinned `AptosVM::new` reads and converts the on-chain keyless Groth16 verification key for every VM initialization, before inspecting transaction authenticators. The direct `validate_authenticators` call is conditional on a nonempty keyless authenticator list; framework natives and other transitive dependencies have not been exhaustively qualified.
 
 ## Result
 
-On `riscv64im-succinct-zkvm-elf` with `sp1-zkvm = 6.10.0` and Aptos `e33e3c1b9e8c4780b488df66fed58ee990de8b16`:
+The following earlier checks used the timed `wire::execute` entrypoint. On `riscv64im-succinct-zkvm-elf` with `sp1-zkvm = 6.10.0` and Aptos `e33e3c1b9e8c4780b488df66fed58ee990de8b16`:
 
 | Check | Result |
 | --- | --- |
@@ -27,6 +29,8 @@ Dropping key generation alone cannot solve this. In the [pinned sequential execu
 The next compile failure is not cryptographic. One normal path is `ranvier-aptos-executor → aptos-storage-interface → aptos-secure-net → aptos-protos → tonic → hyper-timeout → hyper-util → tokio → mio`. The resolved Mio features include `net`, `os-ext` and `os-poll`. `aptos-logger` and other crates also request Tokio features; cutting only this one path is not enough.
 
 **Crypto-only check.** Selecting just `-p aptos-crypto` in the patched graph avoids the Mio failure but does not build a verification-only library. With Apple system `cc`, `clear_on_drop` 0.2.5 cannot compile `hide.c` for RISC-V. With installed `riscv64-unknown-elf-gcc` 15.1.0 and `-march=rv64im -mabi=lp64`, the next failure was `atty` 0.2.14 `src/lib.rs:98`: no `is` implementation for this target. One concrete split to test is the pinned `aptos-crypto/src/constant_time` **statistical benchmark module** and its `dudect-bencher` dependency; these are not the constant-time arithmetic or signature checks themselves. Isolating these benchmarks would not by itself remove the full adapter's other host dependencies.
+
+**Host-only partition result.** The [host-partition overlay](host-partition/README.md) implements that split (plus the Noise transport and the crate's sole OS-entropy convenience function) as a target-only partition with pinned inputs: `cargo check --release --locked --offline --target riscv64im-succinct-zkvm-elf -p aptos-crypto` now exits 0 with the pinned SP1 compiler, while the full guest still fails in the tokio `full` socket stack (`mio`/`socket2`) as documented above.
 
 **Implementation path:** Keep `SignedTransaction` validation and `SignatureVerifiedTransaction::from` (used in the [adapter](../../crates/ranvier-aptos-executor/src/vm.rs)) on the guest side. Preserve Aptos's signing message construction, canonical-signature checks and strict verification for Ed25519; a bare Dalek call is not an authenticator. Separate the in-memory state-view traits needed by execution from networking, database clients, simulation and logging transports at their owning Aptos crates. For sequential delayed fields, retain exchange and collision checks: demonstrate output independence from the temporary ID namespace, and qualify any proposed allocator against native writes, events, fees, abort and discard results before adopting it. The unmodified allocator still calls an API removed by the diagnostic patch; resolving `mio` does not make that patch a runtime solution.
 

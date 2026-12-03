@@ -62,3 +62,18 @@ Three runs use the **same signed payment** for seven raw Alpha:
 | After successful rotation to a different synthetic key | `Discard(INVALID_AUTH_KEY)` | The original signatures still verify, but the fee-payer key no longer authorizes the account. No effects. |
 
 Each discard requires zero gas, no fee statement, writes or events, unchanged agent and sponsor sequences and balances, and an identical full state map. These comparisons start **after** the branch setup transaction. Setup itself pays fees and advances its sender sequence. Each single-transaction output must match byte for byte in serial and two-worker Block-STM execution. `EXPORT/admission` contains the signed payment, pinned parents and batches, complete native output vectors, the successful post-state, and `readback.json` with all four wallet balances and both vault balances. This is local native-VM evidence; it does not test mempool policy, consensus, proof verification, or a live network.
+
+## Full TaoCoin supply, not just the sponsor store
+
+`coin::supply<TaoCoin>()` includes **both** the `Coin<TaoCoin>` supply and the paired FA supply at `0xa`. At the pinned test genesis the two Move views return 100,000,000 and 1,000,000,000 rao, respectively, for 1,100,000,000 total. The genesis builder also creates a test validator with 100,000,000 raw stake. Neither form of TaoCoin is AptosCoin; neither backs a claim on L1. Counting only the sponsor or the paired FA would understate the test supply. In a backed profile the verifier must bind the full supply to the accepted state and read it as zero at genesis, including any stake.
+
+After generating the signed fixture with `--split --refund`, compare the actual framework view results to the recorded rows:
+
+```sh
+(cd crates/ranvier-aptos-executor && cargo +1.90.0 run --locked --example tao_supply_readback -- \
+    "$EXPORT/genesis.bcs" "$EXPORT/parent.bcs" "$EXPORT/split/success.post.bcs" \
+    "$EXPORT/split/abort.post.bcs" "$EXPORT/refund/final.bcs") > /tmp/ranvier-tao-supply.jsonl
+diff -u fixtures/tao-sponsored/total-supply.jsonl /tmp/ranvier-tao-supply.jsonl
+```
+
+The v5→v6 and v6→v7 supply decreases are 146,100 and 700 rao, the two sponsor fees. The v7→v10 decrease is 72,860 rao: the three signed charges `71,500 + 208,100 − 206,740`. This is the historical **test burn/refund** policy, not a qualified funded fee policy. These snapshot readbacks do not authorize minting or withdrawals.
