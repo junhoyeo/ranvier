@@ -126,8 +126,49 @@ pub fn execute_native(
     materialize(Prepared::load(parent, batch, workers)?, mode)
 }
 
+/// Execute the canonical batch through the same signed VM path and ledger
+/// finalization as native execution, without consulting a host clock.
+pub fn execute_serial_transition(parent: &[u8], batch: &[u8]) -> Result<SerialTransition> {
+    let input = Prepared::load(parent, batch, 1)?;
+    let outputs = input.execute_outputs(Mode::SequentialOnly, input.txns.clone())?;
+    input.check_output_count(&outputs)?;
+    finalize(input, outputs)
+}
+
+/// Canonical results of a complete signed sequential execution. The caller
+/// must authenticate the parent root against the accepted chain head.
+pub struct SerialTransition {
+    pub test_tao: Option<crate::profile::TestTaoSpec>,
+    pub parent_version: u64,
+    pub parent_root: String,
+    pub chain_id: u8,
+    pub batch_digest: String,
+    pub outputs_bcs: Vec<u8>,
+    pub outputs_digest: String,
+    pub final_root: String,
+    pub kept: u64,
+    pub changes: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+}
+
 fn materialize(input: Prepared, mode: Mode) -> Result<NativeOutput> {
     let (outputs, execution_us) = input.run(mode)?;
+    let output = finalize(input, outputs)?;
+    Ok(NativeOutput {
+        test_tao: output.test_tao,
+        parent_version: output.parent_version,
+        parent_root: output.parent_root,
+        chain_id: output.chain_id,
+        outputs_bcs: output.outputs_bcs,
+        outputs_digest: output.outputs_digest,
+        batch_digest: output.batch_digest,
+        final_root: output.final_root,
+        kept: output.kept,
+        execution_us,
+        changes: output.changes,
+    })
+}
+
+fn finalize(input: Prepared, outputs: Vec<TransactionOutput>) -> Result<SerialTransition> {
     ensure!(!outputs.is_empty(), "empty native ledger batch");
     let mut kept = 0;
     let mut changes = BTreeMap::new();
@@ -159,7 +200,7 @@ fn materialize(input: Prepared, mode: Mode) -> Result<NativeOutput> {
     crate::profile::check_unchanged(&input.test_tao, &post)?;
     let final_root = format!("{:x}", state_commitment(&post)?);
     let outputs_bcs = bcs::to_bytes(&outputs)?;
-    Ok(NativeOutput {
+    Ok(SerialTransition {
         test_tao: input.test_tao,
         parent_version: input.parent.version,
         parent_root: format!("{:x}", input.parent_root),
@@ -169,7 +210,6 @@ fn materialize(input: Prepared, mode: Mode) -> Result<NativeOutput> {
         outputs_bcs,
         final_root,
         kept,
-        execution_us,
         changes,
     })
 }
