@@ -1,0 +1,67 @@
+{
+  "readback": {
+    "version": 1,
+    "execution_spec_id": "0379c8c3142fb974a4eceb7310059b6150fc6b7035353e318868d198e2e057ec",
+    "fee_policy_id": "aaffd2bd54e97f97427ca06e4ccb513c65b07105992738e815c4518e29e1346a",
+    "chain_id": 79,
+    "gas_type": "0x1::tao_coin::TaoCoin",
+    "gas_metadata": "0xa",
+    "gas_decimals": 9,
+    "alpha_decimals": 9,
+    "alpha_type": "0xa11ce::fixture_alpha::Alpha",
+    "owner": "0xa11ce",
+    "agent": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
+    "sponsor": "0x3c52b58f3afaeec111bfa14981a0ab8fbee70751534f14f37d6f9b9d673943de",
+    "provider": "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68",
+    "transactions": [
+      {
+        "status": "success",
+        "abort_code": null,
+        "agent_sequence": 1,
+        "sponsor_sequence": 0,
+        "vault_alpha_raw": 83,
+        "grant_remaining_raw": 83,
+        "receipts": 1,
+        "nonce0_used": true,
+        "nonce1_used": false,
+        "provider_alpha_before_raw": 0,
+        "provider_alpha_raw": 17,
+        "gas_used": 1461,
+        "gas_unit_price_rao": 100,
+        "storage_refund_rao": 0,
+        "sponsor_before_rao": 999252300,
+        "sponsor_after_rao": 999106200,
+        "net_fee_rao": 146100
+      },
+      {
+        "status": "kept_abort",
+        "abort_code": 204,
+        "agent_sequence": 2,
+        "sponsor_sequence": 0,
+        "vault_alpha_raw": 83,
+        "grant_remaining_raw": 83,
+        "receipts": 1,
+        "nonce0_used": true,
+        "nonce1_used": false,
+        "provider_alpha_before_raw": 17,
+        "provider_alpha_raw": 17,
+        "gas_used": 7,
+        "gas_unit_price_rao": 100,
+        "storage_refund_rao": 0,
+        "sponsor_before_rao": 999106200,
+        "sponsor_after_rao": 999105500,
+        "net_fee_rao": 700
+      }
+    ]
+  },
+  "state_root": "5c27b22b395829e8990589da3abfb0b0fa7897f5d5f5f01b454652bcca12e513",
+  "sha3_256": {
+    "genesis.bcs": "7b297d91590575b6721edd924816b649e36ba346d0c1e52798242c6e2fb7a29c",
+    "setup.bcs": "b3162af39fd089a6cabb98c8759dd553d3189b7c581a09d104018a8b932c31de",
+    "setup.outputs.bcs": "41b3f56382ffb28963edb9cf5031357f775b24712dad14ea68c2f5b91c18703d",
+    "parent.bcs": "fc0b613baaa62753dec26d39691c63e0d66323368e75cabfaad505d5143eaab5",
+    "batch.bcs": "28c5b27a04a931a61b2e2234d2b3fa26b3a9ad7220ff1c73254a0c1aa2e00ac1",
+    "outputs.bcs": "dfb51a9f8ce06b695d2ae364ee78450fa15a47243063e1b034e0843a29d5c859",
+    "final.bcs": "71b6fc36dc88f8061fafcf9661d80944d024844a7c6ddee12af2c779df70e623"
+  }
+}

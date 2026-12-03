@@ -11,6 +11,12 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "check-account-read"
+path = "src/bin/check-account-read.rs"
+test = false
+bench = false
+
 [dependencies]
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
 move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }

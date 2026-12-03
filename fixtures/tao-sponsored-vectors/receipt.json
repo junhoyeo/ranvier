@@ -1,0 +1,81 @@
+{
+  "kind": "ranvier/test-taocoin/sponsored-alpha-native-vector/v1",
+  "anchor": {
+    "domain": "ranvier/test-taocoin/v1/0379c8c3142fb974a4eceb7310059b6150fc6b7035353e318868d198e2e057ec",
+    "epoch": 0,
+    "chain_id": 79,
+    "genesis_version": 0,
+    "genesis_root": "10af3344b3cc674e92a5e0a1d537c6b6774b2697bea1bd29b69d110eb3c87343"
+  },
+  "framework_digest": "b8bc21d865e6fd93e90323e03a7e2136cf91c7353393dcb6d37dce8072ce413d",
+  "framework_bundle_sha3_256": "5331b058260b0abe589e5a88b6c1085cc71096ebf0788161e0240bd65c40139c",
+  "aptos_pin": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+  "parent_version": 5,
+  "parent_root": "cf4ec37feeca9f67ce32c63ce7242215a7afc9fb934461d81aa451c9cd673b0a",
+  "final_version": 7,
+  "final_root": "d4c5034e8d85858145bac1103ced3a0eec1385156a4ab239145a680c7b7ae177",
+  "readback": {
+    "version": 1,
+    "execution_spec_id": "0379c8c3142fb974a4eceb7310059b6150fc6b7035353e318868d198e2e057ec",
+    "fee_policy_id": "aaffd2bd54e97f97427ca06e4ccb513c65b07105992738e815c4518e29e1346a",
+    "chain_id": 79,
+    "gas_type": "0x1::tao_coin::TaoCoin",
+    "gas_metadata": "0xa",
+    "gas_decimals": 9,
+    "alpha_decimals": 9,
+    "alpha_type": "0xa11ce::fixture_alpha::Alpha",
+    "owner": "0xa11ce",
+    "agent": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
+    "sponsor": "0x3c52b58f3afaeec111bfa14981a0ab8fbee70751534f14f37d6f9b9d673943de",
+    "provider": "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68",
+    "transactions": [
+      {
+        "status": "success",
+        "abort_code": null,
+        "agent_sequence": 1,
+        "sponsor_sequence": 0,
+        "vault_alpha_raw": 83,
+        "grant_remaining_raw": 83,
+        "receipts": 1,
+        "nonce0_used": true,
+        "nonce1_used": false,
+        "provider_alpha_before_raw": 0,
+        "provider_alpha_raw": 17,
+        "gas_used": 1461,
+        "gas_unit_price_rao": 100,
+        "storage_refund_rao": 0,
+        "sponsor_before_rao": 999252300,
+        "sponsor_after_rao": 999106200,
+        "net_fee_rao": 146100
+      },
+      {
+        "status": "kept_abort",
+        "abort_code": 204,
+        "agent_sequence": 2,
+        "sponsor_sequence": 0,
+        "vault_alpha_raw": 83,
+        "grant_remaining_raw": 83,
+        "receipts": 1,
+        "nonce0_used": true,
+        "nonce1_used": false,
+        "provider_alpha_before_raw": 17,
+        "provider_alpha_raw": 17,
+        "gas_used": 7,
+        "gas_unit_price_rao": 100,
+        "storage_refund_rao": 0,
+        "sponsor_before_rao": 999106200,
+        "sponsor_after_rao": 999105500,
+        "net_fee_rao": 700
+      }
+    ]
+  },
+  "artifact_sha3_256": {
+    "batch.bcs": "31d09e806a6c07495eefd0277981628a4d4b2d867534897119319780632403c4",
+    "final.bcs": "05326e6537b794b0d2d450ad9602429c9c17dafbea32be881ed97fced0729e31",
+    "genesis.bcs": "c29bc53549d23c282b8c89c0a8ac1f9b828e67f8e47e8c42ba4ef8bbc8197b9a",
+    "outputs.bcs": "dfb51a9f8ce06b695d2ae364ee78450fa15a47243063e1b034e0843a29d5c859",
+    "parent.bcs": "32a4043d2a478ec43712a06e195d7df627ac0ecdcc67188f0b85c517af997be6",
+    "setup.bcs": "a4667abcfa8397587eaee35cc3e3cbd4275b1bedcd6c058d9612c437b6a55833",
+    "setup.outputs.bcs": "41b3f56382ffb28963edb9cf5031357f775b24712dad14ea68c2f5b91c18703d"
+  }
+}
