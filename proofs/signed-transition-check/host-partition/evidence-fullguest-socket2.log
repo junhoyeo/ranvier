@@ -1,0 +1,278 @@
+    Checking bcs v0.1.4 (https://github.com/aptos-labs/bcs.git?rev=d31fab9d81748e2594be5cd5cdf845786a30562d#d31fab9d)
+    Checking simd-adler32 v0.3.10
+    Checking adler2 v2.0.1
+    Checking miniz_oxide v0.9.1
+    Checking hashbrown v0.14.5
+    Checking rand_core v0.5.1 (/private/tmp/host-partition/graph/rand_core-0.5.1)
+    Checking block-padding v0.2.1
+    Checking block-buffer v0.9.0
+    Checking itertools v0.13.0
+    Checking regex-syntax v0.8.12
+    Checking unicode-width v0.1.14
+    Checking futures-core v0.3.34
+   Compiling ref-cast v1.0.27
+    Checking num-rational v0.4.2
+    Checking aho-corasick v1.1.5
+    Checking num-complex v0.4.6
+   Compiling ref-cast-impl v1.0.27
+    Checking num v0.4.3
+    Checking regex-automata v0.4.19
+    Checking rand_chacha v0.2.2
+    Checking ethnum v1.5.3
+    Checking gimli v0.34.0
+    Checking addr2line v0.27.1
+    Checking move-core-types v0.0.4 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+    Checking rand v0.7.3 (/private/tmp/host-partition/graph/rand-0.7.3)
+warning: unexpected `cfg` condition name: `features`
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/mod.rs:283:7
+    |
+283 | #[cfg(features = "nightly")]
+    |       ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: `#[warn(unexpected_cfgs)]` on by default
+help: there is a config with a similar name and value
+    |
+283 - #[cfg(features = "nightly")]
+283 + #[cfg(feature = "nightly")]
+    |
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:245:11
+    |
+245 | #[cfg(not(std))]
+    |           ^^^ help: found config with similar value: `feature = "std"`
+    |
+    = help: expected names are: `docsrs`, `feature`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:299:19
+    |
+299 |         #[cfg(not(std))]
+    |                   ^^^ help: found config with similar value: `feature = "std"`
+...
+367 | scalar_float_impl!(f32, u32);
+    | ---------------------------- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `scalar_float_impl` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:299:19
+    |
+299 |         #[cfg(not(std))]
+    |                   ^^^ help: found config with similar value: `feature = "std"`
+...
+368 | scalar_float_impl!(f64, u64);
+    | ---------------------------- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `scalar_float_impl` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unused import: `rand_chacha::ChaCha20Core as Core`
+  --> /private/tmp/host-partition/graph/rand-0.7.3/src/rngs/std.rs:14:16
+   |
+14 | pub(crate) use rand_chacha::ChaCha20Core as Core;
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: trait `Float` is never used
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:246:18
+    |
+246 | pub(crate) trait Float: Sized {
+    |                  ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `lanes`, `extract`, and `replace` are never used
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:255:8
+    |
+253 | pub(crate) trait FloatAsSIMD: Sized {
+    |                  ----------- associated items in this trait
+254 |     #[inline(always)]
+255 |     fn lanes() -> usize {
+    |        ^^^^^
+...
+263 |     fn extract(self, index: usize) -> Self {
+    |        ^^^^^^^
+...
+268 |     fn replace(self, index: usize, new_value: Self) -> Self {
+    |        ^^^^^^^
+
+warning: method `all` is never used
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:276:8
+    |
+274 | pub(crate) trait BoolAsSIMD: Sized {
+    |                  ---------- method in this trait
+275 |     fn any(self) -> bool;
+276 |     fn all(self) -> bool;
+    |        ^^^
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/seq/mod.rs:114:27
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/seq/mod.rs:405:27
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: `rand` (lib) generated 10 warnings (run `cargo fix --lib -p rand` to apply 3 suggestions)
+   Compiling radium v0.7.0
+    Checking object v0.40.0
+   Compiling paste v1.0.15
+   Compiling memchr v2.8.3
+    Checking rustc-demangle v0.1.28
+    Checking tap v1.0.1
+    Checking wyz v0.5.1
+    Checking backtrace v0.3.77
+   Compiling num-bigint v0.3.3
+    Checking futures-sink v0.3.34
+    Checking funty v2.0.0
+    Checking bitvec v1.1.1
+   Compiling ahash v0.7.9
+   Compiling tokio-macros v2.7.2
+   Compiling once_cell v1.21.4
+    Checking socket2 v0.6.5
+error[E0583]: file not found for module `sys`
+   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:184:1
+    |
+184 | mod sys;
+    | ^^^^^^^^
+    |
+    = help: to create the module `sys`, create file "/Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sys.rs" or "/Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sys/mod.rs"
+    = note: if there is a `mod sys` elsewhere in the crate already, import it with `use crate::...` instead
+
+error: Socket2 doesn't support the compile target
+   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:187:1
+    |
+187 | compile_error!("Socket2 doesn't support the compile target");
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0061]: this function takes 4 arguments but 3 arguments were supplied
+   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sockaddr.rs:297:33
+    |
+297 |               Some(SocketAddr::V6(SocketAddrV6::new(
+    |  _________________________________^^^^^^^^^^^^^^^^^-
+298 | |                 ip,
+299 | |                 port,
+300 | |                 addr.sin6_flowinfo,
+...   |
+306 | |                 },
+307 | |             )))
+    | |_____________- argument #4 of type `u32` is missing
+    |
+note: associated function defined here
+   --> library/core/src/net/socket_addr.rs:426:17
+help: provide the argument
+    |
+297 ~             Some(SocketAddr::V6(SocketAddrV6::new(
+298 +                 ip,
+299 +                 port,
+300 +                 addr.sin6_flowinfo,
+301 +                 /* u32 */,
+302 ~             )))
+    |
+
+error[E0308]: mismatched types
+    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2474:23
+     |
+2474 | from!(net::TcpStream, Socket);
+     |                       ^^^^^^ expected `Socket`, found `()`
+     |
+    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+     |
+ 111 |             fn from(socket: $from) -> $for {
+     |                ---- implicitly returns `()` as its body has no tail or `return` expression
+
+error[E0308]: mismatched types
+    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2475:25
+     |
+2475 | from!(net::TcpListener, Socket);
+     |                         ^^^^^^ expected `Socket`, found `()`
+     |
+    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+     |
+ 111 |             fn from(socket: $from) -> $for {
+     |                ---- implicitly returns `()` as its body has no tail or `return` expression
+
+error[E0308]: mismatched types
+    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2476:23
+     |
+2476 | from!(net::UdpSocket, Socket);
+     |                       ^^^^^^ expected `Socket`, found `()`
+     |
+    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+     |
+ 111 |             fn from(socket: $from) -> $for {
+     |                ---- implicitly returns `()` as its body has no tail or `return` expression
+
+error[E0308]: mismatched types
+    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2477:15
+     |
+2477 | from!(Socket, net::TcpStream);
+     |               ^^^^^^^^^^^^^^ expected `TcpStream`, found `()`
+     |
+    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+     |
+ 111 |             fn from(socket: $from) -> $for {
+     |                ---- implicitly returns `()` as its body has no tail or `return` expression
+
+error[E0308]: mismatched types
+    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2478:15
+     |
+2478 | from!(Socket, net::TcpListener);
+     |               ^^^^^^^^^^^^^^^^ expected `TcpListener`, found `()`
+     |
+    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+     |
+ 111 |             fn from(socket: $from) -> $for {
+     |                ---- implicitly returns `()` as its body has no tail or `return` expression
+
+error[E0308]: mismatched types
+    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2479:15
+     |
+2479 | from!(Socket, net::UdpSocket);
+     |               ^^^^^^^^^^^^^^ expected `UdpSocket`, found `()`
+     |
+    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+     |
+ 111 |             fn from(socket: $from) -> $for {
+     |                ---- implicitly returns `()` as its body has no tail or `return` expression
+
+Some errors have detailed explanations: E0061, E0308, E0583.
+For more information about an error, try `rustc --explain E0061`.
+error: could not compile `socket2` (lib) due to 9 previous errors
