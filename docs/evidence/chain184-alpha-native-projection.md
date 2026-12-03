@@ -69,7 +69,10 @@ transactions, a changed signature, feature 36 re-enabled, and altered gas bytes 
 execution. It executes the exact signed inputs sequentially and compares its
 full native outputs and poststate with independent fixture recordings.
 The reusable return contains measured fee/principal/service effects and ordered
-Alpha effect rows; it has no accepted predecessor or cumulative reserve fields.
+Alpha effect rows; the example emits each row in the existing canonical field
+order and checks it against the existing Alpha digest implementation with a
+separate test-only context. No resulting test digest is an accepted statement.
+The return has no accepted predecessor or cumulative reserve fields.
 No public statement is constructed. The separate namespace-erased SP1
 experiment must be independently qualified; this native result does not prove
 that all delayed-ID consumers are safely guarded. The chain184 withdrawal and

@@ -25,6 +25,46 @@ struct Parent {
     version: u64,
     values: StateSnapshot,
 }
+/// Existing alpha_effects::PaymentEffect canonical row order, without a
+/// statement context or a #123 digest.
+fn effect_row(e: &ranvier_core::alpha_effects::PaymentEffect) -> Vec<u8> {
+    let mut out = Vec::new();
+    for value in [
+        &e.signed_sha3,
+        &e.asset_type_bcs_sha3,
+        &e.metadata,
+        &e.fixture_module_sha3,
+        &e.vault_module_sha3,
+        &e.owner,
+        &e.agent,
+        &e.sponsor,
+        &e.payee,
+    ] {
+        out.extend_from_slice(value);
+    }
+    for value in [
+        e.sequence,
+        e.nonce,
+        e.requested,
+        e.paid,
+        e.grant_id,
+        e.grant_total,
+    ] {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+    out.push(e.status);
+    out.extend_from_slice(&e.abort_code.to_be_bytes());
+    for state in [e.before, e.after] {
+        for value in [state.vault, state.grant_remaining, state.receipts] {
+            out.extend_from_slice(&value.to_be_bytes());
+        }
+        out.push(u8::from(state.nonce0_used));
+        out.push(u8::from(state.nonce1_used));
+        out.extend_from_slice(&state.payee_balance.to_be_bytes());
+    }
+    out
+}
+
 fn main() -> Result<()> {
     let paths: Vec<PathBuf> = env::args_os().skip(1).map(Into::into).collect();
     let [parent_path, signed_path, outputs_path, post_path] = paths.as_slice() else {
@@ -182,6 +222,35 @@ fn main() -> Result<()> {
         "unexpected observed deltas"
     );
     let result = projection.transition;
+    // Compare these rows to the existing canonical digest implementation using
+    // test-only context. This does not construct an accepted statement.
+    let zero = [0u8; 32];
+    let canonical = ranvier_core::alpha_effects::digest(
+        &zero,
+        0,
+        0,
+        &zero,
+        &zero,
+        &zero,
+        &zero,
+        &result.alpha_effects,
+    );
+    let mut check = ranvier_core::sha256::Sha256::new();
+    check.update(ranvier_core::alpha_effects::DOMAIN);
+    check.update(&zero);
+    check.update(&0u64.to_be_bytes());
+    check.update(&0u64.to_be_bytes());
+    for _ in 0..4 {
+        check.update(&zero);
+    }
+    check.update(&(result.alpha_effects.len() as u64).to_be_bytes());
+    for e in &result.alpha_effects {
+        check.update(&effect_row(e));
+    }
+    ensure!(
+        check.finish() == canonical,
+        "Alpha row encoding disagrees with canonical digest"
+    );
     ensure!(
         result.outputs_bcs == fs::read(outputs_path)?
             && result.final_parent_bcs == fs::read(post_path)?,
@@ -190,7 +259,7 @@ fn main() -> Result<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(
-            &serde_json::json!({"diagnostic_only":true,"chain":184,"pre_root":format!("{root:x}"),"post_root":format!("{:x}",result.final_root),"post_version":result.final_version,"signed_sha3":format!("{:x}",HashValue::sha3_256_of(&signed)),"outputs_sha3":format!("{:x}",HashValue::sha3_256_of(&result.outputs_bcs)),"features_sha3":format!("{:x}",hash_key(StateKey::on_chain_config::<Features>()?)?),"gas_sha3":format!("{:x}",hash_key(StateKey::on_chain_config::<GasScheduleV2>()?)?),"fixture_sha3":format!("{:x}",pins.parent.fixture_module_sha3),"vault_sha3":format!("{:x}",pins.parent.vault_module_sha3),"fees":result.fees,"payment_states":result.payment_states,"tao_supply":result.tao_supply,"alpha_total_supply":result.alpha_total_supply,"payer_balances":result.payer_balances,"holding_balances":result.holding_balances,"new_withdrawal_obligations":projection.new_withdrawal_obligations,"new_withdrawal_rao":projection.new_withdrawal_rao,"new_refundable_principal_rao":projection.new_refundable_principal_rao,"holding_inflow_rao":projection.holding_inflow_rao,"non_storage_remainder_rao":projection.non_storage_remainder_rao})
+            &serde_json::json!({"diagnostic_only":true,"chain":184,"pre_root":format!("{root:x}"),"post_root":format!("{:x}",result.final_root),"post_version":result.final_version,"signed_sha3":format!("{:x}",HashValue::sha3_256_of(&signed)),"outputs_sha3":format!("{:x}",HashValue::sha3_256_of(&result.outputs_bcs)),"features_sha3":format!("{:x}",hash_key(StateKey::on_chain_config::<Features>()?)?),"gas_sha3":format!("{:x}",hash_key(StateKey::on_chain_config::<GasScheduleV2>()?)?),"fixture_sha3":format!("{:x}",pins.parent.fixture_module_sha3),"vault_sha3":format!("{:x}",pins.parent.vault_module_sha3),"alpha_effect_rows":result.alpha_effects.iter().map(|e| ranvier_core::sha256::hex(&effect_row(e))).collect::<Vec<_>>(),"fees":result.fees,"payment_states":result.payment_states,"tao_supply":result.tao_supply,"alpha_total_supply":result.alpha_total_supply,"payer_balances":result.payer_balances,"holding_balances":result.holding_balances,"new_withdrawal_obligations":projection.new_withdrawal_obligations,"new_withdrawal_rao":projection.new_withdrawal_rao,"new_refundable_principal_rao":projection.new_refundable_principal_rao,"holding_inflow_rao":projection.holding_inflow_rao,"non_storage_remainder_rao":projection.non_storage_remainder_rao})
         )?
     );
     Ok(())
