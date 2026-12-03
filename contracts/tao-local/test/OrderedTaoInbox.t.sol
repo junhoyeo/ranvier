@@ -91,6 +91,14 @@ contract OrderedTaoInboxTest {
         require(second == hex"7f3f7c29522c41a807de5bcbf142ce3ff678da1e5bfeed8477bd7979e7839fb5");
     }
 
+    function testNoWithdrawalAuthority() public {
+        nativeBalance(3);
+        vm.prank(DRIVER);
+        inbox.deposit{value: 3e9}(RECEIVER);
+        (bool ok,) = address(inbox).call(abi.encodeWithSignature("withdraw(bytes)", hex"01"));
+        require(!ok && inbox.count() == 1 && inbox.freeBalance() == 3);
+    }
+
     function testRejectInexactAndWrongNativeDelta() public {
         vm.prank(DRIVER);
         (bool ok,) = address(inbox).call{value: 1}(abi.encodeCall(inbox.deposit, (RECEIVER)));
