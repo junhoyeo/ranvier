@@ -54,15 +54,17 @@ fn main() -> Result<()> {
         .skip(1)
         .map(PathBuf::from)
         .collect::<Vec<_>>();
-    let (bundle, package, export, refund) = match paths.as_slice() {
-        [bundle, package, export] => (bundle, package, export, false),
-        [bundle, package, export, flag] if flag.as_os_str() == "--refund" => {
-            (bundle, package, export, true)
-        }
-        _ => anyhow::bail!(
-            "expected: TEST_FRAMEWORK.mrb EMPTY_PACKAGE_DIRECTORY NEW_EXPORT_DIRECTORY [--refund]"
-        ),
+    let [bundle, package, export, options @ ..] = paths.as_slice() else {
+        anyhow::bail!("expected: TEST_FRAMEWORK.mrb EMPTY_PACKAGE_DIRECTORY NEW_EXPORT_DIRECTORY [--refund] [--split]");
     };
+    for option in options {
+        ensure!(
+            option.as_os_str() == "--refund" || option.as_os_str() == "--split",
+            "unknown qualification option: {option:?}"
+        );
+    }
+    let refund = options.iter().any(|p| p.as_os_str() == "--refund");
+    let split = options.iter().any(|p| p.as_os_str() == "--split");
     let state = tao_genesis::build(bundle)?;
     let (owner, sponsor, agent, provider) = tao_genesis::actors();
     let chain_id = state.get_chain_id()?;
@@ -391,6 +393,45 @@ fn main() -> Result<()> {
         export.join("setup.outputs.bcs"),
         bcs::to_bytes(&setup_outputs)?,
     )?;
+    if split {
+        let dir = export.join("split");
+        fs::create_dir(&dir)?;
+        let independent = InMemoryStateStore::new_with_state_values(parent.clone());
+        let mut receipts = vec![];
+        for (index, (name, tx)) in ["success", "abort"]
+            .into_iter()
+            .zip(batch.iter())
+            .enumerate()
+        {
+            let before = state_commitment(&independent.to_btree_map())?;
+            let v = version + index as u64;
+            let bytes = encode_test_tao_batch(&spec, v, before, std::slice::from_ref(tx))?;
+            // Each single-txn block starts at native auxiliary index zero.
+            // Re-execute rather than slicing the old two-output vector.
+            let output = vm.execute(&independent, vec![tx.clone()], Mode::SequentialOnly)?;
+            ensure!(
+                output.len() == 1 && output[0].status() == serial[index].status(),
+                "unexpected split status"
+            );
+            independent.apply_write_set(output[0].write_set())?;
+            let after = independent.to_btree_map();
+            let after_root = state_commitment(&after)?;
+            fs::write(dir.join(format!("{name}.bcs")), bytes)?;
+            fs::write(
+                dir.join(format!("{name}.outputs.bcs")),
+                bcs::to_bytes(&output)?,
+            )?;
+            fs::write(
+                dir.join(format!("{name}.post.bcs")),
+                encode_parent(v + 1, after)?,
+            )?;
+            receipts.push(serde_json::json!({"window":name,"parent_version":v,"parent_root":format!("{before:x}"),"version":v+1,"root":format!("{after_root:x}"),"gas_used":output[0].gas_used()}));
+        }
+        fs::write(
+            dir.join("windows.json"),
+            serde_json::to_vec_pretty(&receipts)?,
+        )?;
+    }
     fs::write(export.join("parent.bcs"), encode_parent(version, parent)?)?;
     fs::write(
         export.join("batch.bcs"),

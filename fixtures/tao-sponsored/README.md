@@ -31,6 +31,10 @@ Only the sponsor receives the genesis fixture allocation. It also sponsors packa
 
 `setup.bcs` and `batch.bcs` are tagged for the TaoCoin execution spec, not interchangeable with legacy Aptos batches. `readback.json` contains the execution-spec and fee-policy IDs, measured balances, raw fees and sequence numbers. The exported BCS files are local test inputs/outputs, not an authenticated state proof, public-network transaction request, or bridge deposit. Do not reuse any test key on a funded network.
 
+## Optional separate success and abort windows
+
+Append `--split` to the example command. `EXPORT/split/success.bcs` is the single success anchored to the original `EXPORT/parent.bcs` (version 5). `EXPORT/split/abort.bcs` is anchored to `EXPORT/split/success.post.bcs` (version 6). For each window, the example **re-executes** its signed transaction as a one-item block with the serial native VM; it never slices the combined outputs. The resulting full output vectors and complete post-state snapshots are named `{success,abort}.outputs.bcs` and `{success,abort}.post.bcs`. `windows.json` records all three versions and roots. The combined batch and its existing oracle remain unchanged.
+
 ## Optional storage refund
 
 Append `--refund` to **both** commands that run the example and the Python verifier. Use fresh paths. This publishes a separate fixture package *after* the two-payment oracle, at the same post-payment state. The agent creates a single resource containing exactly 4,096 bytes, then deletes it. The sponsor signs and pays for both transactions. Deletion uses the live minimum gas price, or one rao if the minimum is zero. Neither the gas schedule nor VM features are modified.
