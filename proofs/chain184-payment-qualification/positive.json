@@ -1,0 +1,22 @@
+{
+  "case": "positive",
+  "qualification_control_passed": true,
+  "proof_eligible": false,
+  "pid": 6519,
+  "monitor_attached": true,
+  "sample_count": 699,
+  "peak_sampled_rss_bytes": 487931904,
+  "peak_sampled_footprint_bytes": 486426496,
+  "min_free_bytes": 15162265600,
+  "elapsed_seconds": 109.55745433300035,
+  "interpreter_exit": 0,
+  "guest_metrics": {
+    "guest_exit": 0,
+    "clocks": 1205588473,
+    "elapsed_ms": 106596,
+    "public_bytes": 91
+  },
+  "public_file_exists": true,
+  "public_matches_reference": true,
+  "failure_reason": null
+}

@@ -95,10 +95,9 @@ never a witness-supplied poststate. The guest itself does not consume this
 reference. `Cargo.toml` is a local scratch graph snapshot with absolute paths,
 not a portable or audited release.
 
-This source is not verified until native comparison and bounded positive,
-mutated-signed-input and mismatched-parent interpreter controls succeed with
-the exact ELF and independent reference bytes. No proving or L1 deployment is
-part of this qualification.
+The bounded native comparison and guest controls below apply only to the exact
+ELF and fixture. They do not establish general equivalence, proof soundness or
+funded eligibility. No proving or L1 deployment is part of this qualification.
 
 ## Native reference observation
 
@@ -113,5 +112,77 @@ A modified signed vector and a mismatched parent were both rejected in the
 native control; a changed expected commitment did not compare equal. These
 are local fixture comparisons, not proof verification or L1 acceptance.
 
-At this revision the guest has not yet been executed; matching native bytes
-are not a substitute for the required bounded guest and mutation controls.
+## Local guest controls
+
+The exact guest source executed with only the pinned parent and signed vector
+as guest inputs. Its 91 returned bytes matched `reference-public.bin` outside
+the guest. The sample output is a qualification commitment, not an SDK-verified
+proof. A changed signed vector and a malformed parent header both stopped with
+zero public bytes. The latter is not the canonical wrong-root control described
+separately below.
+
+The interpreter ELF SHA-256 was
+`42655a930f2d358563dddda40f2b594c28af971c2a44628b53771539825ceb80`.
+The positive actual-PID guard recorded 699 samples over 109.557 s, peak sampled
+RSS 487,931,904 bytes and footprint 486,426,496 bytes; guest exit 0,
+1,205,588,473 clocks, 106,596 ms and 91 public bytes. The signed-vector
+mutation rejected with guest exit 1, 18,719,504 clocks, zero public bytes; the
+malformed-parent case rejected with guest exit 1, 11,791,967 clocks, zero public
+bytes. The actual-PID receipts and runner supervisor are included. RSS and
+footprint values are sampled, not hard limits. All three receipts explicitly
+set `proof_eligible` false. The SP1 interpreter logged an insecure RNG warning.
+No proof, SDK proof verification, L1 deployment or authority is established.
+
+## Canonical wrong-root control
+
+The `chain184_canonical_wrong_parent` native helper takes the pinned v7 parent,
+changes only the existing `CurrentTimeMicroseconds` StateValue by +1 us while
+preserving metadata, then serializes and deserializes the whole parent again.
+The tag and version remain unchanged; the roundtrip matches byte-for-byte.
+The sparse root changes to
+`d5788da017f1b7188eded96131dde7c4ec5eac60189ff949e3e31a0d51bb9f79`.
+The resulting parent SHA-256 is
+`a33f0517a8ef64b3726775e67cbad686a27c0eb6252b5c7e40b8ed9b9c2cbe29`.
+
+With this canonical wrong parent and the original signed input, the exact ELF
+rejected `parent root mismatch`, guest exit 1, 84,931,713 clocks, 7,158 ms,
+zero public bytes and no public file. Actual PID 19008 was monitored for 65
+samples over 10.228 s, sampled peak RSS 481,378,304 bytes and footprint
+479,872,896 bytes; minimum sampled free disk was 14,448,320,512 bytes. The
+included `canonical-parent-v2.json` receipt is the passing retry. An earlier
+run logged the same rejection but its monitor failed at exit; its receipt is
+excluded, not relabeled. `run_supervisor_canonical_v3.py` adds the #175 bounded
+150 ms ESRCH/exit race handling for a future materially changed build; it was
+not run for this unchanged ELF and is not evidence of another result.
+
+## Local graph and artifacts
+
+These are local reproducibility pins, not release attestations. The sampled
+build used the shared RV64 target, one offline job and a process-group disk
+guard. The ELF was produced from this guest source plus the separately staged
+#169 graph; the relevant staged source SHA-256 values were `view.rs`
+`ae12145634c1b70830be294fdab5084db6c6a1064fdf8c5a646724be8da1a7cf`,
+`executor.rs` `38e8aa6ed52cdaf44f23e0eacf0e3dd435806d5dfa42aa220567702dfbd4bac7`,
+and `move-vm-types/src/values/values_impl.rs`
+`630d3dcf308a0a3a1d948c3a2527b226170532ed3fdb9eab674d8f9d77e7ce39`.
+These three hashes alone are not a complete graph pin. The manifest references
+local absolute paths; reproduce only after independently preserving the entire
+graph and verifying the exact toolchain and source bytes.
+
+The external interpreter runner SHA-256 was
+`f9ebcb3492b9e243608afaaea8c1eae73c6daeb0e3e6d507a97578cc72e9e635`.
+Actual input SHA-256 values are parent
+`bdad7e79af2941fb29ef696e525ccfb88101624c87655f3a0e7869800891fa89` and
+signed vector `0a205f72cc49f074d794dab17adf5b893eac8aeca43da189f4ec1b0aa9f7fd33`.
+The separately generated public reference SHA-256 is
+`fd360064e32f4659b801ef18723093ed4232d8fdf41e2eac6b66ca0d47767ded`.
+The verifier-facing qualifier must independently identify the exact program;
+this reference cannot authenticate its own ELF, pinned parent, or context.
+
+The included supervisors are exact local scripts with machine-specific paths.
+They refuse to overwrite output/log/receipt files, check input/ELF/runner
+hashes, deny networking and monitor the actual interpreter PID. They enforce
+a 180-second wall timeout, sampled 4 GiB RSS/physical footprint and a 13 GiB
+free-disk floor; sampling is not a hard memory cap. The full local logs reside
+in `/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/chain184-payment-positive-run/`.
+No host runner rebuild or shared-cache deletion was performed.

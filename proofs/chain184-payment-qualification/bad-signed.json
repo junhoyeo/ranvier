@@ -1,0 +1,22 @@
+{
+  "case": "bad-signed",
+  "qualification_control_passed": true,
+  "proof_eligible": false,
+  "pid": 9887,
+  "monitor_attached": true,
+  "sample_count": 100,
+  "peak_sampled_rss_bytes": 479608832,
+  "peak_sampled_footprint_bytes": 478086976,
+  "min_free_bytes": 15120433152,
+  "elapsed_seconds": 15.936898666997877,
+  "interpreter_exit": 1,
+  "guest_metrics": {
+    "guest_exit": 1,
+    "clocks": 18719504,
+    "elapsed_ms": 5524,
+    "public_bytes": 0
+  },
+  "public_file_exists": false,
+  "public_matches_reference": false,
+  "failure_reason": null
+}
