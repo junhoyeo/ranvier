@@ -63,6 +63,8 @@ pub struct Observation {
     pub final_parent_bcs: Vec<u8>,
     pub fees: Vec<Fee>,
     pub payment_states: Vec<PaymentState>,
+    /// Exact, ordered Alpha effect rows derived from VM outputs and state.
+    pub alpha_effects: Vec<ranvier_core::alpha_effects::PaymentEffect>,
     pub tao_supply: Vec<Supply>,
     /// Tracked Alpha total, if its pinned Move supply view returns one.
     pub alpha_total_supply: Vec<Option<u128>>,
@@ -346,11 +348,22 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8], pins: &TrustedPins) -> Re
     );
     let mut state = parent.values.clone();
     let mut fees = Vec::new();
+    let mut alpha_effects = Vec::new();
     let mut payment_states = vec![payment_state(&parent, pins)?];
     let mut tao_supply = vec![supply(&parent)?];
     let mut alpha_total_supply = vec![alpha_supply(&parent, pins.owner)?];
     let mut payer_balances = vec![balance(&parent, pins.payer)?];
     let mut holding_balances = vec![balance(&parent, pins.fee_holding)?];
+    let alpha_type: move_core_types::language_storage::TypeTag =
+        format!("{}::fixture_alpha::Alpha", pins.owner.to_hex_literal()).parse()?;
+    let alpha_metadata: Option<AccountAddress> = view(
+        &parent,
+        ModuleId::new(AccountAddress::ONE, Identifier::new("coin")?),
+        "paired_metadata",
+        vec![alpha_type.clone()],
+        vec![],
+    )?;
+    let alpha_metadata = alpha_metadata.context("Alpha metadata absent")?;
     for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
         let before = typed_grant(&state, pins, &payment_states[index])?;
         let event_type: move_core_types::language_storage::TypeTag = format!(
@@ -389,22 +402,13 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8], pins: &TrustedPins) -> Re
                 unreachable!()
             };
             let amount: u64 = bcs::from_bytes(&entry.args()[3])?;
-            let alpha = format!("{}::fixture_alpha::Alpha", pins.owner.to_hex_literal()).parse()?;
-            let metadata: Option<AccountAddress> = view(
-                &parent,
-                ModuleId::new(AccountAddress::ONE, Identifier::new("coin")?),
-                "paired_metadata",
-                vec![alpha],
-                vec![],
-            )?;
-            let metadata = metadata.context("Alpha metadata absent")?;
             let deposit: (AccountAddress, u64) = bcs::from_bytes(output.events()[0].event_data())?;
             ensure!(
                 deposit
                     == (
                         aptos_types::account_address::create_derived_object_address(
                             pins.provider,
-                            metadata
+                            alpha_metadata
                         ),
                         amount
                     ),
@@ -502,6 +506,40 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8], pins: &TrustedPins) -> Re
                 && before.nonces == after.nonces,
             "grant identity changed"
         );
+        let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+            unreachable!()
+        };
+        let nonce: u64 = bcs::from_bytes(&entry.args()[1])?;
+        let requested: u64 = bcs::from_bytes(&entry.args()[3])?;
+        let state_row = |s: &PaymentState| ranvier_core::alpha_effects::PaymentState {
+            vault: s.vault,
+            grant_remaining: s.grant_remaining,
+            receipts: s.receipts,
+            nonce0_used: s.nonce0_used,
+            nonce1_used: s.nonce1_used,
+            payee_balance: s.provider_balance,
+        };
+        alpha_effects.push(ranvier_core::alpha_effects::PaymentEffect {
+            signed_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(tx)?).as_ref(),
+            asset_type_bcs_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(&alpha_type)?).as_ref(),
+            metadata: alpha_metadata.into_bytes(),
+            fixture_module_sha3: *pins.fixture_module_sha3.as_ref(),
+            vault_module_sha3: *pins.vault_module_sha3.as_ref(),
+            owner: pins.owner.into_bytes(),
+            agent: pins.agent.into_bytes(),
+            sponsor: pins.payer.into_bytes(),
+            payee: pins.provider.into_bytes(),
+            sequence: tx.sequence_number(),
+            nonce,
+            requested,
+            paid: if index == 0 { requested } else { 0 },
+            grant_id: before.id,
+            grant_total: before.total,
+            status: index as u8,
+            abort_code: if index == 0 { 0 } else { 204 },
+            before: state_row(&payment_states[index]),
+            after: state_row(&payment_states[index + 1]),
+        });
         tao_supply.push(supply(&current)?);
         alpha_total_supply.push(alpha_supply(&current, pins.owner)?);
         payer_balances.push(balance(&current, pins.payer)?);
@@ -572,6 +610,7 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8], pins: &TrustedPins) -> Re
         final_parent_bcs: encode_parent(final_version, state)?,
         fees,
         payment_states,
+        alpha_effects,
         tao_supply,
         alpha_total_supply,
         payer_balances,

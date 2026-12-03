@@ -70,7 +70,9 @@ are rejected until their historical attribution is authenticated.
 The canonical signed vector digest above is **not** #123 `ordered_inputs`.
 That field requires the exact canonical batch envelope with an independently
 pinned chain83 execution identity. Do not substitute this digest or invent
-that identity. The adapter does not yet construct the Alpha effects digest or
+that identity. The adapter now returns ordered Alpha effect rows derived from native execution,
+but does not construct their digest because the canonical batch envelope and
+trusted statement context are not yet supplied. It does not construct
 the #123 statement, authenticate a predecessor or compute historical accounting
 counters. The independently implemented v9→v10 withdrawal projection needs
 explicit authenticated old boundary context. No guest entry point invokes this

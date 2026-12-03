@@ -114,6 +114,17 @@ fn main() -> Result<()> {
     );
     let result = chain83_alpha::execute(&parent_bytes, &signed, &pins)?;
     ensure!(
+        result.alpha_effects.len() == 2
+            && result.alpha_effects[0].paid == 17
+            && result.alpha_effects[0].nonce == 0
+            && result.alpha_effects[0].status == 0
+            && result.alpha_effects[1].paid == 0
+            && result.alpha_effects[1].nonce == 1
+            && result.alpha_effects[1].status == 1
+            && result.alpha_effects[1].abort_code == 204,
+        "wrong ordered Alpha effects"
+    );
+    ensure!(
         result.outputs_bcs == fs::read(expected_outputs_path)?,
         "native outputs differ"
     );
