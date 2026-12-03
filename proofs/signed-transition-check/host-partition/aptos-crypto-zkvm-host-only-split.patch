@@ -1,0 +1,98 @@
+--- a/aptos-crypto/Cargo.toml
++++ b/aptos-crypto/Cargo.toml
+@@ -37,7 +37,6 @@
+ curve25519-dalek = { workspace = true }
+ curve25519-dalek-ng = { workspace = true }
+ digest = { workspace = true }
+-dudect-bencher = { workspace = true }
+ ed25519-dalek = { workspace = true }
+ ff = { workspace = true }
+ group = { workspace = true }
+@@ -58,7 +57,6 @@
+ proptest-derive = { workspace = true, optional = true }
+ rand = { workspace = true }
+ rand_core = { workspace = true }
+-ring = { workspace = true }
+ serde = { workspace = true }
+ serde-name = { workspace = true }
+ serde_bytes = { workspace = true }
+@@ -71,6 +69,17 @@
+ tiny-keccak = { workspace = true }
+ typenum = { workspace = true }
+ x25519-dalek = { workspace = true }
++
++# Target-only partition: the dudect statistical constant-time benchmark
++# framework is host tooling; it is excluded from the SP1 guest target
++# (riscv64im-succinct-zkvm-elf, target_os = "zkvm"). All other targets,
++# including native builds, keep the upstream dependency and module.
++[target.'cfg(not(target_os = "zkvm"))'.dependencies]
++dudect-bencher = { workspace = true }
++# The Noise session-encryption transport: ring 0.16.20's build script has no
++# support for the zkvm target arch (ASM_TARGETS lookup), and no guest-path
++# crate uses this module (see README evidence). Host targets keep it.
++ring = { workspace = true }
+ 
+ [dev-dependencies]
+ arbitrary = { workspace = true, features = ["derive"] }
+--- a/aptos-crypto/src/hash.rs
++++ b/aptos-crypto/src/hash.rs
+@@ -105,7 +105,9 @@
+ use once_cell::sync::{Lazy, OnceCell};
+ #[cfg(any(test, feature = "fuzzing"))]
+ use proptest_derive::Arbitrary;
+-use rand::{distributions::Standard, prelude::Distribution, rngs::OsRng, Rng};
++#[cfg(not(target_os = "zkvm"))]
++use rand::rngs::OsRng;
++use rand::{distributions::Standard, prelude::Distribution, Rng};
+ use serde::{de, ser, Deserialize, Serialize};
+ use std::{
+     self,
+@@ -158,6 +160,12 @@
+     }
+ 
+     /// Create a cryptographically random instance.
++    ///
++    /// Target-only partition: this is the crate's sole OS-entropy consumer.
++    /// On the SP1 guest target (no OS entropy APIs by the shared diagnostic
++    /// partition) it does not exist, so any guest caller fails to compile.
++    /// Seeded construction via `random_with_rng` is unchanged.
++    #[cfg(not(target_os = "zkvm"))]
+     pub fn random() -> Self {
+         Self::random_with_rng(&mut OsRng)
+     }
+--- a/aptos-crypto/src/lib.rs
++++ b/aptos-crypto/src/lib.rs
+@@ -11,6 +11,7 @@
+ pub mod bls12381;
+ pub mod bulletproofs;
+ pub mod compat;
++#[cfg(not(target_os = "zkvm"))]
+ pub mod constant_time;
+ pub mod ed25519;
+ pub mod elgamal;
+@@ -20,6 +21,7 @@
+ pub mod hkdf;
+ pub mod input_secret;
+ pub mod multi_ed25519;
++#[cfg(not(target_os = "zkvm"))]
+ pub mod noise;
+ pub mod player;
+ pub mod secp256k1_ecdsa;
+--- a/aptos-crypto/src/unit_tests/mod.rs
++++ b/aptos-crypto/src/unit_tests/mod.rs
+@@ -7,6 +7,7 @@
+ mod bls12381_test;
+ mod bulletproofs_test;
+ mod compat_test;
++#[cfg(not(target_os = "zkvm"))]
+ mod constant_time_test;
+ mod cross_test;
+ mod cryptohasher;
+@@ -14,6 +15,7 @@
+ mod hash_test;
+ mod hkdf_test;
+ mod multi_ed25519_test;
++#[cfg(not(target_os = "zkvm"))]
+ mod noise_test;
+ mod secp256k1_ecdsa_test;
+ mod secp256r1_ecdsa_test;
