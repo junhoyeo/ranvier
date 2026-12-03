@@ -15,10 +15,14 @@ use move_core_types::{
 };
 use move_table_extension::{TableHandle, TableResolver};
 use move_vm_types::resolver::{resource_size, ResourceResolver};
+use ranvier_authenticated_module_read::VerifiedResourceGroup;
 use ranvier_authenticated_module_read::{verify_state_read, ReadKey, StateReadWitness};
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Sha3_256};
-use std::collections::BTreeMap;
+use std::{
+    cell::{Cell, RefCell},
+    collections::{btree_map::Entry, BTreeMap},
+};
 
 /// Proof directory, not a second state provider. Every selected entry is verified at the code catalog's root.
 #[derive(Default, Deserialize, Serialize)]
@@ -32,8 +36,7 @@ fn error(msg: &str) -> PartialVMError {
 }
 
 // At the Aptos pin V0 has only an error map. V1 appends struct/function attributes.
-// Decode the full BCS layouts and conservatively reject *all* annotated resources.
-// This excludes resource groups and members without pretending to implement group storage.
+// Only plain structs and an unambiguous resource_group_member attribute are supported.
 type ErrorMap = BTreeMap<u64, move_core_types::errmap::ErrorDescription>;
 type Attributes = BTreeMap<String, Vec<(u8, Vec<String>)>>;
 #[derive(Deserialize)]
@@ -45,7 +48,7 @@ struct MetadataV1 {
 
 struct ModuleInfo {
     metadata: Vec<Metadata>,
-    plain_resources: BTreeMap<String, usize>,
+    resources: BTreeMap<String, (usize, Option<StructTag>)>,
 }
 impl ModuleInfo {
     fn from_module(module: CompiledModule) -> PartialVMResult<Self> {
@@ -70,17 +73,27 @@ impl ModuleInfo {
             }
         }
         let attributes = attributes.unwrap_or_default();
-        let mut plain_resources = BTreeMap::new();
+        let mut resources = BTreeMap::new();
         for def in module.struct_defs() {
             let h = module.struct_handle_at(def.struct_handle);
-            let name = module.identifier_at(h.name).as_str();
-            if h.abilities.has_key() && attributes.get(name).is_none_or(Vec::is_empty) {
-                plain_resources.insert(name.to_owned(), h.type_parameters.len());
+            if !h.abilities.has_key() {
+                continue;
             }
+            let name = module.identifier_at(h.name).as_str();
+            let group = match attributes.get(name).map(Vec::as_slice).unwrap_or(&[]) {
+                [] => None,
+                [(3, args)] if args.len() == 1 => Some(
+                    args[0]
+                        .parse::<StructTag>()
+                        .map_err(|_| error("malformed resource group tag"))?,
+                ),
+                _ => continue,
+            };
+            resources.insert(name.to_owned(), (h.type_parameters.len(), group));
         }
         Ok(Self {
             metadata: module.metadata,
-            plain_resources,
+            resources,
         })
     }
 }
@@ -89,6 +102,9 @@ pub struct PaymentResolver<'a> {
     catalog: &'a VerifiedCatalog<'a>,
     witnesses: Witnesses,
     modules: BTreeMap<ModuleId, ModuleInfo>,
+    // One immutable parent and one fresh resolver per VM session.
+    groups: RefCell<BTreeMap<(AccountAddress, StructTag), VerifiedResourceGroup>>,
+    group_gas_qualified: Cell<bool>,
 }
 impl<'a> PaymentResolver<'a> {
     pub fn new(catalog: &'a VerifiedCatalog<'a>, witnesses: Witnesses) -> PartialVMResult<Self> {
@@ -105,9 +121,60 @@ impl<'a> PaymentResolver<'a> {
             catalog,
             witnesses,
             modules,
+            groups: RefCell::default(),
+            group_gas_qualified: Cell::new(false),
         })
     }
 }
+impl PaymentResolver<'_> {
+    // For version >=9 the full-StateView StorageAdapter charges the canonical blob
+    // on first access. A nonempty canonical map also has exactly the upstream AsSum size.
+    fn qualify_group_gas(&self) -> PartialVMResult<()> {
+        if self.group_gas_qualified.get() {
+            return Ok(());
+        }
+        let address = AccountAddress::ONE;
+        let tag: StructTag = "0x1::gas_schedule::GasScheduleV2".parse().unwrap();
+        let w = self.witnesses.resources.get(&(address, tag.clone()));
+        let bytes = verify_state_read(&self.catalog.root, ReadKey::Resource(&address, &tag), w)
+            .map_err(error)?
+            .ok_or_else(|| error("missing GasScheduleV2 for group read size"))?;
+        let (version, _entries): (u64, Vec<(&str, u64)>) =
+            bcs::from_bytes(bytes).map_err(|_| error("invalid GasScheduleV2"))?;
+        if version < 9 {
+            return Err(error("unsupported legacy group-size rule"));
+        }
+        self.group_gas_qualified.set(true);
+        Ok(())
+    }
+
+    fn grouped(
+        &self,
+        owner: &AccountAddress,
+        group: &StructTag,
+        member: &StructTag,
+    ) -> PartialVMResult<(Option<Bytes>, usize)> {
+        self.qualify_group_gas()?;
+        let mut cache = self.groups.borrow_mut();
+        let (verified, first_size) = match cache.entry((*owner, group.clone())) {
+            Entry::Occupied(entry) => (entry.into_mut(), 0),
+            Entry::Vacant(entry) => {
+                let w = self.witnesses.resources.get(entry.key());
+                let verified = VerifiedResourceGroup::read(&self.catalog.root, owner, group, w)
+                    .map_err(error)?;
+                let size = verified.blob_len();
+                if size != 0 && verified.is_empty() {
+                    return Err(error("unsupported stored empty group"));
+                }
+                (entry.insert(verified), size)
+            }
+        };
+        let bytes = verified.member(member).map(Bytes::copy_from_slice);
+        let size = resource_size(&bytes) + first_size;
+        Ok((bytes, size))
+    }
+}
+
 impl ResourceResolver for PaymentResolver<'_> {
     fn get_resource_bytes_with_metadata_and_layout(
         &self,
@@ -120,13 +187,17 @@ impl ResourceResolver for PaymentResolver<'_> {
             .modules
             .get(&tag.module_id())
             .ok_or_else(|| error("unverified resource module"))?;
-        if module.plain_resources.get(tag.name.as_str()) != Some(&tag.type_args.len())
-            || metadata != module.metadata
-            || layout.is_some()
-        {
+        let (arity, group) = module
+            .resources
+            .get(tag.name.as_str())
+            .ok_or_else(|| error("unsupported resource definition"))?;
+        if *arity != tag.type_args.len() || metadata != module.metadata || layout.is_some() {
             return Err(error(
                 "unsupported resource type, metadata or delayed fields",
             ));
+        }
+        if let Some(group) = group {
+            return self.grouped(address, group, tag);
         }
         let witness = self.witnesses.resources.get(&(*address, tag.clone()));
         let data = verify_state_read(&self.catalog.root, ReadKey::Resource(address, tag), witness)

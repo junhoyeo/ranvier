@@ -1,7 +1,7 @@
 //! Authenticated reads from an Aptos state root selected by the caller.
 mod account;
 mod object_group;
-pub use object_group::VerifiedObjectGroup;
+pub use object_group::{VerifiedObjectGroup, VerifiedResourceGroup};
 mod read_witness;
 mod state_read;
 #[cfg(test)]
