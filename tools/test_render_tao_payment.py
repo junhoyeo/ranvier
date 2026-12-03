@@ -23,6 +23,10 @@ class RenderTest(unittest.TestCase):
         self.tx.update(status="kept_abort", provider_alpha_raw=5)
         self.assertIn("0.00 Alpha (0 raw)", render(self.report))
 
+    def test_excess_storage_refund_is_a_credit(self):
+        self.tx.update(sponsor_before_rao=0, sponsor_after_rao=1, net_fee_rao=-1, storage_refund_rao=3)
+        self.assertIn("Net gas refund: 1 rao (0.000000001 test TAO)", render(self.report))
+
     def test_does_not_relabel_legacy_or_accept_inconsistent_charges(self):
         self.report["gas_type"] = "0x1::aptos_coin::AptosCoin"
         with self.assertRaises(ValueError):

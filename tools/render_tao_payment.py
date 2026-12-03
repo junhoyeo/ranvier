@@ -48,13 +48,14 @@ def render(report):
         received = uint(tx["provider_alpha_raw"]) - uint(tx["provider_alpha_before_raw"])
         if received < 0 or (status == "kept_abort" and received != 0):
             raise ValueError("unexpected provider balance change")
-        before, after, fee = (uint(tx[k]) for k in ("sponsor_before_rao", "sponsor_after_rao", "net_fee_rao"))
+        before, after = (uint(tx[k]) for k in ("sponsor_before_rao", "sponsor_after_rao"))
+        fee = tx["net_fee_rao"]
         charged = uint(tx["gas_used"]) * uint(tx["gas_unit_price_rao"]) - uint(tx["storage_refund_rao"])
-        if before - after != fee or charged != fee:
+        if type(fee) is not int or before - after != fee or charged != fee:
             raise ValueError("sponsor debit does not match reported gas fee")
         lines.extend([f"Transaction {index}: {status}",
                       f"  Provider received: {units(received, decimals)} Alpha ({received} raw)",
-                      f"  Net gas fee: {fee} rao ({units(fee, 9)} test TAO)",
+                      f"  Net gas {'refund' if fee < 0 else 'fee'}: {abs(fee)} rao ({units(abs(fee), 9)} test TAO)",
                       f"  Gas payer balance: {before} -> {after} rao"])
     return "\n".join(lines)
 
