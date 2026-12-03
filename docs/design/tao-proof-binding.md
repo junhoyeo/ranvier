@@ -54,6 +54,14 @@ balances; a later slice owns the liquid-balance accounting against them. Fee
 disposition is an in-supply transfer and refundable escrow, never
 burn-and-credit, and is checked separately from new issuance.
 
+The guest must derive the fee and escrow counters from **actual native
+execution outputs and slot metadata**: the Move epilogue exposes the gross
+charge (gas price × units) and the storage refund, not a separate storage
+charge. The counters must never be fabricated from net deltas or reported
+balances. The wiring here is a binding checker only — it verifies the
+counters' monotonicity and consistency; it cannot prove their derivation
+without the full guest, which is why funded deployment stays blocked.
+
 ### Digest definitions
 
 - `ordered_inputs` = SHA3-256 of the canonical BCS batch envelope the guest
@@ -138,6 +146,9 @@ native API is not treated as one anywhere in this crate.
 
 Not yet derivable by any guest, and therefore defined only as canonical bytes
 here, with the derivation contract frozen for the guest workstream:
+- the fee and escrow counters, which must come from actual epilogue outputs
+  (gross charge, storage refund) and slot metadata — the wiring checks them
+  but cannot prove their derivation;
 - the two `TaoBoundary` values and their conservation transition (the reserve
   accounting model exists in `tao_reserves.rs`; the guest must derive the
   boundaries from executed effects, not from the model);
