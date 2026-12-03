@@ -1,0 +1,74 @@
+--- a/rand-0.7.3/Cargo.toml
++++ b/rand-0.7.3/Cargo.toml
+@@ -30 +30 @@
+-[dependencies.getrandom_package]
++[target.'cfg(not(target_os = "zkvm"))'.dependencies.getrandom_package]
+--- a/rand-0.7.3/src/lib.rs
++++ b/rand-0.7.3/src/lib.rs
+@@ -96 +96 @@
+-#[cfg(feature = "std")] pub use crate::rngs::thread::thread_rng;
++#[cfg(all(feature = "std", not(target_os = "zkvm")))] pub use crate::rngs::thread::thread_rng;
+@@ -550 +550 @@
+-#[cfg(feature = "std")]
++#[cfg(all(feature = "std", not(target_os = "zkvm")))]
+@@ -691 +691 @@
+-    #[cfg(feature = "std")]
++    #[cfg(all(feature = "std", not(target_os = "zkvm")))]
+--- a/rand-0.7.3/src/prelude.rs
++++ b/rand-0.7.3/src/prelude.rs
+@@ -27 +27 @@
+-#[cfg(feature = "std")]
++#[cfg(all(feature = "std", not(target_os = "zkvm")))]
+@@ -31 +31 @@
+-#[cfg(feature = "std")]
++#[cfg(all(feature = "std", not(target_os = "zkvm")))]
+--- a/rand-0.7.3/src/rngs/mod.rs
++++ b/rand-0.7.3/src/rngs/mod.rs
+@@ -101 +101 @@
+-#[cfg(feature = "std")] mod entropy;
++#[cfg(all(feature = "std", not(target_os = "zkvm")))] mod entropy;
+@@ -106 +106 @@
+-#[cfg(feature = "std")] pub(crate) mod thread;
++#[cfg(all(feature = "std", not(target_os = "zkvm")))] pub(crate) mod thread;
+@@ -109 +109 @@
+-#[cfg(feature = "std")]
++#[cfg(all(feature = "std", not(target_os = "zkvm")))]
+@@ -114 +114 @@
+-#[cfg(feature = "std")] pub use self::thread::ThreadRng;
++#[cfg(all(feature = "std", not(target_os = "zkvm")))] pub use self::thread::ThreadRng;
+@@ -116 +116 @@
+-#[cfg(feature = "getrandom")] pub use rand_core::OsRng;
++#[cfg(all(feature = "getrandom", not(target_os = "zkvm")))] pub use rand_core::OsRng;
+--- a/rand_core-0.5.1/Cargo.toml
++++ b/rand_core-0.5.1/Cargo.toml
+@@ -26 +26 @@
+-[dependencies.getrandom]
++[target.'cfg(not(target_os = "zkvm"))'.dependencies.getrandom]
+--- a/rand_core-0.5.1/src/error.rs
++++ b/rand_core-0.5.1/src/error.rs
+@@ -110 +110 @@
+-        #[cfg(all(feature="getrandom", not(feature="std")))] {
++        #[cfg(all(not(target_os="zkvm"), feature="getrandom", not(feature="std")))] {
+@@ -113 +113 @@
+-        #[cfg(not(feature="getrandom"))] {
++        #[cfg(all(not(feature="std"), any(not(feature="getrandom"), target_os="zkvm")))] {
+@@ -124 +124 @@
+-        #[cfg(all(feature="getrandom", not(feature="std")))] {
++        #[cfg(all(not(target_os="zkvm"), feature="getrandom", not(feature="std")))] {
+@@ -127 +127 @@
+-        #[cfg(not(feature="getrandom"))] {
++        #[cfg(all(not(feature="std"), any(not(feature="getrandom"), target_os="zkvm")))] {
+@@ -145 +145 @@
+-#[cfg(feature="getrandom")]
++#[cfg(all(feature="getrandom", not(target_os="zkvm")))]
+--- a/rand_core-0.5.1/src/lib.rs
++++ b/rand_core-0.5.1/src/lib.rs
+@@ -51 +51 @@
+-#[cfg(feature="getrandom")] pub use os::OsRng;
++#[cfg(all(feature="getrandom", not(target_os="zkvm")))] pub use os::OsRng;
+@@ -58 +58 @@
+-#[cfg(feature="getrandom")] mod os;
++#[cfg(all(feature="getrandom", not(target_os="zkvm")))] mod os;
+@@ -375 +375 @@
+-    #[cfg(feature="getrandom")]
++    #[cfg(all(feature="getrandom", not(target_os="zkvm")))]

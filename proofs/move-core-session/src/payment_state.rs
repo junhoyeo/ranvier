@@ -319,3 +319,7 @@ impl PaymentResolver<'_> {
 #[cfg(test)]
 #[path = "payment_state_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "payment_supply_tests.rs"]
+mod supply_tests;

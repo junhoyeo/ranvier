@@ -155,9 +155,12 @@ mod tests {
 
     #[test]
     fn names_only_arguments_of_the_pinned_payment_script() {
-        let mut script = precheck_signed_script(ROOT, SIGNED, ACCOUNT)
-            .unwrap()
-            .script;
+        let tx = precheck_signed_script(ROOT, SIGNED, ACCOUNT).unwrap();
+        let mut script = Script {
+            code: tx.script.code.clone(),
+            ty_args: tx.script.ty_args.clone(),
+            args: tx.script.args.clone(),
+        };
         let fields = payment(&script).unwrap();
         assert_eq!(
             fields.vault_owner,
