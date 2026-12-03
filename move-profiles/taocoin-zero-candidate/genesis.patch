@@ -1,0 +1,42 @@
+--- a/aptos-framework/sources/genesis.move
++++ b/aptos-framework/sources/genesis.move
+@@ -142,12 +142,9 @@
+         coin::create_coin_conversion_map(aptos_framework);
+         coin::create_pairing<TaoCoin>(aptos_framework);
+ 
+-        // Give stake module MintCapability<TaoCoin> so it can mint rewards.
+-        stake::store_aptos_coin_mint_cap(aptos_framework, mint_cap);
+-        // Give transaction_fee module BurnCapability<TaoCoin> so it can burn gas.
++        // Local non-redeemable candidate: no reward or refund mint authority.
+         transaction_fee::store_aptos_coin_burn_cap(aptos_framework, burn_cap);
+-        // Give transaction_fee module MintCapability<TaoCoin> so it can mint refunds.
+-        transaction_fee::store_aptos_coin_mint_cap(aptos_framework, mint_cap);
++        coin::destroy_mint_cap(mint_cap);
+     }
+ 
+     /// Only called for testnets and e2e tests.
+@@ -160,21 +157,13 @@
+         coin::create_coin_conversion_map(aptos_framework);
+         coin::create_pairing<TaoCoin>(aptos_framework);
+ 
+-        // Give stake module MintCapability<TaoCoin> so it can mint rewards.
+-        stake::store_aptos_coin_mint_cap(aptos_framework, mint_cap);
+-        // Give transaction_fee module BurnCapability<TaoCoin> so it can burn gas.
++        // Local non-redeemable candidate: no reward or refund mint authority.
+         transaction_fee::store_aptos_coin_burn_cap(aptos_framework, burn_cap);
+-        // Give transaction_fee module MintCapability<TaoCoin> so it can mint refunds.
+-        transaction_fee::store_aptos_coin_mint_cap(aptos_framework, mint_cap);
++        coin::destroy_mint_cap(mint_cap);
+ 
+         let core_resources = account::create_account(@core_resources);
+         account::rotate_authentication_key_internal(&core_resources, core_resources_auth_key);
+-        // Fixed local TEST fixtures. Core resources receives neither funds nor mint capability.
+-        create_account(aptos_framework, @0x3c52b58f3afaeec111bfa14981a0ab8fbee70751534f14f37d6f9b9d673943de, 1_000_000_000);
+-        let publisher = create_account(aptos_framework, @0xa11ce, 0);
+-        account::rotate_authentication_key_internal(
+-            &publisher, x"b5d9a01b127818894d53264bf9fc78730fe226a58b2d38b45f79dce6b13933bc"
+-        );
++
+     }
+ 
+     fun create_accounts(aptos_framework: &signer, accounts: vector<AccountMap>) {
