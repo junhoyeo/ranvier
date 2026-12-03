@@ -1,5 +1,6 @@
 """Bounded design check, not a custody or proof implementation.
 
+Represented Alpha only; TaoCoin gas and storage charges are outside this model.
 Unit-sized operations, ≤3 deposits, zero funded genesis, exact native transfers.
 No beneficiary identities, inclusion proofs, impaired reserves, locks or terminal states.
 Run: python3 docs/design/check_normal_liabilities.py

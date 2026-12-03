@@ -21,6 +21,15 @@ pub fn check_legacy_preliminary_gas(
     schedule_witness: &[u8],
     approved_hashes_witness: &[u8],
 ) -> Result<PreliminaryGas, String> {
+    check_legacy_gas_parameters(tx, schedule_witness, approved_hashes_witness).map(|(r, _)| r)
+}
+
+/// Return the same authenticated parameters used for the bounds and governance decision.
+pub fn check_legacy_gas_parameters(
+    tx: &PrecheckedScript,
+    schedule_witness: &[u8],
+    approved_hashes_witness: &[u8],
+) -> Result<(PreliminaryGas, aptos_gas_schedule::AptosGasParameters), String> {
     if tx.sequence_number == 0 {
         return Err("unsupported account-creation check at sequence zero".into());
     }
@@ -65,11 +74,14 @@ pub fn check_legacy_preliminary_gas(
     if price > txn.max_price_per_gas_unit {
         return Err(reject(StatusCode::GAS_UNIT_PRICE_ABOVE_MAX_BOUND));
     }
-    Ok(PreliminaryGas {
-        gas_feature_version: version,
-        raw_transaction_size: tx.raw_transaction_size,
-        max_gas_amount: tx.max_gas_amount,
-        gas_unit_price: tx.gas_unit_price,
-        minimum_gas_units: minimum.into(),
-    })
+    Ok((
+        PreliminaryGas {
+            gas_feature_version: version,
+            raw_transaction_size: tx.raw_transaction_size,
+            max_gas_amount: tx.max_gas_amount,
+            gas_unit_price: tx.gas_unit_price,
+            minimum_gas_units: minimum.into(),
+        },
+        gas,
+    ))
 }

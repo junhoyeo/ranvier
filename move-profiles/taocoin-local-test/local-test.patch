@@ -1,0 +1,145 @@
+--- a/aptos-experimental/Move.toml
++++ b/aptos-experimental/Move.toml
+@@ -1,9 +1,10 @@
+ [package]
+-name = "AptosExperimental"
++name = "RanvierExperimental"
+ version = "1.0.0"
+
+ [addresses]
++ranvier_experimental = "0x7"
+ aptos_experimental = "0x7"
+
+ [dependencies]
+-AptosFramework = { local = "../aptos-framework" }
++RanvierFramework = { local = "../aptos-framework" }
+--- a/aptos-framework/Move.toml
++++ b/aptos-framework/Move.toml
+@@ -1,8 +1,10 @@
+ [package]
+-name = "AptosFramework"
++name = "RanvierFramework"
+ version = "1.0.0"
+
+ [addresses]
++ranvier_fungible_asset = "0xA"
++ranvier_framework = "0x1"
+ std = "0x1"
+ aptos_std = "0x1"
+ aptos_framework = "0x1"
+@@ -12,5 +14,5 @@
+ vm_reserved = "0x0"
+
+ [dependencies]
+-AptosStdlib = { local = "../aptos-stdlib" }
++RanvierStdlib = { local = "../aptos-stdlib" }
+ MoveStdlib = { local = "../move-stdlib" }
+--- a/aptos-framework/sources/aptos_coin.move
++++ b/aptos-framework/sources/aptos_coin.move
+@@ -1,6 +1,6 @@
+ /// This module defines a minimal and generic Coin and Balance.
+ /// modified from https://github.com/move-language/move/tree/main/language/documentation/tutorial
+-module aptos_framework::aptos_coin {
++module ranvier_framework::aptos_coin {
+     use std::error;
+     use std::signer;
+     use std::string;
+@@ -41,9 +41,9 @@
+
+         let (burn_cap, freeze_cap, mint_cap) = coin::initialize_with_parallelizable_supply<AptosCoin>(
+             aptos_framework,
+-            string::utf8(b"Aptos Coin"),
+-            string::utf8(b"APT"),
+-            8, // decimals
++            string::utf8(b"Tao Coin"),
++            string::utf8(b"TAO"),
++            9, // decimals
+             true, // monitor_supply
+         );
+
+--- a/aptos-framework/sources/aptos_coin.spec.move
++++ b/aptos-framework/sources/aptos_coin.spec.move
+@@ -1,4 +1,4 @@
+-spec aptos_framework::aptos_coin {
++spec ranvier_framework::aptos_coin {
+     /// <high-level-req>
+     /// No.: 1
+     /// Requirement: The native token, APT, must be initialized during genesis.
+@@ -43,8 +43,8 @@
+         aborts_if permissioned_signer::spec_is_permissioned_signer(aptos_framework);
+         let addr = signer::address_of(aptos_framework);
+         aborts_if addr != @aptos_framework;
+-        aborts_if !string::spec_internal_check_utf8(b"Aptos Coin");
+-        aborts_if !string::spec_internal_check_utf8(b"APT");
++        aborts_if !string::spec_internal_check_utf8(b"Tao Coin");
++        aborts_if !string::spec_internal_check_utf8(b"TAO");
+         aborts_if exists<MintCapStore>(addr);
+         aborts_if exists<coin::CoinInfo<AptosCoin>>(addr);
+         aborts_if !exists<aggregator_factory::AggregatorFactory>(addr);
+--- a/aptos-framework/sources/genesis.move
++++ b/aptos-framework/sources/genesis.move
+@@ -168,8 +168,12 @@
+
+         let core_resources = account::create_account(@core_resources);
+         account::rotate_authentication_key_internal(&core_resources, core_resources_auth_key);
+-        aptos_account::register_apt(&core_resources); // registers APT store
+-        aptos_coin::configure_accounts_for_test(aptos_framework, &core_resources, mint_cap);
++        // Fixed local TEST fixtures. Core resources receives neither funds nor mint capability.
++        create_account(aptos_framework, @0x3c52b58f3afaeec111bfa14981a0ab8fbee70751534f14f37d6f9b9d673943de, 1_000_000_000);
++        let publisher = create_account(aptos_framework, @0xa11ce, 0);
++        account::rotate_authentication_key_internal(
++            &publisher, x"b5d9a01b127818894d53264bf9fc78730fe226a58b2d38b45f79dce6b13933bc"
++        );
+     }
+
+     fun create_accounts(aptos_framework: &signer, accounts: vector<AccountMap>) {
+--- a/aptos-stdlib/Move.toml
++++ b/aptos-stdlib/Move.toml
+@@ -1,8 +1,9 @@
+ [package]
+-name = "AptosStdlib"
++name = "RanvierStdlib"
+ version = "1.0.0"
+
+ [addresses]
++ranvier_std = "0x1"
+ std = "0x1"
+ aptos_std = "0x1"
+ aptos_framework = "0x1"
+--- a/aptos-token-objects/Move.toml
++++ b/aptos-token-objects/Move.toml
+@@ -1,8 +1,9 @@
+ [package]
+-name = "AptosTokenObjects"
++name = "RanvierTokenObjects"
+ version = "1.0.0"
+
+ [addresses]
++ranvier_token_objects = "0x4"
+ std = "0x1"
+ aptos_std = "0x1"
+ aptos_framework = "0x1"
+@@ -10,4 +11,4 @@
+
+ [dependencies]
+ MoveStdlib = { local = "../move-stdlib" }
+-AptosFramework = { local = "../aptos-framework"}
++RanvierFramework = { local = "../aptos-framework"}
+--- a/aptos-token/Move.toml
++++ b/aptos-token/Move.toml
+@@ -1,12 +1,13 @@
+ [package]
+-name = "AptosToken"
++name = "RanvierToken"
+ version = "1.0.0"
+
+ [addresses]
++ranvier_token = "0x3"
+ std = "0x1"
+ aptos_framework = "0x1"
+ aptos_token = "0x3"
+
+ [dependencies]
+ MoveStdlib = { local = "../move-stdlib" }
+-AptosFramework = { local = "../aptos-framework"}
++RanvierFramework = { local = "../aptos-framework"}

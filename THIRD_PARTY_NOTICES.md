@@ -30,6 +30,12 @@ change. The following crates are used from that revision:
 The Apache License, Version 2.0 applies to this upstream code. Copyright Aptos
 Foundation. Parts of the project are originally copyright Meta Platforms, Inc.
 
+The local TEST profile in `move-profiles/taocoin-local-test` modifies the Move
+framework from this same revision. Its patch contains upstream source under
+Apache-2.0. The materializer copies the pinned `LICENSE` alongside the packages
+and marks modified source files. The Rust package builder uses `aptos-framework`
+at the same pin. Neither the Move VM nor Block-STM is forked.
+
 ## bcs
 
 - Source: https://github.com/aptos-labs/bcs
