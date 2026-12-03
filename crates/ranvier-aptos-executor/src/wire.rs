@@ -3,6 +3,9 @@ pub mod chain83_local;
 mod ledger;
 pub mod chain83_alpha;
 pub mod chain184_alpha;
+// Source-only sparse prototype: not enabled by any qualified guest yet.
+pub mod chain184_sparse_alpha;
+pub mod chain184_sparse_qualification;
 pub mod chain184_qualification;
 pub mod chain83_alpha_envelope;
 use crate::{
