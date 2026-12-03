@@ -99,3 +99,19 @@ This source is not verified until native comparison and bounded positive,
 mutated-signed-input and mismatched-parent interpreter controls succeed with
 the exact ELF and independent reference bytes. No proving or L1 deployment is
 part of this qualification.
+
+## Native reference observation
+
+The exact local v7 parent independently measured the all-module digest
+`60e21b193bc4df2b91137043ce292420637fe8b4e38435c43e1e4bb812e0956a`.
+`make_native_reference.py` combined that measured digest with the separately
+recorded #173 native facts; it produced the included 91-byte
+`reference-public.bin`. The qualification module then executed the signed
+vector independently and returned exactly the same bytes. The SHA-256 digest
+portion is `8282986f08ebd1b7db0d92dfd541f69b150a8d0d9e4a37414ddf36080024f078`.
+A modified signed vector and a mismatched parent were both rejected in the
+native control; a changed expected commitment did not compare equal. These
+are local fixture comparisons, not proof verification or L1 acceptance.
+
+At this revision the guest has not yet been executed; matching native bytes
+are not a substitute for the required bounded guest and mutation controls.
