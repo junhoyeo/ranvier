@@ -1,0 +1,50 @@
+{
+  "container": "ranvier-loop-live-a4f70cd22e64",
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "live_head": "0xc72946b08b73f9c84fae0c4196f9efdb216521038bb1c841feab13f9692fbb80",
+  "inbox": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "vault": "0x549192cC71A0C4FC1FC7BbCFAb76b89dEBdc91A4",
+  "instance": "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb",
+  "vault_free_rao": 1000100000,
+  "prefixes": [
+    {
+      "count": 0,
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "cumulative_rao": 0
+    },
+    {
+      "count": 1,
+      "digest": "0xdfdaa2993f069a7a0809f63dafad07fd560d6b92f18f60898570eb916c1940a0",
+      "cumulative_rao": 100000
+    },
+    {
+      "count": 2,
+      "digest": "0xc2e312bac85759202426d13beabfdaac042bec83fc9619b53c59c2a64c65e8ec",
+      "cumulative_rao": 1000100000
+    }
+  ],
+  "events": [
+    {
+      "index": 0,
+      "receiver": "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+      "refund": "0xa02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a9",
+      "amount_rao": 100000,
+      "digest": "0xdfdaa2993f069a7a0809f63dafad07fd560d6b92f18f60898570eb916c1940a0",
+      "tx": "0x6ec9884c9a33e1d7cba5a38ee3ff6fb5968367850463036f40f4abc8e038eb20",
+      "calldata": "0xb214faa576aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+      "value_wei": 100000000000000
+    },
+    {
+      "index": 1,
+      "receiver": "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+      "refund": "0xa02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a9",
+      "amount_rao": 1000000000,
+      "digest": "0xc2e312bac85759202426d13beabfdaac042bec83fc9619b53c59c2a64c65e8ec",
+      "tx": "0xafcb0e92d4dc718a9e7589e7eb136c02d067ace783505c9482c926f38217892a",
+      "calldata": "0xb214faa59c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+      "value_wei": 1000000000000000000
+    }
+  ],
+  "qualification": "retained private chain readback only, not finality or proof"
+}
