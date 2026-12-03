@@ -10,7 +10,7 @@ From `crates/ranvier-aptos-executor`, with the pinned dependencies available:
 cargo +1.90.0 run --locked --offline --example taocoin_abi_audit -- /path/to/export/parent.bcs
 ```
 
-This reads a local version-zero, chain-79 snapshot, not Move source or a client-provided manifest. It resolves module handles and capability type arguments from the deployed bytecode, checks module storage keys, tests the field order and types of the fee event, and decodes the paired type and display precision at `0xa`. It does **not** authenticate the supplied genesis, replay transactions, check every native signature or prove backing. Compare the printed root to an independently pinned genesis. The checked export had 160 modules, root `09914fe9164dcd0adcf63720f5d85809e23fbf7615311bb4ad302944262aff8c`. Changing just the paired FA precision from 9 to 8 in a disposable copy caused rejection.
+This reads a local version-zero, chain-79 snapshot, not Move source or a client-provided manifest. It resolves module handles and capability type arguments from the deployed bytecode, checks module storage keys, tests the field order and types of the fee event, and decodes the paired type and display precision at `0xa`. It does **not** authenticate the supplied genesis, replay transactions, check every native signature or prove backing. Compare the printed root to an independently pinned genesis. The checked export for bundle `5331b058260b0abe589e5a88b6c1085cc71096ebf0788161e0240bd65c40139c` had 160 modules, root `10af3344b3cc674e92a5e0a1d537c6b6774b2697bea1bd29b69d110eb3c87343`. Changing just the paired FA precision from 9 to 8 in a disposable copy caused rejection.
 
 ## What the source actually does
 
