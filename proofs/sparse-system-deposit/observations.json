@@ -1,0 +1,44 @@
+{
+  "qualification": "local offline SP1 RV64 interpreter only; not proof or acceptance",
+  "diagnostic_elf_sha256": "4b06b3c911f009b02917cd161b14a9e97165bb82bf9b29b3fbd094146c50a76f",
+  "diagnostic_elf_bytes": 14380136,
+  "sparse_witness_bytes": 257307,
+  "sparse_witness_sha256": "b642a0a67b23eb2ce39ec3fec5afd8bc09f7431c9b3f5b53169d6e60df60b28f",
+  "full_parent_bytes": 580884,
+  "public_sha256": "47ea9243f523171012e1cb0c767d7f0a3a0a8a6d6e43f5c6e0b17567758cf954",
+  "controls": {
+    "actual": {
+      "exit": 0,
+      "clocks": 196357254,
+      "elapsed_ms": 13757,
+      "public_bytes": 328
+    },
+    "missing": {
+      "exit": 1,
+      "clocks": 59405260,
+      "elapsed_ms": 4190,
+      "public_bytes": 0
+    },
+    "stale-second": {
+      "exit": 1,
+      "clocks": 151546930,
+      "elapsed_ms": 10518,
+      "public_bytes": 0
+    },
+    "relabeled": {
+      "exit": 1,
+      "clocks": 14409963,
+      "elapsed_ms": 1137,
+      "public_bytes": 0
+    },
+    "altered": {
+      "exit": 1,
+      "clocks": 14267024,
+      "elapsed_ms": 1123,
+      "public_bytes": 0
+    }
+  },
+  "full_snapshot_reference_clocks": 247779670,
+  "full_snapshot_reference_elf_sha256": "35066c5fd101743fa60e0feb0433b2421e3deaf293bb9f8b3ccd2598f637240b",
+  "interpreter_warning": "WARNING: Using insecure random number generator."
+}
