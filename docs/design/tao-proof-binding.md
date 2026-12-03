@@ -60,8 +60,19 @@ execution outputs and slot metadata**: the exact split requires the native VM
 `storage_fee_refund_octas`, and `gas_unit_price`, together with the
 authenticated fee-holding and escrow slot pre/post values, because the Move
 epilogue only exposes the gross charge (gas price × units) and the storage
-refund — it cannot derive the storage charge itself. The counters must never
-be fabricated from net deltas or reported balances, and no external
+refund — it cannot derive the storage charge itself.
+
+The VM `FeeStatement` breakdown is informational: its components may not add
+to the gross exactly, because conversion rounding can make the split
+inexact. Before any counter is treated as an exact split, the guest must
+enforce a bounded, checked rounding policy: every fee or escrow delta is
+bounded by the gross charge (`fee_account_transferred` and
+`escrow_deposited` deltas may never sum above it), rounding is applied in
+one explicit direction with the residual accounted, and a delta that cannot
+be justified within the bound fails the transition. No guest currently
+enforces this; it is part of the funded-activation blocker list. The
+counters must never be fabricated from net deltas or reported balances, and
+no external
 `FeeStatement` commitment exists in v1: the derivation formulas and the exact
 slot transfers are enforced inside the proven transition itself. The wiring
 here is a binding checker only — it verifies the counters' monotonicity and
@@ -281,10 +292,13 @@ the guest workstream's measured boundaries:
 2. No full-VM transition proof exists; component qualifications are not it.
 3. Deposit consumption maturity/cutoff is not enforced here; the prefix check
    reads immutable history only.
-4. The payout side, its instance-wide intent nullifiers, per-position spent
+4. No guest enforces a bounded checked rounding policy for the fee split
+   against the informational `FeeStatement` breakdown; escrow deposits may
+   never exceed the gross charge.
+5. The payout side, its instance-wide intent nullifiers, per-position spent
    marks, and exact native movement accounting are a separate fail-closed
    workstream, not finished here.
-5. No public deployment, funding, or custody may occur until the pins are
+6. No public deployment, funding, or custody may occur until the pins are
    paired with audited artifacts and a reviewed deployment.
 
 ## Reproduce
