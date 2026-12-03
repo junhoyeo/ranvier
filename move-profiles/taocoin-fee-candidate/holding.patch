@@ -1,0 +1,140 @@
+--- a/aptos-framework/sources/aptos_account.move
++++ b/aptos-framework/sources/aptos_account.move
+@@ -314,0 +315,11 @@
++    /// Move existing TaoCoin between primary stores for the fee epilogue.
++    public(friend) fun transfer_for_gas(source: address, recipient: address, amount: u64) {
++        if (amount != 0) {
++            let source_store = primary_fungible_store_address(source);
++            let recipient_store = ensure_primary_fungible_store_exists(recipient);
++            fungible_asset::unchecked_deposit(
++                recipient_store, fungible_asset::unchecked_withdraw(source_store, amount)
++            );
++        };
++    }
++
+--- a/aptos-framework/sources/transaction_fee.move
++++ b/aptos-framework/sources/transaction_fee.move
+@@ -12,0 +13 @@
++    use aptos_framework::account;
+@@ -79,19 +80,3 @@
+-    /// Burn transaction fees in epilogue.
+-    public(friend) fun burn_fee(
+-        account: address, fee: u64
+-    ) acquires AptosFABurnCapabilities, AptosCoinCapabilities {
+-        if (exists<AptosFABurnCapabilities>(@aptos_framework)) {
+-            let burn_ref =
+-                &borrow_global<AptosFABurnCapabilities>(@aptos_framework).burn_ref;
+-            aptos_account::burn_from_fungible_store_for_gas(burn_ref, account, fee);
+-        } else {
+-            let burn_cap =
+-                &borrow_global<AptosCoinCapabilities>(@aptos_framework).burn_cap;
+-            if (features::operations_default_to_fa_apt_store_enabled()) {
+-                let (burn_ref, burn_receipt) = coin::get_paired_burn_ref(burn_cap);
+-                aptos_account::burn_from_fungible_store_for_gas(&burn_ref, account, fee);
+-                coin::return_paired_burn_ref(burn_ref, burn_receipt);
+-            } else {
+-                coin::burn_from_for_gas<TaoCoin>(account, fee, burn_cap);
+-            };
+-        };
++    // The resource account has a zero authentication key and no retained signer capability.
++    fun holding_address(): address {
++        account::create_resource_address(&@aptos_framework, b"ranvier fee holding")
+@@ -100,7 +85,7 @@
+-    /// Mint refund in epilogue.
+-    public(friend) fun mint_and_refund(
+-        account: address, refund: u64
+-    ) acquires AptosCoinMintCapability {
+-        let mint_cap = &borrow_global<AptosCoinMintCapability>(@aptos_framework).mint_cap;
+-        let refund_coin = coin::mint(refund, mint_cap);
+-        coin::deposit_for_gas_fee(account, refund_coin);
++    public(friend) fun burn_fee(account: address, fee: u64) {
++        aptos_account::transfer_for_gas(account, holding_address(), fee);
++    }
++
++    // Net refunds remain disabled until per-slot escrow is authenticated and settled.
++    public(friend) fun mint_and_refund(_account: address, _refund: u64) {
++        abort error::not_implemented(ENO_LONGER_SUPPORTED)
+@@ -113,0 +99,3 @@
++        let (_holding, _capability) = account::create_resource_account(
++            aptos_framework, b"ranvier fee holding"
++        );
+--- a/aptos-framework/sources/transaction_fee.spec.move
++++ b/aptos-framework/sources/transaction_fee.spec.move
+@@ -74,69 +73,0 @@
+-    /// `AptosCoinCapabilities` should be exists.
+-    spec burn_fee(account: address, fee: u64) {
+-        use aptos_std::type_info;
+-        use aptos_framework::optional_aggregator;
+-        use aptos_framework::coin;
+-        use aptos_framework::coin::{CoinInfo, CoinStore};
+-        // TODO(fa_migration)
+-        pragma verify = false;
+-
+-        aborts_if !exists<AptosCoinCapabilities>(@aptos_framework);
+-
+-        // This function essentially calls `coin::burn_coin`, monophormized for `TaoCoin`.
+-        let account_addr = account;
+-        let amount = fee;
+-
+-        let aptos_addr = type_info::type_of<TaoCoin>().account_address;
+-        let coin_store = global<CoinStore<TaoCoin>>(account_addr);
+-        let post post_coin_store = global<CoinStore<TaoCoin>>(account_addr);
+-
+-        // modifies global<CoinStore<TaoCoin>>(account_addr);
+-
+-        aborts_if amount != 0 && !(exists<CoinInfo<TaoCoin>>(aptos_addr)
+-            && exists<CoinStore<TaoCoin>>(account_addr));
+-        aborts_if coin_store.coin.value < amount;
+-
+-        let maybe_supply = global<CoinInfo<TaoCoin>>(aptos_addr).supply;
+-        let supply_aggr = option::borrow(maybe_supply);
+-        let value = optional_aggregator::optional_aggregator_value(supply_aggr);
+-
+-        let post post_maybe_supply = global<CoinInfo<TaoCoin>>(aptos_addr).supply;
+-        let post post_supply = option::borrow(post_maybe_supply);
+-        let post post_value = optional_aggregator::optional_aggregator_value(post_supply);
+-
+-        aborts_if option::is_some(maybe_supply) && value < amount;
+-
+-        ensures post_coin_store.coin.value == coin_store.coin.value - amount;
+-        ensures if (option::is_some(maybe_supply)) {
+-            post_value == value - amount
+-        } else {
+-            option::is_none(post_maybe_supply)
+-        };
+-        ensures coin::supply<TaoCoin> == old(coin::supply<TaoCoin>) - amount;
+-    }
+-
+-    spec mint_and_refund(account: address, refund: u64) {
+-        use aptos_std::type_info;
+-        use aptos_framework::tao_coin::TaoCoin;
+-        use aptos_framework::coin::{CoinInfo, CoinStore};
+-        use aptos_framework::coin;
+-        // TODO(fa_migration)
+-        pragma verify = false;
+-        // pragma opaque;
+-
+-        let aptos_addr = type_info::type_of<TaoCoin>().account_address;
+-
+-        aborts_if (refund != 0) && !exists<CoinInfo<TaoCoin>>(aptos_addr);
+-        include coin::CoinAddAbortsIf<TaoCoin> { amount: refund };
+-
+-        aborts_if !exists<CoinStore<TaoCoin>>(account);
+-        // modifies global<CoinStore<TaoCoin>>(account);
+-
+-        aborts_if !exists<AptosCoinMintCapability>(@aptos_framework);
+-
+-        let supply = coin::supply<TaoCoin>;
+-        let post post_supply = coin::supply<TaoCoin>;
+-        aborts_if [abstract] supply + refund > MAX_U128;
+-        ensures post_supply == supply + refund;
+-    }
+-
+--- a/aptos-framework/sources/transaction_validation.move
++++ b/aptos-framework/sources/transaction_validation.move
+@@ -57,0 +58 @@
++    const EREFUND_SETTLEMENT_UNAVAILABLE: u64 = 7;
+@@ -609,0 +611 @@
++            assert!(storage_fee_refunded == 0, error::not_implemented(EREFUND_SETTLEMENT_UNAVAILABLE));
+@@ -829,0 +832 @@
++            assert!(storage_fee_refunded == 0, error::not_implemented(EREFUND_SETTLEMENT_UNAVAILABLE));
