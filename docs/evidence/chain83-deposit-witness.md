@@ -132,7 +132,9 @@ program identity plus the boundary checks above, all outside this fixture.
   and `replay` at the exact committed tip — logs in
   `../chain83-deposit-witness-runs/{produce-final.log,replay-final.log}`;
   `replay` byte-matched the #136 outputs and issued parent and emitted the
-  fixture public bytes.
+  fixture public bytes. Re-run after the record-count arithmetic hardening
+  (`produce-hardened.log`, `replay-hardened.log`): byte-identical again, no
+  encoding or fixture change.
 - `cargo fmt --check` clean on every new file.
 
 Workspace-wide `cargo test` and clippy were NOT run locally: the machine
