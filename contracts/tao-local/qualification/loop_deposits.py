@@ -132,5 +132,6 @@ def cases(node, genesis, report):
     )
 
 
-run.cases = cases
-run.main()
+if __name__ == "__main__":
+    run.cases = cases
+    run.main()
