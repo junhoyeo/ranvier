@@ -7,10 +7,10 @@ import subprocess
 import tempfile
 
 
-def verify(binary: Path, fixture: Path) -> None:
+def verify(binary: Path, fixture: Path, refund: bool = False) -> None:
     # The pinned outputs are checked only after running real transactions. They
     # cannot supply any VM result or write a row to the ledger.
-    evidence = json.loads(Path(__file__).with_name("evidence.json").read_text())
+    evidence = json.loads(Path(__file__).with_name("evidence-renamed-genesis.json").read_text())
     if json.loads((fixture / "readback.json").read_text()) != evidence["readback"]:
         raise ValueError("reported payment/fee evidence differs from the qualified fixture")
     for name, digest in evidence["sha3_256"].items():
@@ -50,11 +50,27 @@ def verify(binary: Path, fixture: Path) -> None:
         if run("submit", *args)["receipt"] != receipt or run("head") != reopened:
             raise ValueError("durable replay changed the original receipt/head")
         print(f"SQLite reopen and idempotent replay: version={reopened['version']} root={reopened['state_root']}")
+        if refund:
+            extra = fixture / "refund"
+            expected = json.loads(Path(__file__).with_name("refund").joinpath("evidence.json").read_text())
+            if json.loads((extra / "readback.json").read_text()) != expected:
+                raise ValueError("observed storage deposit/refund differs from pinned evidence")
+            head_file.write_text(json.dumps(reopened))
+            receipt = run("submit", head_file, "refund", extra / "batch.bcs", "parallel_only", "2")["receipt"]
+            if bytes(receipt["outputs_bcs"]) != (extra / "outputs.bcs").read_bytes():
+                raise ValueError("refund output BCS differs from native oracle")
+            after = work / "post-refund.bcs"
+            head = run("snapshot", after)
+            if (head != receipt["head"] or head["state_root"] != expected["final_root"]
+                    or after.read_bytes() != (extra / "final.bcs").read_bytes()):
+                raise ValueError("reopened refund state differs from native oracle")
+            print(f"SQLite storage-refund reopen: version={head['version']} root={head['state_root']}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("native_ledger_binary", type=Path)
     parser.add_argument("export_directory", type=Path)
+    parser.add_argument("--refund", action="store_true", help="also qualify the optional storage-refund batch")
     args = parser.parse_args()
-    verify(args.native_ledger_binary.resolve(), args.export_directory.resolve())
+    verify(args.native_ledger_binary.resolve(), args.export_directory.resolve(), args.refund)

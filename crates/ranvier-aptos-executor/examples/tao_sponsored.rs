@@ -1,6 +1,8 @@
 //! Local qualification of separate payment and gas assets. Never broadcasts transactions.
 #[path = "support/tao_genesis.rs"]
 mod tao_genesis;
+#[path = "support/tao_refund.rs"]
+mod tao_refund;
 use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
@@ -52,8 +54,14 @@ fn main() -> Result<()> {
         .skip(1)
         .map(PathBuf::from)
         .collect::<Vec<_>>();
-    let [bundle, package, export] = paths.as_slice() else {
-        anyhow::bail!("expected: TEST_FRAMEWORK.mrb EMPTY_PACKAGE_DIRECTORY NEW_EXPORT_DIRECTORY")
+    let (bundle, package, export, refund) = match paths.as_slice() {
+        [bundle, package, export] => (bundle, package, export, false),
+        [bundle, package, export, flag] if flag.as_os_str() == "--refund" => {
+            (bundle, package, export, true)
+        }
+        _ => anyhow::bail!(
+            "expected: TEST_FRAMEWORK.mrb EMPTY_PACKAGE_DIRECTORY NEW_EXPORT_DIRECTORY [--refund]"
+        ),
     };
     let state = tao_genesis::build(bundle)?;
     let (owner, sponsor, agent, provider) = tao_genesis::actors();
@@ -400,5 +408,8 @@ fn main() -> Result<()> {
         )?,
     )?;
     println!("parent={root:x} serial={final_root:x} block_stm={stm_root:x}");
+    if refund {
+        tao_refund::qualify(&state, &vm, package, export, version + 2, payment_state)?;
+    }
     Ok(())
 }
