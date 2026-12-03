@@ -1,5 +1,6 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
 mod ledger;
+pub mod withdrawal_projection;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };
