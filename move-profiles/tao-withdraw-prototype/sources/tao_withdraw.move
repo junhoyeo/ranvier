@@ -46,6 +46,7 @@ module 0x1::tao_withdraw {
 
     #[test_only] use std::option;
     #[test_only] use aptos_framework::tao_coin;
+    #[test_only] use aptos_framework::fungible_asset;
 
     #[test(user = @0x123)]
     #[expected_failure(abort_code = 2)]
@@ -57,6 +58,12 @@ module 0x1::tao_withdraw {
     #[expected_failure(abort_code = 3)]
     fun rejects_non_account_id(user: signer) {
         withdraw(&user, 0, 1, vector[]);
+    }
+
+    #[test(user = @0x123)]
+    #[expected_failure(abort_code = 4)]
+    fun rejects_nonce_gap(user: signer) {
+        withdraw(&user, 1, 1, vector[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
     }
 
     #[test(framework = @0x1, user = @0x123)]
@@ -77,8 +84,14 @@ module 0x1::tao_withdraw {
         initialize(&framework, burn);
         coin::deposit(signer::address_of(&user), coin::mint<TaoCoin>(100, &mint));
         let before = *option::borrow(&coin::supply<TaoCoin>());
+        let metadata = option::destroy_some(coin::paired_metadata<TaoCoin>());
+        assert!(before == 100, 102);
+        assert!(*option::borrow(&coin::coin_supply<TaoCoin>()) == 0, 103);
+        assert!(*option::borrow(&fungible_asset::supply(metadata)) == 100, 104);
         withdraw(&user, 0, 40, vector[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
         assert!(*option::borrow(&coin::supply<TaoCoin>()) == before - 40, 100);
+        assert!(*option::borrow(&coin::coin_supply<TaoCoin>()) == 0, 105);
+        assert!(*option::borrow(&fungible_asset::supply(metadata)) == 60, 106);
         assert!(coin::balance<TaoCoin>(signer::address_of(&user)) == 60, 101);
         coin::destroy_mint_cap(mint);
     }

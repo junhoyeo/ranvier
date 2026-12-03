@@ -21,19 +21,22 @@ mints. Do not deploy it until the zero-supply genesis, exclusive authenticated
 mint path, fee policy, full guest proof and L1 redemption are integrated and
 independently tested. Unit tests do not establish sponsored transaction behavior.
 
-## Compiler-only check
+## Isolated Move unit tests
 
-Create an isolated temporary package containing `sources/tao_withdraw.move` and
-a `Move.toml` whose `RanvierFramework` dependency points to a materialized
-TaoCoin framework directory. Then run the pinned compiler in-process:
+The fixture mints test-only balances with no L1 spend rights. Prepare it from
+the pinned Aptos Git commit into a new path, then run the upstream test runner
+with the pinned native toolchain and an existing warm Cargo target:
 
 ```sh
+python3 tools/prepare_tao_withdraw_tests.py --upstream /path/to/aptos-core \
+  --out /path/to/new-private-fixture
 cd crates/ranvier-aptos-executor
 CARGO_TARGET_DIR=/path/to/warm-target cargo +1.90.0 run --locked --offline \
-  --example tao_withdraw_compile -- /path/to/temporary-package
+  --example tao_withdraw_compile -- /path/to/new-private-fixture/tao-withdraw-package
 ```
 
-This checks test code but does **not execute tests**. The prototype includes
-test source for burn, zero amount, beneficiary length, and repeated nonce. No
-signed-user/sponsor VM execution or Coin-plus-FA supply readback is yet done.
-A private seeded fixture must have no L1 spend rights.
+These Move unit tests execute without signed transactions or gas charges. They
+check paired-FA and Coin supply separately as well as total supply and sender
+balance. They do not establish sponsored transaction behavior, gas exclusion,
+proof binding, or L1 backing. The generated test sources are isolated from the
+historical profile and are never deployed.
