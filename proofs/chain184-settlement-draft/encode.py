@@ -70,9 +70,17 @@ def check_publication_time(publication_seconds, parent_microseconds, expirations
     if len(capability_expirations) != 2 or any(not 0 <= expiry < 2**64 or expiry < publication_seconds for expiry in capability_expirations):
         raise ValueError("capability expired at publication")
 
+def check_payment_replay(parent_sequence, replay_protectors):
+    if not 0 <= parent_sequence < 2**64 or len(replay_protectors) != 2:
+        raise ValueError("invalid payment replay input")
+    for index, replay in enumerate(replay_protectors):
+        if replay["kind"] != "sequence_number" or parent_sequence + index >= 2**64 or replay["value"] != parent_sequence + index:
+            raise ValueError("unsupported replay protector or wrong sender sequence")
+
 def from_observations(c, p, o, envelope):
     """Encode independently exported execution observations; this does not run or verify the VM."""
     check_publication_time(p["timestamp"], o["parent_clock_microseconds"], o["expiration_timestamp_secs"], o["capability_expirations"])
+    check_payment_replay(o["parent_sequence"], o["replay_protectors"])
     instance = "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb"
     ordered = hashlib.sha3_256(envelope).hexdigest()
     if ordered != p["ordered_inputs"].removeprefix("0x").lower(): raise ValueError("publication mismatch")

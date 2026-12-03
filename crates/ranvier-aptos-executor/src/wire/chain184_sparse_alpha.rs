@@ -5,9 +5,12 @@ use super::chain83_alpha::{Fee, PaymentState, Supply, TrustedPins};
 use super::*;
 use crate::authenticated_state::{CumulativeOverlay, WitnessState};
 use anyhow::bail;
-use aptos_types::transaction::{
-    authenticator::{AccountAuthenticator, TransactionAuthenticator},
-    TransactionPayload,
+use aptos_types::{
+    account_config::AccountResource,
+    transaction::{
+        authenticator::{AccountAuthenticator, TransactionAuthenticator},
+        ReplayProtector, TransactionPayload,
+    },
 };
 use move_core_types::{
     account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
@@ -234,7 +237,15 @@ pub fn execute(
         bcs::to_bytes(&txns)? == signed_bcs && txns.len() == 2,
         "expected two canonical signed transactions"
     );
+    let account_key = StateKey::resource_typed::<AccountResource>(&pins.agent)?;
+    let account_value = witness.get_state_value(&account_key)?.context("sender account absent")?;
+    let account: AccountResource = bcs::from_bytes(account_value.bytes())?;
+    let parent_sequence = account.sequence_number();
     for (index, tx) in txns.iter().enumerate() {
+        let expected_sequence = parent_sequence.checked_add(u64::try_from(index)?)
+            .context("sender sequence overflow")?;
+        ensure!(matches!(tx.replay_protector(), ReplayProtector::SequenceNumber(n) if n == expected_sequence),
+            "unsupported replay protector or wrong sender sequence");
         ensure!(
             tx.chain_id() == chain && tx.sender() == pins.agent,
             "sender or chain mismatch"
