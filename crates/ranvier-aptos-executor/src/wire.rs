@@ -1,4 +1,5 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
+mod deposit_transition;
 mod ledger;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
@@ -14,6 +15,7 @@ use aptos_types::{
     },
     transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus},
 };
+pub use deposit_transition::execute_chain83_genesis_deposits;
 pub use ledger::{
     batch_digest, decode_snapshot, execute_native, execute_serial_fixture_payment,
     execute_serial_transition, observe_test_storage_fees, pin_snapshot_rows, NativeOutput,
