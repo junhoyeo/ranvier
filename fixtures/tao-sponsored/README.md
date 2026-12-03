@@ -48,3 +48,17 @@ The verifier initializes a fresh temporary database from the pinned branded gene
 Append `--refund` to **both** commands that run the example and the Python verifier. Use fresh paths. This publishes a separate fixture package *after* the two-payment oracle, at the same post-payment state. The agent creates a single resource containing exactly 4,096 bytes, then deletes it. The sponsor signs and pays for both transactions. Deletion uses the live minimum gas price, or one rao if the minimum is zero. Neither the gas schedule nor VM features are modified.
 
 The test reads the resource's persisted native storage deposit, checks that deletion removed it, and compares the actual refund in `FeeStatement` with that deposit. It requires a **negative signed net fee** for deletion and a matching increase in the sponsor's TaoCoin primary store. A write whitelist excludes Alpha changes; the separate vault view independently confirms that the provider balance, custody, grant, receipt count and nonces are unchanged. SQLite replays the extra three transactions and reopens the post-refund state. The actual results are under `EXPORT/refund/`; they are not mixed into the two-payment oracle. In the pinned run, the 4 KiB slot held a deposit of 207,240 rao. Deletion cost 5 gas units at the schedule minimum of 100 rao/unit. The signed net fee was `500 - 207240 = -206740` rao; the sponsor’s balance increased by 206,740 rao. This is the test framework's excess-refund mint path, not a funded reserve or an L1 entitlement.
+
+## Optional admission and agent-owned Alpha cases
+
+Append `--admission` to the example command. The companion forks the original post-payment state in memory, without changing the baseline or refund workload. The provider transfers its 17 raw Alpha to the agent. The agent funds its own vault with 12, retains five in its wallet, and authorizes itself to pay the provider. The agent has zero TaoCoin. All setup transactions use the normal native VM; no raw state is patched.
+
+Three runs use the **same signed payment** for seven raw Alpha:
+
+| Fee payer at admission | VM output | Effect of payment |
+| --- | --- | --- |
+| Funded, current key | `Keep(Success)` | Agent vault 12 → 5, agent wallet stays 5, provider 0 → 7. Original owner vault stays 83. Sponsor pays 43,500 rao. |
+| After a normal transfer leaves the payer 949,200 rao | `Discard(INSUFFICIENT_BALANCE_FOR_TRANSACTION_FEE)` | Below the signed maximum charge of 50,000,000 rao. No effects. |
+| After successful rotation to a different synthetic key | `Discard(INVALID_AUTH_KEY)` | The original signatures still verify, but the fee-payer key no longer authorizes the account. No effects. |
+
+Each discard requires zero gas, no fee statement, writes or events, unchanged agent and sponsor sequences and balances, and an identical full state map. These comparisons start **after** the branch setup transaction. Setup itself pays fees and advances its sender sequence. Each single-transaction output must match byte for byte in serial and two-worker Block-STM execution. `EXPORT/admission` contains the signed payment, pinned parents and batches, complete native output vectors, the successful post-state, and `readback.json` with all four wallet balances and both vault balances. This is local native-VM evidence; it does not test mempool policy, consensus, proof verification, or a live network.

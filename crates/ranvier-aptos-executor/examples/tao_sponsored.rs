@@ -1,4 +1,6 @@
 //! Local qualification of separate payment and gas assets. Never broadcasts transactions.
+#[path = "support/tao_admission.rs"]
+mod tao_admission;
 #[path = "support/tao_genesis.rs"]
 mod tao_genesis;
 #[path = "support/tao_refund.rs"]
@@ -55,11 +57,13 @@ fn main() -> Result<()> {
         .map(PathBuf::from)
         .collect::<Vec<_>>();
     let [bundle, package, export, options @ ..] = paths.as_slice() else {
-        anyhow::bail!("expected: TEST_FRAMEWORK.mrb EMPTY_PACKAGE_DIRECTORY NEW_EXPORT_DIRECTORY [--refund] [--split]");
+        anyhow::bail!("expected: TEST_FRAMEWORK.mrb EMPTY_PACKAGE_DIRECTORY NEW_EXPORT_DIRECTORY [--refund] [--split] [--admission]");
     };
     for option in options {
         ensure!(
-            option.as_os_str() == "--refund" || option.as_os_str() == "--split",
+            ["--refund", "--split", "--admission"]
+                .iter()
+                .any(|flag| option.as_os_str() == *flag),
             "unknown qualification option: {option:?}"
         );
     }
@@ -449,6 +453,9 @@ fn main() -> Result<()> {
         )?,
     )?;
     println!("parent={root:x} serial={final_root:x} block_stm={stm_root:x}");
+    if options.iter().any(|p| p.as_os_str() == "--admission") {
+        tao_admission::qualify(&state, &vm, export, version + 2)?;
+    }
     if refund {
         tao_refund::qualify(&state, &vm, package, export, version + 2, payment_state)?;
     }
