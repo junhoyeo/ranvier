@@ -49,7 +49,57 @@ def publication_id(chain_id, inbox, instance, p):
 def public_values(s, chain_id, inbox, p):
     return PUBLIC + publication_id(chain_id, inbox, s["instance"], p) + statement(s)
 
+def alpha_state(s):
+    return (b"".join(uint(s[k], 8) for k in ("vault", "grant_remaining", "receipts"))
+            + bytes((int(s["nonce0_used"]), int(s["nonce1_used"]))) + uint(s["payee_balance"], 8))
+
+def alpha_row(e):
+    out = b"".join(fixed(e[k], 32) for k in ("signed_sha3", "asset_type_bcs_sha3", "metadata",
+        "fixture_module_sha3", "vault_module_sha3", "owner", "agent", "sponsor", "payee"))
+    out += b"".join(uint(e[k], 8) for k in ("sequence", "nonce", "requested", "paid", "grant_id", "grant_total"))
+    return out + uint(e["status"], 1) + uint(e["abort_code"], 8) + alpha_state(e["before"]) + alpha_state(e["after"])
+
+def from_observations(c, p, o, envelope):
+    """Encode independently exported execution observations; this does not run or verify the VM."""
+    instance = "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb"
+    ordered = hashlib.sha3_256(envelope).hexdigest()
+    if ordered != p["ordered_inputs"].removeprefix("0x").lower(): raise ValueError("publication mismatch")
+    if p["predecessor"] != c["predecessor"] or p["epoch"] != c["epoch"] or p["mode"] != c["mode"] or c["mode"] != 0 or p["input_count"] != 2: raise ValueError("context mismatch")
+    old = c["old"].copy()
+    if old["deposits_count"] != o["consumed_next_index"] or old["deposits_digest"] != o["consumed_prefix_digest"] or old["deposits_cumulative"] != o["consumed_cumulative_rao"] or old["supply"] != o["pre_supply"] or o["pre_supply"] != o["post_supply"]: raise ValueError("boundary mismatch")
+    if c["pre_root"] != o["pre_root"] or c["pre_version"] + 2 != o["post_version"]: raise ValueError("root/version mismatch")
+    if o["holding_after"] - o["holding_before"] != o["holding_inflow_rao"]: raise ValueError("holding mismatch")
+    new = old.copy(); new["supply"] = o["post_supply"]
+    new["fee_account_transferred"] += o["holding_inflow_rao"]
+    output_hash = hashlib.sha3_256(bytes.fromhex(o["outputs_bcs"].removeprefix("0x"))).hexdigest()
+    alpha_pre = b"ranvier/qualification/fixture-alpha-effects/v1\0" + fixed(instance,32) + uint(c["epoch"],8) + uint(c["height"],8)
+    alpha_pre += b"".join(fixed(v,32) for v in (ordered,output_hash,o["pre_root"],o["post_root"]))
+    alpha_pre += uint(len(o["alpha_effects"]),8) + b"".join(alpha_row(e) for e in o["alpha_effects"])
+    tao_pre = b"ranvier/tao-proof/tao-effects/v1\0" + fixed(instance,32) + uint(c["epoch"],8) + uint(c["height"],8) + boundary(old) + boundary(new) + uint(0,8) + bytes(32)
+    s = dict(instance=instance, vkey=c["vkey"], proof_system=hashlib.sha256(b"ranvier/proof-system/sp1-groth16/v6.0.0\0").hexdigest(), execution_spec="97859ba1b9dae51c4f91dd8e63da729aae320256aeb4439b7a584b6d94f57962", fee_policy="ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797495", predecessor=c["predecessor"], height=c["height"], epoch=c["epoch"], mode=c["mode"], input_count=2, kept_count=2, ordered_inputs=ordered, outputs=output_hash, tao_effects=hashlib.sha256(tao_pre).hexdigest(), alpha_effects=hashlib.sha256(alpha_pre).hexdigest(), pre_state_root=o["pre_root"], pre_version=c["pre_version"], post_state_root=o["post_root"], post_version=o["post_version"], old=old, new=new, outbox_count=0, outbox_root=bytes(32).hex())
+    return public_values(s, p["chain_id"], p["inbox"], p)
+
+def little(x, n):
+    return uint(x,n)[::-1]
+
+def context_bcs(c, p):
+    b = c["old"]
+    out = fixed(c["vkey"],32) + fixed(c["predecessor"],32) + little(c["height"],8) + little(c["epoch"],8) + little(c["mode"],1)
+    out += fixed(c["pre_root"],32) + little(c["pre_version"],8)
+    out += little(b["deposits_count"],8) + fixed(b["deposits_digest"],32)
+    out += b"".join(little(b[k],16) for k in ("deposits_cumulative","supply","issued_withdrawals","issued_deposit_refunds","fee_account_transferred","escrow_deposited","escrow_refunded"))
+    out += uint(p["chain_id"],32) + fixed(p["inbox"],20) + fixed(p["ordered_inputs"],32) + little(p["input_count"],8)
+    out += fixed(p["predecessor"],32) + little(p["epoch"],8) + little(p["mode"],1)
+    out += little(p["visible_count"],8) + little(p["eligible_count"],8)
+    out += b"".join(uint(p[k],32) for k in ("height","timestamp","cutoff"))
+    return out
+
 if __name__ == "__main__":
-    with open(sys.argv[1], encoding="utf-8") as f:
+    if len(sys.argv) != 3 or sys.argv[1] not in ("context", "public", "statement"):
+        raise SystemExit("usage: encode.py context|public|statement INPUT.json")
+    with open(sys.argv[2], encoding="utf-8") as f:
         x = json.load(f)
-    sys.stdout.buffer.write(public_values(x["statement"], x["chain_id"], x["inbox"], x["publication"]))
+    if sys.argv[1] == "context": result = context_bcs(x["context"], x["publication"])
+    elif sys.argv[1] == "public": result = from_observations(x["context"], x["publication"], x["observations"], bytes.fromhex(x["envelope_hex"].removeprefix("0x")))
+    else: result = public_values(x["statement"], x["chain_id"], x["inbox"], x["publication"])
+    sys.stdout.buffer.write(result)
