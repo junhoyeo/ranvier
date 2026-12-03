@@ -1,4 +1,4 @@
-//! Argument validation only; the caller owns the successful prologue, paid load and execution.
+//! Signed transaction diagnostics. The payment body can run only after a successful system prologue.
 mod payment_entry;
 
 use move_core_types::vm_status::VMStatus;
@@ -29,3 +29,6 @@ pub fn validate_payment_entry(
         traversal,
     )
 }
+
+mod driver;
+pub use driver::{run, Stage};
