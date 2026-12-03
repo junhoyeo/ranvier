@@ -15,6 +15,8 @@ pub mod settlement;
 pub mod settlement_v2;
 pub mod sha256;
 pub mod state;
+pub mod tao_deposits;
+pub mod tao_reserves;
 pub mod tao_statement;
 
 pub use executor::{
