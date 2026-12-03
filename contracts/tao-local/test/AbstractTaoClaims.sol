@@ -11,6 +11,10 @@ interface ClaimSettlement {
     function acceptedHeight() external view returns (uint64);
     function acceptedEpoch() external view returns (uint64);
     function outboxOf(uint64 height) external view returns (uint64, bytes32);
+    function acceptedBoundary()
+        external
+        view
+        returns (uint64, bytes32, uint128, uint128, uint128, uint128, uint128, uint128, uint128);
 }
 
 interface ClaimInbox {
@@ -32,6 +36,8 @@ abstract contract AbstractTaoClaims {
     bytes32 internal immutable INBOX_CODEHASH;
     mapping(uint64 => mapping(uint64 => bool)) public spentPosition;
     mapping(bytes32 => bool) public spentIntent;
+    uint128 public paidWithdrawals;
+    uint128 public paidRefunds;
     error InvalidClaim();
     error NoAcceptedHead();
     error NativeMismatch();
@@ -52,6 +58,17 @@ abstract contract AbstractTaoClaims {
         INSTANCE = instance_;
         SETTLEMENT_CODEHASH = settlementCodehash;
         INBOX_CODEHASH = inboxCodehash;
+    }
+
+    function _recordDelivery(uint8 kind, uint64 amount) private {
+        (,,,, uint128 issuedWithdrawals, uint128 issuedRefunds,,,) = SETTLEMENT.acceptedBoundary();
+        if (kind == 0) {
+            paidWithdrawals += amount;
+            if (paidWithdrawals > issuedWithdrawals) revert InvalidClaim();
+        } else {
+            paidRefunds += amount;
+            if (paidRefunds > issuedRefunds) revert InvalidClaim();
+        }
     }
 
     function _claim(bytes memory leaf, bytes32[] memory siblings) internal {
@@ -94,6 +111,7 @@ abstract contract AbstractTaoClaims {
         if (source == bytes32(0) || source == beneficiary) revert InvalidClaim();
         uint256 beforeSource = InboxBalance498(address(0x80e)).getFreeBalance(source);
         uint256 beforeRecipient = InboxBalance498(address(0x80e)).getFreeBalance(beneficiary);
+        _recordDelivery(uint8(leaf[119]), amount);
         spentPosition[height][index] = true;
         spentIntent[intent] = true;
         ClaimNativeTransfer(address(0x800)).transferKeepAlive(beneficiary, amount);

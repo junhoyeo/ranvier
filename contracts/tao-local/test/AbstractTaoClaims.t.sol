@@ -53,6 +53,7 @@ contract AbstractTaoClaimsTest {
         (bool ok, bytes memory data) = address(vault).call(abi.encodeCall(vault.claim, (leaf, new bytes32[](0))));
         require(!ok && bytes4(data) == AbstractTaoClaims.NoAcceptedHead.selector);
         require(!vault.spentPosition(1, 0) && !vault.spentIntent(intent));
+        require(vault.paidWithdrawals() == 0 && vault.paidRefunds() == 0);
         require(address(vault).balance == 1 ether);
     }
 }
