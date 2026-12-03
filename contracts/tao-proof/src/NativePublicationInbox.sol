@@ -11,6 +11,12 @@ interface InboxBalance498 {
     function getFreeBalance(bytes32) external view returns (uint256);
 }
 
+/// The head view of the paired settlement vault. Only the redemption that
+/// deployed this inbox satisfies the immutable `VAULT` pairing.
+interface SettlementHead {
+    function acceptedHead() external view returns (bytes32);
+}
+
 /// The deposit-receiving half of the born-pinned native custody pair. This
 /// inbox is deployed by the redemption vault's constructor, forwards every
 /// accepted deposit's value to that vault, requires the vault's native free
@@ -18,9 +24,11 @@ interface InboxBalance498 {
 /// the ordered deposit prefix and publication storage the settlement side
 /// reads. It is a value-free local artifact: private development-chain
 /// controls, no proof, no payout, no admin, no upgrade path, and no retained
-/// custody. Its immutable publication predecessor is the settlement genesis
-/// head, so like the #180/#181 fixtures it can only publish genesis
-/// successors. Do not deploy or fund it on a public chain.
+/// custody. Publications extend the paired settlement's current accepted
+/// head, read live at publish time through the immutable `VAULT` pairing, so
+/// successors of proven heads are publishable and the history is proved from
+/// the zero genesis, never seeded. Do not deploy or fund it on a public
+/// chain.
 contract NativePublicationInbox {
     address private constant DRIVER = 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac;
     address private constant MAPPING_PRECOMPILE = address(0x80c);
@@ -47,7 +55,6 @@ contract NativePublicationInbox {
     }
 
     bytes32 public immutable instance;
-    bytes32 public immutable head;
     bytes32 public immutable vkey;
     ISP1Verifier public immutable verifier;
     uint64 public immutable epoch;
@@ -66,7 +73,6 @@ contract NativePublicationInbox {
 
     constructor(
         bytes32 instance_,
-        bytes32 head_,
         bytes32 vkey_,
         address verifier_,
         bytes32 verifierCodehash_,
@@ -83,7 +89,6 @@ contract NativePublicationInbox {
                 || vault_ == address(0) || msg.sender != vault_
         ) revert Invalid();
         instance = instance_;
-        head = head_;
         vkey = vkey_;
         verifier = ISP1Verifier(verifier_);
         epoch = epoch_;
@@ -141,14 +146,20 @@ contract NativePublicationInbox {
         emit Deposit(index, receiver, refund, rao, digest);
     }
 
-    /// A publication has no exclusive reservation and no proof authority.
+    /// A publication has no exclusive reservation and no proof authority. It
+    /// extends the paired settlement's current accepted head, read live at
+    /// publish time: at genesis that head is the zero empty-outbox root, and
+    /// after a proof advances it, only the new head is publishable, so the
+    /// publication chain follows the proven history from genesis and is never
+    /// seeded. A publication left behind by a later advance simply fails the
+    /// settlement's own predecessor check.
     function publish(bytes32 orderedInputs, uint64 inputCount, bytes32 predecessor, uint64 epoch_, uint8 mode)
         external
         returns (bytes32 id)
     {
         if (
-            orderedInputs == bytes32(0) || predecessor != head || epoch_ != epoch || mode != 0
-                || block.number < maturity
+            orderedInputs == bytes32(0) || predecessor != SettlementHead(VAULT).acceptedHead() || epoch_ != epoch
+                || mode != 0 || block.number < maturity
         ) revert Invalid();
         uint64 visible = count();
         uint256 cutoff = block.number - maturity;

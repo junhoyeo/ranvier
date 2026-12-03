@@ -77,7 +77,10 @@ contract RedemptionReadbackRevertControl {
 ///   decomposition is testable now;
 /// - the actual terminal pay-down: a real claim sequence draining the payable
 ///   principal in full, each exact-delta transfer succeeding, and held ending
-///   at exactly edReserve with the account still alive.
+///   at exactly edReserve with the account still alive;
+/// - a successor publication: publishing against a proof-advanced accepted
+///   head (the live read path is only negatively testable while the head is
+///   the zero genesis).
 contract NativePublicationRedemptionTest {
     VmRedemption constant vm = VmRedemption(address(uint160(uint256(keccak256("hevm cheat code")))));
     address constant DRIVER = 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac;
@@ -135,7 +138,7 @@ contract NativePublicationRedemptionTest {
         require(i.VAULT() == address(redemption));
         require(i.instance() == redemption.instance() && i.vkey() == redemption.vkey());
         require(address(i.verifier()) == address(redemption.verifier()));
-        require(i.head() == 0 && i.epoch() == 0 && i.limit() == 4 && i.window() == 5);
+        require(i.epoch() == 0 && i.limit() == 4 && i.window() == 5);
         require(i.count() == 0);
         (bytes32 digest, uint128 total) = i.prefix(0);
         require(digest == 0 && total == 0);
@@ -331,6 +334,19 @@ contract NativePublicationRedemptionTest {
             p
         );
         require(got == 0x42cb597ad9834b41dd784b1519addf50c554a066200cf505fd4d7261da09b017);
+    }
+
+    // The inbox publishes only against the paired settlement's current
+    // accepted head, read live at publish time: with the head still at the
+    // zero genesis, only the zero predecessor is publishable and any other
+    // value reverts. The positive successor path — publishing against a
+    // proof-advanced head — needs a real accepted proof.
+    function testPublishFollowsPairedSettlementHead() public {
+        NativePublicationInbox i = inbox();
+        (bool ok,) = address(i).call(abi.encodeCall(i.publish, (INPUT, 1, bytes32(uint256(9)), 0, 0)));
+        require(!ok);
+        (ok,) = address(i).call(abi.encodeCall(i.publish, (INPUT, 1, bytes32(uint256(0)), 0, 0)));
+        require(ok);
     }
 
     // The pinned real verifier rejects the empty proof after full admission

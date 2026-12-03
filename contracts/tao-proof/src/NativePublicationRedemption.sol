@@ -153,9 +153,11 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
     }
 
     /// Deploys the custody pair's inbox half with this vault as its only
-    /// forwarding target and the settlement genesis head as its immutable
-    /// publication predecessor. Only this deployment creates the inbox: its
-    /// ledger starts empty and no caller-selected records source exists.
+    /// forwarding target and as the publication predecessor source: the inbox
+    /// reads this settlement's accepted head live at publish time, so
+    /// publications extend the proven chain from the zero genesis. Only this
+    /// deployment creates the inbox: its ledger starts empty and no
+    /// caller-selected records source exists.
     function _deployInbox(
         bytes32 instance_,
         bytes32 vkey_,
@@ -167,16 +169,7 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
         uint64 limit_
     ) private returns (NativePublicationInbox) {
         return new NativePublicationInbox(
-            instance_,
-            S.EMPTY_OUTBOX_ROOT,
-            vkey_,
-            verifier_,
-            verifierCodehash_,
-            epoch_,
-            maturity_,
-            window_,
-            limit_,
-            address(this)
+            instance_, vkey_, verifier_, verifierCodehash_, epoch_, maturity_, window_, limit_, address(this)
         );
     }
 

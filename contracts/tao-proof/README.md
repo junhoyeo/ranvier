@@ -23,7 +23,10 @@ is not a Bittensor settlement, a withdrawal claim, or proof of Move execution.
   born-pinned custody pair: driver deposits are forwarded to the pinned vault
   with an exact native free-balance delta check, and the ordered deposit
   prefix and publication storage the settlement admits against are recorded
-  here. Private-chain controls, genesis-successor publications only.
+  here. Publications extend the paired settlement's current accepted head,
+  read live at publish time through the immutable pairing, so successors of
+  proven heads are publishable and the history is proved from the zero
+  genesis. Private-chain controls only.
 - `src/NativePublicationRedemption.sol` — the redemption side derived from
   `NativePublicationSettlement`: one deployment creates and pins its inbox,
   funds its never-claimable existential-deposit reserve exactly once, receives
