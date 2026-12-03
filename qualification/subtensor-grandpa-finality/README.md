@@ -88,11 +88,16 @@ disposable chain state is discarded after the export is written.
   target numbers are plain `u32` because the runtime's `BlockNumber` is `u32`
   — confirmed, not assumed, from the pinned runtime's own V14 metadata
   (`contracts/tao-proof/qualification/evidence/capture.json` on the #180
-  branch, whose `release_sha256` matches the pinned Wasm): decoding it with
-  the pinned SDK (`bittensor._transport.codec.RuntimeCodec`, the installed
-  bittensor 11.3.7 / bittensor-core 0.1.14) reports `System.Number -> u32`,
-  and `frame_system::Number` is `StorageValue<_, BlockNumberFor<T>>` at the
-  pinned SDK's `substrate/frame/system/src/lib.rs:1034`.
+  branch's chain run, whose `release_sha256` matches the pinned Wasm):
+  decoding it with the pinned SDK (`bittensor._transport.codec.RuntimeCodec`,
+  the installed bittensor 11.3.7 / bittensor-core 0.1.14) reports
+  `System.Number -> u32`, and `frame_system::Number` is
+  `StorageValue<_, BlockNumberFor<T>>` at the pinned SDK's
+  `substrate/frame/system/src/lib.rs:1034`. The record and its reproduce
+  script are committed as `blocknumber-evidence.json` and
+  `check_blocknumber.py` in this directory; reproduce with an interpreter
+  that has the pinned SDK installed, e.g.
+  `<pinned-sdk-venv>/bin/python check_blocknumber.py <capture.json>`.
 - **Evidence preservation.** `fixtures/evidence.json` is written in every
   outcome, including failures, before cleanup. Fixtures are only written when
   real justifications were captured.
