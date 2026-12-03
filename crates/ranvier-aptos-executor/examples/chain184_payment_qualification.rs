@@ -33,6 +33,7 @@ fn main() -> Result<()> {
         "wrong parent"
     );
     let modules = chain83_local::module_bytecode_digest(&parent.values)?;
+    eprintln!("independently measured full module digest: {modules}");
     let public = chain184_qualification::execute(&parent_bytes, &signed)?;
     ensure!(
         public == expected,
