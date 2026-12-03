@@ -1,0 +1,17 @@
+{
+  "profile": "ranvier-local-test-taocoin-v1",
+  "chain_id": 79,
+  "framework_bundle_sha3_256": "c8d05fc25c99606f1f7cb6dd4f7896da99c2e644fe7d22caa1df6506f07de8f3",
+  "genesis_state_root": "09914fe9164dcd0adcf63720f5d85809e23fbf7615311bb4ad302944262aff8c",
+  "parent_bcs_sha3_256": "7b297d91590575b6721edd924816b649e36ba346d0c1e52798242c6e2fb7a29c",
+  "module_counts_by_address": {
+    "0x1": 125,
+    "0x3": 5,
+    "0x4": 5,
+    "0x7": 25
+  },
+  "native_gas_type": "0x1::tao_coin::TaoCoin",
+  "decimals": 9,
+  "base_unit": "test rao",
+  "redeemable": false
+}
