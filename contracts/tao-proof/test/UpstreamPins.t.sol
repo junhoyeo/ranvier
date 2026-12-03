@@ -46,6 +46,14 @@ contract UpstreamPinsTest {
             "b02203b0252294db5981ad5b38cb217c39562c971d7b6e428eb535bfc6862e91"
         );
         checkPin(
+            "upstream/src/v6.1.0/Groth16Verifier.sol",
+            "01ab92508b9d56556ee247c7cb6b2ebd9c17835a4618896462b2a3a8708a50bf"
+        );
+        checkPin(
+            "upstream/src/v6.1.0/SP1VerifierGroth16.sol",
+            "48e1db5baca3b102242ebd88280b3689a088076688146cd0d98876f5dacb76d0"
+        );
+        checkPin(
             "test/vectors/upstream-groth16-fixture.json",
             "ee35af16543ee044e6a9600251cc0767ebc268d2bd7530b82fbdb2dbca4de799"
         );
