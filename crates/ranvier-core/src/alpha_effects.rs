@@ -48,7 +48,9 @@ pub struct PaymentEffect {
     pub after: PaymentState,
 }
 impl PaymentEffect {
-    fn append(&self, h: &mut Sha256) {
+    /// Append the canonical effect-row encoding to an existing SHA-256 stream.
+    /// This does not establish an accepted statement or authenticate its context.
+    pub fn append(&self, h: &mut Sha256) {
         for v in [
             &self.signed_sha3,
             &self.asset_type_bcs_sha3,
