@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "ranvier-guest-execute"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+sp1-core-executor = "=6.10.0"
+sp1-core-executor-runner = "=6.10.0"

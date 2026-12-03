@@ -18,10 +18,10 @@ use crate::coordinator::{Coordinator, CoordinatorConfig};
 use crate::error::{Error, Result};
 #[cfg(feature = "aptos-backend")]
 use crate::execution::{
-    aptos::{AptosBatch, AptosInProcessBackend, AptosParent},
+    aptos::{AptosBatch, AptosParent, NativeInProcessBackend},
     ExecutionBackend,
 };
-use crate::execution::{execute_reference, reference_backend};
+use crate::execution::{execute_reference, reference_backend, NativeProfile};
 use crate::keys::{Hotkey, Scheme};
 use crate::miner::Miner;
 use crate::transport::{
@@ -49,21 +49,21 @@ commands
   coordinator   order batches, keep the canonical head, serve the submit endpoint
   miner         execute batches and serve signed receipts
   validator     replay, score, and archive checkpoints locally for a miner
-  benchmark     compare reference roles or time paired serial and parallel Aptos executions
+  benchmark     compare reference roles or time paired serial and parallel native executions
 
 flags
   --data DIR             archive root (default: ./data)
   --listen ADDR          address to bind (default: 127.0.0.1:8090 miner, 127.0.0.1:8091 coordinator)
   --hotkey-seed HEX      32 byte hex seed for the node hotkey
   --scheme NAME          ed25519 or sr25519 (default: ed25519)
-  --backend NAME         execute and benchmark: reference or aptos (requires aptos-backend); other roles: reference
-  --state FILE           execute or Aptos benchmark: parent snapshot; coordinator: genesis state JSON
-  --input FILE           reference manifest JSON or signed Aptos batch (Aptos benchmark: signed batch)
+  --backend NAME         execute and benchmark: reference, aptos (legacy AptosCoin), or ranvier (local test TaoCoin); native profiles require aptos-backend; other roles: reference
+  --state FILE           execute or native benchmark: parent snapshot; coordinator: genesis state JSON
+  --input FILE           reference manifest JSON or signed native batch (native benchmark: signed batch)
   --mode NAME            sequential_only, parallel_only, or both_comparison
   --miner URL            miner endpoint for validator requests
   --callers HEXLIST      comma separated caller public keys the miner accepts
-  --rounds N             validator or benchmark rounds (default: 1; Aptos benchmark: 5)
-  --warmup N             unmeasured Aptos benchmark pairs (default: 1)
+  --rounds N             validator or benchmark rounds (default: 1; native benchmark: 5)
+  --warmup N             unmeasured native benchmark pairs (default: 1)
   --size N               transactions per batch (default: 8)
   --profiles LIST        comma separated workload profiles
   --seed VALUE           decimal or 64 character hex seed
@@ -73,7 +73,7 @@ flags
   --subtensor-rpc MODE   offline means local archival only; live submissions are unsupported
   --output DIR           report directory for benchmark (default: benchmark)
   --replay MODE          serial or parallel (default: serial)
-  --workers N            worker threads for Aptos execution or parallel replay (default: available)
+  --workers N            worker threads for native execution or parallel replay (default: available)
   --caller-seed HEX      hotkey seed the validator uses to sign its requests
   --no-hint              miner stops publishing execution hints
   --epoch N              network epoch (default: 0)
@@ -83,11 +83,11 @@ flags
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
     Reference,
-    Aptos,
+    Native(NativeProfile),
 }
 
 /// A parsed command line. `--flag value` pairs and bare `--flag` switches both
-/// work. `execute` and the Aptos benchmark reject unknown keys before reading files.
+/// work. `execute` and the native benchmark reject unknown keys before reading files.
 #[derive(Debug, Default, Clone)]
 pub struct Arguments {
     values: BTreeMap<String, String>,
@@ -175,15 +175,16 @@ impl Arguments {
         match self.value("backend") {
             None => Ok(None),
             Some("reference") => Ok(Some(Backend::Reference)),
-            Some("aptos") => Ok(Some(Backend::Aptos)),
+            Some("aptos") => Ok(Some(Backend::Native(NativeProfile::Aptos))),
+            Some("ranvier") => Ok(Some(Backend::Native(NativeProfile::Ranvier))),
             Some(value) => Err(Error::validation(format!(
-                "--backend: expected reference or aptos, received {value:?}"
+                "--backend: expected reference, aptos or ranvier, received {value:?}"
             ))),
         }
     }
 
     fn require_reference_role(&self) -> Result<()> {
-        if self.backend()? == Some(Backend::Aptos) {
+        if matches!(self.backend()?, Some(Backend::Native(_))) {
             return Err(Error::validation(
                 "--backend: this command supports only reference",
             ));
@@ -326,8 +327,12 @@ fn print_json(value: &Json) {
 // -- commands ---------------------------------------------------------------
 
 #[cfg(not(feature = "aptos-backend"))]
-fn aptos_feature_required() -> Error {
-    Error::validation("--backend aptos requires a build with the aptos-backend feature")
+fn native_feature_required(profile: NativeProfile) -> Error {
+    let name = match profile {
+        NativeProfile::Aptos => "aptos",
+        NativeProfile::Ranvier => "ranvier",
+    };
+    Error::validation(format!("--backend {name} requires a build with the aptos-backend feature"))
 }
 
 fn execute_command(arguments: Arguments) -> Result<()> {
@@ -349,13 +354,13 @@ fn execute_command(arguments: Arguments) -> Result<()> {
             mode,
         )?,
         #[cfg(feature = "aptos-backend")]
-        Backend::Aptos => AptosInProcessBackend { workers }.execute(
+        Backend::Native(profile) => NativeInProcessBackend { profile, workers }.execute(
             &AptosBatch(std::fs::read(input)?),
             &AptosParent(std::fs::read(state)?),
             mode,
         )?,
         #[cfg(not(feature = "aptos-backend"))]
-        Backend::Aptos => return Err(aptos_feature_required()),
+        Backend::Native(profile) => return Err(native_feature_required(profile)),
     };
     println!("{result}");
     Ok(())
@@ -581,9 +586,9 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
     Ok(())
 }
 
-fn aptos_benchmark(arguments: &Arguments) -> Result<()> {
+fn native_benchmark(arguments: &Arguments, profile: NativeProfile) -> Result<()> {
     arguments.validate_options(
-        "Aptos benchmark",
+        "native benchmark",
         &["backend", "state", "input", "workers", "rounds", "warmup"],
     )?;
     let state = arguments.required("state")?;
@@ -593,17 +598,17 @@ fn aptos_benchmark(arguments: &Arguments) -> Result<()> {
     let warmup = arguments.usize("warmup", 1)?;
     if workers < 2 {
         return Err(Error::validation(
-            "Aptos benchmark: --workers must be at least 2",
+            "native benchmark: --workers must be at least 2",
         ));
     }
     if rounds == 0 {
         return Err(Error::validation(
-            "Aptos benchmark: --rounds must be positive",
+            "native benchmark: --rounds must be positive",
         ));
     }
     #[cfg(feature = "aptos-backend")]
     {
-        let result = AptosInProcessBackend { workers }.benchmark(
+        let result = NativeInProcessBackend { workers, profile }.benchmark(
             &AptosBatch(std::fs::read(input)?),
             &AptosParent(std::fs::read(state)?),
             rounds,
@@ -615,13 +620,13 @@ fn aptos_benchmark(arguments: &Arguments) -> Result<()> {
     #[cfg(not(feature = "aptos-backend"))]
     {
         let _ = (state, input, warmup);
-        Err(aptos_feature_required())
+        Err(native_feature_required(profile))
     }
 }
 
 pub async fn benchmark_command(arguments: Arguments) -> Result<()> {
-    if arguments.backend()? == Some(Backend::Aptos) {
-        return aptos_benchmark(&arguments);
+    if let Some(Backend::Native(profile)) = arguments.backend()? {
+        return native_benchmark(&arguments, profile);
     }
     let profiles = {
         let requested = arguments.list("profiles");
@@ -712,7 +717,7 @@ pub async fn run(argv: &[String]) -> i32 {
         }
     };
     let strict_options = command == "execute"
-        || (command == "benchmark" && arguments.value("backend") == Some("aptos"));
+        || (command == "benchmark" && matches!(arguments.value("backend"), Some("aptos" | "ranvier")));
     if arguments.switch("help") && (argv.len() == 2 || !strict_options) {
         print!("{}", USAGE);
         return 0;
