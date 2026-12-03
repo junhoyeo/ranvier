@@ -339,7 +339,7 @@ serial and parallel replay both verify the same receipt.
 
 - Measure with larger native states and real service workloads before treating local timings as capacity. The native ledger currently materializes a full parent snapshot; the database commit, peer validation, and VM intervals are different costs.
 - Public deployment would require authenticated canonical-state distribution, network and identity policy beyond trusted loopback peers, and enforceable custody, proof and exit rules. Publishing a checkpoint is not a substitute for these.
-- Before enabling live Subtensor writes, bind the SDK signer to the intended genesis hash, finalized metadata and complete signed extension layout. A submission hash establishes at most pool acceptance. Verify inclusion, successful dispatch, and the intended storage value at the same finalized block.
+- The [manual SDK Testnet acceptance procedure](docs/testnet-operator.md) covers a finalized checkpoint and weight readback on an owned subnet. Real Ranvier receipts still require verified wallet recovery, funding, an eligible UID and separate owner approval for each transaction. Native Rust writes remain disabled.
 - Widen the workload generator so the benchmark can show the batch shapes where
   hinted replay has more width, and keep the narrow shapes as the honest lower bound.
 
