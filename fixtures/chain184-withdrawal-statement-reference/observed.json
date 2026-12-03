@@ -1,0 +1,44 @@
+{
+  "qualification": "source-only local native singleton observations; not accepted L1 or proof",
+  "instance": "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb",
+  "local_deposit_prefix": {
+    "count": 2,
+    "cumulative_rao": "1000100000",
+    "digest": "72e29d38cc95870de36e7a8963855ff90fe7ac851e8f5608724871d3c78bbd71",
+    "warning": "provisional refund=receiver; not #178"
+  },
+  "request_digest": "5bdc85eaf951d74a2c2d1c58c31490bcd5f92d9e400b41ee466c3e11d51156dc",
+  "withdrawal_intent": "7c226e9fd31b7818f7aec69e97123a3f3b25b1e9029488c9ac8424ed8138290c",
+  "windows": [
+    {
+      "pre_version": 9,
+      "post_version": 10,
+      "pre_root": "a36f4934f8ab5cd6b7b6a95949bfef05fe5d65e0fa5be331d1b63f1730d5dab1",
+      "post_root": "6314e27a1a5c5e08450311ffe15c041c952021a9e60f311c29105f944bc9bba4",
+      "signed_sha3": "c177f128dff3a80269c9eecd87d3e5db4cc3d3ab2340efd8cf47bf9023197562",
+      "outputs_sha3": "09b2bc8949bcee0dabdf7e3b647ce5a4306f45226247815fb665fa1bf1fc8f2e",
+      "keep_count": 1,
+      "local_outbox_count": 1
+    },
+    {
+      "pre_version": 10,
+      "post_version": 11,
+      "pre_root": "6314e27a1a5c5e08450311ffe15c041c952021a9e60f311c29105f944bc9bba4",
+      "post_root": "c14f754416a0e64927603cfe191227dff9d9444b3a646dd18811ace426ab6838",
+      "signed_sha3": "026b507ef75fb62b1566025b6701a90899e8de292a39f33f8a05b26414ce6681",
+      "outputs_sha3": "81b7120a672f726996d9f4b26b0bd09b27fea413cdbd948881dead188fcd071d",
+      "keep_count": 1,
+      "local_outbox_count": 0
+    }
+  ],
+  "unavailable": [
+    "accepted predecessor",
+    "proof verification key",
+    "accepted epoch and height",
+    "authenticated cumulative issuance/refund/fee/escrow counters",
+    "derived Alpha effects",
+    "qualified chain184 withdrawal spec",
+    "authenticated publication id",
+    "full proof"
+  ]
+}
