@@ -118,3 +118,58 @@ From the #153 measurements (per-shard prove memory about 2.35 GiB base plus roug
 - **Time is the binding constraint**: roughly 13 billion elements times the measured 0.31 us per element is about 67 minutes of shard proving alone, plus per-shard overheads across about 2,096 shards and a final verification pass, against the 600 s wall limit: about 9-20x over. The 600 s budget affords about 1.9 billion elements of proving work.
 
 No proof attempt was made for this witness; the constraint above is measured, not speculated. A complete proof would need either a separately authorized wall-time budget of roughly 1.5-3 hours at 2^25 with the same memory guard, or the production distributed prover, which is out of scope here. A streaming prover would also have to replicate the upstream deferral orchestration exactly, since `generate_records` is the only upstream entry point and it is not factored for streaming; the probe demonstrates the counting half of that loop against the public APIs.
+
+## Streaming size measurement for the chain184 positive payment witness
+
+The same `src/bin/stream-size.rs` probe measured the pinned positive-output chain184 Move payment guest once under the standing guard: the real payment witness, not a namespace-erased or no-output diagnostic. The guest ELF (SHA-256 `42655a930f2d358563dddda40f2b594c28af971c2a44628b53771539825ceb80`, 26,806,232 bytes) is the artifact built offline by the exact qualification graph at `chain184-payment-qualification` (tip `26b5db4`; manifest `proofs/chain184-payment-qualification/Cargo.toml` plus its sibling `Cargo.lock` and the `single-start-fresh` / `no-namespace-hardened` patch table). It executes the real payment against the frozen parent (`bdad7e79af2941fb29ef696e525ccfb88101624c87655f3a0e7869800891fa89`, 590,752 B) and signed batch (`0a205f72cc49f074d794dab17adf5b893eac8aeca43da189f4ec1b0aa9f7fd33`, 871 B) and returns the 91-byte reference statement (`fd360064e32f4659b801ef18723093ed4232d8fdf41e2eac6b66ca0d47767ded`). The supervised interpreter control for the same ELF and inputs reached exit 0 at 1,205,588,473 clocks and is labeled not proof-eligible; this probe only sizes that same execution. It proves nothing, writes no proof, and never touches a paid service.
+
+The single complete run used no `STREAM_CHUNK_LIMIT`, `ELEMENT_THRESHOLD=67,108,864` (2^26) and `HEIGHT_THRESHOLD=4,194,304`, a deny-network sandbox with 2 Rayon and 2 Tokio threads, and a fail-closed supervisor: hash-pinned binary, ELF and inputs before launch, runner path verification, sampled process-tree RSS/footprint with a 6-GiB kill, a 13-GiB disk floor, and a 600-s wall limit. The warm probe binary (SHA-256 `2f3ed4aa76fa66555116ed0ac5fd61e2f2e3a2217b66217c11d4e116ead66978`) was built from the pristine `a45b72a` source of this crate.
+
+| measurement | value |
+| --- | --- |
+| program instructions | 3,041,228 |
+| fixed trace area (Program + Byte + Range) | 52,946,400 elements |
+| `runner.global_clk()` | 1,205,588,473 — exact match to the pinned interpreter |
+| trace chunks | 19 (18 × 16,777,216 mem entries + 8,218,982) |
+| spliced execution shards | 4,742 |
+| covered chunk clocks | 9,644,713,672 |
+| mem-read entries | 310,208,870 |
+| touched addresses / pages | 1,342,821 / 0 |
+| guard | 48.65 s wall, peak tree RSS 1,059,061,760 B, min free 14,409,367,552 B, exit 0 |
+
+The fixed trace-area floor is 52,946,400 elements, so `ELEMENT_THRESHOLD` below that asserts in upstream `SplitOpts::new`; 2^25 (33,554,432) is impossible for this ELF, unlike the deposit ELF, and 2^26 is the smallest power-of-two threshold. Splicing fills each execution shard to roughly threshold minus fixed area (≈13.4M elements), so the witness needs about 63 billion execution trace elements (≈52.6 elements per global clock and ≈6.6 per chunk clock — the same ratios as the sponsored and deposit guests). The release probe completed execution plus splicing in 48.65 s where the debug interpreter host took ~110 s; wall times differ by build profile, clocks do not.
+
+This probe counts spliced execution shards only. The deferred/global records that upstream `generate_records` adds on top are not counted. From the measured 1,342,821 touched addresses, the `emit_globals` event volume (touched init/finalize plus program-image finalizes for a ~16 MB loaded image plus register and hint events) divided by the 2^26 deferred split capacity of 52,224 events per record (upstream `SplitOpts::memory` = 26,112 from the measured cost table; `2 × memory` per `ExecutionRecord::split`) projects roughly 75–110 final global records, plus small non-retained precompile deferrals. The same formula returns exactly 1 deferred record for the sponsored witness's measured 2,708 touched addresses at 2^25 (capacity 114,624), matching the verified 7-record #153 proof. A proof of this witness therefore has about 4,820 records total, a ~2% correction to the measured 4,742, and the #179 driver enforces the exact count with its proof/record equality check at prove time.
+
+### Budget for a real guarded core proof of this witness
+
+Grounded only in measured numbers — the #153 per-shard prove memory (≈2.35 GiB base + ≈99 B per trace element), the #153 per-shard proof size (10.06 MB / 7 records and 18.74 MB / 13 records, both ≈1.44 MB per record, roughly constant in shard size), and this run's 4,742 shards / ≈63 G elements:
+
+| regime at 2^26 | value |
+| --- | --- |
+| per-shard prove peak (sequential, prove-and-drop) | ≈3.6 GiB (2.35 GiB + 99 B × 13.4M) — under the 6-GiB guard |
+| retained shard proofs | ≈6.9 GB (4,820 × 1.44 MB) — over the 6-GiB guard if held in memory or loaded for final bundle verification |
+| proving wall, direct #153 scaling (23.4 s per 13.4M-element record, the 2^24 sponsored run) | ≈31 h for 4,820 records |
+| proving wall, deposit-README throughput (0.31 µs/element) | ≈5.5 h — 4–5× faster than the #153 walls imply; unreconciled, treat as optimistic |
+| per 600-s guard session | ≈1.9 G elements at the optimistic rate, ≈26 records at the #153 rate |
+
+No single 600-s session completes this proof, and a feasible session count (≈75–190) only works with a persistence and resume design. The two throughput models disagree by 4–5×; the first authorized proving session should calibrate the real per-shard rate on its first ~26 shards before committing to a full schedule. A tuned threshold near 80,000,000 elements (legal: above the 52,946,400 floor, not a power of two) would give ≈2,400 shards of ≈26.3M elements each: ≈4.8 GiB per-shard prove peak and ≈3.5 GB total proof, both under the 6-GiB guard, which also keeps the final bundle verification in budget. That sizing point is projected, not measured; re-run this probe at the chosen threshold before relying on it.
+
+### Split computation does not preserve a single authenticated execution; streaming does
+
+- SP1 6.10.0 has no checkpoint or continuation API: a source search for `checkpoint|continuation` over `sp1-sdk`, `sp1-core-machine`, `sp1-core-executor`, `sp1-prover` and `sp1-hypercube` 6.10.0 finds nothing outside tests. The only mechanism that splits a guest execution is the shard/deferral system, and every shard stays inside one `SP1Proof::Core` bundle.
+- `SP1Verifier::verify` (sp1-prover 6.10.0 `src/verify.rs`) enforces the whole chain on top of per-shard FRI verification: `initial_timestamp`/`last_timestamp` chaining from `[0,0,0,1]`, exactly one `is_first_execution_shard`, `pc_start`→`next_pc` chaining from `vk.pc_start` to `HALT_PC`, exit-code monotonicity, proof-nonce equality, memory init/finalize address and page-index chaining, `committed_value_digest` and `deferred_proofs_digest` chaining, and `commit_syscall`/`commit_deferred_syscall` finalization. A Core bundle is one authenticated execution of the entire guest; the #179 streaming driver produces exactly that bundle.
+- SDK recursion does not split an execution. `SP1ProofMode` Compressed/Groth16 recursion verifies and compresses an existing single core proof, and the guest-side `VERIFY_SP1_PROOF` syscall (0x1B) defers subproof verification into that recursion layer. Chaining chunk-proofs through it would require rewriting the guest to checkpoint-and-verify each predecessor — a modified guest, which the qualification rules exclude — and the #179 driver already rejects observed `VERIFY_SP1_PROOF` requests because core verification does not verify guest-requested subproofs.
+- A hand-rolled checkpoint continuation (guest commits mid-state, the next proof resumes from it) has no verifier-enforced binding between proofs: nothing checks that proof k+1's input state equals proof k's committed state of the same run. That is verifying detached pieces with host-side glue, the same status as detached authentication plus native receipts, which the standing rule limits to authentication and precheck baselines and never accepts as payment or settlement evidence.
+- The mock-free, paid-prover-free path that keeps a single authenticated execution is therefore the one real core proof, streamed shard by shard: execute, splice, trace, prove each record and drop it, retain (spill) every shard proof of the one contiguous chain, and verify the final bundle once with the unmodified SDK `LightProver`. Splitting the work across sessions is compatible — shard proofs are produced independently and the chain is enforced at final verification. Splitting the proof into independent statements is not.
+
+### Next authorized measurement: exact interface and resource regime
+
+- **Source revision.** Driver: branch from PR #179 tip `f4095bd` (`feat/sp1-stream-core`). Guest graph: `chain184-payment-qualification` tip `26b5db4` (manifest + lock + patch table as pinned above). ELF SHA-256 `42655a93…`; inputs `parent.bcs`/`transactions.bcs` as pinned; expected public values the 91-byte reference above. Never a modified guest, substitute verifier, magic output tape or simplified transition.
+- **Phase 0 — sizing (no proving).** `stream-size ELF ELEMENT_THRESHOLD HEIGHT_THRESHOLD parent.bcs transactions.bcs` under the standing guard (this section documents the 2^26 point: 48.65 s, 0.99 GiB tree peak). Run it at the final chosen threshold if that is not 2^26.
+- **Phase 1 — driver extension (code, built only with a coordinated warm target and free disk ≥ spill + 13 GiB).** Extend `stream-core.rs` with: per-shard proof spill to disk immediately after each `prove_shard`; resumption that re-executes the ~50 s prefix and skips already-proved shard range keys; final bundle assembly from the spilled shards; the existing unmodified `LightProver` verification, wrong-public-byte control, proof/record count equality and zero deferred-proofs digest check; save the bundle. No substitute verifier anywhere.
+- **Resource regime.** Deny-network sandbox; `env -i` with `PATH`, `HOME`, `TMPDIR`, `RAYON_NUM_THREADS=2`, `TOKIO_WORKER_THREADS=2`; executor child rlimit 4 GiB (the driver's `memory_limit`); sampled process-tree 6-GiB RSS/footprint kill; 13-GiB disk floor with a launch gate of spill size + 13 GiB (spill ≈3.5–6.9 GB); per-session wall 600 s with shard-count progress, or one separately authorized multi-hour session; expected ≈4,820 records, ≈63 G elements, ≈5.5–31 h proving, final proof ≈3.5–6.9 GB.
+- **Phase 2 — independent controls.** #120 `verify-core` with the trusted ELF and statement, plus wrong-output and wrong-ELF/VK rejections, exactly as the #153 and #164 evidence runs did.
+
+The raw run log, guard receipt and supervisor for the measurement in this section are local under `tao-proof-settlement-dec3/chain184-proof-budget` and are deliberately not committed.
+
