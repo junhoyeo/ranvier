@@ -1,6 +1,8 @@
 # Why the pinned signed guest still does not build
 
-This compile-only SP1 guest calls `ranvier_aptos_executor::wire::execute_serial_transition` on parent-state and signed-batch bytes, using the same signed VM and ledger finalization as the native executor without host timing. It has **no public output**. Do not register a key for it. No transaction ran on RV64 in these checks; no program key, output comparison or proof was produced. The existing native adapter and its lockfile are untouched.
+This compile-only SP1 guest calls `ranvier_aptos_executor::wire::execute_serial_fixture_payment` on parent-state and signed-batch bytes. Its experimental admission accepts only the unbacked chain-79 fixture profile, exact recorded fixture module hashes, `0xa11ce::fixture_alpha::pay`, and Ed25519 sender/fee-payer authenticators without secondary signers. It then calls the unchanged upstream signature verification and VM; admission itself is not signature verification. It is not a general Aptos guest or a funded-chain policy. The native unrestricted executor remains unchanged.
+
+It has **no public output**. Do not register a key for it. No transaction ran on RV64 in these checks; no program key, guest output comparison or proof was produced. Before authorization, bind its actual scope and parent root into an independently verified statement and qualify the full guest. In particular, admission does not establish that transitive VM and Move paths cannot use keyless cryptography: the pinned `AptosVM::new` reads and converts the on-chain keyless Groth16 verification key for every VM initialization, before inspecting transaction authenticators. The direct `validate_authenticators` call is conditional on a nonempty keyless authenticator list; framework natives and other transitive dependencies have not been exhaustively qualified.
 
 ## Result
 
