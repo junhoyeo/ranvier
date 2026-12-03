@@ -1,0 +1,199 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -162,3 +162,4 @@
+ mod unit_tests;
+ mod value_exchange;
+ pub mod view;
++mod inventory;
+--- /dev/null
++++ b/src/inventory.rs
+@@ -0,0 +1 @@
++pub(crate) use ranvier_inventory_capture::observe_internal as observe;
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -1883,7 +1883,10 @@
+                     .into_aggregator_value()?;
+                 let math = BoundedMath::new(max_value);
+                 let before = expect_ok(math.unsigned_add_delta(value, base_delta))?;
+-                if math.unsigned_add_delta(before, delta).is_err() {
++                use move_vm_types::delayed_values::delayed_field_id::ExtractWidth;
++                let accepted = math.unsigned_add_delta(before, delta).is_ok();
++                crate::inventory::observe(serde_json::json!({"op":"bounded","accepted":accepted,"index":id.extract_unique_index(),"width":id.extract_width(),"base":value.to_string(),"before":before.to_string(),"max":max_value.to_string(),"prior":format!("{base_delta:?}"),"delta":format!("{delta:?}")}));
++                if !accepted {
+                     Ok(false)
+                 } else {
+                     Ok(true)
+@@ -1903,10 +1906,12 @@
+             },
+         };
+
++        crate::inventory::observe(serde_json::json!({"op":"alloc","index":index,"width":width}));
+         (index, width).into()
+     }
+
+     fn validate_delayed_field_id(&self, id: &Self::Identifier) -> Result<(), PanicError> {
++        use move_vm_types::delayed_values::delayed_field_id::ExtractWidth;
+         let unique_index = id.extract_unique_index();
+
+         let start_counter = match &self.latest_view {
+@@ -1926,6 +1931,7 @@
+                 id, unique_index, start_counter, current_counter
+             )));
+         }
++        crate::inventory::observe(serde_json::json!({"op":"validate","index":unique_index,"width":id.extract_width(),"start":start_counter,"end":current_counter}));
+         Ok(())
+     }
+
+--- a/src/value_exchange.rs
++++ b/src/value_exchange.rs
+@@ -26,7 +26,7 @@
+ use move_core_types::value::{IdentifierMappingKind, MoveTypeLayout};
+ use move_vm_runtime::AsFunctionValueExtension;
+ use move_vm_types::{
+-    delayed_values::delayed_field_id::{DelayedFieldID, ExtractWidth, TryFromMoveValue},
++    delayed_values::delayed_field_id::{DelayedFieldID, ExtractWidth, ExtractUniqueIndex, TryFromMoveValue},
+     value_serde::{FunctionValueExtension, ValueSerDeContext, ValueToIdentifierMapping},
+     value_traversal::find_identifiers_in_value,
+     values::Value,
+@@ -75,6 +75,7 @@
+     ) -> PartialVMResult<DelayedFieldID> {
+         let (base_value, width) = DelayedFieldValue::try_from_move_value(layout, value, kind)?;
+         let id = self.generate_delayed_field_id(width);
++        crate::inventory::observe(serde_json::json!({"op":"lift","index":id.extract_unique_index(),"width":width,"layout":format!("{layout:?}"),"kind":format!("{kind:?}"),"base":format!("{base_value:?}")}));
+         match &self.latest_view.latest_view {
+             ViewState::Sync(state) => state.set_delayed_field_value(id, base_value),
+             ViewState::Unsync(state) => state.set_delayed_field_value(id, base_value),
+@@ -103,6 +104,8 @@
+                 .read_delayed_field(identifier)
+                 .expect("Delayed field value for ID must always exist in sequential execution"),
+         };
++        #[cfg(not(feature = "omit-resolve-control"))]
++        crate::inventory::observe(serde_json::json!({"op":"resolve","index":identifier.extract_unique_index(),"width":identifier.extract_width(),"layout":format!("{layout:?}"),"value":format!("{delayed_field:?}")}));
+         delayed_field.try_into_move_value(layout, identifier.extract_width())
+     }
+ }
+--- a/src/executor.rs
++++ b/src/executor.rs
+@@ -2112,6 +2112,7 @@
+         }
+
+         for (key, write_op) in output_before_guard.aggregator_v1_write_set().into_iter() {
++            crate::inventory::observe(serde_json::json!({"op":"v1","metadata":format!("{:?}",write_op.as_state_value().map(|v|v.metadata().clone())),"key":format!("{key:?}"),"before":write_op.bytes()}));
+             unsync_map.write(key, TriompheArc::new(write_op), None);
+         }
+
+@@ -2411,6 +2412,11 @@
+
+                     // Apply the writes.
+                     let resource_write_set = output_before_guard.resource_write_set();
++                    for (key,(v,l)) in &resource_write_set {
++                        crate::inventory::observe(serde_json::json!({"op":"ordinary","metadata":format!("{:?}",v.as_state_value().map(|v|v.metadata().clone())),"key":format!("{key:?}"),"layout":l.as_ref().map(|l|format!("{l:?}")),"before":v.bytes()}));
++                    }
++                    let ordinary_count=resource_write_set.len();
++                    let ordinary_layout=resource_write_set.values().filter(|(_,l)|l.is_some()).count();
+                     Self::apply_output_sequential(
+                         idx as TxnIndex,
+                         runtime_environment,
+@@ -2435,6 +2441,8 @@
+                                 )
+                             })
+                             .collect::<Result<Vec<_>, _>>()?;
++                        let members:usize=finalized_groups.iter().map(|(_,_,v,_)|v.len()).sum();
++                        let member_layout:usize=finalized_groups.iter().flat_map(|(_,_,v,_)|v).filter(|(_,v)|matches!(v,ValueWithLayout::Exchanged(_,Some(_)))).count();
+                         let materialized_finalized_groups =
+                             map_id_to_values_in_group_writes(finalized_groups, &latest_view)?;
+                         let serialized_groups =
+@@ -2458,6 +2466,7 @@
+                             Box::new(output_before_guard.get_events().into_iter()),
+                             &latest_view,
+                         )?;
++                        crate::inventory::observe(serde_json::json!({"op":"totals","v1":output_before_guard.aggregator_v1_write_set().len(),"module_count":output_before_guard.module_write_set().len(),"ordinary_layout":ordinary_layout,"members":members,"member_layout":member_layout,"ordinary":ordinary_count,"resources":materialized_resource_write_set.len(),"groups":serialized_groups.len(),"events":materialized_events.len()}));
+                         // Output before guard holds a read lock, drop before incorporating materialized
+                         // output which needs a write lock.
+                         drop(output_before_guard);
+--- a/src/executor_utilities.rs
++++ b/src/executor_utilities.rs
+@@ -99,6 +99,7 @@
+     ),
+     PanicError,
+ > {
++    crate::inventory::observe(serde_json::json!({"op":"group","key":format!("{group_key:?}"),"exchange":is_read_needing_exchange,"size":group_size.get(),"metadata":format!("{:?}",metadata_op.as_state_value().map(|v|v.metadata().clone())),"count":finalized_group.len()}));
+     let metadata_is_deletion = metadata_op.is_deletion();
+
+     if is_read_needing_exchange && metadata_is_deletion {
+@@ -163,6 +164,7 @@
+                             );
+                             Err(ResourceGroupSerializationError)
+                         } else {
++                            crate::inventory::observe(serde_json::json!({"op":"group_bytes","key":format!("{group_key:?}"),"bytes":group_bytes}));
+                             metadata_op.set_bytes(group_bytes.into());
+                             Ok((group_key, metadata_op))
+                         }
+@@ -185,7 +187,9 @@
+     // (take a different range from parallel execution, to even more easily differentiate)
+
+     let offset = if sequential { 0 } else { 1000 };
+-    thread_rng().gen_range(1 + offset, 1000 + offset) * 1_000_000
++    let start = thread_rng().gen_range(1 + offset, 1000 + offset) * 1_000_000;
++    crate::inventory::observe(serde_json::json!({"op":"start","sequential":sequential,"start":start}));
++    start
+ }
+
+ pub(crate) fn map_id_to_values_in_group_writes<
+@@ -212,6 +216,12 @@
+     for (group_key, group_metadata_op, resource_vec, group_size) in finalized_groups.into_iter() {
+         let mut patched_resource_vec = Vec::with_capacity(resource_vec.len());
+         for (tag, value_with_layout) in resource_vec.into_iter() {
++            let (raw, layout) = match &value_with_layout {
++                ValueWithLayout::RawFromStorage(v) => (v,None),
++                ValueWithLayout::Exchanged(v,l) => (v,l.as_ref()),
++            };
++            let layout = layout.map(|l|format!("{l:?}"));
++            let before = raw.bytes().cloned();
+             let value = match value_with_layout {
+                 ValueWithLayout::RawFromStorage(value) => value,
+                 ValueWithLayout::Exchanged(value, None) => value,
+@@ -219,6 +229,7 @@
+                     replace_ids_with_values(&value, layout.as_ref(), latest_view)?,
+                 ),
+             };
++            crate::inventory::observe(serde_json::json!({"op":"member","key":format!("{group_key:?}"),"tag":format!("{tag:?}"),"layout":layout,"before":before,"after":value.bytes()}));
+             patched_resource_vec.push((tag, value));
+         }
+         patched_finalized_groups.push((
+@@ -240,10 +251,9 @@
+     resource_write_set
+         .into_iter()
+         .map(|(key, write_op, layout)| {
+-            Ok::<_, PanicError>((
+-                key,
+-                replace_ids_with_values(&write_op, &layout, latest_view)?,
+-            ))
++            let after=replace_ids_with_values(&write_op,&layout,latest_view)?;
++            crate::inventory::observe(serde_json::json!({"op":"resource","key":format!("{key:?}"),"layout":format!("{layout:?}"),"before":write_op.bytes(),"after":after.bytes()}));
++            Ok::<_,PanicError>((key,after))
+         })
+         .collect::<std::result::Result<_, PanicError>>()
+ }
+@@ -255,7 +265,9 @@
+ ) -> Result<Vec<T::Event>, PanicError> {
+     events
+         .map(|(event, layout)| {
+-            if let Some(layout) = layout {
++            let before=event.get_event_data().to_vec();
++            let recorded_layout=layout.as_ref().map(|l|format!("{l:?}"));
++            let result=if let Some(layout) = layout {
+                 let event_data = event.get_event_data();
+                 latest_view
+                     .replace_identifiers_with_values(&Bytes::from(event_data.to_vec()), &layout)
+@@ -272,7 +284,9 @@
+                     })
+             } else {
+                 Ok(event)
+-            }
++            }?;
++            crate::inventory::observe(serde_json::json!({"op":"event","layout":recorded_layout,"before":before,"after":result.get_event_data()}));
++            Ok(result)
+         })
+         .collect::<Result<Vec<_>, PanicError>>()
+ }
