@@ -89,7 +89,9 @@ fn dispatch(state: &impl StateView, record: &Deposit) -> Result<TransactionOutpu
         .map_err(|e| anyhow::anyhow!("materialization: {e}"))
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Parent {
+    tag: [u8; 8],
     version: u64,
     values: ranvier_aptos_executor::StateSnapshot,
 }
@@ -118,25 +120,53 @@ impl aptos_types::state_store::TStateView for Parent {
     }
 }
 
+// This is the independently measured inert candidate only, not a funded identity.
+// A derivative must be pinned and reviewed separately before this runner accepts it.
+fn decode_inert_candidate(bytes: &[u8]) -> Result<Parent> {
+    use aptos_types::{chain_id::ChainId, on_chain_config::OnChainConfig};
+    let parent: Parent = bcs::from_bytes(bytes)?;
+    ensure!(
+        parent.tag == *b"RVAPAR01" && parent.version == 0,
+        "wrong inert parent tag or version"
+    );
+    ensure!(
+        bcs::to_bytes(&parent)? == bytes,
+        "noncanonical parent bytes or ordering"
+    );
+    ensure!(
+        ChainId::fetch_config(&parent).map(|id| id.id()) == Some(80),
+        "wrong inert candidate chain ID"
+    );
+    ensure!(
+        format!(
+            "{:x}",
+            ranvier_aptos_executor::state_commitment(&parent.values)?
+        ) == "9858a14fa10e89806b01bf5bf4e93a6b3e2d998a4f3e97b7fc1ee3251c6266a4",
+        "wrong inert candidate state root"
+    );
+    ensure!(
+        ranvier_aptos_executor::profile::framework_digest(&parent.values)?
+            == "6620f16cd80e00d7eee0d2b2141aea54ddf20dbde389eb4feb0cfb9711265d72",
+        "wrong inert framework identity"
+    );
+    Ok(parent)
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let [path, expected_root] = args.as_slice() else {
-        anyhow::bail!("usage: system_dispatch_qualification DERIVATIVE_PARENT.bcs EXPECTED_ROOT");
+    let [path] = args.as_slice() else {
+        anyhow::bail!("usage: system_dispatch_qualification INERT_PARENT.bcs");
     };
-    let rows = ranvier_aptos_executor::wire::decode_snapshot(&std::fs::read(path)?)?;
+    let mut parent = decode_inert_candidate(&std::fs::read(path)?)?;
     ensure!(
-        Some(rows.root.as_str()) == expected_root.to_str(),
-        "parent root mismatch"
+        parent
+            .values
+            .contains_key(&aptos_types::state_store::state_key::StateKey::module(
+                &AccountAddress::ONE,
+                ident_str!("tao_deposit")
+            )),
+        "reserved deposit module not present in pinned inert candidate"
     );
-    let values = rows
-        .entries
-        .into_iter()
-        .map(|(k, v)| Ok((bcs::from_bytes(&k)?, bcs::from_bytes(&v)?)))
-        .collect::<Result<_>>()?;
-    let mut parent = Parent {
-        version: rows.version,
-        values,
-    };
     let evidence: serde_json::Value = serde_json::from_str(include_str!(
         "../../../docs/evidence/tao-forwarded-inbox-498.json"
     ))?;
@@ -230,13 +260,13 @@ fn main() -> Result<()> {
             dispatch(&parent, &gap).is_err(),
             "gap unexpectedly accepted"
         );
-        let wrong_receiver = Deposit {
-            receiver: AccountAddress::new([0x23; 32]),
-            ..record
+        let wrong_receiver = TaoDeposit {
+            move_receiver: [0x23; 32],
+            ..deposit
         };
         ensure!(
-            dispatch(&parent, &wrong_receiver).is_err(),
-            "unregistered receiver unexpectedly accepted"
+            prefix.append(&instance.into_bytes(), &wrong_receiver) != Some(next),
+            "changed recipient unexpectedly matches observed endpoint"
         );
         let output = dispatch(&parent, &record)?;
         ranvier_aptos_executor::apply_outputs(&mut parent.values, &[output]);
