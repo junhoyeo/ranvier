@@ -34,7 +34,14 @@ wrap; `run_shrink_wrap` verifies both results, and `run_groth16` consumes the
 wrap proof and obtains the Groth16 circuit artifacts. The production artifact
 path can install missing circuit artifacts; development mode may download or
 build different artifacts. The local machine had no `~/.sp1/circuits` cache
-when inspected. No download, trusted-setup substitution, or wrap was attempted.
+when inspected. The pinned release path is `~/.sp1/circuits/groth16/v6.1.0`;
+without its `.complete` marker the installer fetches the release archive. A
+HEAD-only request on 2026-12-03 to
+`https://sp1-circuits.s3-us-east-2.amazonaws.com/v6.1.0-groth16.tar.gz`
+reported `Content-Length: 6211807514` bytes (compressed; unpacked size is
+unknown). No archive download, trusted-setup substitution, or wrap was attempted.
+The SDK controller manages compression internally; no supported, tested
+resume path from the independently saved core proof was identified here.
 The earlier standard CPU setup exceeded the documented 6 GiB sampled limit;
 there is no evidence here that compression or wrap fits the local budget.
 
@@ -46,4 +53,5 @@ v6.1 wrapper, then separately qualify the target-specific verifier. Neither
 that control nor a program-key mismatch alone establishes a valid Ranvier
 payment transition or authorizes settlement. The current statement domain is
 v6.0.0; migration requires an explicit versioned deployment and review, not a
-silent verifier swap.
+silent verifier swap. Independently authenticate the target-specific verifier
+runtime codehash. Never change a funded instance in place.
