@@ -1,6 +1,7 @@
 //! Restricted authenticated transaction prechecks; none is a transition proof.
 pub mod apt_fee;
 pub mod sponsored;
+pub mod tao_batch;
 use curve25519_dalek::scalar::Scalar;
 use ed25519_dalek::{PublicKey, Signature};
 use move_core_types::{
