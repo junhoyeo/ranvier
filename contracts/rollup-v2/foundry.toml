@@ -1,0 +1,4 @@
+[profile.default]
+solc_version = "0.8.30"
+evm_version = "paris"
+fs_permissions = [{ access = "read", path = "./test/vectors" }]

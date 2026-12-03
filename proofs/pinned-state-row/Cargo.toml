@@ -1,0 +1,32 @@
+[workspace]
+[package]
+name = "ranvier-pinned-state-row"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("fuzzing"))'] }
+
+[dependencies]
+anyhow = "1"
+bytes = { version = "1", features = ["serde"] }
+fxhash = "0.2.1"
+hashbrown = "0.14.3"
+hex = "0.4"
+more-asserts = "0.3"
+num-derive = "0.4"
+num-traits = "0.2"
+once_cell = "1"
+rapidhash = "=1.4.0"
+serde = { version = "1", features = ["derive"] }
+serde-name = "0.1"
+serde_bytes = "0.11"
+thiserror = "1"
+tiny-keccak = { version = "2", features = ["keccak", "sha3"] }
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
+aptos-infallible = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-crypto-derive = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+[target.'cfg(target_os = "zkvm")'.dependencies]
+sp1-zkvm = "=6.10.0"

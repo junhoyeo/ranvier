@@ -5766,8 +5766,10 @@ name = "ranvier-aptos-executor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aptos-aggregator",
  "aptos-block-executor",
  "aptos-crypto",
+ "aptos-framework",
  "aptos-gas-algebra",
  "aptos-gas-meter",
  "aptos-gas-schedule",
@@ -5782,9 +5784,11 @@ dependencies = [
  "aptos-types",
  "aptos-vm",
  "aptos-vm-environment",
+ "aptos-vm-genesis",
  "aptos-vm-logging",
  "aptos-vm-types",
  "bcs 0.1.4",
+ "ed25519-dalek",
  "move-binary-format",
  "move-core-types",
  "move-vm-metrics",

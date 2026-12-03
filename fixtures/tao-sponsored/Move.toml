@@ -1,0 +1,9 @@
+[package]
+name = "RanvierSponsorTest"
+version = "0.0.0"
+
+[addresses]
+ranvier = "0xa11ce"
+
+[dependencies]
+RanvierFramework = { local = "../aptos-framework" }
