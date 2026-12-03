@@ -9,6 +9,18 @@ interface InboxBalance498 {
     function getFreeBalance(bytes32) external view returns (uint256);
 }
 
+library TaoDepositDigest {
+    function next(bytes32 instance, bytes32 previous, uint64 index, bytes32 receiver, bytes32 refund, uint64 amount)
+        internal
+        pure
+        returns (bytes32)
+    {
+        return sha256(
+            abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), instance, previous, index, receiver, refund, amount)
+        );
+    }
+}
+
 /// Disposable private-runtime experiment. Deposits are permanently locked: no payout exists.
 contract OrderedTaoInbox {
     address private constant DRIVER = 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac;
@@ -66,11 +78,7 @@ contract OrderedTaoInbox {
         Prefix memory prev = prefixes[index];
         bytes32 refund = InboxMapping498(address(0x80c)).addressMapping(msg.sender);
         if (refund == bytes32(0)) revert InvalidDeposit();
-        bytes32 digest = sha256(
-            abi.encodePacked(
-                "ranvier/tao-deposit/v1", bytes1(0), instance, prev.digest, index, beneficiary, refund, rao
-            )
-        );
+        bytes32 digest = TaoDepositDigest.next(instance, prev.digest, index, beneficiary, refund, rao);
         prefixes.push(Prefix(digest, prev.amount + rao));
         nativeBaseline = actual;
         emit Deposit(index, beneficiary, refund, rao, digest);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
-import {OrderedTaoInbox} from "./OrderedTaoInbox.sol";
+import {OrderedTaoInbox, TaoDepositDigest} from "./OrderedTaoInbox.sol";
 
 interface Vm {
     function chainId(uint256) external;
@@ -67,6 +67,28 @@ contract OrderedTaoInboxTest {
         require(got == second && total == 8 && inbox.count() == 2);
         (got, total) = inbox.prefix(1);
         require(got == first && total == 3);
+    }
+
+    function testIndependentPrefixVector() public pure {
+        bytes32 instance = hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+        bytes32 first = TaoDepositDigest.next(
+            instance,
+            bytes32(0),
+            0,
+            hex"202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+            hex"404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+            100000
+        );
+        require(first == hex"8b56970fcb5b87829932162e48f64a47e371a46ad5e65eb1918a9afd7a6f108b");
+        bytes32 second = TaoDepositDigest.next(
+            instance,
+            first,
+            1,
+            hex"606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+            hex"808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+            type(uint64).max
+        );
+        require(second == hex"7f3f7c29522c41a807de5bcbf142ce3ff678da1e5bfeed8477bd7979e7839fb5");
     }
 
     function testRejectInexactAndWrongNativeDelta() public {
