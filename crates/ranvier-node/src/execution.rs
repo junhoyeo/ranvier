@@ -141,25 +141,42 @@ impl ExecutionBackend for InProcessBackend {
     }
 }
 
+/// Native profiles use different batch tags and execution identities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeProfile {
+    Aptos,
+    Ranvier,
+}
+
 /// The native backend takes BCS file contents. Its outcome is the native JSON
 /// report, not a reference receipt. The wire adapter decodes and validates both
 /// inputs before passing them to the pinned Aptos VM.
 #[cfg(feature = "aptos-backend")]
 pub mod aptos {
-    use super::{ExecError, ExecutionBackend, Mode};
+    use super::{ExecError, ExecutionBackend, Mode, NativeProfile};
     use ranvier_aptos_executor::{wire, AptosExecutor, APTOS_PIN};
 
     pub struct AptosBatch(pub Vec<u8>);
     pub struct AptosParent(pub Vec<u8>);
 
-    #[derive(Debug)]
-    pub struct AptosInProcessBackend {
-        pub workers: usize,
+    impl NativeProfile {
+        fn name(self) -> &'static str {
+            match self {
+                Self::Aptos => AptosExecutor::BACKEND,
+                Self::Ranvier => "Ranvier",
+            }
+        }
     }
 
-    impl ExecutionBackend<AptosBatch, AptosParent, String> for AptosInProcessBackend {
+    #[derive(Debug)]
+    pub struct NativeInProcessBackend {
+        pub workers: usize,
+        pub profile: NativeProfile,
+    }
+
+    impl ExecutionBackend<AptosBatch, AptosParent, String> for NativeInProcessBackend {
         fn name(&self) -> &str {
-            AptosExecutor::BACKEND
+            self.profile.name()
         }
 
         fn version(&self) -> &str {
@@ -172,12 +189,22 @@ pub mod aptos {
             state: &AptosParent,
             mode: Mode,
         ) -> Result<String, ExecError> {
+            self.check_batch(batch)?;
             wire::execute(&state.0, &batch.0, mode, self.workers)
                 .map_err(|error| ExecError::new(format!("{error:#}")))
         }
     }
 
-    impl AptosInProcessBackend {
+    impl NativeInProcessBackend {
+        fn check_batch(&self, batch: &AptosBatch) -> Result<(), ExecError> {
+            if wire::is_test_tao_batch(&batch.0) != (self.profile == NativeProfile::Ranvier) {
+                return Err(ExecError::new(format!(
+                    "batch does not match requested {} profile", self.name()
+                )));
+            }
+            Ok(())
+        }
+
         /// Measure paired runs on one prepared batch and executor pool.
         pub fn benchmark(
             &self,
@@ -186,6 +213,7 @@ pub mod aptos {
             rounds: usize,
             warmup: usize,
         ) -> Result<String, ExecError> {
+            self.check_batch(batch)?;
             wire::benchmark(&state.0, &batch.0, self.workers, rounds, warmup)
                 .map_err(|error| ExecError::new(format!("{error:#}")))
         }
