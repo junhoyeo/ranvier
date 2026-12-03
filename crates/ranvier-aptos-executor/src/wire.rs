@@ -15,8 +15,9 @@ use aptos_types::{
     transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus},
 };
 pub use ledger::{
-    batch_digest, decode_snapshot, execute_native, execute_serial_transition, pin_snapshot_rows,
-    NativeOutput, PinnedParent, SerialTransition, SnapshotRows,
+    batch_digest, decode_snapshot, execute_native, execute_serial_fixture_payment,
+    execute_serial_transition, pin_snapshot_rows, NativeOutput, PinnedParent, SerialTransition,
+    SnapshotRows,
 };
 use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};

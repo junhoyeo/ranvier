@@ -135,6 +135,77 @@ pub fn execute_serial_transition(parent: &[u8], batch: &[u8]) -> Result<SerialTr
     finalize(input, outputs)
 }
 
+/// Fixture-only proof experiment. This rejects transactions outside the exact
+/// recorded payment module and Ed25519 fee-payer shape before VM execution.
+/// It does not authenticate the parent against an accepted head or emit proof
+/// public values, and is not a general Aptos transaction executor.
+pub fn execute_serial_fixture_payment(parent: &[u8], batch: &[u8]) -> Result<SerialTransition> {
+    use aptos_types::transaction::{
+        authenticator::{AccountAuthenticator, TransactionAuthenticator},
+        TransactionPayload,
+    };
+    use move_core_types::{account_address::AccountAddress, ident_str, language_storage::ModuleId};
+
+    let input = Prepared::load(parent, batch, 1)?;
+    ensure!(
+        input.test_tao.is_some(),
+        "fixture payment requires test TaoCoin profile"
+    );
+    let address: AccountAddress = "0xa11ce".parse()?;
+    for (name, digest) in [
+        (
+            ident_str!("fixture_alpha"),
+            "929748b22199ebe18284ee73947e831ab99a20fc460b70db8b29780626d88a8c",
+        ),
+        (
+            ident_str!("payment_vault"),
+            "a86fa4ce207070ba114100ec552ecfa5d0676e82dd53dc16d6d6aba2e04d20ea",
+        ),
+    ] {
+        let value = input
+            .parent
+            .values
+            .get(&StateKey::module(&address, name))
+            .context("fixture payment module missing")?;
+        ensure!(
+            format!("{:x}", HashValue::sha3_256_of(value.bytes())) == digest,
+            "fixture payment module hash mismatch"
+        );
+    }
+    ensure!(!input.txns.is_empty(), "empty fixture payment batch");
+    for tx in &input.txns {
+        match tx.authenticator_ref() {
+            TransactionAuthenticator::FeePayer {
+                sender: AccountAuthenticator::Ed25519 { .. },
+                secondary_signer_addresses,
+                secondary_signers,
+                fee_payer_signer: AccountAuthenticator::Ed25519 { .. },
+                ..
+            } if secondary_signer_addresses.is_empty() && secondary_signers.is_empty() => (),
+            _ => anyhow::bail!("fixture payment requires Ed25519 fee payer and sender only"),
+        }
+        let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+            anyhow::bail!("fixture payment requires an entry function");
+        };
+        ensure!(
+            entry.module() == &ModuleId::new(address, ident_str!("fixture_alpha").to_owned())
+                && entry.function() == ident_str!("pay")
+                && entry.ty_args().is_empty()
+                && entry.args().len() == 4,
+            "unsupported fixture payment entry"
+        );
+        let _: AccountAddress = bcs::from_bytes(&entry.args()[0])?;
+        let _: u64 = bcs::from_bytes(&entry.args()[1])?;
+        let _: AccountAddress = bcs::from_bytes(&entry.args()[2])?;
+        let _: u64 = bcs::from_bytes(&entry.args()[3])?;
+    }
+    // The upstream executor still verifies every signature and enforces the
+    // sender, secondary-signer, fee-payer, and prologue rules.
+    let outputs = input.execute_outputs(Mode::SequentialOnly, input.txns.clone())?;
+    input.check_output_count(&outputs)?;
+    finalize(input, outputs)
+}
+
 /// Canonical results of a complete signed sequential execution. The caller
 /// must authenticate the parent root against the accepted chain head.
 pub struct SerialTransition {
