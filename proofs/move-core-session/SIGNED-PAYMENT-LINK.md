@@ -36,6 +36,8 @@ For grouped reads, put the `0x1::gas_schedule::GasScheduleV2` resource witness a
 
 The sender’s primary store address comes from the pinned APT store derivation used by the [fee coverage qualification](../signed-account-precheck/APT_FEE.md). Supplying a genuine ordinary-key non-inclusion proof for `0xa`’s `ObjectCore` cannot hide its real grouped value. Supplying no gas witness or a delayed-field layout is also rejected. No writes or `TransactionOutput` were materialized in these comparisons.
 
+For the coin conversion path’s V1 supply, delayed V2 supply and recipient FA store, see [APT supply and recipient reads](PAYMENT-SUPPLY.md).
+
 ## Reproduce with public fixtures
 
 From `proofs/move-core-session`, use fresh output paths. `$HOST` is the [SP1 6.10.0 execute host](https://github.com/junhoyeo/ranvier/tree/8d56523/proofs/execute-host). `$ELF` is the guest built with the [pinned compiler and flags](README.md#reproduce).
