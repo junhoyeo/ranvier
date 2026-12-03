@@ -61,6 +61,23 @@ pub fn verify_module_read<'a>(
     verify_value(parent_root, key, persisted_value, siblings)
 }
 
+/// Open an inclusion proof for a direct resource (not a resource-group member).
+/// Both the storage address and the resource type must come from the caller, not the proof.
+pub fn verify_resource_inclusion<'a>(
+    parent_root: &Hash,
+    address: &AccountAddress,
+    tag: &move_core_types::language_storage::StructTag,
+    persisted_value: &'a [u8],
+    siblings: &[Hash],
+) -> Result<&'a [u8], &'static str> {
+    verify_value(
+        parent_root,
+        state_read::resource_key(address, tag)?,
+        persisted_value,
+        siblings,
+    )
+}
+
 fn verify_root(
     parent_root: &Hash,
     key: Hash,

@@ -4,6 +4,12 @@ Ranvier executes signed Move payments under scoped spending grants. Its local na
 
 To run the real payment flow, start with the [native process guide](crates/ranvier-node/NATIVE_HTTP.md). The [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md) covers initialization, receipt history, and recovery. The [native execution guide](crates/ranvier-node/NATIVE_EXECUTION.md) describes standalone VM execution without a canonical ledger.
 
+## Gas and service assets
+
+Ranvier's new local framework profile separates two balances. **Test TaoCoin** (`0x1::tao_coin::TaoCoin`) is gas: 9 decimals, one raw unit per test rao. Represented Alpha is the service-payment denomination in the design; a local fixture token is not a claim on native subnet stake. A gas payer can sponsor an agent without receiving control over its service-payment grant.
+
+The test profile and legacy AptosCoin fixture are different native genesis states, not display aliases. See [execution identity](docs/taocoin-execution-identity.md) and [framework build and custody limits](move-profiles/taocoin-local-test/README.md). The checked-in older measurements still describe test AptosCoin, not TaoCoin performance. No local balance is redeemable TAO or Alpha on Subtensor.
+
 ## Implementation status
 
 | Component | What the implementation does | What this does not establish |
@@ -286,6 +292,10 @@ Compile and test the Move package with the Aptos CLI.
 
 ## Tests
 
+Every pull request runs two GitHub Actions jobs. **Rust / Python parity** checks the committed goldens without updating them, executes both language suites, and fails on any mismatch in the tested corpus. A passing job is not proof of equivalence for untested inputs. **Signed Move payments survive restart** compiles the pinned Move package, exports signed batches and a sequential oracle, and runs the coordinator, miner and validator on loopback. After the restart and historical retry, it compares the entire state exported from SQLite with the oracle.
+
+Both jobs use disposable GitHub-hosted runners and read-only repository permissions. Setup downloads toolchains and pinned upstream sources; the build and test steps then run in a separate Linux network namespace with only loopback enabled. CI does not use wallet secrets, a faucet, a Subtensor RPC endpoint or a public chain.
+
 The Rust suite covers the canonical encoding, the state machine, the executor, the
 trace, the hint scheduler including conflicting schedules, the transport including
 header tampering, idempotent retries, conflicts, request freshness, request nonces,
@@ -335,7 +345,7 @@ serial and parallel replay both verify the same receipt.
 
 - Measure with larger native states and real service workloads before treating local timings as capacity. The native ledger currently materializes a full parent snapshot; the database commit, peer validation, and VM intervals are different costs.
 - Public deployment would require authenticated canonical-state distribution, network and identity policy beyond trusted loopback peers, and enforceable custody, proof and exit rules. Publishing a checkpoint is not a substitute for these.
-- Before enabling live Subtensor writes, bind the SDK signer to the intended genesis hash, finalized metadata and complete signed extension layout. A submission hash establishes at most pool acceptance. Verify inclusion, successful dispatch, and the intended storage value at the same finalized block.
+- The [manual SDK Testnet acceptance procedure](docs/testnet-operator.md) covers a finalized checkpoint and weight readback on an owned subnet. Real Ranvier receipts still require verified wallet recovery, funding, an eligible UID and separate owner approval for each transaction. Native Rust writes remain disabled.
 - Widen the workload generator so the benchmark can show the batch shapes where
   hinted replay has more width, and keep the narrow shapes as the honest lower bound.
 

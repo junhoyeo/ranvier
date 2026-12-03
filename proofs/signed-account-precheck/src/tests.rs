@@ -34,6 +34,9 @@ fn stored_key_is_authoritative_even_when_different_from_address() {
         AccountAddress::from_hex_literal("0xa11ce").unwrap()
     );
     assert_eq!(checked.sequence_number, 4);
+    let (value, siblings): (&[u8], Vec<[u8; 32]>) = bcs::from_bytes(OWNER_ACCOUNT).unwrap();
+    let stored = verify_account_read(&fixture::ROOT, &checked.sender, value, &siblings).unwrap();
+    assert_eq!(checked.authentication_key, stored.authentication_key);
     let wrong_key = include_bytes!("../fixtures/wrong-key.signed.bcs");
     assert_eq!(
         precheck_signed_script(&fixture::ROOT, wrong_key, AGENT_ACCOUNT).err(),
@@ -64,4 +67,31 @@ fn malformed_or_unsigned_bytes_are_rejected() {
         precheck_signed_script(&fixture::ROOT, &bad, AGENT_ACCOUNT).err(),
         Some("invalid Ed25519 signature")
     );
+}
+
+#[test]
+fn context_authenticates_both_framework_resources() {
+    let chain = include_bytes!("../fixtures/chain.witness.bcs");
+    let clock = include_bytes!("../fixtures/clock.witness.bcs");
+    assert!(precheck_script_context(&fixture::ROOT, AGENT, AGENT_ACCOUNT, chain, clock).is_ok());
+    assert!(precheck_script_context(&fixture::ROOT, AGENT, AGENT_ACCOUNT, clock, chain).is_err());
+    for (signed, why) in [
+        (
+            include_bytes!("../fixtures/expired.signed.bcs").as_slice(),
+            "transaction expired",
+        ),
+        (
+            include_bytes!("../fixtures/wrong-chain.signed.bcs").as_slice(),
+            "transaction chain ID mismatch",
+        ),
+        (
+            include_bytes!("../fixtures/sequence-limit.signed.bcs").as_slice(),
+            "transaction sequence too large",
+        ),
+    ] {
+        assert_eq!(
+            precheck_script_context(&fixture::ROOT, signed, OWNER_ACCOUNT, chain, clock).err(),
+            Some(why)
+        );
+    }
 }

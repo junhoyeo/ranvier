@@ -1,4 +1,4 @@
-use crate::{state_read::resource_key, verify_value, Hash};
+use crate::{verify_resource_inclusion, Hash};
 use move_core_types::{account_address::AccountAddress, ident_str, language_storage::StructTag};
 use serde::Deserialize;
 
@@ -36,12 +36,7 @@ pub fn verify_account_read(
         name: ident_str!("Account").to_owned(),
         type_args: vec![],
     };
-    let value = verify_value(
-        parent_root,
-        resource_key(sender, &tag)?,
-        persisted_value,
-        siblings,
-    )?;
+    let value = verify_resource_inclusion(parent_root, sender, &tag, persisted_value, siblings)?;
     let account: AccountResource =
         bcs::from_bytes(value).map_err(|_| "invalid Account resource BCS")?;
     Ok(AccountAuthorization {
