@@ -174,7 +174,7 @@ contract TaoProofSettlement {
     /// VM state root and version, advances only after the pinned verifier
     /// accepts. A rejected statement leaves all state unchanged; a replay
     /// fails as a non-successor.
-    function submit(S.Statement calldata s, bytes calldata proof) external {
+    function submit(S.Statement calldata s, bytes calldata proof) external virtual {
         bytes memory publicValues = S.encode(s);
         _admit(s);
         // The one authority gate: the pinned verifier over the pinned key and
@@ -185,7 +185,7 @@ contract TaoProofSettlement {
 
     /// All necessary admission checks; necessary, never sufficient without the
     /// pinned verifier call. Mirrors `tao_statement::Admission::check`.
-    function _admit(S.Statement calldata s) private view {
+    function _admit(S.Statement calldata s) internal view {
         if (s.instance != instance) revert NotThisInstance();
         if (s.vkey != vkey) revert WrongProgram();
         if (s.proofSystem != proofSystem) revert WrongProofSystem();
@@ -253,7 +253,7 @@ contract TaoProofSettlement {
         }
     }
 
-    function _advance(S.Statement calldata s, bytes32 statementDigest) private {
+    function _advance(S.Statement calldata s, bytes32 statementDigest) internal {
         acceptedHeight = s.height;
         acceptedHead = statementDigest;
         acceptedEpoch = s.epoch;
