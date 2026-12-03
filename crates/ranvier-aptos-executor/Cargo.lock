@@ -5766,6 +5766,7 @@ name = "ranvier-aptos-executor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aptos-aggregator",
  "aptos-block-executor",
  "aptos-crypto",
  "aptos-framework",
