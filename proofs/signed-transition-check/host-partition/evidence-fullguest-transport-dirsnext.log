@@ -182,20 +182,20 @@ warning: `rand` (lib) generated 10 warnings (run `cargo fix --lib -p rand` to ap
     Checking walkdir v2.5.1
     Checking dirs-next v2.0.0
 error[E0425]: cannot find function `home_dir` in crate `dirs_sys_next`
-  --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:4:61
+  --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:4:61
    |
  4 | pub fn home_dir()       -> Option<PathBuf> { dirs_sys_next::home_dir() }
    |                                                             ^^^^^^^^ not found in `dirs_sys_next`
    |
 note: found an item that was configured out
-  --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:64:38
+  --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:64:38
    |
 63 | #[cfg(all(unix, not(target_os = "redox")))]
    |           ---- the item is gated here
 64 | pub use self::target_unix_not_redox::home_dir;
    |                                      ^^^^^^^^
 note: found an item that was configured out
-  --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:83:29
+  --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:83:29
    |
 82 | #[cfg(target_os = "redox")]
    |       ------------------- the item is gated behind the `redox` feature
@@ -216,13 +216,13 @@ help: if you import `home_dir`, refer to it directly
    |
 
 error[E0425]: cannot find function `user_dir` in crate `dirs_sys_next`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:15:61
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:15:61
     |
  15 | pub fn audio_dir()      -> Option<PathBuf> { dirs_sys_next::user_dir("MUSIC") }
     |                                                             ^^^^^^^^ not found in `dirs_sys_next`
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
     |
 119 | #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     |           ---- the item is gated here
@@ -230,13 +230,13 @@ note: found an item that was configured out
     |                                     ^^^^^^^^
 
 error[E0425]: cannot find function `user_dir` in crate `dirs_sys_next`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:16:61
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:16:61
     |
  16 | pub fn desktop_dir()    -> Option<PathBuf> { dirs_sys_next::user_dir("DESKTOP") }
     |                                                             ^^^^^^^^ not found in `dirs_sys_next`
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
     |
 119 | #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     |           ---- the item is gated here
@@ -244,13 +244,13 @@ note: found an item that was configured out
     |                                     ^^^^^^^^
 
 error[E0425]: cannot find function `user_dir` in crate `dirs_sys_next`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:17:61
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:17:61
     |
  17 | pub fn document_dir()   -> Option<PathBuf> { dirs_sys_next::user_dir("DOCUMENTS") }
     |                                                             ^^^^^^^^ not found in `dirs_sys_next`
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
     |
 119 | #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     |           ---- the item is gated here
@@ -258,13 +258,13 @@ note: found an item that was configured out
     |                                     ^^^^^^^^
 
 error[E0425]: cannot find function `user_dir` in crate `dirs_sys_next`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:18:61
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:18:61
     |
  18 | pub fn download_dir()   -> Option<PathBuf> { dirs_sys_next::user_dir("DOWNLOAD") }
     |                                                             ^^^^^^^^ not found in `dirs_sys_next`
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
     |
 119 | #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     |           ---- the item is gated here
@@ -272,13 +272,13 @@ note: found an item that was configured out
     |                                     ^^^^^^^^
 
 error[E0425]: cannot find function `user_dir` in crate `dirs_sys_next`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:20:61
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:20:61
     |
  20 | pub fn picture_dir()    -> Option<PathBuf> { dirs_sys_next::user_dir("PICTURES") }
     |                                                             ^^^^^^^^ not found in `dirs_sys_next`
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
     |
 119 | #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     |           ---- the item is gated here
@@ -286,13 +286,13 @@ note: found an item that was configured out
     |                                     ^^^^^^^^
 
 error[E0425]: cannot find function `user_dir` in crate `dirs_sys_next`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:21:61
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:21:61
     |
  21 | pub fn public_dir()     -> Option<PathBuf> { dirs_sys_next::user_dir("PUBLICSHARE") }
     |                                                             ^^^^^^^^ not found in `dirs_sys_next`
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
     |
 119 | #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     |           ---- the item is gated here
@@ -300,13 +300,13 @@ note: found an item that was configured out
     |                                     ^^^^^^^^
 
 error[E0425]: cannot find function `user_dir` in crate `dirs_sys_next`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:22:61
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:22:61
     |
  22 | pub fn template_dir()   -> Option<PathBuf> { dirs_sys_next::user_dir("TEMPLATES") }
     |                                                             ^^^^^^^^ not found in `dirs_sys_next`
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
     |
 119 | #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     |           ---- the item is gated here
@@ -314,13 +314,13 @@ note: found an item that was configured out
     |                                     ^^^^^^^^
 
 error[E0425]: cannot find function `user_dir` in crate `dirs_sys_next`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:23:61
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-next-2.0.0/src/lin.rs:23:61
     |
  23 | pub fn video_dir()      -> Option<PathBuf> { dirs_sys_next::user_dir("VIDEOS") }
     |                                                             ^^^^^^^^ not found in `dirs_sys_next`
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dirs-sys-next-0.1.2/src/lib.rs:120:37
     |
 119 | #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     |           ---- the item is gated here

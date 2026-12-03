@@ -262,10 +262,10 @@ warning: `move-command-line-common` (lib) generated 1 warning (run `cargo fix --
 error: failed to run custom build command for `ring v0.16.20`
 
 Caused by:
-  process didn't exit successfully: `/Users/junhoyeo/ranvier-worktrees/alpha-qualification-5ze850zl/guest/rv64/target/release/build/ring-52717fa2409284c1/build-script-build` (exit status: 101)
+  process didn't exit successfully: `~/ranvier-worktrees/alpha-qualification-5ze850zl/guest/rv64/target/release/build/ring-52717fa2409284c1/build-script-build` (exit status: 101)
   --- stderr
 
-  thread 'main' (14242992) panicked at /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.16.20/build.rs:358:10:
+  thread 'main' (14242992) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.16.20/build.rs:358:10:
   called `Option::unwrap()` on a `None` value
   note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 exit=101
