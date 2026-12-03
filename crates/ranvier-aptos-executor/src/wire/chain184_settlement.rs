@@ -85,7 +85,7 @@ pub fn execute(witness_bytes: &[u8], envelope: &[u8], c: Context) -> Result<Vec<
     let alpha = alpha_effects::digest(&instance, c.epoch, c.height, &batch_digest,
         &outputs_digest, &pre_root, &post_root, &t.alpha_effects);
     let mut statement = Statement {
-        instance, vkey: c.vkey, proof_system: ranvier_core::tao_statement::sp1_groth16_v6(),
+        instance, vkey: c.vkey, proof_system: ranvier_core::tao_statement::sp1_groth16_v61(),
         execution_spec: digest32(super::chain184_envelope::EXECUTION_SPEC)?,
         fee_policy: digest32(super::chain184_envelope::FEE_POLICY)?,
         predecessor: c.predecessor, height: c.height, epoch: c.epoch, mode: c.mode,

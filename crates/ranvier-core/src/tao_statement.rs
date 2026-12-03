@@ -32,6 +32,12 @@ pub fn sp1_groth16_v6() -> Digest {
     sha256(b"ranvier/proof-system/sp1-groth16/v6.0.0\0")
 }
 
+/// SP1 Groth16 v6.1 identity used by NativePublicationSettlement.
+pub const SP1_GROTH16_V61_TAG: &[u8] = b"ranvier/proof-system/sp1-groth16/v6.1.0\0";
+pub fn sp1_groth16_v61() -> Digest {
+    sha256(SP1_GROTH16_V61_TAG)
+}
+
 /// Reserve accounting boundary. The deposit prefix is the prefix of deposits
 /// **actually consumed** by the accepted history: `deposits_count` consumed
 /// deposits, `deposits_digest` their prefix digest, and

@@ -7,6 +7,7 @@ import sys
 PUBLIC = b"ranvier/tao-proof/publication/v2\0"
 STATEMENT = b"ranvier/tao-proof/statement/v1\0"
 PUBLICATION = b"ranvier/local-native-inbox-publication/v1\0"
+SP1_GROTH16_V61_TAG = b"ranvier/proof-system/sp1-groth16/v6.1.0\0"
 
 def uint(x, n):
     if not isinstance(x, int) or isinstance(x, bool) or not 0 <= x < 1 << (8*n):
@@ -76,7 +77,7 @@ def from_observations(c, p, o, envelope):
     alpha_pre += b"".join(fixed(v,32) for v in (ordered,output_hash,o["pre_root"],o["post_root"]))
     alpha_pre += uint(len(o["alpha_effects"]),8) + b"".join(alpha_row(e) for e in o["alpha_effects"])
     tao_pre = b"ranvier/tao-proof/tao-effects/v1\0" + fixed(instance,32) + uint(c["epoch"],8) + uint(c["height"],8) + boundary(old) + boundary(new) + uint(0,8) + bytes(32)
-    s = dict(instance=instance, vkey=c["vkey"], proof_system=hashlib.sha256(b"ranvier/proof-system/sp1-groth16/v6.0.0\0").hexdigest(), execution_spec="97859ba1b9dae51c4f91dd8e63da729aae320256aeb4439b7a584b6d94f57962", fee_policy="ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797495", predecessor=c["predecessor"], height=c["height"], epoch=c["epoch"], mode=c["mode"], input_count=2, kept_count=2, ordered_inputs=ordered, outputs=output_hash, tao_effects=hashlib.sha256(tao_pre).hexdigest(), alpha_effects=hashlib.sha256(alpha_pre).hexdigest(), pre_state_root=o["pre_root"], pre_version=c["pre_version"], post_state_root=o["post_root"], post_version=o["post_version"], old=old, new=new, outbox_count=0, outbox_root=bytes(32).hex())
+    s = dict(instance=instance, vkey=c["vkey"], proof_system=hashlib.sha256(SP1_GROTH16_V61_TAG).hexdigest(), execution_spec="97859ba1b9dae51c4f91dd8e63da729aae320256aeb4439b7a584b6d94f57962", fee_policy="ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797495", predecessor=c["predecessor"], height=c["height"], epoch=c["epoch"], mode=c["mode"], input_count=2, kept_count=2, ordered_inputs=ordered, outputs=output_hash, tao_effects=hashlib.sha256(tao_pre).hexdigest(), alpha_effects=hashlib.sha256(alpha_pre).hexdigest(), pre_state_root=o["pre_root"], pre_version=c["pre_version"], post_state_root=o["post_root"], post_version=o["post_version"], old=old, new=new, outbox_count=0, outbox_root=bytes(32).hex())
     return public_values(s, p["chain_id"], p["inbox"], p)
 
 def little(x, n):

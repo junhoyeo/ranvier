@@ -18,7 +18,7 @@ and fee policy is `ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797
 |---|---|
 | instance | fixed and checked against authenticated Consumed |
 | vkey | input; contract compares with pinned program vkey |
-| proof_system, execution_spec, fee_policy | fixed SP1 Groth16 v6 and #182 payment identities; contract pins them |
+| proof_system, execution_spec, fee_policy | fixed SP1 Groth16 v6.1.0 and #182 payment identities; contract pins them |
 | predecessor, height, epoch, mode | input; contract checks accepted head and stored publication; guest checks publication matches |
 | old deposit boundary | input; compare count/digest/cumulative with authenticated Consumed |
 | old supply | input; compare with full authenticated Coin+FA supply |

@@ -18,6 +18,12 @@ interface Vm {
 contract TaoProofStatementTest {
     Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
+    function testProofSystemV61SharedVector() public view {
+        string memory path = string.concat(vm.projectRoot(), "/test/vectors/proof-system-v61.hex");
+        bytes32 expected = vm.parseBytes32(vm.trim(vm.readFile(path)));
+        require(sha256(abi.encodePacked("ranvier/proof-system/sp1-groth16/v6.1.0", bytes1(0))) == expected);
+    }
+
     function d(uint8 n) private pure returns (bytes32) {
         bytes memory b = new bytes(32);
         for (uint8 i; i < 32; ++i) {
