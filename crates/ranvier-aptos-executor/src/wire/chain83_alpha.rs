@@ -241,6 +241,15 @@ fn balance(state: &Parent, address: AccountAddress) -> Result<u64> {
 }
 
 pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8], pins: &TrustedPins) -> Result<Observation> {
+    execute_for_chain(parent_bytes, signed_bcs, pins, 83)
+}
+
+pub(super) fn execute_for_chain(
+    parent_bytes: &[u8],
+    signed_bcs: &[u8],
+    pins: &TrustedPins,
+    expected_chain: u8,
+) -> Result<Observation> {
     let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid parent")?;
     ensure!(
         parent.tag == PARENT_V1
@@ -255,7 +264,10 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8], pins: &TrustedPins) -> Re
     let root = state_commitment(&parent.values)?;
     ensure!(root == pins.parent_root, "parent root mismatch");
     let chain = ChainId::fetch_config(&parent).context("missing chain")?;
-    ensure!(chain.id() == 83, "requires offline chain83");
+    ensure!(
+        chain.id() == expected_chain,
+        "wrong offline qualification chain"
+    );
     ensure!(
         crate::profile::framework_digest(&parent.values)? == pins.framework_digest,
         "framework mismatch"
