@@ -4,6 +4,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 FILES = ("parent.bcs", "transactions.bcs", "outputs.bcs", "poststate.bcs")
@@ -17,7 +18,18 @@ def run(binary, name, execution="both"):
     command.append(case["parent_root"])
     command.append(execution)
     # A panic inside Block-STM can strand the diagnostic process. Never leave it spinning.
-    return subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+    started = time.monotonic()
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        stdout, stderr = process.communicate(timeout=60)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+        elapsed = time.monotonic() - started
+        raise RuntimeError(f"{name} {execution}: PID {process.pid} failed to terminate after {elapsed:.2f}s")
+    elapsed = time.monotonic() - started
+    print(f"{name} {execution}: PID {process.pid} exit={process.returncode} elapsed={elapsed:.2f}s", flush=True)
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def main():
@@ -37,7 +49,7 @@ def main():
             assert positive.returncode != 0 and marker in text, (target, execution, text)
         negative = run(binary, "payment-artifacts")
         assert negative.returncode == 0, ("payment-artifacts", negative.stdout, negative.stderr)
-        print(f"{mode}: targeted real-ID input rejected; chain184 payment matched full outputs and state")
+        print(f"{mode}: diagnostic stopped at target hook, not a VM rejection; chain184 payment matched full outputs and state")
         return
     for name in CASES:
         is_positive = name in ("snapshot-artifacts", "chain83-payment")
@@ -62,7 +74,7 @@ def main():
                 section = text.split(begin, 1)[1].split(end, 1)[0]
                 for marker in markers:
                     assert marker in section, (name, label, marker, section)
-        print(f"{mode}: {name}: {'rejected as expected' if mode == 'guard' and is_positive else 'matched full outputs and state'}")
+        print(f"{mode}: {name}: {'diagnostic exit 86, not a VM rejection' if mode == 'guard' and is_positive else 'matched full outputs and state'}")
 
 
 if __name__ == "__main__":
