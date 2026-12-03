@@ -4,7 +4,6 @@ mod ledger;
 pub mod chain83_alpha;
 pub mod chain184_alpha;
 pub mod chain184_qualification;
-pub mod chain184_qualification;
 pub mod chain83_alpha_envelope;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
