@@ -83,3 +83,18 @@ cargo +1.90.0 run --locked --example native_prologue -- \
 ```
 
 On the after-A version 9 fixture, signed SHA3-256 `8d89dac6d754a6d2b831f16203dca1a729ecfdf746bddcbab27c308535de9151` passed. At gas feature version 43, the prologue returned no values and produced no resource writes, aggregator writes or deltas, delayed field changes, or events. This is a native oracle, independent of the guest's restricted resource resolver and native table.
+
+
+### Native V1 supply delta oracle
+
+`native_aggregator_v1` executes only the fixture payment script after the reference prologue. It uses the pinned argument combiner, production gas meter, and `SessionId::txn_meta` on the native parent. It finishes the payload session **before** fee settlement, requires exactly one V1 delta and no V1 writes, and checks the key against `CoinInfo<AptosCoin>::supply`. It calls `VMChangeSet::try_materialize_aggregator_v1_delta_set` and compares the resulting `WriteOp` with the corresponding entry in a separately exported successful native output. This checks the V1 supply entry, not every output field. No chain submission or proof is involved.
+
+```sh
+python3 ../../proofs/transaction-prologue/prepare.py "$APTOS_CORE"
+cargo +1.90.0 run --locked --features prepared-entry-reference --example native_aggregator_v1 -- \
+  "$D/after-a.bcs" "$ROOT" "$D/b-alt.signed.bcs" < "$D/one-output.bcs"
+```
+
+`one-output.bcs` is BCS `Vec<TransactionOutput>` for the signed fixture. At the version-9 parent, the native produced `Negative(17)`, max `u128::MAX`, with achieved range `[-17, 0]`. Both old and new state values had no metadata. Materialization changed the value from 100000166 to 100000149 and matched the canonical write bytes `011095e1f505000000000000000000000000`.
+
+The unresolved guest boundary is not an unknown supply cell. The original context needs V1 `StateKey`/`StateValue` resolver types and delayed-field types even if no V2 native is registered. At this Aptos pin the isolated `aptos-aggregator` + `sp1-zkvm = 6.10.0` dependency check fails on RV64 at `getrandom` 0.1.16. The [no-guest-OS-entropy diagnostic](https://github.com/junhoyeo/ranvier/blob/0abe1b94ceef205d3ed7327a7027409f7ba9d51a/proofs/signed-transition-check/README.md), applied only in a scratch copy, removes that normal target edge; the next error is `mio` 1.2.5 (unresolved `crate::sys::IoSourceState`). One target dependency path is `aptos-aggregator → aptos-types → aptos-dkg → aptos-runtimes → tokio → mio`. This is not an RV64 aggregator implementation.
