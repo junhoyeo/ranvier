@@ -35,3 +35,9 @@ python3.12 verify.py "$RUNNER" "$CARGO_TARGET_DIR/riscv64im-succinct-zkvm-elf/re
 ```
 
 The four-file inputs are the public, already-signed diagnostics in #172, not private signing keys. The macOS launcher samples the actual interpreter process, denies network access, and stops at 180 seconds, 4 GiB sampled RSS/footprint, or a 10.5 GiB free-disk threshold. These are sampled limits, not a kernel-enforced memory ceiling.
+
+## Optional measurement: cold framework prefetch
+
+A separate run changed only upstream `module_cache_config.prefetch_framework_code` to `false` in the local RV64 executor. With all the same input bytes, the actual full outputs/poststates still matched for both windows, and all three mismatched-input controls still failed. The payment used 294,715,675 interpreter clocks instead of 490,033,733 (39.9% fewer); the independent withdrawal used 276,582,602 instead of 472,136,938 (41.4% fewer). This does not disable verification of modules used by a transaction. These are clocks on two signed fixtures, not proof sizes or a claim about general execution. The compiled guest still terminates without public values.
+
+To reproduce, use a **separate** fresh single-start graph, apply `local-prefetch-off.patch` in its `adapter/ranvier-aptos-executor` directory with `git apply --no-index`, then follow the preparation/build/verification commands above. Do not modify a graph in use by another build. The [results](prefetch-observations.json) were recorded only after the supervisor observed exit of the actual child and checked the corresponding marker. Two earlier monitor attempts failed to confirm process exit and are excluded.
