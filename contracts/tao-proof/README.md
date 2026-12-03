@@ -61,7 +61,11 @@ is not a Bittensor settlement, a withdrawal claim, or proof of Move execution.
 Funded activation of this wiring requires, at minimum:
 
 1. An independently audited and qualified guest program whose verification key
-   is pinned, producing proofs over exactly the canonical statement bytes.
+   is pinned, producing proofs over exactly the canonical statement bytes and,
+   on the publication-bound path, publication IDs derived exactly by the
+   pinned records source (`NativePublicationInbox.publicationId`, domain
+   `ranvier/local-native-inbox-publication/v1` — not interchangeable with the
+   #181 fixture domain; a source or domain change is a new guest and vkey).
 2. A qualified full-VM transition proof (including fees, epilogue, and
    obligations), not a component or a model.
 3. Deposit consumption maturity/cutoff enforcement on the L1 deposit side.

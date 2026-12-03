@@ -42,6 +42,16 @@ contract RedemptionBrokenBalanceControl {
     }
 }
 
+// An unavailable post-forward readback: the whole deposit must revert and the
+// forwarded value must roll back with it.
+contract RedemptionReadbackRevertControl {
+    function getFreeBalance(bytes32 account) external view returns (uint256) {
+        address a = address(uint160(uint256(account)));
+        require(a.balance == 0, "readback unavailable");
+        return a.balance / 1e9;
+    }
+}
+
 /// No state with an accepted head is reachable here, because the pinned real
 /// verifier rejects every proof a local test can produce. These tests are
 /// therefore negative controls plus the reserve invariant at proof-free
@@ -221,6 +231,42 @@ contract NativePublicationRedemptionTest {
         (bool ok, bytes memory data) = address(i).call{value: 1e9}(abi.encodeCall(i.append, (RECEIVER)));
         require(!ok && bytes4(data) == NativePublicationInbox.NativeBalanceMismatch.selector);
         require(i.count() == 0 && address(redemption).balance == 0);
+    }
+
+    // An unavailable post-forward readback reverts the whole deposit; the
+    // forwarded value and the prefix roll back together. A failed forward
+    // itself moves no value, so no partial delivery can persist.
+    function testReadbackFailureRollsForwardBack() public {
+        NativePublicationInbox i = inbox();
+        vm.etch(address(0x80e), address(new RedemptionReadbackRevertControl()).code);
+        vm.prank(DRIVER);
+        (bool ok,) = address(i).call{value: 1e9}(abi.encodeCall(i.append, (RECEIVER)));
+        require(!ok);
+        require(i.count() == 0 && address(redemption).balance == 0);
+    }
+
+    // Pins the publication-ID derivation a v2 guest must reproduce: domain,
+    // field order, and widths. Any change alters every v2 public value and
+    // requires a new guest and verification key.
+    function testPublicationIdKnownAnswer() public {
+        NativePublicationInbox.Publication memory p;
+        p.orderedInputs = hex"202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f";
+        p.predecessor = hex"404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f";
+        p.epoch = 7;
+        p.inputCount = 1;
+        p.mode = 0;
+        p.visibleCount = 3;
+        p.eligibleCount = 2;
+        p.height = 100;
+        p.timestamp = 1000;
+        p.cutoff = 98;
+        bytes32 got = inbox().publicationId(
+            42,
+            address(uint160(0x5B38Da6a701c568545dCfcB03FcB875f56beddC4)),
+            hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+            p
+        );
+        require(got == 0x42cb597ad9834b41dd784b1519addf50c554a066200cf505fd4d7261da09b017);
     }
 
     // The pinned real verifier rejects the empty proof after full admission
