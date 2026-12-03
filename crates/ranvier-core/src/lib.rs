@@ -15,6 +15,7 @@ pub mod settlement;
 pub mod settlement_v2;
 pub mod sha256;
 pub mod state;
+pub mod tao_deposits;
 
 pub use executor::{
     ExecError, ExecutionOutcome, Mode, ReferenceExecutor, TracedOutcome, TransactionTrace,
