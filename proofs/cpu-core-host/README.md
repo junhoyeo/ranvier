@@ -2,6 +2,20 @@
 
 This standalone test host takes a trusted RV64 ELF, a file of independently expected public bytes, a new output directory and one or more raw stdin records. It calls the pinned `sp1-sdk` 6.10.0 blocking API: `.cpu()`, program setup, `.core()`, then `verify` with that program's verifying key and the default required success exit code. It requires a nonempty core proof and an exact, nonempty public-value match. As a negative control, SDK verification must reject a flipped public byte. Only then does it write `core.proof` (SDK serialization) and `public.bin`. Use the printed VK **only for the ELF you checked**. This is a local qualification tool, not a verifier for untrusted submissions or a source of trusted program identity.
 
+## Verify a previously generated core proof offline
+
+The `verify-core` binary is a separate verifier. It loads the SDK proof bundle, requires a nonempty core proof, and derives the program VK from a **trusted, independently identified ELF** with `LightProver::setup`. It calls the SDK default verifier with the default required success status, compares the verified public bytes to a **trusted, independently obtained** expected file, and requires the SDK to reject a changed public byte. It does not generate proofs, check state provenance, select an authorized ELF, or submit transactions. A caller-supplied ELF or expected statement is not a trust anchor. Never accept this result as proof of a payment without the complete authenticated payment statement and authorization checks.
+
+With the existing locked host build environment and populated offline cache described below:
+
+```sh
+cargo +1.98.0 build --release --offline --locked --manifest-path proofs/cpu-core-host/Cargo.toml --bin verify-core
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  "$CARGO_TARGET_DIR/release/verify-core" "$ELF" "$EXPECTED" "$PROOF"
+```
+
+`PROOF` is an SDK `SP1ProofWithPublicValues` file such as `core.proof` from the generator below. Missing, invalid, non-core, wrong-ELF, unsuccessful, or mismatched-output proofs must fail. This is native core verification, not Subtensor Groth16 or settlement. On this host, the release binary was built offline against the cached pinned SDK. Under a deny-network sandbox, missing proof, malformed proof, and empty expected bytes each exited with status 1. No genuine proof was available for a positive test on this host; this path does not demonstrate a successful proof.
+
 ## Observed result on the capped Apple Silicon host: **no proof**
 
 Both debug and optimized CPU SDK builds linked with Rust 1.98.0, without network access during build or proving after the locked crates were cached. The official 7,434,488-byte `vk_map.bin` in the prover crate has SHA-256 `24cd296179e3490509cdb770a7af5c09470ee2f9232296c1033aed336565bb12`. The 576-byte fixture passed the native Aptos `verify_signature()` check. Its independently computed expected public bytes were `affb0bc86d53f35707658c3fd174ae7633b801b234e0deb04b2fad12d1523ac4`. These are **not** proof output.

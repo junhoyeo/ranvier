@@ -255,28 +255,10 @@ fn inclusion_proofs_match_vectors_and_fail_closed() {
     assert_eq!(inclusion_for(&[], 0), None);
 }
 
-/// Independent re-derivation of the shared deposit-prefix fixture
-/// `fixtures/tao-deposits/prefix-v1.json` published by the deposit workstream:
-/// the same fold must produce the same digests in every language.
-fn deposit_fold(
-    instance: &[u8; 32],
-    previous: &[u8; 32],
-    index: u64,
-    receiver: &[u8; 32],
-    refund: &[u8; 32],
-    amount: u64,
-) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(b"ranvier/tao-deposit/v1\0");
-    h.update(instance);
-    h.update(previous);
-    h.update(&index.to_be_bytes());
-    h.update(receiver);
-    h.update(refund);
-    h.update(&amount.to_be_bytes());
-    h.finish()
-}
-
+/// The shared deposit-prefix fixture `fixtures/tao-deposits/prefix-v1.json`
+/// is folded here with the deposit workstream's own implementation
+/// (`tao_deposits::DepositPrefix`); the published digests must match, and the
+/// statement boundary fields must equal the fold's exact output.
 #[test]
 fn deposit_prefix_fixture_cross_check() {
     let instance: [u8; 32] = core::array::from_fn(|i| i as u8);
@@ -284,16 +266,43 @@ fn deposit_prefix_fixture_cross_check() {
     let refund1: [u8; 32] = core::array::from_fn(|i| 0x40 + i as u8);
     let receiver2: [u8; 32] = core::array::from_fn(|i| 0x60 + i as u8);
     let refund2: [u8; 32] = core::array::from_fn(|i| 0x80 + i as u8);
-    let first = deposit_fold(&instance, &[0; 32], 0, &receiver1, &refund1, 100_000);
+    let prefix = ranvier_core::tao_deposits::DepositPrefix::default()
+        .append(
+            &instance,
+            &ranvier_core::tao_deposits::TaoDeposit {
+                move_receiver: receiver1,
+                native_refund_account: refund1,
+                amount_rao: 100_000,
+            },
+        )
+        .expect("first deposit");
+    assert_eq!(prefix.count, 1);
+    assert_eq!(prefix.cumulative_rao, 100_000);
     assert_eq!(
-        hex(&first),
+        hex(&prefix.digest),
         "8b56970fcb5b87829932162e48f64a47e371a46ad5e65eb1918a9afd7a6f108b"
     );
-    let second = deposit_fold(&instance, &first, 1, &receiver2, &refund2, u64::MAX);
+    let prefix = prefix
+        .append(
+            &instance,
+            &ranvier_core::tao_deposits::TaoDeposit {
+                move_receiver: receiver2,
+                native_refund_account: refund2,
+                amount_rao: u64::MAX,
+            },
+        )
+        .expect("second deposit");
+    assert_eq!(prefix.count, 2);
+    assert_eq!(prefix.cumulative_rao, 100_000 + u128::from(u64::MAX));
     assert_eq!(
-        hex(&second),
+        hex(&prefix.digest),
         "7f3f7c29522c41a807de5bcbf142ce3ff678da1e5bfeed8477bd7979e7839fb5"
     );
+    // The fixture file itself is committed on this branch; its two rows carry
+    // exactly these digests.
+    let fixture = include_str!("../../../fixtures/tao-deposits/prefix-v1.json");
+    assert!(fixture.contains("8b56970fcb5b87829932162e48f64a47e371a46ad5e65eb1918a9afd7a6f108b"));
+    assert!(fixture.contains("7f3f7c29522c41a807de5bcbf142ce3ff678da1e5bfeed8477bd7979e7839fb5"));
 }
 
 struct Fixture {
