@@ -40,15 +40,9 @@ fn main() -> Result<()> {
         // This sequential test holds no other proving jobs when the upstream permit is dropped.
         let pk = unsafe { pk.into_inner() };
         eprintln!("proving core");
-        prove_core(
-            &prover,
-            pk,
-            program,
-            stdin,
-            SP1CoreOpts::default(),
-            SP1Context::default(),
-        )
-        .await
+        let opts = SP1CoreOpts::default();
+        eprintln!("opts: {opts:?}");
+        prove_core(&prover, pk, program, stdin, opts, SP1Context::default()).await
     })?;
     eprintln!(
         "generated {} shards in {} cycles",
