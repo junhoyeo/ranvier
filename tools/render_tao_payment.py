@@ -32,8 +32,12 @@ def render(report):
         raise ValueError("invalid fixture account address")
     if report["alpha_type"] != owner + "::fixture_alpha::Alpha":
         raise ValueError("not the represented Alpha fixture asset")
+    spec, policy = report["execution_spec_id"], report["fee_policy_id"]
+    if not all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in (spec, policy)):
+        raise ValueError("invalid local profile identity")
     decimals = uint(report["alpha_decimals"], 8)
     lines = ["Ranvier local test payment readback (not a settlement proof)",
+             f"Execution spec: {spec}", f"Fee policy: {policy}",
              f"Vault owner: {owner}", f"Transaction sender: {agent}", f"Provider: {provider}",
              f"Gas payer (sponsor): {sponsor}", f"Service asset: {report['alpha_type']} ({decimals} decimals)",
              f"Gas asset: {report['gas_type']} (9 decimals)"]

@@ -10,6 +10,7 @@ class RenderTest(unittest.TestCase):
                        sponsor_before_rao=2**64-1, sponsor_after_rao=2**64-2, net_fee_rao=1,
                        gas_used=1, gas_unit_price_rao=2, storage_refund_rao=1)
         self.report = dict(version=1, chain_id=79, gas_type="0x1::tao_coin::TaoCoin",
+                           execution_spec_id="11" * 32, fee_policy_id="22" * 32,
                            gas_metadata="0xa", gas_decimals=9, owner="0x1", agent="0x2",
                            provider="0x3", sponsor="0x4", alpha_type="0x1::fixture_alpha::Alpha",
                            alpha_decimals=2, transactions=[self.tx])
