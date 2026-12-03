@@ -27,7 +27,7 @@ and fee policy is `ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797
 | ordered_inputs, input_count | SHA3 of canonical #182 envelope, fixed count 2; match publication |
 | outputs, kept_count | SHA3 of actual canonical BCS outputs, count Keep statuses |
 | Alpha effects | typed verified rows and canonical Alpha domain over execution context |
-| outbox | empty, because fixed payment event layouts and unchanged supply/cursor exclude issuance |
+| outbox | empty only under pinned direct-pay semantics, per-output module/config/cursor write rejection, and the exact complete event allowlist (only FA deposit/withdraw, fee statement and fixture PaymentExecuted); unchanged supply/cursor alone do not rule out intra-transaction mint/burn or unrecorded obligations |
 | new boundary | unchanged deposit/issued/escrow counters and full observed supply; add actual holding inflow to fee counter |
 | TAO effects | canonical hash of instance, height/epoch, old/new boundaries and empty outbox |
 | post root/version | sparse write application; pre-version plus kept count |
@@ -35,13 +35,29 @@ and fee policy is `ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797
 
 Publication timestamp is the L1 block timestamp in seconds. Every signed
 transaction must expire strictly after that timestamp. The authenticated parent
-`CurrentTimeMicroseconds` must be at most the timestamp multiplied by 1,000,000;
+`CurrentTimeMicroseconds` must equal the timestamp multiplied by 1,000,000;
 the multiplication is performed in u128 after rejecting timestamps outside u64.
-This binds time ordering but does not prove a maximum clock lag. The sparse
-witness must open the parent clock. The Python reference accepts separately
+This provisional zero-microsecond lag is intentionally strict and may reject the
+fixture. A reviewed time policy may define a different bound in a new program.
+The pinned payment vault's `execute_payment` checks capability expiry using
+`timestamp::now_seconds()` and records its execution time; an unbounded lag is
+therefore unsafe. `AptosExecutor::execute` wraps only supplied signed inputs
+as UserTransaction, with no block metadata transaction, and executes against
+the witness state. The qualification now rejects clock writes in every output,
+so all transactions observe the authenticated parent clock. This source audit
+must be verified on the pinned VM build. The sparse witness must open the clock. The Python reference accepts separately
 exported `parent_clock_microseconds` and `expiration_timestamp_secs` fields;
 it does not authenticate them. The source vectors cover equality, expiration,
 and a parent clock one microsecond after publication.
+
+Each output's exact event allowlist contains a TAO fee Withdraw and Deposit
+both matched to the FeeStatement transfer, while full TAO supply is equal
+before and after. The Alpha vault is Coin-backed: its debit is a state delta,
+not an FA Withdraw event. The guest checks vault debit, provider credit and the
+single Alpha deposit against the paid amount. The Alpha global supply is
+untracked in the fixture. These net checks do not prove the absence of hidden
+mint/burn; exclusion depends on the pinned code and no-module-write rule, which
+still require a complete authority audit.
 
 The #182 fee policy transfers storage principal into the holding account and
 rejects refunds. The guest checks the derived transfer against holding balance

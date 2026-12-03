@@ -167,6 +167,7 @@ pub fn derive_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<Sp
     ensure!(chain.id() == 184, "wrong chain184");
     let feature_key = StateKey::on_chain_config::<Features>()?;
     let gas_key = StateKey::on_chain_config::<GasScheduleV2>()?;
+    let clock_key = StateKey::on_chain_config::<CurrentTimeMicroseconds>()?;
     let features = hash("20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316")?;
     let gas = hash("55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc")?;
     let before_features = witness
@@ -229,8 +230,8 @@ pub fn derive_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<Sp
     for output in &outputs {
         for (k, _) in output.write_set().write_op_iter() {
             ensure!(
-                k != &feature_key && k != &gas_key && k != &cursor_key,
-                "profile or cursor write"
+                k != &feature_key && k != &gas_key && k != &cursor_key && k != &clock_key,
+                "profile, cursor or clock write"
             );
             if let StateKeyInner::AccessPath(path) = k.inner() {
                 ensure!(path.try_get_module_id().is_none(), "module write");

@@ -11,6 +11,9 @@ class PublicationTime(unittest.TestCase):
     def test_parent_clock_after_publication(self):
         with self.assertRaises(ValueError):
             check_publication_time(100, 100_000_001, [101, 102])
+    def test_parent_clock_before_publication(self):
+        with self.assertRaises(ValueError):
+            check_publication_time(100, 99_999_999, [101, 102])
     def test_publication_outside_u64(self):
         with self.assertRaises(ValueError):
             check_publication_time(2**64, 0, [101, 102])

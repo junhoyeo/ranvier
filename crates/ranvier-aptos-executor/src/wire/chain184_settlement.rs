@@ -58,8 +58,10 @@ pub fn execute(witness_bytes: &[u8], envelope: &[u8], c: Context) -> Result<Vec<
     ensure!(stamp[..24].iter().all(|b| *b == 0), "publication timestamp exceeds expiry range");
     let publication_seconds = u64::from_be_bytes(stamp[24..].try_into()?);
     let clock = CurrentTimeMicroseconds::fetch_config(&witness).context("missing parent clock")?;
-    ensure!(u128::from(clock.microseconds) <= u128::from(publication_seconds) * 1_000_000,
-        "parent clock after publication");
+    // Provisional strict profile: no clock lag until a reviewed time policy
+    // defines a nonzero bound. Payment capability expiry reads Move time.
+    ensure!(u128::from(clock.microseconds) == u128::from(publication_seconds) * 1_000_000,
+        "parent clock differs from publication");
     let txns: Vec<SignedTransaction> = bcs::from_bytes(&signed)?;
     ensure!(txns.iter().all(|tx| tx.expiration_timestamp_secs() > publication_seconds),
         "transaction expired at publication");

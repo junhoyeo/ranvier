@@ -63,8 +63,8 @@ def alpha_row(e):
 def check_publication_time(publication_seconds, parent_microseconds, expirations):
     if not 0 <= publication_seconds < 2**64 or not 0 <= parent_microseconds < 2**64:
         raise ValueError("time outside supported range")
-    if parent_microseconds > publication_seconds * 1_000_000:
-        raise ValueError("parent clock after publication")
+    if parent_microseconds != publication_seconds * 1_000_000:
+        raise ValueError("parent clock differs from publication")
     if len(expirations) != 2 or any(not 0 <= expiry < 2**64 or expiry <= publication_seconds for expiry in expirations):
         raise ValueError("transaction expired at publication")
 

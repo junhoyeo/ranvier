@@ -496,6 +496,18 @@ pub fn execute(
         alpha_total_supply.push(alpha_supply(&state, pins.owner)?);
         payer_balances.push(balance(&state, pins.payer)?);
         holding_balances.push(balance(&state, pins.fee_holding)?);
+        // The Alpha vault is Coin-backed: its debit is a state delta, not
+        // an FA Withdraw event. The only Alpha FA event is the provider deposit.
+        let paid = if index == 0 { requested } else { 0 };
+        let before_alpha = &payment_states[index];
+        let after_alpha = &payment_states[index + 1];
+        ensure!(before_alpha.vault.checked_sub(paid) == Some(after_alpha.vault)
+            && before_alpha.provider_balance.checked_add(paid) == Some(after_alpha.provider_balance),
+            "per-output Alpha transfer mismatch");
+        // Exact event allowlist above leaves one TAO withdraw and one deposit;
+        // both were independently matched to the FeeStatement transfer.
+        ensure!(withdraw.1 == deposit.1 && u128::from(withdraw.1) == transfer,
+            "TAO event conservation mismatch");
         let net_fee = i128::from(fee.gas_used()) * i128::from(tx.gas_unit_price())
             - i128::from(fee.storage_fee_refund());
         let n = payer_balances.len();
