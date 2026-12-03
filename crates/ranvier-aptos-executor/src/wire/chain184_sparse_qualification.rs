@@ -10,15 +10,18 @@ use aptos_types::{
 use move_core_types::account_address::AccountAddress;
 use ranvier_core::sha256::Sha256;
 pub const DOMAIN: &[u8] = b"ranvier/qualification/chain184/signed-payment-execution/v2\0";
-struct SparseProjection {
-    transition: SparseObservation,
-    signed_vector_sha3: HashValue,
-    native_outputs_sha3: HashValue,
-    new_withdrawal_obligations: u64,
-    new_withdrawal_rao: u128,
-    new_refundable_principal_rao: u128,
-    holding_inflow_rao: u128,
-    non_storage_remainder_rao: u128,
+pub struct SparseProjection {
+    pub transition: SparseObservation,
+    pub signed_vector_sha3: HashValue,
+    pub native_outputs_sha3: HashValue,
+    pub new_withdrawal_obligations: u64,
+    pub new_withdrawal_rao: u128,
+    pub new_refundable_principal_rao: u128,
+    pub holding_inflow_rao: u128,
+    pub non_storage_remainder_rao: u128,
+    pub consumed_next_index: u64,
+    pub consumed_cumulative_rao: u128,
+    pub consumed_prefix_digest: Vec<u8>,
 }
 const FACTS_DOMAIN: &[u8] = b"ranvier/chain184-native-facts/v3\0";
 
@@ -150,6 +153,11 @@ pub fn execute(witness_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
 /// Local exporter may inspect the witness's tracked missing/accessed keys after
 /// failure. This still requires the exact root and rejects any unused opening.
 pub fn execute_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<Vec<u8>> {
+    qualification_bytes(&derive_on_witness(witness, signed_bcs)?)
+}
+
+/// Executes once and returns the authenticated observations used by both codecs.
+pub fn derive_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<SparseProjection> {
     let root = hash("9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917")?;
     ensure!(
         witness.root() == root && witness.version() == 7 && signed_bcs.len() == 871,
@@ -186,7 +194,6 @@ pub fn execute_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<V
         c.instance.as_slice() == instance.as_ref() && c.prefix_digest.len() == 32,
         "wrong local instance"
     );
-    let _ = (c.next_index, c.cumulative_rao);
     ensure!(
         HashValue::sha3_256_of(signed_bcs)
             == hash("6991b647291b5f9ea6718eb83dc2c71ba6ab9a761d4cb544afead8cfa82fb872")?,
@@ -283,8 +290,23 @@ pub fn execute_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<V
         new_refundable_principal_rao: principal,
         holding_inflow_rao: inflow,
         non_storage_remainder_rao: remainder,
+        consumed_next_index: c.next_index,
+        consumed_cumulative_rao: c.cumulative_rao,
+        consumed_prefix_digest: c.prefix_digest,
     };
     witness.ensure_no_extra()?;
+    Ok(projection)
+}
+
+/// Re-encode the original qualification digest from the same typed projection.
+pub fn qualification_bytes(projection: &SparseProjection) -> Result<Vec<u8>> {
+    let instance = hash("888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb")?;
+    let framework = hash("1f6d96bafcb1d187fd16239cfe130f5cd7f3743cef08a96c89d65f6f6f91bebf")?;
+    let features = hash("20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316")?;
+    let gas = hash("55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc")?;
+    let fixture = hash("5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f")?;
+    let vault = hash("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb")?;
+    let holding: AccountAddress = "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
     let mut h = Sha256::new();
     h.update(DOMAIN);
     h.update(instance.as_ref());
@@ -296,8 +318,8 @@ pub fn execute_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<V
     }
     h.update(holding.as_ref());
     update64(&mut h, 2);
-    update64(&mut h, u64::try_from(outputs.len())?);
-    append_facts(&mut h, &projection)?;
+    update64(&mut h, u64::try_from(projection.transition.fees.len())?);
+    append_facts(&mut h, projection)?;
     let mut public = DOMAIN.to_vec();
     public.extend_from_slice(&h.finish());
     Ok(public)

@@ -3,6 +3,7 @@ pub mod chain83_local;
 mod ledger;
 pub mod chain83_alpha;
 pub mod chain184_alpha;
+pub mod chain184_envelope;
 // Source-only sparse prototype: not enabled by any qualified guest yet.
 pub mod chain184_sparse_alpha;
 pub mod chain184_sparse_qualification;
