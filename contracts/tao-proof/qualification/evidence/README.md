@@ -1,0 +1,20 @@
+# Private Subtensor 498 publication capture
+
+This is a disposable chain and a separate test-only contract, not #165's synthetic contract and not a production custody implementation. Three successful native-value transfers locked development funds permanently in this contract. No operator key, public RPC, accepted proof, mint or payout was used. The contract has no proof acceptance or withdrawal function.
+
+- Runtime Wasm SHA256: `7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e`; runtime spec 498, chain ID 42, genesis `0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650`.
+- Cached image ID: `sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422`.
+- Fixture source SHA256: `03cae4ad7a0f85d2005d63284bed21bc9d56ef80797a30b77c254eec1835dd56`; Solidity 0.8.30. Deployed address `0x970951a12F975E6762482ACA81E57D5A2A4e73F4`, RPC-returned runtime code Keccak `0xeedd738f3912b4e956e22f73f3a3d70b9b09c4838c700008284a4a017c31c619`.
+- Native account free balance rose `0 → 100000 → 200001 → 300003` rao. The first two deposits were present at publication; only the first was mature. The third was appended after publication.
+- Publication `0x58431fdc134b619979dc05e320bf28d3f082d7944e511207b39eb6e930c3e700` froze block height 6, cutoff 4, visible count 2, eligible count 1. Its ID was recomputed from the actual inclusion block and timestamp using the separate fixture domain; the exact preimage is in `capture.json`.
+- At the named later EVM block, eligibility of prefix 1 returned `0x`; the visible but immature prefix 2, later prefix 3, stale prefix 0, and wrong ordered input returned the fixture's `Invalid()` selector `0x6dac6a09`.
+- Publication block `0x2a710285bb8186ed09205e662c9da121401a9655d6d3895a0a5b98f26cce9736`, header state root `0x3be47b966bfb4996e421519688985eb467fd36e0377b1090b08e54512e982f96`.
+- Later block `0xfbb7f67641e9ae3b8c595d3da76a2ea55a92ed54509453aa3d8d5cf5efd93089`, header state root `0x564ca89bbe6c1c93e6a8ac75438ee3457898eda2ed1875097463872369e99548`.
+
+All four proof bundles (two storage bundles of 22 keys and two code bundles) were independently checked using the pinned Substrate SDK commit `cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a` with `sp-trie` 40.0.0, `sp-core` 37.0.0, and `trie-db` 0.30.0 LayoutV1 verifier against their respective supplied header roots. Wrong roots and altered proof nodes were rejected; the storage bundles also rejected wrong-key and wrong-expected-value controls. Both code proofs yielded 12,457 byte SCALE-decoded code equal to the historical `eth_getCode` and saved code; its Keccak is the code hash above. These checks authenticate bytes relative to the supplied same-node roots, not source-to-bytecode reproducibility or finality.
+
+The `publication-two-proof-verification.log` and `code-verification.log` preserve the verifier output. The independently written key and code comparison scripts are preserved as `.py.txt` evidence; their absolute paths reflect the original machine and must be adapted for reuse. The generic verifier and its lockfile are separate from this branch. They must be pinned and built independently; #178 is evidence for a different fixture, not this one.
+
+The report contains signed development transactions, receipts, metadata, fixture layout, publication preimage, encoded headers, storage keys and raw `state_getReadProof` responses. The two separate proof JSON files preserve each verifier input. The driver checks the Substrate header hash and its Frontier post-log block/transaction hashes, but receipt status is still an RPC observation; the raw deployed code is separately checked against its same-root storage proof. Header roots originate from the same local node and are not independent finality evidence. The metadata is captured; the driver does not independently decode its EVM storage hashers. Do not infer an accepted validity proof, mint or payout from this fixture.
+
+The exact-at-cutoff Foundry test mocks native precompiles; it is a simulated boundary control, not evidence of Subtensor runtime behavior.
