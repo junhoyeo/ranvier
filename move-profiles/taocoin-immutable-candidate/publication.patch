@@ -1,0 +1,14 @@
+--- a/aptos-framework/sources/code.move
++++ b/aptos-framework/sources/code.move
+@@ -115,6 +115,11 @@
+ 
+     /// Permissions
+     public(friend) fun check_code_publishing_permission(s: &signer) {
++        let addr = signer::address_of(s);
++        assert!(
++            !system_addresses::is_framework_reserved_address(addr) && !system_addresses::is_vm_address(addr),
++            error::permission_denied(ENO_CODE_PERMISSION),
++        );
+         assert!(
+             permissioned_signer::check_permission_exists(s, CodePublishingPermission {}),
+             error::permission_denied(ENO_CODE_PERMISSION),

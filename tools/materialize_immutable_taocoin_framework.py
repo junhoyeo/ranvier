@@ -12,7 +12,7 @@ args = parser.parse_args()
 out = args.out.resolve()
 baseline.materialize(args.upstream.resolve(), out)
 baseline.verify(out, "source-sha3.json")
-for patch in ("taocoin-zero-candidate/genesis.patch", "taocoin-immutable-candidate/reserved-signers.patch"):
+for patch in ("taocoin-zero-candidate/genesis.patch", "taocoin-immutable-candidate/reserved-signers.patch", "taocoin-immutable-candidate/publication.patch"):
     subprocess.run(["git", "apply", "--no-index", str(baseline.ROOT / "move-profiles" / patch)],
                    cwd=out / baseline.FRAMEWORK, check=True)
 print("UNQUALIFIED experiment; not admitted for funding")

@@ -19,7 +19,7 @@ fn main() -> Result<()> {
     let bytes = fs::read(&args[0])?;
     anyhow::ensure!(
         format!("{:x}", HashValue::sha3_256_of(&bytes))
-            == "c17d3b8da52ab90e3088f685ac057c138c9e313e246620869f64f304e7db54e4",
+            == "6d38e68b2a8bc5dedeefe1ed2024ab495c43a3da56c8e65d48133d8bef8ee349",
         "unexpected candidate framework bundle"
     );
     let framework: ReleaseBundle = bcs::from_bytes(&bytes)?;
@@ -92,7 +92,7 @@ fn main() -> Result<()> {
     let snapshot = state.to_btree_map();
     let root = state_commitment(&snapshot)?;
     anyhow::ensure!(
-        format!("{root:x}") == "2643def548bcee55ed109ccb21de1c887795621dcd4b92ce638f2cacde2c50c8",
+        format!("{root:x}") == "cfae1afd681ee008b184c57c546d8a5baae4d51b3f46cff8017604af0e786986",
         "unexpected experiment genesis root"
     );
     // Invoke the shared governance signer reconstruction path directly in the VM.
@@ -133,6 +133,42 @@ fn main() -> Result<()> {
             );
         }
         println!("governance::get_signer: all ten reserved addresses rejected (MISSING_DATA)");
+        for n in 0u8..=10 {
+            let mut addr = [0u8; 32];
+            addr[31] = n;
+            let mut session = vm.new_session(&resolver, SessionId::Void, None);
+            let result = session.execute_function_bypass_visibility(
+                &"0x1::code".parse()?,
+                ident_str!("check_code_publishing_permission"),
+                vec![],
+                vec![MoveValue::Signer(AccountAddress::new(addr))
+                    .simple_serialize()
+                    .unwrap()],
+                &mut UnmeteredGasMeter,
+                &mut TraversalContext::new(&TraversalStorage::new()),
+                &modules,
+            );
+            let error = result.expect_err("reserved signer passed code publication guard");
+            anyhow::ensure!(
+                error.major_status() == StatusCode::ABORTED,
+                "unexpected guard error: {error:?}"
+            );
+        }
+        let mut session = vm.new_session(&resolver, SessionId::Void, None);
+        session
+            .execute_function_bypass_visibility(
+                &"0x1::code".parse()?,
+                ident_str!("check_code_publishing_permission"),
+                vec![],
+                vec![MoveValue::Signer("0xa11ce".parse()?)
+                    .simple_serialize()
+                    .unwrap()],
+                &mut UnmeteredGasMeter,
+                &mut TraversalContext::new(&TraversalStorage::new()),
+                &modules,
+            )
+            .map_err(|e| anyhow::anyhow!("ordinary signer guard failed: {e:?}"))?;
+        println!("publication authorization: 0x0..0xa denied, ordinary signer allowed");
     }
 
     for key in snapshot.keys() {
@@ -181,7 +217,7 @@ fn main() -> Result<()> {
     let framework_digest = ranvier_aptos_executor::profile::framework_digest(&snapshot)?;
 
     anyhow::ensure!(
-        framework_digest == "49fbfbdf5ae75be3fac0cf69d35c2fe60271a88cbd2e920031fb7af6df8726bc",
+        framework_digest == "7258454aea2ccab1f09ac16a3858bd560ef07282dbb5a7dcdf8847d216bd5d98",
         "unexpected experiment framework digest"
     );
     println!("framework_digest={framework_digest}");
