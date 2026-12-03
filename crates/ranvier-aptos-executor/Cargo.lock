@@ -5768,6 +5768,7 @@ dependencies = [
  "anyhow",
  "aptos-block-executor",
  "aptos-crypto",
+ "aptos-framework",
  "aptos-keygen",
  "aptos-logger",
  "aptos-metrics-core",
