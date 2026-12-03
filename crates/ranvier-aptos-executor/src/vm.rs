@@ -36,11 +36,35 @@ impl AptosExecutor {
             (1..=num_cpus::get()).contains(&workers),
             "unsupported executor concurrency: {workers}"
         );
+        #[cfg(not(target_os = "zkvm"))]
         let pool = Arc::new(
             rayon::ThreadPoolBuilder::new()
                 .num_threads(workers)
                 .build()?,
         );
+        #[cfg(target_os = "zkvm")]
+        let pool = {
+            use std::sync::OnceLock;
+            ensure!(workers == 1, "zkVM execution requires one worker");
+            static POOL: OnceLock<Result<Arc<rayon::ThreadPool>, String>> = OnceLock::new();
+            POOL.get_or_init(|| {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(1)
+                    .use_current_thread()
+                    .spawn_handler(|_| {
+                        Err(std::io::Error::new(
+                            std::io::ErrorKind::Unsupported,
+                            "zkVM cannot spawn Rayon workers",
+                        ))
+                    })
+                    .build()
+                    .map(Arc::new)
+                    .map_err(|error| error.to_string())
+            })
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("zkVM Rayon pool: {error}"))?
+            .clone()
+        };
         let mut config =
             BlockExecutorConfig::new_maybe_block_limit(workers, Some(settings.max_gas_per_block));
         config.local.allow_fallback = false;
