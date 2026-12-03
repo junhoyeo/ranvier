@@ -51,7 +51,7 @@ impl TStateView for RecordingView<'_> {
     }
 }
 
-type Leaf = (HashValue, HashValue);
+pub(crate) type Leaf = (HashValue, HashValue);
 fn children(leaves: &[Leaf], depth: usize) -> (&[Leaf], &[Leaf]) {
     leaves.split_at(leaves.partition_point(|(k, _)| !k.bit(depth)))
 }
@@ -69,7 +69,7 @@ fn subtree_hash(leaves: &[Leaf], depth: usize) -> HashValue {
         }
     }
 }
-fn leaves(snapshot: &StateSnapshot) -> Result<Vec<Leaf>> {
+pub(crate) fn leaves(snapshot: &StateSnapshot) -> Result<Vec<Leaf>> {
     let mut result: Vec<_> = snapshot.iter().map(|(k, v)| (k.hash(), v.hash())).collect();
     result.sort_unstable_by_key(|(k, _)| *k);
     ensure!(
@@ -78,7 +78,7 @@ fn leaves(snapshot: &StateSnapshot) -> Result<Vec<Leaf>> {
     );
     Ok(result)
 }
-fn opening(
+pub(crate) fn opening(
     snapshot: &StateSnapshot,
     leaves: &[Leaf],
     root: HashValue,
