@@ -65,3 +65,27 @@ neither run is evidence here. The guarded positive and negative logs and
 receipts use separate paths and remain intact. Namespace and random-source soundness, guest
 production public-values derivation, onchain verifier compatibility, and a
 real proof remain unresolved.
+
+## Delayed-ID audit on the same fixture
+
+`delayed-audit.patch` instruments an isolated copy of the **same unsound fixed-start**
+block executor. Dry-run it against that scratch copy; it is not a source patch
+for a proof path. The actual execution invoked value-to-ID conversion, one ID
+allocation and validation, a delta outcome, resource and group exchange checks,
+a sequential delayed change and write, ID-to-value conversion and a delayed
+read. The first transaction's change-set count was one; its written/read ID had
+`unique_index=1000000,width=16`. The kept-abort transaction's count was zero.
+A no-delayed-ID shortcut is therefore invalid for this workload. The traced
+hooks are not exhaustive coverage of every VM-internal resolution path and do
+not establish a sound namespace policy.
+
+Audit ELF SHA-256 `96752057603d423acf70d6f60e85f32e56635fda6ad4be6335d0a1a64cbee32f`.
+The actual-PID fail-closed audit launcher checks the interpreter, ELF and all
+four input hashes before starting. It matched complete native outputs and v9
+poststate, then hit the mandatory panic: exit 1, zero public bytes and no public
+file, 1,189,564,640 clocks, 100,047 ms. PID 77574 had 672 samples across
+103.312 s, peak sampled RSS 490,258,432 and footprint 488,703,808 bytes. The
+retained audit interpreter log SHA-256 is
+`84b0855a056b55cdc6a6aa05274f62a06e281ff0108c272f37db015383d397cc`;
+the actual-PID receipt and local launcher are included. The audit does not make
+the fixed-start overlay, RNG, public output or any proof sound.
