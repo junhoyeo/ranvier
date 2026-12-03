@@ -1,0 +1,8 @@
+[profile.default]
+src = "inputs/src"
+libs = []
+solc_version = "0.8.30"
+evm_version = "paris"
+optimizer = true
+optimizer_runs = 200
+fs_permissions = [{ access = "read", path = "./inputs/groth16-fixture.json" }]

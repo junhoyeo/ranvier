@@ -139,6 +139,13 @@ def exercise(binary, fixtures, tmp):
         assert submit("payment-a", parent_a, "b", check=False).returncode
         assert json.loads(submit(label, parent_a, "b").stdout) == receipt_b
         assert json.loads(submit("payment-a", genesis, "a").stdout) == receipt_a
+    # Reopen the stopped coordinator's ledger and compare all persisted state
+    # bytes with vault_smoke's independent sequential A/B execution.
+    snapshot = tmp / "after-b.bcs"
+    exported = run(admin, "snapshot", db, fixtures / "anchor.json", snapshot)
+    assert json.loads(exported.stdout) == receipt_b["head"], "persisted B head mismatch"
+    final_bytes = snapshot.read_bytes()
+    assert final_bytes == (fixtures / "final.bcs").read_bytes(), "persisted A/B snapshot mismatch"
     # Each coordinator instance has independent local workers and the same pinned
     # role keys. Only the two coordinator processes open the shared test DB.
     secondary_cfg = dict(cfg)
@@ -166,7 +173,7 @@ def exercise(binary, fixtures, tmp):
         assert race_receipt["parent"] == receipt_a["head"]
         assert json.loads(compete(contenders[winner]).stdout) == race_receipt
         assert compete(contenders[1 - winner]).returncode
-    print(json.dumps({"uncommitted_prepare":discarded_prepare,"a_head":receipt_a["head"],"b_head":receipt_b["head"],"b_winners":len(winners),"distinct_batch_winner":contenders[winner][1],"a_output_bytes":len(receipt_a["outputs_bcs"]),"b_output_bytes":len(receipt_b["outputs_bcs"])}))
+    print(json.dumps({"uncommitted_prepare":discarded_prepare,"a_head":receipt_a["head"],"b_head":receipt_b["head"],"final_snapshot_bytes":len(final_bytes),"b_winners":len(winners),"distinct_batch_winner":contenders[winner][1],"a_output_bytes":len(receipt_a["outputs_bcs"]),"b_output_bytes":len(receipt_b["outputs_bcs"])}))
 
 
 if __name__ == "__main__":

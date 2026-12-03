@@ -19,8 +19,9 @@ move:
 	cd move && aptos move test
 
 parity:
-	$(PYTHON) tools/generate_parity_fixture.py
-	cargo test -p ranvier-core --test parity
+	cargo build --locked -p ranvier-node --bin ranvier-node
+	$(PYTHON) tools/generate_parity_fixture.py --node "$${CARGO_TARGET_DIR:-target}/debug/ranvier-node"
+	cargo test --locked -p ranvier-core --test parity
 
 benchmark:
 	cd python && $(PYTHON) -m ranvier.benchmark --rounds 3 --size 16 --output benchmark
