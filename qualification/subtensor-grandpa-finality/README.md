@@ -74,12 +74,25 @@ disposable chain state is discarded after the export is written.
 
 - **Bounded database budget (real bound).** The chain database runs on a
   size-capped tmpfs (`--db_quota_mb`, default 512 MiB): a kernel-level hard
-  cap with no host-disk footprint; exceeding it fails the node closed. A
-  sampled watchdog additionally reports tmpfs usage and stops the node if
-  host free disk reaches the 13 GiB stop line (it is a *sampled* guard, not a
-  quota). The exported bytes are bounded by `--to <finalized number>` at the
-  source and by a hard 4 MiB acceptance check: an oversized export fails the
-  run and no fixtures are written.
+  cap with no host-disk footprint (tmpfs is RAM-backed and its pages are
+  charged to the container's memory cgroup, so it cannot pressure host disk or
+  exceed `--memory`). A fail-closed probe writes one MiB more than the quota
+  into the tmpfs *before* the node starts: if the write succeeds the cap is
+  not enforced and the run aborts; the probe's ENOSPC evidence is preserved in
+  the report. A sampled watchdog additionally reports tmpfs usage and stops
+  the node if host free disk reaches the 13 GiB stop line (it is a *sampled*
+  guard, not a quota). The exported bytes are bounded by `--to <finalized
+  number>` at the source and by a hard 4 MiB acceptance check: an oversized
+  export fails the run and no fixtures are written.
+- **BlockNumber confirmed from the pinned runtime.** The justification's
+  target numbers are plain `u32` because the runtime's `BlockNumber` is `u32`
+  — confirmed, not assumed, from the pinned runtime's own V14 metadata
+  (`contracts/tao-proof/qualification/evidence/capture.json` on the #180
+  branch, whose `release_sha256` matches the pinned Wasm): decoding it with
+  the pinned SDK (`bittensor._transport.codec.RuntimeCodec`, the installed
+  bittensor 11.3.7 / bittensor-core 0.1.14) reports `System.Number -> u32`,
+  and `frame_system::Number` is `StorageValue<_, BlockNumberFor<T>>` at the
+  pinned SDK's `substrate/frame/system/src/lib.rs:1034`.
 - **Evidence preservation.** `fixtures/evidence.json` is written in every
   outcome, including failures, before cleanup. Fixtures are only written when
   real justifications were captured.

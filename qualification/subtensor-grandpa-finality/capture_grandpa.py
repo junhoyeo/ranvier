@@ -451,6 +451,15 @@ def main():
                     "--no-prometheus",
                 ]
             )
+            # Fail-closed tmpfs cap probe: try to write one MiB more than the
+            # database quota before starting the node. If the write succeeds,
+            # the cap is not enforced on this Docker setup and the run aborts.
+            cap_probe = (
+                f"if dd if=/dev/zero of=/db/.cap-probe bs=1M count={args.db_quota_mb + 1} "
+                "2>/tmp/probe.err; then echo DB-CAP-NOT-ENFORCED; "
+                "rm -f /db/.cap-probe; exit 9; "
+                "else echo DB-CAP-ENFORCED; rm -f /db/.cap-probe; fi"
+            )
             # The chain database is a size-capped tmpfs: a real hard bound with
             # no host-disk footprint; exceeding the cap fails the node closed.
             container_id = run(
@@ -467,7 +476,7 @@ def main():
                     "/bin/sh",
                     IMAGE,
                     "-c",
-                    f"{node_command} & echo $! > /tmp/node.pid; wait",
+                    f"{cap_probe}; {node_command} & echo $! > /tmp/node.pid; wait",
                 ]
             )
             started = True
@@ -520,6 +529,14 @@ def main():
             for _ in range(90):
                 if stop_reason:
                     raise ValueError(f"watchdog stopped the node: {stop_reason[0]}")
+                logs = run([*DOCKER, "logs", node.name])
+                check(
+                    "DB-CAP-NOT-ENFORCED" not in logs,
+                    "tmpfs database cap is not enforced on this Docker setup",
+                )
+                report["db_budget"]["cap_probe"] = (
+                    "enforced" if "DB-CAP-ENFORCED" in logs else "pending"
+                )
                 try:
                     if node.rpc("eth_chainId") == "0x2a":
                         break
@@ -535,6 +552,11 @@ def main():
                         "node exited before RPC",
                     )
                 time.sleep(0.5)
+            probe_error = run(
+                [*DOCKER, "exec", node.name, "cat", "/tmp/probe.err"],
+                stderr=subprocess.DEVNULL,
+            )
+            report["db_budget"]["cap_probe_stderr_tail"] = probe_error[-200:]
             genesis = node.rpc("chain_getBlockHash", 0)
             code = node.rpc("state_getStorageHash", "0x3a636f6465", genesis)
             runtime = node.rpc("state_getRuntimeVersion", genesis)
