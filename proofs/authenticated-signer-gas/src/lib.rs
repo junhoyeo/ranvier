@@ -7,7 +7,7 @@ use aptos_gas_schedule::{
     FromOnChainGasSchedule,
 };
 use move_core_types::{account_address::AccountAddress, ident_str, language_storage::StructTag};
-pub use preliminary::{check_legacy_preliminary_gas, PreliminaryGas};
+pub use preliminary::{check_legacy_gas_parameters, check_legacy_preliminary_gas, PreliminaryGas};
 use ranvier_authenticated_module_read::verify_resource_inclusion;
 
 fn resource<'a>(root: &[u8; 32], witness: &'a [u8], tag: &StructTag) -> Result<&'a [u8], String> {
