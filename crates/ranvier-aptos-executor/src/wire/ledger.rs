@@ -135,6 +135,52 @@ pub fn execute_serial_transition(parent: &[u8], batch: &[u8]) -> Result<SerialTr
     finalize(input, outputs)
 }
 
+#[derive(serde::Serialize)]
+pub struct StorageFeeObservation {
+    pub gas_used: u64,
+    pub gas_price_rao: u64,
+    pub gross_charge_rao: u128,
+    pub storage_fee_rao: u64,
+    pub storage_refund_rao: u64,
+    pub principal: crate::storage_principal::StoragePrincipal,
+}
+
+/// Offline measurement on the pinned *test* gas policy. Fees are read from a new
+/// execution, not from caller-supplied receipts. Discarded transactions do not
+/// represent a settled charge and are outside the scope of this report.
+pub fn observe_test_storage_fees(
+    parent: &[u8],
+    batch: &[u8],
+) -> Result<(SerialTransition, Vec<StorageFeeObservation>)> {
+    let input = Prepared::load(parent, batch, 1)?;
+    ensure!(input.test_tao.is_some(), "requires test TaoCoin");
+    let outputs = input.execute_outputs(Mode::SequentialOnly, input.txns.clone())?;
+    input.check_output_count(&outputs)?;
+    let mut state = input.parent.values.clone();
+    let mut observations = Vec::with_capacity(outputs.len());
+    for (txn, out) in input.txns.iter().zip(&outputs) {
+        ensure!(
+            matches!(out.status(), TransactionStatus::Keep(_)),
+            "expected kept output"
+        );
+        let fee = out
+            .try_extract_fee_statement()?
+            .context("no fee statement")?;
+        ensure!(out.gas_used() == fee.gas_used(), "inconsistent gas units");
+        let price = txn.gas_unit_price();
+        observations.push(StorageFeeObservation {
+            gas_used: out.gas_used(),
+            gas_price_rao: price,
+            gross_charge_rao: u128::from(out.gas_used()) * u128::from(price),
+            storage_fee_rao: fee.storage_fee_used(),
+            storage_refund_rao: fee.storage_fee_refund(),
+            principal: crate::storage_principal::storage_principal(&state, out),
+        });
+        apply_outputs(&mut state, std::slice::from_ref(out));
+    }
+    Ok((finalize(input, outputs)?, observations))
+}
+
 /// Fixture-only proof experiment. This rejects transactions outside the exact
 /// recorded payment module and Ed25519 fee-payer shape before VM execution.
 /// It does not authenticate the parent against an accepted head or emit proof

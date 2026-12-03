@@ -16,8 +16,8 @@ use aptos_types::{
 };
 pub use ledger::{
     batch_digest, decode_snapshot, execute_native, execute_serial_fixture_payment,
-    execute_serial_transition, pin_snapshot_rows, NativeOutput, PinnedParent, SerialTransition,
-    SnapshotRows,
+    execute_serial_transition, observe_test_storage_fees, pin_snapshot_rows, NativeOutput,
+    PinnedParent, SerialTransition, SnapshotRows, StorageFeeObservation,
 };
 use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};

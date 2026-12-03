@@ -7,6 +7,7 @@
 
 pub mod profile;
 mod snapshot;
+pub mod storage_principal;
 mod vm;
 pub mod wire;
 pub use snapshot::{apply_outputs, state_commitment, StateSnapshot};
