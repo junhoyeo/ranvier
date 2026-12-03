@@ -1,0 +1,138 @@
+--- a/src/natives/aggregator_natives/aggregator_v2.rs
++++ b/src/natives/aggregator_natives/aggregator_v2.rs
+@@ -140,6 +140,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"create_aggregator", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(args.len(), 1);
+     debug_assert_eq!(ty_args.len(), 1);
+     context.charge(AGGREGATOR_V2_CREATE_AGGREGATOR_BASE)?;
+@@ -157,6 +158,7 @@
+     ty_args: &[Type],
+     args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"create_unbounded_aggregator", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(args.len(), 0);
+     debug_assert_eq!(ty_args.len(), 1);
+     context.charge(AGGREGATOR_V2_CREATE_AGGREGATOR_BASE)?;
+@@ -173,6 +175,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"try_add", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(args.len(), 2);
+     debug_assert_eq!(ty_args.len(), 1);
+     context.charge(AGGREGATOR_V2_TRY_ADD_BASE)?;
+@@ -208,6 +211,7 @@
+         }
+     };
+
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_result","result":success}));
+     Ok(smallvec![Value::bool(success)])
+ }
+
+@@ -219,6 +223,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"try_sub", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(args.len(), 2);
+     debug_assert_eq!(ty_args.len(), 1);
+     context.charge(AGGREGATOR_V2_TRY_SUB_BASE)?;
+@@ -254,6 +259,7 @@
+         }
+     };
+
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_result","result":success}));
+     Ok(smallvec![Value::bool(success)])
+ }
+
+@@ -262,6 +268,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"is_at_least_impl", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(args.len(), 2);
+     debug_assert_eq!(ty_args.len(), 1);
+     context.charge(AGGREGATOR_V2_IS_AT_LEAST_BASE)?;
+@@ -288,6 +295,7 @@
+             .is_ok()
+     };
+
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_result","result":success}));
+     Ok(smallvec![Value::bool(success)])
+ }
+
+@@ -300,6 +308,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"read", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(args.len(), 1);
+     debug_assert_eq!(ty_args.len(), 1);
+     context.charge(AGGREGATOR_V2_READ_BASE)?;
+@@ -336,6 +345,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"snapshot", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(args.len(), 1);
+     debug_assert_eq!(ty_args.len(), 1);
+     context.charge(AGGREGATOR_V2_SNAPSHOT_BASE)?;
+@@ -371,6 +381,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"create_snapshot", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(ty_args.len(), 1);
+     debug_assert_eq!(args.len(), 1);
+     context.charge(AGGREGATOR_V2_CREATE_SNAPSHOT_BASE)?;
+@@ -409,6 +420,7 @@
+     _ty_args: &[Type],
+     _args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"copy_snapshot", "types":format!("{:?}",_ty_args)}));
+     Err(SafeNativeError::Abort {
+         abort_code: EAGGREGATOR_FUNCTION_NOT_YET_SUPPORTED,
+     })
+@@ -423,6 +435,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"read_snapshot", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(ty_args.len(), 1);
+     debug_assert_eq!(args.len(), 1);
+     context.charge(AGGREGATOR_V2_READ_SNAPSHOT_BASE)?;
+@@ -452,6 +465,7 @@
+     _ty_args: &[Type],
+     _args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"string_concat", "types":format!("{:?}",_ty_args)}));
+     // Deprecated function in favor of `derive_string_concat`.
+     Err(SafeNativeError::Abort {
+         abort_code: EAGGREGATOR_FUNCTION_NOT_YET_SUPPORTED,
+@@ -467,6 +481,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"read_derived_string", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(ty_args.len(), 0);
+     debug_assert_eq!(args.len(), 1);
+     context.charge(AGGREGATOR_V2_READ_SNAPSHOT_BASE)?;
+@@ -492,6 +507,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"create_derived_string", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(ty_args.len(), 0);
+     debug_assert_eq!(args.len(), 1);
+     context.charge(AGGREGATOR_V2_CREATE_SNAPSHOT_BASE)?;
+@@ -533,6 +549,7 @@
+     ty_args: &[Type],
+     mut args: VecDeque<Value>,
+ ) -> SafeNativeResult<SmallVec<[Value; 1]>> {
++    ranvier_inventory_capture::observe_internal(serde_json::json!({"op":"vm_agg_entry","native":"derive_string_concat", "types":format!("{:?}",ty_args)}));
+     debug_assert_eq!(ty_args.len(), 1);
+     debug_assert_eq!(args.len(), 3);
+     context.charge(AGGREGATOR_V2_STRING_CONCAT_BASE)?;
