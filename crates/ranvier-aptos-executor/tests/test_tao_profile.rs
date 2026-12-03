@@ -58,5 +58,6 @@ fn actual_test_genesis_and_sponsored_output_bind_the_spec() -> anyhow::Result<()
     let mut altered = rows;
     altered.remove(&StateKey::module(&AccountAddress::ONE, ident_str!("coin")));
     assert_ne!(profile::framework_digest(&altered)?, spec.framework_digest);
+    assert!(profile::test_tao_spec(&altered).is_err());
     Ok(())
 }
