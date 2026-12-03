@@ -1,4 +1,4 @@
-use ranvier_core::sha256::{hex, Sha256};
+use ranvier_core::sha256::{hex, sha256, Sha256};
 use ranvier_core::tao_statement::{
     inclusion_for, outbox_root, verify_inclusion, Admission, AcceptedHead, DepositRecord, Kind,
     Obligation, Statement, TaoBoundary, EMPTY_OUTBOX_ROOT,
@@ -303,6 +303,49 @@ fn deposit_prefix_fixture_cross_check() {
     let fixture = include_str!("../../../fixtures/tao-deposits/prefix-v1.json");
     assert!(fixture.contains("8b56970fcb5b87829932162e48f64a47e371a46ad5e65eb1918a9afd7a6f108b"));
     assert!(fixture.contains("7f3f7c29522c41a807de5bcbf142ce3ff678da1e5bfeed8477bd7979e7839fb5"));
+}
+
+/// Cross-check of the withdrawal workstream's published request fixture
+/// (Move module `ranvier/tao-withdrawal/request/v1`): signer `0x123`, nonce 0,
+/// amount 40 rao, beneficiary `0x01`, all raw fixed-width big endian.
+#[test]
+fn withdrawal_request_fixture_cross_check() {
+    let mut preimage = Vec::with_capacity(114);
+    preimage.extend(b"ranvier/tao-withdrawal/request/v1\0");
+    let mut sender = [0u8; 32];
+    sender[30..].copy_from_slice(&[0x01, 0x23]);
+    preimage.extend(sender);
+    preimage.extend(0u64.to_be_bytes());
+    preimage.extend(40u64.to_be_bytes());
+    let mut beneficiary = [0u8; 32];
+    beneficiary[31] = 0x01;
+    preimage.extend(beneficiary);
+    assert_eq!(preimage.len(), 114);
+    assert_eq!(
+        hex(&sha256(&preimage)),
+        "f280db2fac3895c795f2bed7de4655bf3c4dc49dfd3d74fe9d46cac904923ff3"
+    );
+    // The leaf folds this request digest into an instance-bound intent; the
+    // resulting withdrawal leaf is admissible and never aliases a refund
+    // intent, whatever the deposit index.
+    let instance = d(1);
+    let request = sha256(&preimage);
+    let intent = ranvier_core::tao_statement::withdrawal_intent(&instance, &request);
+    assert_ne!(
+        intent,
+        ranvier_core::tao_statement::deposit_refund_intent(&instance, 0)
+    );
+    let leaf = Obligation {
+        instance,
+        epoch: 2,
+        height: 1,
+        index: 0,
+        intent,
+        kind: Kind::Withdrawal,
+        amount: 40,
+        beneficiary,
+    };
+    assert_eq!(leaf.bytes().expect("valid leaf").len(), 160);
 }
 
 struct Fixture {
