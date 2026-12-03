@@ -1,5 +1,7 @@
 # Authenticated Aptos module read
 
+For authenticated present/absent resources and table rows on the payment path, see [State reads](STATE_READS.md).
+
 For the separately typed sender resource read, see [Read the sender’s Aptos Account resource](ACCOUNT.md).
 
 `verify_module_read(root, module_id, persisted_value, siblings)` returns a borrowed slice of module bytes **only after** checking inclusion. Pass a parent root from the caller’s trusted context and the module ID actually requested by the loader. Neither belongs to the witness. The SP1 qualification binary fixes these inputs to the local after-A oracle root and `0xa11ce::payment_vault`; its public output is the raw module, not a transition statement. This does not verify a ledger signature, run Move, authenticate the rest of the VM's reads, or prove a payment. Do not register this program for settlement.

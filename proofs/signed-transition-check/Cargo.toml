@@ -1,0 +1,14 @@
+[workspace]
+[package]
+name = "ranvier-sp1-transition-spike"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ranvier-aptos-executor = { path = "../../crates/ranvier-aptos-executor" }
+ranvier-core = { path = "../../crates/ranvier-core" }
+sp1-zkvm = "=6.10.0"
+
+[patch.crates-io]
+merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
