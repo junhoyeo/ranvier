@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const TEST_TAO_CHAIN_ID: u8 = 79;
+/// Qualified module set, features and gas schedule for this test profile version.
+pub const TEST_TAO_EXECUTION_SPEC_ID: &str =
+    "0379c8c3142fb974a4eceb7310059b6150fc6b7035353e318868d198e2e057ec";
 pub const TAO_TYPE: &str = "0x1::tao_coin::TaoCoin";
 pub const TEST_TAO_DOMAIN: &str = "ranvier/test-taocoin/";
 const TEST_FEE_POLICY: &str = "ranvier/test-taocoin/fee/v1/net-burn-storage-refund";
@@ -167,6 +170,10 @@ pub fn test_tao_spec(state: &StateSnapshot) -> Result<TestTaoSpec> {
             &framework_digest,
             &fee_policy_id,
         ))?,
+    );
+    ensure!(
+        execution_spec_id == TEST_TAO_EXECUTION_SPEC_ID,
+        "unsupported test TaoCoin execution spec: {execution_spec_id}"
     );
     Ok(TestTaoSpec {
         execution_spec_version,
