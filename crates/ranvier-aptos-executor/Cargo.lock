@@ -5770,6 +5770,7 @@ dependencies = [
  "aptos-crypto",
  "aptos-framework",
  "aptos-gas-algebra",
+ "aptos-gas-meter",
  "aptos-gas-schedule",
  "aptos-keygen",
  "aptos-logger",
