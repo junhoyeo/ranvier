@@ -1,0 +1,12 @@
+[workspace]
+[package]
+name = "ranvier-ed25519-precheck"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ed25519-dalek = { version = "=1.0.1", default-features = false, features = ["u64_backend"] }
+curve25519-dalek = { version = "=3.2.0", default-features = false, features = ["u64_backend"] }
+sha3 = "=0.9.1"
+sp1-zkvm = "=6.10.0"
