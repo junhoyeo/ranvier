@@ -1,0 +1,12 @@
+[workspace]
+[package]
+name = "ranvier-sp1-move-verifier-spike"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Compile-only SP1 guest for the pinned Move bytecode verifier"
+
+[dependencies]
+sp1-zkvm = "=6.10.0"
+move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-bytecode-verifier = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
