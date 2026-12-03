@@ -1,0 +1,10 @@
+--- a/src/executor_utilities.rs
++++ b/src/executor_utilities.rs
+@@ -240,6 +240,7 @@
+     resource_write_set
+         .into_iter()
+         .map(|(key, write_op, layout)| {
++            panic!("CONTROL REJECT resource write exchange");
+             Ok::<_, PanicError>((
+                 key,
+                 replace_ids_with_values(&write_op, &layout, latest_view)?,
