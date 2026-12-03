@@ -94,11 +94,36 @@ contract NativePublicationSettlementTest {
         require(settlement.acceptedHeight() == 0);
     }
 
+    function testDistinctPublicationsProduceDistinctSuccessorHeadPreimages() public {
+        S.Statement memory s = statement();
+        vm.roll(11);
+        bytes32 other = fixture.publish(INPUT, 1, 0, 0, 0);
+        require(other != id);
+        bytes memory first = settlement.publicationValues(id, s);
+        bytes memory second = settlement.publicationValues(other, s);
+        require(sha256(first) != sha256(second));
+        require(sha256(first) != S.digest(s));
+    }
+
     function testRejectsWrongSourceCodeAndInstance() public {
         address verifier = address(settlement.verifier());
         bytes32 verifierHash = verifier.codehash;
         bytes32 sourceHash = address(fixture).codehash;
         bytes32 proofSystem = S.sp1Groth16V6();
+        vm.expectRevert(TaoProofSettlement.WrongProofSystem.selector);
+        new Settlement(
+            INSTANCE,
+            KEY,
+            bytes32(uint256(9)),
+            bytes32(uint256(4)),
+            bytes32(uint256(5)),
+            verifier,
+            verifierHash,
+            address(fixture),
+            sourceHash,
+            bytes32(uint256(6)),
+            0
+        );
         vm.expectRevert(TaoProofSettlement.UnpinnedRecords.selector);
         new Settlement(
             INSTANCE,

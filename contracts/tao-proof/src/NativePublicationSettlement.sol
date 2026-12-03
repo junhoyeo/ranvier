@@ -64,6 +64,7 @@ contract NativePublicationSettlement is TaoProofSettlement {
             genesisVersion_
         )
     {
+        if (proofSystem_ != S.sp1Groth16V6()) revert WrongProofSystem();
         publications = INativePublicationRecords(records_);
         if (publications.vkey() != vkey_ || publications.verifier() != verifier_) revert PublicationInvalid();
     }
@@ -72,6 +73,11 @@ contract NativePublicationSettlement is TaoProofSettlement {
     /// called through the base interface. No optional publication precheck.
     function submit(S.Statement calldata, bytes calldata) external pure override {
         revert LegacySubmissionDisabled();
+    }
+
+    /// Exact v2 public values and, when accepted, the successor head preimage.
+    function publicationValues(bytes32 id, S.Statement calldata s) public pure returns (bytes memory) {
+        return bytes.concat(abi.encodePacked("ranvier/tao-proof/publication/v2", bytes1(0), id), S.encode(s));
     }
 
     function submitPublication(bytes32 id, S.Statement calldata s, bytes calldata proof) external {
@@ -89,9 +95,8 @@ contract NativePublicationSettlement is TaoProofSettlement {
         uint64 target = oldCount + (remaining < cap ? remaining : cap);
         if (s.newState.depositsCount != target) revert PublicationInvalid();
         _admit(s);
-        bytes memory publicValues =
-            bytes.concat(abi.encodePacked("ranvier/tao-proof/publication/v2", bytes1(0), id), S.encode(s));
+        bytes memory publicValues = publicationValues(id, s);
         verifier.verifyProof(vkey, publicValues, proof);
-        _advance(s, S.digest(s));
+        _advance(s, sha256(publicValues));
     }
 }
