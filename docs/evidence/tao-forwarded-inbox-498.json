@@ -1,0 +1,155 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "transactions": [
+    {
+      "label": "deploy forwarded inbox",
+      "substrate_block": "0x4bdf70e303b25e2aba7e068ce8a9a8f94306b93b22506561f5d50fc6821580b5",
+      "tx": "0xd26b19d204bb4331733d4ddf521f032b6d3caf3b0abbfbc0b9a94e65433804c7",
+      "status": "0x1",
+      "gas": 1044119,
+      "evm_block": "0x74adc757eb37f20ca8bd2c73da9467f2c1436b7e42f60b3f121bd9cc85db39b3",
+      "input_value": 0
+    },
+    {
+      "label": "reject inexact value",
+      "substrate_block": "0x8247f01b3dc3f95066868431f34c15bce8c3fde7dc50714fa711434280c97c43",
+      "tx": "0x961831b211d007761f6f2f42d0d6ac14acade2222e37ba6c3076cac195979d2c",
+      "status": "0x0",
+      "gas": 22175,
+      "evm_block": "0xf982d40e46987c002f1ce9db3afc92209612316e7878b029d428e58d6c9ccb80",
+      "input_value": 0
+    },
+    {
+      "label": "reject inexact value",
+      "substrate_block": "0xd0c2f57e8dc1b2110497efe297f87feff76c8b9910f0695566fab8b4434a2ca2",
+      "tx": "0xb4610570e75af0447eb06a6c258e0f9f3cc3881ce37b4c13900d8e783e38bdbb",
+      "status": "0x0",
+      "gas": 22369,
+      "evm_block": "0x2776de3ad5de86a1d368154a5b80f854aaf55132560f60284b7bfe509ead840f",
+      "input_value": 1
+    },
+    {
+      "label": "reject inexact value",
+      "substrate_block": "0xf039663c9013853ff2c158b21c71e643ed1a0df6614fb6629444b3a2f202b645",
+      "tx": "0x6f52175f9d399308f5dc273348a1cb174ae3498e6bc6fc59777a2fc2bda6131f",
+      "status": "0x0",
+      "gas": 22369,
+      "evm_block": "0x97cff86008491721612decf89cc831f9d7e1cca722c3d3dd43a64fc5dde3d915",
+      "input_value": 100000000000001
+    },
+    {
+      "label": "unsolicited native donation",
+      "substrate_block": "0xfaf85cb7b59934fe7bebb89fe99f2d62847cdc1edf17db64bd7cd266a9848bc0",
+      "tx": "0x3162269f18cd7a227428c5a010820d038798c1d741eddb08b96c8030b205b64c",
+      "status": "0x1",
+      "gas": 21033,
+      "evm_block": "0xace22ef0a132f8d9ac8d5614eadb06623e3b49faa84dbfa976c140fe6a561f96",
+      "input_value": 25000000000000,
+      "before": [
+        0,
+        [
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0
+        ],
+        0
+      ],
+      "after": [
+        0,
+        [
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0
+        ],
+        25000
+      ]
+    },
+    {
+      "label": "append exact deposit",
+      "substrate_block": "0x6d4d2c7a2faa2e76824744f3e0d23d4fed386920a8fa15896dd838f615ac8c33",
+      "tx": "0xeed7349935e66d9bf532cd6d333cd1a10057099ba60a37b2fb5917219a15b336",
+      "status": "0x1",
+      "gas": 97508,
+      "evm_block": "0x8c01f7a0c7466da08cb3b1b38b76710c8dbcc3e99c7c52cda2f86cc882ba150a",
+      "input_value": 100000000000000,
+      "before": [
+        0,
+        [
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0
+        ],
+        25000
+      ],
+      "after": [
+        1,
+        [
+          "0xe6a7628266f90266cf5c4c8cb6b8f2a5237e86e65aea6b1fee046d65e5db243c",
+          100000
+        ],
+        125000
+      ]
+    },
+    {
+      "label": "unsolicited native donation",
+      "substrate_block": "0xccd9c1d4f9739b3c2eef6334e165dae61b3a626ee77b079ea2d0791f618903ad",
+      "tx": "0x8ca0e11b832f83b24923056e5ee65b5f1415afadb0d8f6fd3edc853a5de6489a",
+      "status": "0x1",
+      "gas": 21033,
+      "evm_block": "0x86a4709fd957c68029c05faeb09acdd5f8f54fac892284509544141ecd6c75d1",
+      "input_value": 25000000000000,
+      "before": [
+        1,
+        [
+          "0xe6a7628266f90266cf5c4c8cb6b8f2a5237e86e65aea6b1fee046d65e5db243c",
+          100000
+        ],
+        125000
+      ],
+      "after": [
+        1,
+        [
+          "0xe6a7628266f90266cf5c4c8cb6b8f2a5237e86e65aea6b1fee046d65e5db243c",
+          100000
+        ],
+        150000
+      ]
+    },
+    {
+      "label": "append exact deposit",
+      "substrate_block": "0x5e1b36afc7c1fd45b11356b66f5ddf7bccbd338e5ea43d8ac6ae5cf5c4f5437b",
+      "tx": "0xfc195cee03c656256cfeb7c4c663e8c68f2a8b7895b55c821bae9569cb2e650f",
+      "status": "0x1",
+      "gas": 97508,
+      "evm_block": "0x37f2b15d1ea1af2908361d7670b772e8a200e982ac1bf89e4be17740db8c5b1b",
+      "input_value": 100001000000000,
+      "before": [
+        1,
+        [
+          "0xe6a7628266f90266cf5c4c8cb6b8f2a5237e86e65aea6b1fee046d65e5db243c",
+          100000
+        ],
+        150000
+      ],
+      "after": [
+        2,
+        [
+          "0xf56eb025aa24c890b9283aad11c4ea47bfa725c58b36b14cb2e888c0b0b35552",
+          200001
+        ],
+        250001
+      ]
+    }
+  ],
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "evm_genesis": "0x81327987f57b71253d7a5807c018344a8b4c9ff797ed71716d7f4502084e0212",
+  "spec_version": 498,
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "chain_id": 42,
+  "peers": 0,
+  "intake": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "vault": "0x549192cC71A0C4FC1FC7BbCFAb76b89dEBdc91A4",
+  "instance": "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb",
+  "refund": "0xa02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a9",
+  "creation_bytecode_sha256": "468a845b65ca1756faeee97eb31898e42a1ab40950867263f473a569195c18dc",
+  "qualification": "deposit prefix and native balance only; no proof or payout",
+  "outcome": "pass"
+}
