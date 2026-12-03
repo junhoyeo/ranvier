@@ -58,15 +58,16 @@ pub fn execute(witness_bytes: &[u8], envelope: &[u8], c: Context) -> Result<Vec<
     ensure!(stamp[..24].iter().all(|b| *b == 0), "publication timestamp exceeds expiry range");
     let publication_seconds = u64::from_be_bytes(stamp[24..].try_into()?);
     let clock = CurrentTimeMicroseconds::fetch_config(&witness).context("missing parent clock")?;
-    // Provisional strict profile: no clock lag until a reviewed time policy
-    // defines a nonzero bound. Payment capability expiry reads Move time.
-    ensure!(u128::from(clock.microseconds) == u128::from(publication_seconds) * 1_000_000,
-        "parent clock differs from publication");
+    ensure!(u128::from(clock.microseconds) <= u128::from(publication_seconds) * 1_000_000,
+        "parent clock after publication");
     let txns: Vec<SignedTransaction> = bcs::from_bytes(&signed)?;
     ensure!(txns.iter().all(|tx| tx.expiration_timestamp_secs() > publication_seconds),
         "transaction expired at publication");
     let projection = super::chain184_sparse_qualification::derive_on_witness(&witness, &signed)?;
     let t = &projection.transition;
+    ensure!(t.capability_expirations.len() == txns.len()
+        && t.capability_expirations.iter().all(|expiry| *expiry >= publication_seconds),
+        "capability expired at publication");
     let p = &c.publication;
     let old: TaoBoundary = c.old.into();
     ensure!(p.ordered_inputs == *ordered.as_ref() && p.input_count == 2

@@ -22,6 +22,8 @@ pub struct SparseObservation {
     pub payment_states: Vec<PaymentState>,
     /// Exact, ordered Alpha effect rows derived from VM outputs and state.
     pub alpha_effects: Vec<ranvier_core::alpha_effects::PaymentEffect>,
+    /// Capability expiry authenticated from the pre-state for each payment.
+    pub capability_expirations: Vec<u64>,
     pub tao_supply: Vec<Supply>,
     /// Tracked Alpha total, if its pinned Move supply view returns one.
     pub alpha_total_supply: Vec<Option<u128>>,
@@ -300,6 +302,7 @@ pub fn execute(
     let mut state = CumulativeOverlay::new(witness);
     let mut fees = Vec::new();
     let mut alpha_effects = Vec::new();
+    let mut capability_expirations = Vec::new();
     let mut payment_states = vec![payment_state(&state, pins)?];
     let mut tao_supply = vec![supply(&state)?];
     let mut alpha_total_supply = vec![alpha_supply(&state, pins.owner)?];
@@ -317,6 +320,7 @@ pub fn execute(
     let alpha_metadata = alpha_metadata.context("Alpha metadata absent")?;
     for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
         let before = typed_grant(&state, pins, &payment_states[index])?;
+        capability_expirations.push(before.expiry);
         let event_type: move_core_types::language_storage::TypeTag = format!(
             "{}::payment_vault::PaymentExecuted",
             pins.owner.to_hex_literal()
@@ -573,6 +577,7 @@ pub fn execute(
         fees,
         payment_states,
         alpha_effects,
+        capability_expirations,
         tao_supply,
         alpha_total_supply,
         payer_balances,

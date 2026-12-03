@@ -34,21 +34,20 @@ and fee policy is `ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797
 | publication ID | native inbox domain, chain ID, inbox address and publication fields, SHA256; contract checks stored publication |
 
 Publication timestamp is the L1 block timestamp in seconds. Every signed
-transaction must expire strictly after that timestamp. The authenticated parent
-`CurrentTimeMicroseconds` must equal the timestamp multiplied by 1,000,000;
-the multiplication is performed in u128 after rejecting timestamps outside u64.
-This provisional zero-microsecond lag is intentionally strict and may reject the
-fixture. A reviewed time policy may define a different bound in a new program.
-The pinned payment vault's `execute_payment` checks capability expiry using
-`timestamp::now_seconds()` and records its execution time; an unbounded lag is
-therefore unsafe. `AptosExecutor::execute` wraps only supplied signed inputs
-as UserTransaction, with no block metadata transaction, and executes against
-the witness state. The qualification now rejects clock writes in every output,
-so all transactions observe the authenticated parent clock. This source audit
-must be verified on the pinned VM build. The sparse witness must open the clock. The Python reference accepts separately
-exported `parent_clock_microseconds` and `expiration_timestamp_secs` fields;
-it does not authenticate them. The source vectors cover equality, expiration,
-and a parent clock one microsecond after publication.
+transaction must expire strictly after that timestamp, and each authenticated
+capability used in payment must have `expires_at_secs >=` that timestamp,
+matching the vault's inclusive expiry rule. `CurrentTimeMicroseconds` must be
+no later than publication seconds multiplied by 1,000,000 (computed in u128
+after rejecting timestamps outside u64). This imposes no maximum lag: the
+vault's `executed_at` records the parent clock, not publication time. This
+check addresses capability expiration, not all possible time-sensitive code;
+any additional time-based authorization must be separately audited.
+`AptosExecutor::execute` wraps only supplied signed inputs as UserTransaction,
+with no block metadata transaction, and executes against the witness state.
+The qualification rejects clock writes in every output. This source audit must
+be verified on the pinned VM build. The Python reference accepts separately
+exported `parent_clock_microseconds`, `expiration_timestamp_secs`, and
+`capability_expirations`; it does not authenticate them.
 
 Each output's exact event allowlist contains a TAO fee Withdraw and Deposit
 both matched to the FeeStatement transfer, while full TAO supply is equal
