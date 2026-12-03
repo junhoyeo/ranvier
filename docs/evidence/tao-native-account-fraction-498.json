@@ -1,0 +1,36 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "transactions": [
+    {
+      "label": "one-shot native AccountId32 transfer: fraction",
+      "substrate_block": "0x53d01355203c3dbede378a748680fb16da95252297e9b713f587e19e6bb2b5f7",
+      "tx": "0x1bfe72a007be9ac469f3ee193634c3493a69fc9491f6f2e7e65e6df185ff7b11",
+      "status": "0x0",
+      "gas": 89593,
+      "evm_block": "0x2c8ff00ba05a57f30e0cfc8ba2daa95cf58edd6715a5309aea42f32854f2d133",
+      "input_value": 300000000000001
+    }
+  ],
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "evm_genesis": "0x81327987f57b71253d7a5807c018344a8b4c9ff797ed71716d7f4502084e0212",
+  "spec_version": 498,
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "chain_id": 42,
+  "peers": 0,
+  "case": "fraction",
+  "fixture": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "source": "0xc075a6a1dcae43c88cd3b7ed4eeedddeea6a54530d396e20f7ea9f61c03acfe3",
+  "recipient": "0x0000000000000000000000000000000000000000000000000000000000007777",
+  "before": [
+    0,
+    0
+  ],
+  "after": [
+    0,
+    0
+  ],
+  "creation_bytecode_sha256": "1d29963e18f7ab20805612d3fb2ec6c6e91c9e52afbe1121530372863080c87b",
+  "qualification": "constructor-only native transport; no proof or payout authority",
+  "outcome": "pass"
+}
