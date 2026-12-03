@@ -1,5 +1,6 @@
-//! A precheck for the legacy script and single-sender Ed25519 BCS variants only.
+//! Restricted authenticated transaction prechecks; none is a transition proof.
 pub mod apt_fee;
+pub mod sponsored;
 use curve25519_dalek::scalar::Scalar;
 use ed25519_dalek::{PublicKey, Signature};
 use move_core_types::{
