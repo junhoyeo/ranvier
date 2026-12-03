@@ -1,0 +1,16 @@
+program_instructions=1479216 fixed_trace_area=26392128
+opts: SP1CoreOpts { minimal_trace_chunk_threshold: 16777216, gas_trace_chunk_threshold: 134217728, trace_chunk_slots: 5, gas_trace_chunk_slots: 2, memory_limit: 4294967296, shard_size: 16777216, sharding_threshold: ShardingThreshold { element_threshold: 402653184, height_threshold: 4194304 }, retained_events_presets: {Bn254Field, Poseidon2, U256Ops, Sha256, Bls12381Field}, global_dependencies_opt: false, recompute_gkr_trace: false, drop_ldes: false, full_size_shards: false }
+split_opts: pack_trace_threshold=268435456 combine_memory_threshold=222848 combine_page_prot_threshold=0
+stderr: WARNING: Using insecure random number generator.
+estimate[0] keccak_events=5150 complexity=2217486844 trace_area=2908123375 exit=0
+chunk[0] clk_start=1 clk_end=440695217 cycles=440695216 mem_reads=16777216 shards=8
+estimate[1] keccak_events=0 complexity=2091952325 trace_area=2924299618 exit=0
+chunk[1] clk_start=440695217 clk_end=960443361 cycles=519748144 mem_reads=16777216 shards=8
+estimate[2] keccak_events=4941 complexity=2329978966 trace_area=3106295811 exit=0
+chunk[2] clk_start=960443361 clk_end=1442266953 cycles=481823592 mem_reads=16777216 shards=8
+estimate[3] keccak_events=0 complexity=49663769 trace_area=68882457 exit=0
+chunk[3] clk_start=1442266953 clk_end=1453892169 cycles=11625216 mem_reads=482121 shards=1
+cycles=181412873 chunks=4 spliced_execution_shards=25 total_mem_reads=50813769 covered_chunk_cycles=1453892168 chunk_limit=None
+touched_addresses=647096 touched_pages=0
+
+elapsed_s=7.535 peak_sampled_rss_bytes=803291136 peak_sampled_footprint_bytes=798870144
