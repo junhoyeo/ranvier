@@ -71,6 +71,7 @@ fn dispatch(state: &impl StateView, record: &Deposit) -> Result<TransactionOutpu
         .map_err(|e| anyhow::anyhow!("storage gas parameters: {e}"))?
         .change_set_configs;
     let changes = session.finish(cfg, &modules)?;
+    println!("system session changes: v1_deltas={} v1_writes={} resource_writes={} delayed_fields={} events={}", changes.aggregator_v1_delta_set().len(), changes.aggregator_v1_write_set().len(), changes.resource_write_set().len(), changes.delayed_field_change_set().len(), changes.events().len());
     // Aptos VMOutput::try_materialize does not resolve V2 delayed fields.
     // Fail closed until the block executor's delayed-field path is integrated.
     ensure!(
@@ -120,44 +121,58 @@ impl aptos_types::state_store::TStateView for Parent {
     }
 }
 
-// This is the independently measured inert candidate only, not a funded identity.
-// A derivative must be pinned and reviewed separately before this runner accepts it.
-fn decode_inert_candidate(bytes: &[u8]) -> Result<Parent> {
+// Independently measured local candidates only. Neither identity authenticates L1.
+fn decode_candidate(bytes: &[u8]) -> Result<Parent> {
     use aptos_types::{chain_id::ChainId, on_chain_config::OnChainConfig};
     let parent: Parent = bcs::from_bytes(bytes)?;
     ensure!(
         parent.tag == *b"RVAPAR01" && parent.version == 0,
-        "wrong inert parent tag or version"
+        "wrong parent tag or version"
     );
     ensure!(
         bcs::to_bytes(&parent)? == bytes,
         "noncanonical parent bytes or ordering"
     );
-    ensure!(
-        ChainId::fetch_config(&parent).map(|id| id.id()) == Some(80),
-        "wrong inert candidate chain ID"
-    );
+    let chain = ChainId::fetch_config(&parent).map(|id| id.id());
+    let (root, framework, bytes_hash) = match chain {
+        Some(80) => (
+            "9858a14fa10e89806b01bf5bf4e93a6b3e2d998a4f3e97b7fc1ee3251c6266a4",
+            "6620f16cd80e00d7eee0d2b2141aea54ddf20dbde389eb4feb0cfb9711265d72",
+            "49de5e4d6d63eaf9808f324e71fc47022ed9d4ffc72aa5f8945924f2812275d9",
+        ),
+        Some(81) => (
+            "de4258cccb64ded61e3fed458a80c1371e653046468eabd499b45e3b45be3c54",
+            "d17e61ec20e448df6ba1a51702a4d7060a01ac0a6f445a85e7dc2af02591fbe6",
+            "0374b7e1394a0fb6b487f772b8b45087b8e962d387b12bbd40ca5d785e16bf30",
+        ),
+        _ => anyhow::bail!("wrong candidate chain ID"),
+    };
     ensure!(
         format!(
             "{:x}",
             ranvier_aptos_executor::state_commitment(&parent.values)?
-        ) == "9858a14fa10e89806b01bf5bf4e93a6b3e2d998a4f3e97b7fc1ee3251c6266a4",
-        "wrong inert candidate state root"
+        ) == root,
+        "wrong candidate state root"
     );
     ensure!(
-        ranvier_aptos_executor::profile::framework_digest(&parent.values)?
-            == "6620f16cd80e00d7eee0d2b2141aea54ddf20dbde389eb4feb0cfb9711265d72",
-        "wrong inert framework identity"
+        ranvier_aptos_executor::profile::framework_digest(&parent.values)? == framework,
+        "wrong framework identity"
+    );
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(bytes)) == bytes_hash,
+        "wrong parent byte identity"
     );
     Ok(parent)
 }
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let [path] = args.as_slice() else {
-        anyhow::bail!("usage: system_dispatch_qualification INERT_PARENT.bcs");
-    };
-    let mut parent = decode_inert_candidate(&std::fs::read(path)?)?;
+    ensure!(
+        (1..=2).contains(&args.len()),
+        "usage: system_dispatch_qualification PINNED_PARENT.bcs [NEW_OUTPUT_DIR]"
+    );
+    let path = &args[0];
+    let mut parent = decode_candidate(&std::fs::read(path)?)?;
     ensure!(
         parent
             .values
@@ -165,7 +180,7 @@ fn main() -> Result<()> {
                 &AccountAddress::ONE,
                 ident_str!("tao_deposit")
             )),
-        "reserved deposit module not present in pinned inert candidate"
+        "reserved deposit module not present in pinned candidate"
     );
     let evidence: serde_json::Value = serde_json::from_str(include_str!(
         "../../../docs/evidence/tao-forwarded-inbox-498.json"
@@ -196,6 +211,11 @@ fn main() -> Result<()> {
     let read_supply = |state: &Parent| -> Result<u128> {
         let v = view(state, "coin", "supply", vec![tao.clone()], vec![])?;
         bcs::from_bytes::<Option<u128>>(&v[0])?.ok_or_else(|| anyhow::anyhow!("missing supply"))
+    };
+    let read_coin_supply = |state: &Parent| -> Result<u128> {
+        let v = view(state, "coin", "coin_supply", vec![tao.clone()], vec![])?;
+        bcs::from_bytes::<Option<u128>>(&v[0])?
+            .ok_or_else(|| anyhow::anyhow!("missing coin supply"))
     };
     let read_balance = |state: &Parent| -> Result<u64> {
         let v = view(
@@ -234,13 +254,16 @@ fn main() -> Result<()> {
     };
     ensure!(
         read_supply(&parent)? == 0
+            && read_coin_supply(&parent)? == 0
             && read_balance(&parent)? == 0
             && read_fa_supply(&parent)? == 0
             && read_fa_balance(&parent)? == 0,
         "genesis must be zero supply and balance"
     );
+    println!("genesis coin_supply={} combined_supply={} fa_supply={} receiver_coin_balance={} receiver_fa_balance={}", read_coin_supply(&parent)?, read_supply(&parent)?, read_fa_supply(&parent)?, read_balance(&parent)?, read_fa_balance(&parent)?);
     let mut prefix = DepositPrefix::default();
     let mut deposits = Vec::new();
+    let mut outputs = Vec::new();
     for row in evidence["transactions"]
         .as_array()
         .unwrap()
@@ -297,7 +320,16 @@ fn main() -> Result<()> {
             "changed recipient unexpectedly matches observed endpoint"
         );
         let output = dispatch(&parent, &record)?;
-        ranvier_aptos_executor::apply_outputs(&mut parent.values, &[output]);
+        println!(
+            "materialized output: status={:?} writes={} events={} gas_used={}",
+            output.status(),
+            output.write_set().write_op_iter().count(),
+            output.events().len(),
+            output.gas_used()
+        );
+        ranvier_aptos_executor::apply_outputs(&mut parent.values, std::slice::from_ref(&output));
+        outputs.push(output);
+        parent.version += 1;
         ensure!(
             dispatch(&parent, &record).is_err(),
             "replay unexpectedly accepted"
@@ -318,6 +350,7 @@ fn main() -> Result<()> {
                 && bcs::from_bytes::<Vec<u8>>(&digest[0])? == next.digest,
             "Move cursor mismatch"
         );
+        println!("observed and Move endpoint: count={} digest={} cumulative_rao={} coin_supply={} combined_supply={} fa_supply={} receiver_coin_balance={} receiver_fa_balance={}", next.count, ranvier_core::sha256::hex(&next.digest), next.cumulative_rao, read_coin_supply(&parent)?, read_supply(&parent)?, read_fa_supply(&parent)?, read_balance(&parent)?, read_fa_balance(&parent)?);
         deposits.push(deposit);
         prefix = next;
     }
@@ -333,5 +366,16 @@ fn main() -> Result<()> {
         "local non-authoritative candidate root: {:x}",
         ranvier_aptos_executor::state_commitment(&parent.values)?
     );
+    if let Some(out) = args.get(1) {
+        std::fs::create_dir(out)?;
+        std::fs::write(
+            std::path::Path::new(out).join("parent.bcs"),
+            ranvier_aptos_executor::wire::encode_parent(parent.version, parent.values)?,
+        )?;
+        std::fs::write(
+            std::path::Path::new(out).join("outputs.bcs"),
+            bcs::to_bytes(&outputs)?,
+        )?;
+    }
     Ok(())
 }
