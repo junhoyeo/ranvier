@@ -172,11 +172,15 @@ impl DepositWitness {
         let count = read_uleb128(bytes, &mut at)?;
         // Each record is 72 bytes; reject counts that cannot fit before
         // allocating, so a hostile length cannot force a huge allocation.
-        let record_bytes = count.checked_mul(72).ok_or(WitnessError::TooManyRecords)? as usize;
-        if bytes.len().saturating_sub(at) < record_bytes {
+        // The arithmetic stays in u64 and converts with try_from, never a
+        // narrowing `as` cast, so the guard holds on every pointer width.
+        let record_bytes = count.checked_mul(72).ok_or(WitnessError::TooManyRecords)?;
+        let remaining = (bytes.len() - at) as u64;
+        if remaining < record_bytes {
             return Err(WitnessError::TooManyRecords);
         }
-        let mut records = Vec::with_capacity(count as usize);
+        let allocation = usize::try_from(count).map_err(|_| WitnessError::TooManyRecords)?;
+        let mut records = Vec::with_capacity(allocation);
         for _ in 0..count {
             let record = TaoDeposit {
                 move_receiver: read_array32(bytes, &mut at)?,
