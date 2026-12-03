@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
+import {TaoProofStatement as S} from "./TaoProofStatement.sol";
+import {ISP1Verifier} from "./ISP1Verifier.sol";
+
 /// Value-free qualification only. No funds, proof acceptance, or head advance.
 /// EVM canonical-chain inclusion is not a GRANDPA finality certificate.
 contract LocalDepositPublication {
@@ -14,6 +17,8 @@ contract LocalDepositPublication {
         bytes32 orderedInputs;
         bytes32 predecessor;
         uint64 epoch;
+        uint64 inputCount;
+        uint8 mode;
         uint64 visibleCount;
         uint256 height;
         uint256 timestamp;
@@ -21,6 +26,8 @@ contract LocalDepositPublication {
     }
     bytes32 public immutable instance;
     bytes32 public immutable head;
+    bytes32 public immutable vkey;
+    ISP1Verifier public immutable verifier;
     uint64 public immutable epoch;
     uint256 public immutable maturity;
     uint256 public immutable window;
@@ -30,9 +37,26 @@ contract LocalDepositPublication {
 
     error Invalid();
 
-    constructor(bytes32 instance_, bytes32 head_, uint64 epoch_, uint256 maturity_, uint256 window_, uint64 limit_) {
-        if (instance_ == 0 || maturity_ == 0 || window_ == 0 || limit_ == 0) revert Invalid();
+    constructor(
+        bytes32 instance_,
+        bytes32 head_,
+        bytes32 vkey_,
+        address verifier_,
+        bytes32 verifierCodehash_,
+        uint64 epoch_,
+        uint256 maturity_,
+        uint256 window_,
+        uint64 limit_
+    ) {
+        if (
+            instance_ == 0 || vkey_ == 0 || verifier_.code.length == 0 || verifierCodehash_ == 0
+                || verifier_.codehash != verifierCodehash_ || maturity_ == 0 || window_ == 0 || limit_ == 0
+        ) {
+            revert Invalid();
+        }
         instance = instance_;
+        vkey = vkey_;
+        verifier = ISP1Verifier(verifier_);
         head = head_;
         epoch = epoch_;
         maturity = maturity_;
@@ -68,73 +92,75 @@ contract LocalDepositPublication {
     }
 
     /// A publication has no exclusive reservation and no proof authority.
-    function publish(bytes32 orderedInputs, bytes32 predecessor, uint64 epoch_) external returns (bytes32 id) {
-        if (orderedInputs == 0 || predecessor != head || epoch_ != epoch || block.number < maturity) revert Invalid();
+    function publish(bytes32 orderedInputs, uint64 inputCount, bytes32 predecessor, uint64 epoch_, uint8 mode)
+        external
+        returns (bytes32 id)
+    {
+        if (orderedInputs == 0 || predecessor != head || epoch_ != epoch || mode != 0 || block.number < maturity) revert Invalid();
         uint64 visible = count();
         uint256 cutoff = block.number - maturity;
-        id = sha256(
-            abi.encode(
-                "ranvier/local-publication/v2",
-                block.chainid,
-                address(this),
-                instance,
-                orderedInputs,
-                predecessor,
-                epoch_,
-                visible,
-                block.number,
-                block.timestamp,
-                cutoff
+        Publication memory p = Publication(
+            orderedInputs, predecessor, epoch_, inputCount, mode, visible, block.number, block.timestamp, cutoff
+        );
+        id = publicationId(block.chainid, address(this), instance, p);
+        if (publications[id].orderedInputs != 0) revert Invalid();
+        publications[id] = p;
+    }
+
+    /// Fixed-width packed bytes; u256 values are 32-byte big endian.
+    function publicationId(uint256 chainId, address vault, bytes32 instance_, Publication memory p)
+        public
+        pure
+        returns (bytes32)
+    {
+        return sha256(
+            bytes.concat(
+                abi.encodePacked("ranvier/local-publication/v2", bytes1(0), chainId, vault, instance_, p.orderedInputs),
+                abi.encodePacked(
+                    p.inputCount, p.predecessor, p.epoch, p.mode, p.visibleCount, p.height, p.timestamp, p.cutoff
+                )
             )
         );
-        if (publications[id].orderedInputs != 0) revert Invalid();
-        publications[id] =
-            Publication(orderedInputs, predecessor, epoch_, visible, block.number, block.timestamp, cutoff);
     }
 
     function publication(bytes32 id) external view returns (Publication memory) {
         return publications[id];
     }
 
-    /// This is a proposed *new* public-values envelope, not v1 guest output.
-    /// A future guest must independently derive the statement and commit these
-    /// exact bytes before a verifier can use them as authority.
-    function publicValues(bytes32 id, bytes calldata statementV1) public pure returns (bytes memory) {
-        if (statementV1.length != 808) revert Invalid();
-        return abi.encodePacked("ranvier/tao-proof/publication/v2", bytes1(0), id, statementV1);
+    /// New guest public values; never reinterpret the historical v1 bytes.
+    function publicValues(bytes32 id, S.Statement calldata s) public pure returns (bytes memory) {
+        return bytes.concat(abi.encodePacked("ranvier/tao-proof/publication/v2", bytes1(0), id), S.encode(s));
     }
 
-    /// Tests necessary conditions only; never verifies a proof or advances head.
-    function precheck(
-        bytes32 id,
-        bytes32 orderedInputs,
-        bytes32 predecessor,
-        uint64 epoch_,
-        uint64 oldCount,
-        bytes32 oldDigest,
-        uint128 oldTotal,
-        uint64 endCount,
-        bytes32 endDigest,
-        uint128 endTotal
-    ) external view {
+    /// Necessary checks on the exact statement sent to the verifier. No head
+    /// advance or payout exists, regardless of the verifier outcome.
+    function precheck(bytes32 id, S.Statement calldata s) public view {
         Publication storage p = publications[id];
+        uint64 oldCount = s.oldState.depositsCount;
+        uint64 endCount = s.newState.depositsCount;
         if (
-            p.orderedInputs == 0 || p.orderedInputs != orderedInputs || p.predecessor != predecessor
-                || predecessor != head || p.epoch != epoch_ || epoch_ != epoch || block.number < p.height
+            p.orderedInputs == 0 || s.instance != instance || s.vkey != vkey || p.orderedInputs != s.orderedInputs
+                || p.inputCount != s.inputCount || p.predecessor != s.predecessor || s.predecessor != head
+                || p.epoch != s.epoch || s.epoch != epoch || p.mode != s.mode || block.number < p.height
                 || block.number - p.height > window || oldCount != 0 || endCount < oldCount || endCount > p.visibleCount
                 || endCount - oldCount > limit
         ) revert Invalid();
         Prefix storage a = records[oldCount];
         Prefix storage b = records[endCount];
         if (
-            a.digest != oldDigest || a.total != oldTotal || b.digest != endDigest || b.total != endTotal
+            a.digest != s.oldState.depositsDigest || a.total != s.oldState.depositsCumulative
+                || b.digest != s.newState.depositsDigest || b.total != s.newState.depositsCumulative
                 || (endCount != 0 && b.height > p.cutoff)
         ) revert Invalid();
-        // Mandatory mature prefix, bounded by limit. Later arrivals do not alter it.
         uint64 target = oldCount;
-        while (target < p.visibleCount && target - oldCount < limit && records[target + 1].height <= p.cutoff) {
-            ++target;
-        }
+        while (target < p.visibleCount && target - oldCount < limit && records[target + 1].height <= p.cutoff) ++target;
         if (endCount != target) revert Invalid();
+    }
+
+    /// Reverts unless the pinned verifier accepts these exact v2 public values.
+    /// Current guest has no v2 proof; success is not evidence of VM validity.
+    function verify(bytes32 id, S.Statement calldata s, bytes calldata proof) external view {
+        precheck(id, s);
+        verifier.verifyProof(vkey, publicValues(id, s), proof);
     }
 }

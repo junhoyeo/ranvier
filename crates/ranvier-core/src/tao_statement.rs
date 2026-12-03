@@ -197,6 +197,53 @@ impl Statement {
     }
 }
 
+/// Proposed local publication v2 identity. U256 fields are 32-byte big-endian
+/// values and the address is exactly 20 bytes. This does not authenticate a
+/// publication or make the existing guest emit v2 public values.
+#[derive(Clone, Copy, Debug)]
+pub struct LocalPublication {
+    pub chain_id: Digest,
+    pub vault: [u8; 20],
+    pub instance: Digest,
+    pub ordered_inputs: Digest,
+    pub input_count: u64,
+    pub predecessor: Digest,
+    pub epoch: u64,
+    pub mode: u8,
+    pub visible_count: u64,
+    pub height: Digest,
+    pub timestamp: Digest,
+    pub cutoff: Digest,
+}
+
+impl LocalPublication {
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut out = b"ranvier/local-publication/v2\0".to_vec();
+        out.extend(self.chain_id);
+        out.extend(self.vault);
+        out.extend(self.instance);
+        out.extend(self.ordered_inputs);
+        out.extend(self.input_count.to_be_bytes());
+        out.extend(self.predecessor);
+        out.extend(self.epoch.to_be_bytes());
+        out.push(self.mode);
+        out.extend(self.visible_count.to_be_bytes());
+        out.extend(self.height);
+        out.extend(self.timestamp);
+        out.extend(self.cutoff);
+        out
+    }
+    pub fn id(&self) -> Digest { sha256(&self.bytes()) }
+}
+
+/// Proposed v2 guest output; the v1 codec and its domain stay unchanged.
+pub fn publication_public_values(id: &Digest, statement: &Statement) -> Vec<u8> {
+    let mut out = b"ranvier/tao-proof/publication/v2\0".to_vec();
+    out.extend(id);
+    out.extend(statement.bytes());
+    out
+}
+
 /// A single TAO obligation leaf. `beneficiary` is the native 32-byte refund or
 /// withdrawal identity recorded by the deposit; it is never caller chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
