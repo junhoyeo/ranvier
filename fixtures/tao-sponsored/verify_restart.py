@@ -1,0 +1,60 @@
+"""Replay an actual exported fee-payer batch through separate native ledger processes."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def verify(binary: Path, fixture: Path) -> None:
+    # The pinned outputs are checked only after running real transactions. They
+    # cannot supply any VM result or write a row to the ledger.
+    evidence = json.loads(Path(__file__).with_name("evidence.json").read_text())
+    if json.loads((fixture / "readback.json").read_text()) != evidence["readback"]:
+        raise ValueError("reported payment/fee evidence differs from the qualified fixture")
+    for name, digest in evidence["sha3_256"].items():
+        if hashlib.sha3_256((fixture / name).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"export differs from pinned evidence: {name}")
+    anchor = fixture / "anchor.json"
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        db = work / "ledger.sqlite"
+
+        def run(action, *args):
+            output = subprocess.check_output([binary, action, db, anchor, *args])
+            return json.loads(output)
+
+        genesis = run("init", fixture / "genesis.bcs")
+        head_file = work / "expected.json"
+        head_file.write_text(json.dumps(genesis))
+        setup = run("submit", head_file, "setup", fixture / "setup.bcs", "parallel_only", "2")["receipt"]
+        if bytes(setup["outputs_bcs"]) != (fixture / "setup.outputs.bcs").read_bytes():
+            raise ValueError("setup output BCS differs from serial execution")
+        pre_payment = work / "pre-payment.bcs"
+        initial = run("snapshot", pre_payment)
+        if initial != setup["head"] or pre_payment.read_bytes() != (fixture / "parent.bcs").read_bytes():
+            raise ValueError("post-setup head or complete state differs from serial execution")
+        head_file.write_text(json.dumps(initial))
+        args = (head_file, "sponsored-alpha", fixture / "batch.bcs", "parallel_only", "2")
+        receipt = run("submit", *args)["receipt"]
+        if bytes(receipt["outputs_bcs"]) != (fixture / "outputs.bcs").read_bytes():
+            raise ValueError("SQLite execution differs from the serial native output BCS")
+        if receipt["parent"] != initial or receipt["head"]["version"] != initial["version"] + 2:
+            raise ValueError("unexpected SQLite commit head/version")
+        snapshot = work / "reopened.bcs"
+        reopened = run("snapshot", snapshot)
+        if (reopened != receipt["head"] or reopened["state_root"] != evidence["state_root"]
+                or snapshot.read_bytes() != (fixture / "final.bcs").read_bytes()):
+            raise ValueError("reopened head or full state differs from native execution")
+        if run("submit", *args)["receipt"] != receipt or run("head") != reopened:
+            raise ValueError("durable replay changed the original receipt/head")
+        print(f"SQLite reopen and idempotent replay: version={reopened['version']} root={reopened['state_root']}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("native_ledger_binary", type=Path)
+    parser.add_argument("export_directory", type=Path)
+    args = parser.parse_args()
+    verify(args.native_ledger_binary.resolve(), args.export_directory.resolve())
