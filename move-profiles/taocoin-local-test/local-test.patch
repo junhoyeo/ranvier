@@ -1,6 +1,13 @@
 --- a/aptos-experimental/Move.toml
 +++ b/aptos-experimental/Move.toml
-@@ -6,4 +6,4 @@
+@@ -1,9 +1,10 @@
+ [package]
+-name = "AptosExperimental"
++name = "RanvierExperimental"
+ version = "1.0.0"
+
+ [addresses]
++ranvier_experimental = "0x7"
  aptos_experimental = "0x7"
 
  [dependencies]
@@ -8,18 +15,19 @@
 +RanvierFramework = { local = "../aptos-framework" }
 --- a/aptos-framework/Move.toml
 +++ b/aptos-framework/Move.toml
-@@ -1,8 +1,9 @@
+@@ -1,8 +1,10 @@
  [package]
 -name = "AptosFramework"
 +name = "RanvierFramework"
  version = "1.0.0"
 
  [addresses]
++ranvier_fungible_asset = "0xA"
 +ranvier_framework = "0x1"
  std = "0x1"
  aptos_std = "0x1"
  aptos_framework = "0x1"
-@@ -12,5 +13,5 @@
+@@ -12,5 +14,5 @@
  vm_reserved = "0x0"
 
  [dependencies]
@@ -87,16 +95,31 @@
      fun create_accounts(aptos_framework: &signer, accounts: vector<AccountMap>) {
 --- a/aptos-stdlib/Move.toml
 +++ b/aptos-stdlib/Move.toml
-@@ -1,5 +1,5 @@
+@@ -1,8 +1,9 @@
  [package]
 -name = "AptosStdlib"
 +name = "RanvierStdlib"
  version = "1.0.0"
 
  [addresses]
++ranvier_std = "0x1"
+ std = "0x1"
+ aptos_std = "0x1"
+ aptos_framework = "0x1"
 --- a/aptos-token-objects/Move.toml
 +++ b/aptos-token-objects/Move.toml
-@@ -10,4 +10,4 @@
+@@ -1,8 +1,9 @@
+ [package]
+-name = "AptosTokenObjects"
++name = "RanvierTokenObjects"
+ version = "1.0.0"
+
+ [addresses]
++ranvier_token_objects = "0x4"
+ std = "0x1"
+ aptos_std = "0x1"
+ aptos_framework = "0x1"
+@@ -10,4 +11,4 @@
 
  [dependencies]
  MoveStdlib = { local = "../move-stdlib" }
@@ -104,7 +127,17 @@
 +RanvierFramework = { local = "../aptos-framework"}
 --- a/aptos-token/Move.toml
 +++ b/aptos-token/Move.toml
-@@ -9,4 +9,4 @@
+@@ -1,12 +1,13 @@
+ [package]
+-name = "AptosToken"
++name = "RanvierToken"
+ version = "1.0.0"
+
+ [addresses]
++ranvier_token = "0x3"
+ std = "0x1"
+ aptos_framework = "0x1"
+ aptos_token = "0x3"
 
  [dependencies]
  MoveStdlib = { local = "../move-stdlib" }
