@@ -1,0 +1,197 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "container": "ranvier-grandpa-c3de6aeb6cb8",
+  "outcome": "failed",
+  "sealing": "interval-ms=1000",
+  "grandpa_disabled": false,
+  "grandpa_rpc_probes": {
+    "grandpa_proveFinality": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "error": {
+        "code": -32601,
+        "message": "Method not found"
+      }
+    },
+    "grandpa_roundState": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "error": {
+        "code": -32601,
+        "message": "Method not found"
+      }
+    },
+    "grandpa_subscribeJustifications": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "error": {
+        "code": -32601,
+        "message": "Method not found"
+      }
+    }
+  },
+  "runtime_api_probes": {
+    "GrandpaApi_grandpa_authorities@genesis": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "result": "0x0416f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e40100000000000000",
+      "decoded": [
+        {
+          "id": "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4",
+          "weight": 1
+        }
+      ]
+    },
+    "GrandpaApi_current_set_id@genesis": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "result": "0x0000000000000000",
+      "decoded": 0
+    },
+    "GrandpaApi_grandpa_authorities@finalized": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "result": "0x0416f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e40100000000000000",
+      "decoded": [
+        {
+          "id": "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4",
+          "weight": 1
+        }
+      ]
+    },
+    "GrandpaApi_current_set_id@finalized": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "result": "0x0000000000000000",
+      "decoded": 0
+    }
+  },
+  "timeline": [
+    {
+      "elapsed": 0.1,
+      "finalized": "0x6f4cebcf2a515132bb3ab26c884b1b6964aaa29c906dd8d939a98405938363b7",
+      "finalized_number": 2
+    },
+    {
+      "elapsed": 1.2,
+      "finalized": "0x880a5634f99e622e70a8b347d84ca9fcf70da9bdcdb0a7bccf84dc20e5b3c182",
+      "finalized_number": 3
+    },
+    {
+      "elapsed": 2.3,
+      "finalized": "0xd3023baf9ee7dceb3f3966fb5a109012feee96bcf47c408efc64c0f6fca8d643",
+      "finalized_number": 4
+    }
+  ],
+  "spec_authorities": [
+    {
+      "id": "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4",
+      "weight": 1
+    }
+  ],
+  "spec_set_id": 0,
+  "container_id": "256d8e439f0750fdd6e26e3febe4afe1a06d5b05250841046cbcde70378d1406",
+  "docker_inspect_isolation": {
+    "network": "none",
+    "ports": {},
+    "image": "sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422"
+  },
+  "db_budget": {
+    "kind": "tmpfs-size-cap",
+    "quota_mb": 512,
+    "sampled_max_used_mb": 7,
+    "sampled_free_gib": 15.42,
+    "cap_probe": "enforced",
+    "cap_probe_stderr_tail": "dd: error writing '/db/.cap-probe': No space left on device\n513+0 records in\n512+0 records out\n536870912 bytes (537 MB, 512 MiB) copied, 0.1105 s, 4.9 GB/s"
+  },
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "spec_version": 498,
+  "state_version": 1,
+  "transaction_version": 2,
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "chain_id": 42,
+  "peers": 0,
+  "finalized_head": "0xd3023baf9ee7dceb3f3966fb5a109012feee96bcf47c408efc64c0f6fca8d643",
+  "finalized_number": 4,
+  "timeout": false,
+  "rpc_headers": {
+    "0": {
+      "hash": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+      "header": {
+        "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "number": "0x0",
+        "stateRoot": "0x548c7a61fa148781d307a983e9953fe66bf8d1f9e1e18048068b2d011672d720",
+        "extrinsicsRoot": "0x03170a2e7597b7b7e3d84c05391d139a62b157e78786d8c082f29dcf4c111314",
+        "digest": {
+          "logs": []
+        }
+      },
+      "scale": "0x000000000000000000000000000000000000000000000000000000000000000000548c7a61fa148781d307a983e9953fe66bf8d1f9e1e18048068b2d011672d72003170a2e7597b7b7e3d84c05391d139a62b157e78786d8c082f29dcf4c11131400"
+    },
+    "1": {
+      "hash": "0x1e022f29aacc5146a9682f2aea90490d27cefccc5615e598af2c3f3f3957fc73",
+      "header": {
+        "parentHash": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+        "number": "0x1",
+        "stateRoot": "0x5cbf47a20fe0eea905e9683ed5ef4735aae7e86b99301357f320c9bccbe6eb3c",
+        "extrinsicsRoot": "0xd170c169a1864c53ebd72a3ee829272f6b8a920ab0b07a32ebc88010f238bda5",
+        "digest": {
+          "logs": [
+            "0x066175726120592cec0800000000",
+            "0x0466726f6e88018c03f6e546038a3069c9cda075ef8242c5b93f437533287070c943cc5bfba6e400"
+          ]
+        }
+      },
+      "scale": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650045cbf47a20fe0eea905e9683ed5ef4735aae7e86b99301357f320c9bccbe6eb3cd170c169a1864c53ebd72a3ee829272f6b8a920ab0b07a32ebc88010f238bda508066175726120592cec08000000000466726f6e88018c03f6e546038a3069c9cda075ef8242c5b93f437533287070c943cc5bfba6e400"
+    },
+    "2": {
+      "hash": "0x6f4cebcf2a515132bb3ab26c884b1b6964aaa29c906dd8d939a98405938363b7",
+      "header": {
+        "parentHash": "0x1e022f29aacc5146a9682f2aea90490d27cefccc5615e598af2c3f3f3957fc73",
+        "number": "0x2",
+        "stateRoot": "0x5514f647d185c5b2807fa4f69e96e34ea881144e034783255d671b45d9e3460d",
+        "extrinsicsRoot": "0xb453000bd0eb30d62b8d63ccc4208fbf092d3d2060c074a6d03969ee22824deb",
+        "digest": {
+          "logs": [
+            "0x0661757261205a2cec0800000000",
+            "0x0466726f6e8801368127f9bae193e0be4e6868d72c76af197cc21129e498ddb1b3ae3d44a00fdc00"
+          ]
+        }
+      },
+      "scale": "0x1e022f29aacc5146a9682f2aea90490d27cefccc5615e598af2c3f3f3957fc73085514f647d185c5b2807fa4f69e96e34ea881144e034783255d671b45d9e3460db453000bd0eb30d62b8d63ccc4208fbf092d3d2060c074a6d03969ee22824deb080661757261205a2cec08000000000466726f6e8801368127f9bae193e0be4e6868d72c76af197cc21129e498ddb1b3ae3d44a00fdc00"
+    },
+    "3": {
+      "hash": "0x880a5634f99e622e70a8b347d84ca9fcf70da9bdcdb0a7bccf84dc20e5b3c182",
+      "header": {
+        "parentHash": "0x6f4cebcf2a515132bb3ab26c884b1b6964aaa29c906dd8d939a98405938363b7",
+        "number": "0x3",
+        "stateRoot": "0x9c7e755a723c9a0193dea21aa3334ce19e15ca9ca14b2752f56f20f694ae2465",
+        "extrinsicsRoot": "0x563f800e0b45708eb5a2ec1c9a412bb61b1c73f1a0dc1499610713bab8c9918c",
+        "digest": {
+          "logs": [
+            "0x0661757261205b2cec0800000000",
+            "0x0466726f6e8801a65ad41313d14d2bcb09f6f7c46f9d1e80cc73bdfdff581881242e5a27c94ad700"
+          ]
+        }
+      },
+      "scale": "0x6f4cebcf2a515132bb3ab26c884b1b6964aaa29c906dd8d939a98405938363b70c9c7e755a723c9a0193dea21aa3334ce19e15ca9ca14b2752f56f20f694ae2465563f800e0b45708eb5a2ec1c9a412bb61b1c73f1a0dc1499610713bab8c9918c080661757261205b2cec08000000000466726f6e8801a65ad41313d14d2bcb09f6f7c46f9d1e80cc73bdfdff581881242e5a27c94ad700"
+    },
+    "4": {
+      "hash": "0xd3023baf9ee7dceb3f3966fb5a109012feee96bcf47c408efc64c0f6fca8d643",
+      "header": {
+        "parentHash": "0x880a5634f99e622e70a8b347d84ca9fcf70da9bdcdb0a7bccf84dc20e5b3c182",
+        "number": "0x4",
+        "stateRoot": "0x23d756191af7b021f2be90f3fb91481eaffb322740a9457cfd7179f0b1c25a5a",
+        "extrinsicsRoot": "0xeb8274b64f59d889b47bf37624ab10c6c0c6d568548333e1346da9db0b383627",
+        "digest": {
+          "logs": [
+            "0x0661757261205c2cec0800000000",
+            "0x0466726f6e8801239d78e7e4c81bc36123ab509f6bacf13fb443ebd4d92674256c6d777723a87d00"
+          ]
+        }
+      },
+      "scale": "0x880a5634f99e622e70a8b347d84ca9fcf70da9bdcdb0a7bccf84dc20e5b3c1821023d756191af7b021f2be90f3fb91481eaffb322740a9457cfd7179f0b1c25a5aeb8274b64f59d889b47bf37624ab10c6c0c6d568548333e1346da9db0b383627080661757261205c2cec08000000000466726f6e8801239d78e7e4c81bc36123ab509f6bacf13fb443ebd4d92674256c6d777723a87d00"
+    }
+  }
+}

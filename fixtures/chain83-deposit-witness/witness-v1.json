@@ -1,0 +1,80 @@
+{
+  "aptos_pin": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+  "chain_id": 83,
+  "fold": {
+    "checkpoints": [
+      {
+        "count": 1,
+        "cumulative_rao": "100000",
+        "digest": "dfdaa2993f069a7a0809f63dafad07fd560d6b92f18f60898570eb916c1940a0"
+      },
+      {
+        "count": 2,
+        "cumulative_rao": "1000100000",
+        "digest": "c2e312bac85759202426d13beabfdaac042bec83fc9619b53c59c2a64c65e8ec"
+      }
+    ],
+    "domain": "ranvier/tao-deposit/v1",
+    "vault_free_rao": "1000100000"
+  },
+  "genesis": {
+    "framework_digest": "1f6d96bafcb1d187fd16239cfe130f5cd7f3743cef08a96c89d65f6f6f91bebf",
+    "parent_sha3": "5491cafe1ce26a742eb792078963523163336d12c8ed4db7f7bc2f74b3059eee",
+    "profile": "../move-profiles/taocoin-combined-experiment/README.md",
+    "state_root": "16e2eb2733faf566a735bb0bb3be14b15cb749a24e9877008bde1919d44b9da2"
+  },
+  "instance": "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb",
+  "kind": "ranvier/chain83-deposit-witness/vectors/v1",
+  "provenance": {
+    "genesis": "#137 strict chain-83 genesis (combined-final-genesis/parent.bcs); identity pinned in genesis block above",
+    "native_reference": "#136 native system-session replay outputs (combined-final-issued-1); committed copy at outputs_reference",
+    "records": "#133 retained private runtime report and independent readback: ../../docs/evidence/tao-loop-live-498.json, ../../docs/evidence/tao-loop-live-readback-498.json"
+  },
+  "public": {
+    "encoding": "PUBLIC_DOMAIN || instance || pre_version u64 BE || pre_root || old count u64 BE, digest, cumulative u128 BE || end count u64 BE, digest, cumulative u128 BE || post_version u64 BE || post_root || outputs_sha3 || pre_total_supply u128 BE || post_total_supply u128 BE",
+    "file": "expected-public-v1.bin",
+    "issued_parent_sha3": "7676edaa245a01c7fad05aa3f0d551ab4a23a4b8d3ae790b26797057b0aa9306",
+    "length": 328,
+    "outputs_reference": "../taocoin-combined-local-observations/deposit-outputs.bcs",
+    "outputs_sha3": "26f366ddb91bd36fb78ff6c18d30c92c6fd9f5978326ded5b9928fc8aab72f52",
+    "post_state_root": "e81a3a60a45e125b31b5956a446e3b2931bb3b1d8a578b2d46d3c300821fd5d4",
+    "post_total_supply": "1000100000",
+    "post_version": 2,
+    "pre_total_supply": "0",
+    "sha256": "47ea9243f523171012e1cb0c767d7f0a3a0a8a6d6e43f5c6e0b17567758cf954",
+    "supply_view": "0x1::coin::supply<0x1::tao_coin::TaoCoin>"
+  },
+  "public_domain": "ranvier/qualification/system-deposit/v1",
+  "qualification": "local qualification vectors only; not proof, admission, authority, finality, payout, or funded activation",
+  "scope": "local-only-diagnostic",
+  "witness": {
+    "encoding": "BCS serde tuple (instance [u8;32], pre_version u64, pre_state_root [u8;32], old (u64,[u8;32],u128), end (u64,[u8;32],u128), Vec<([u8;32],[u8;32],u64)>); little-endian fixed-width integers, ULEB128 vec length",
+    "end": {
+      "count": 2,
+      "cumulative_rao": "1000100000",
+      "digest": "c2e312bac85759202426d13beabfdaac042bec83fc9619b53c59c2a64c65e8ec"
+    },
+    "file": "witness-v1.bcs",
+    "length": 329,
+    "old": {
+      "count": 0,
+      "cumulative_rao": "0",
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "pre_state_root": "16e2eb2733faf566a735bb0bb3be14b15cb749a24e9877008bde1919d44b9da2",
+    "pre_version": 0,
+    "records": [
+      {
+        "amount_rao": "100000",
+        "receiver": "76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+        "refund": "a02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a9"
+      },
+      {
+        "amount_rao": "1000000000",
+        "receiver": "9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+        "refund": "a02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a9"
+      }
+    ],
+    "sha256": "b9cf973860710a8be8b7836d57e5761b8a6bcc3e5dd93b4bf050f30b071b3d05"
+  }
+}

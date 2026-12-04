@@ -17,19 +17,28 @@ fn main() -> Result<()> {
         "usage: zero_tao_boot <bundle> <new output directory>"
     );
     let bytes = fs::read(&args[0])?;
-    anyhow::ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&bytes))
-            == "602e04831dfc1ffad8f06a95815672bc6156109b6b0b2f5c3a9395554d24b633",
-        "unexpected candidate framework bundle"
-    );
+    // Both profiles are local experiments. Neither bundle is accepted as a backed instance.
+    let digest = format!("{:x}", HashValue::sha3_256_of(&bytes));
+    let (chain_id, expected_root, expected_framework) = match digest.as_str() {
+        "602e04831dfc1ffad8f06a95815672bc6156109b6b0b2f5c3a9395554d24b633" => (
+            80,
+            "9858a14fa10e89806b01bf5bf4e93a6b3e2d998a4f3e97b7fc1ee3251c6266a4",
+            "6620f16cd80e00d7eee0d2b2141aea54ddf20dbde389eb4feb0cfb9711265d72",
+        ),
+        "57744b4818a7d9f9c5c71b0cade8654f48d9bc198a9397aef3e2b010707acdab" => (
+            81,
+            "de4258cccb64ded61e3fed458a80c1371e653046468eabd499b45e3b45be3c54",
+            "d17e61ec20e448df6ba1a51702a4d7060a01ac0a6f445a85e7dc2af02591fbe6",
+        ),
+        _ => anyhow::bail!("unexpected candidate framework bundle"),
+    };
     let framework: ReleaseBundle = bcs::from_bytes(&bytes)?;
     let key = Ed25519PublicKey::try_from(&[0u8; 32][..])?;
-    const CHAIN_ID: u8 = 80;
     let changes = encode_genesis_change_set(
         &key,
         &[],
         &framework,
-        ChainId::new(CHAIN_ID),
+        ChainId::new(chain_id),
         &GenesisConfiguration {
             allow_new_validators: false,
             epoch_duration_secs: 3600,
@@ -89,10 +98,36 @@ fn main() -> Result<()> {
         );
         println!("{module}::{function} = Some(0)");
     }
+    if chain_id == 81 {
+        // This is the provisional chain-81 fixture, not the inert zero profile or a funded release.
+        let issuer: ModuleId = "0x1::tao_deposit".parse()?;
+        for (fun, expected) in [
+            ("mint_installed", bcs::to_bytes(&true)?),
+            ("next_index", bcs::to_bytes(&0u64)?),
+            ("cumulative_rao", bcs::to_bytes(&0u128)?),
+            ("prefix_digest", bcs::to_bytes(&vec![0u8; 32])?),
+        ] {
+            let v = aptos_vm::AptosVM::execute_view_function(
+                &state,
+                issuer.clone(),
+                Identifier::new(fun)?,
+                vec![],
+                vec![],
+                2_000_000,
+            )
+            .values
+            .map_err(|e| anyhow::anyhow!("tao_deposit::{fun}: {e:?}"))?;
+            anyhow::ensure!(
+                v == vec![expected],
+                "unexpected deposit initializer value: {fun}"
+            );
+            println!("tao_deposit::{fun} = verified at genesis");
+        }
+    }
     let snapshot = state.to_btree_map();
     let root = state_commitment(&snapshot)?;
     anyhow::ensure!(
-        format!("{root:x}") == "9858a14fa10e89806b01bf5bf4e93a6b3e2d998a4f3e97b7fc1ee3251c6266a4",
+        format!("{root:x}") == expected_root,
         "unexpected candidate genesis root"
     );
     for key in snapshot.keys() {
@@ -134,7 +169,7 @@ fn main() -> Result<()> {
     }
     let framework_digest = ranvier_aptos_executor::profile::framework_digest(&snapshot)?;
     anyhow::ensure!(
-        framework_digest == "6620f16cd80e00d7eee0d2b2141aea54ddf20dbde389eb4feb0cfb9711265d72",
+        framework_digest == expected_framework,
         "unexpected framework digest"
     );
     println!("framework_digest={framework_digest}");

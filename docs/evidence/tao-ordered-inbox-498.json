@@ -1,0 +1,104 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "transactions": [
+    {
+      "label": "deploy ordered inbox",
+      "substrate_block": "0x5f35700dc52d04648c9fd74ef4a8cbecc4d1fe1504fcd54dd476814f513b10c6",
+      "tx": "0x66aeb9c3d8562fa7a62dabb44cf19db8178b66a5eff9018e0929d08e5b2da2c4",
+      "status": "0x1",
+      "gas": 908174,
+      "evm_block": "0xf958e03e83e3bde9715fe1290fce7acd30102ad3cbc2f561120b6fc1b7a8721a",
+      "input_value": 0
+    },
+    {
+      "label": "reject inexact value",
+      "substrate_block": "0x5602936205c54f6b740e5c8ad869b3b580bb8aa6a7153813c0872b10b3277f6b",
+      "tx": "0x961831b211d007761f6f2f42d0d6ac14acade2222e37ba6c3076cac195979d2c",
+      "status": "0x0",
+      "gas": 22153,
+      "evm_block": "0xedb165ef5ee9769e094baef7d64195718dfdf70a01efa2225290c46c99460182",
+      "input_value": 0
+    },
+    {
+      "label": "reject inexact value",
+      "substrate_block": "0x95557d8e7dabbcc7caf7e59c9656d558869e262adc0572c5e8df34c82af74f63",
+      "tx": "0xb4610570e75af0447eb06a6c258e0f9f3cc3881ce37b4c13900d8e783e38bdbb",
+      "status": "0x0",
+      "gas": 22347,
+      "evm_block": "0xfe714fc8bc27751fe5755e537ed23cb5a406164ecc310718afad5eacdd294f64",
+      "input_value": 1
+    },
+    {
+      "label": "reject inexact value",
+      "substrate_block": "0x369ac3a55ade96d38b5ac3041c82a3103329c25e534e4b9444756a4f6345bd7c",
+      "tx": "0x6f52175f9d399308f5dc273348a1cb174ae3498e6bc6fc59777a2fc2bda6131f",
+      "status": "0x0",
+      "gas": 22347,
+      "evm_block": "0x4eb54dae8134d8a73401270991c54ade9a336d74646df2f64d280f7a30f608b6",
+      "input_value": 100000000000001
+    },
+    {
+      "label": "append exact deposit",
+      "substrate_block": "0x0f0d81fa47f8c70a6cec596899097e18ec9fed5b9dc204f201e6d5a59250e9f4",
+      "tx": "0x7c925aaefda1fd158a22da03be9affcf15537be77c5fab4a345e4747bab1e858",
+      "status": "0x1",
+      "gas": 107926,
+      "evm_block": "0x2e73013f07015fc3da74279cb3ff743e2487d7b0be7cbdef7e37932d68d9b7a3",
+      "input_value": 100000000000000,
+      "before": [
+        0,
+        [
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          0
+        ],
+        0
+      ],
+      "after": [
+        1,
+        [
+          "0xeff14019f820b9d1d7dc5978c43cefb48a42347b254c24727645077c101a58a5",
+          100000
+        ],
+        100000
+      ]
+    },
+    {
+      "label": "append exact deposit",
+      "substrate_block": "0xf2ec2255d9e897bbf8d55d619bf587f1c1042c13e70bbf090c48818bff9aa055",
+      "tx": "0xf638dd12936582c423a953448e8d930b35f88a37d10950736da76ae525bd9f4a",
+      "status": "0x1",
+      "gas": 90826,
+      "evm_block": "0x33efa4908fb722012942e35332bcafbbb4dcc1bb53ff3a0eec5afa2f0f75e0ca",
+      "input_value": 100001000000000,
+      "before": [
+        1,
+        [
+          "0xeff14019f820b9d1d7dc5978c43cefb48a42347b254c24727645077c101a58a5",
+          100000
+        ],
+        100000
+      ],
+      "after": [
+        2,
+        [
+          "0x5188a0a1010d78bc110ee28e444c9dbb6889093190a59dccdd5417950700b915",
+          200001
+        ],
+        200001
+      ]
+    }
+  ],
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "evm_genesis": "0x81327987f57b71253d7a5807c018344a8b4c9ff797ed71716d7f4502084e0212",
+  "spec_version": 498,
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "chain_id": 42,
+  "peers": 0,
+  "vault": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "instance": "0xcf82ee3e8789299fb3fb64679453ca1e370f64114da9e9165b2675b139e3f06a",
+  "refund": "0xa02a00e549cb104f710d3fe6f2f83e91524d2a40c4ed831658a120883077f9a9",
+  "creation_bytecode_sha256": "337e4375b092388e57f71c899987cb766c268caf39ba0e6f879886cee2df88f7",
+  "qualification": "deposit prefix and native balance only; no proof or payout",
+  "outcome": "pass"
+}

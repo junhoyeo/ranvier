@@ -1,5 +1,14 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
+pub mod chain83_local;
+pub mod deposit_transition;
 mod ledger;
+pub mod withdrawal_projection;
+pub mod chain83_alpha;
+pub mod chain184_alpha;
+pub mod chain184_envelope;
+pub mod chain184_qualification;
+pub mod chain83_alpha_envelope;
+pub mod sparse_deposit_transition;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };
@@ -14,9 +23,11 @@ use aptos_types::{
     },
     transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus},
 };
+pub use deposit_transition::execute_chain83_genesis_deposits;
 pub use ledger::{
-    batch_digest, decode_snapshot, execute_native, pin_snapshot_rows, NativeOutput, PinnedParent,
-    SnapshotRows,
+    batch_digest, decode_snapshot, execute_native, execute_serial_fixture_payment,
+    execute_serial_transition, observe_test_storage_fees, pin_snapshot_rows, NativeOutput,
+    PinnedParent, SerialTransition, SnapshotRows, StorageFeeObservation,
 };
 use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};
@@ -244,15 +255,28 @@ impl Prepared {
     fn run(&self, mode: Mode) -> Result<(Vec<TransactionOutput>, u64)> {
         // Do not include copying the caller's input in the VM interval. Upstream
         // signature verification and fresh per-block module caches are included.
-        let input = self.txns.clone();
+        let txns = self.txns.clone();
         let start = Instant::now();
-        let outputs = self.executor.execute(&self.parent, input, mode)?;
+        let outputs = self.execute_outputs(mode, txns)?;
         let elapsed_us = u64::try_from(start.elapsed().as_micros())?;
+        self.check_output_count(&outputs)?;
+        Ok((outputs, elapsed_us))
+    }
+
+    fn execute_outputs(
+        &self,
+        mode: Mode,
+        txns: Vec<SignedTransaction>,
+    ) -> Result<Vec<TransactionOutput>> {
+        self.executor.execute(&self.parent, txns, mode)
+    }
+
+    fn check_output_count(&self, outputs: &[TransactionOutput]) -> Result<()> {
         ensure!(
             outputs.len() == self.txns.len(),
             "VM output count does not match submitted batch"
         );
-        Ok((outputs, elapsed_us))
+        Ok(())
     }
 
     fn report(

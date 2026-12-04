@@ -1,0 +1,271 @@
+    Checking rand_core v0.5.1 (/private/tmp/host-partition/graph5/rand_core-0.5.1)
+    Checking rand_chacha v0.2.2
+    Checking rand v0.7.3 (/private/tmp/host-partition/graph5/rand-0.7.3)
+warning: unexpected `cfg` condition name: `features`
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/distributions/mod.rs:283:7
+    |
+283 | #[cfg(features = "nightly")]
+    |       ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: `#[warn(unexpected_cfgs)]` on by default
+help: there is a config with a similar name and value
+    |
+283 - #[cfg(features = "nightly")]
+283 + #[cfg(feature = "nightly")]
+    |
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/distributions/utils.rs:245:11
+    |
+245 | #[cfg(not(std))]
+    |           ^^^ help: found config with similar value: `feature = "std"`
+    |
+    = help: expected names are: `docsrs`, `feature`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/distributions/utils.rs:299:19
+    |
+299 |         #[cfg(not(std))]
+    |                   ^^^ help: found config with similar value: `feature = "std"`
+...
+367 | scalar_float_impl!(f32, u32);
+    | ---------------------------- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `scalar_float_impl` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/distributions/utils.rs:299:19
+    |
+299 |         #[cfg(not(std))]
+    |                   ^^^ help: found config with similar value: `feature = "std"`
+...
+368 | scalar_float_impl!(f64, u64);
+    | ---------------------------- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `scalar_float_impl` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unused import: `rand_chacha::ChaCha20Core as Core`
+  --> /private/tmp/host-partition/graph5/rand-0.7.3/src/rngs/std.rs:14:16
+   |
+14 | pub(crate) use rand_chacha::ChaCha20Core as Core;
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: trait `Float` is never used
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/distributions/utils.rs:246:18
+    |
+246 | pub(crate) trait Float: Sized {
+    |                  ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `lanes`, `extract`, and `replace` are never used
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/distributions/utils.rs:255:8
+    |
+253 | pub(crate) trait FloatAsSIMD: Sized {
+    |                  ----------- associated items in this trait
+254 |     #[inline(always)]
+255 |     fn lanes() -> usize {
+    |        ^^^^^
+...
+263 |     fn extract(self, index: usize) -> Self {
+    |        ^^^^^^^
+...
+268 |     fn replace(self, index: usize, new_value: Self) -> Self {
+    |        ^^^^^^^
+
+warning: method `all` is never used
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/distributions/utils.rs:276:8
+    |
+274 | pub(crate) trait BoolAsSIMD: Sized {
+    |                  ---------- method in this trait
+275 |     fn any(self) -> bool;
+276 |     fn all(self) -> bool;
+    |        ^^^
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/seq/mod.rs:114:27
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/host-partition/graph5/rand-0.7.3/src/seq/mod.rs:405:27
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: `rand` (lib) generated 10 warnings (run `cargo fix --lib -p rand` to apply 3 suggestions)
+    Checking num-bigint v0.3.3
+    Checking hashbrown v0.12.3
+   Compiling rand v0.8.8
+    Checking fail v0.5.1
+    Checking fnv v1.0.7
+   Compiling zmij v1.0.23
+    Checking typed-arena v2.0.2
+    Checking fastrand v2.5.0
+    Checking clap_lex v1.1.2
+    Checking termcolor v1.4.1
+    Checking terminal_size v0.4.4
+    Checking move-borrow-graph v0.0.1 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+    Checking strsim v0.11.1
+    Checking difference v2.0.0
+    Checking move-command-line-common v0.1.0 (/private/tmp/host-partition/graph5/move-command-line-common)
+warning: unused import: `once_cell::sync::Lazy`
+ --> /private/tmp/host-partition/graph5/move-command-line-common/src/env.rs:5:5
+  |
+5 | use once_cell::sync::Lazy;
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `move-command-line-common` (lib) generated 1 warning (run `cargo fix --lib -p move-command-line-common` to apply 1 suggestion)
+    Checking clap_builder v4.6.10
+    Checking move-bytecode-verifier v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+    Checking codespan-reporting v0.11.1
+    Checking tempfile v3.27.0
+   Compiling group v0.13.0
+   Compiling serde v1.0.229
+   Compiling clap_derive v4.6.9
+    Checking move-symbol-pool v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling ident_case v1.0.1
+   Compiling prometheus v0.13.4
+   Compiling serde_json v1.0.154
+    Checking move-ir-types v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+    Checking clap v4.6.10
+    Checking ark-poly v0.5.0
+   Compiling blst v0.3.17
+    Checking regex v1.13.2
+    Checking ark-ec v0.5.0
+    Checking move-bytecode-source-map v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling hex v0.4.3
+   Compiling pairing v0.23.0
+    Checking codespan v0.11.1
+    Checking dashmap v5.5.3
+    Checking crossbeam-channel v0.5.17
+    Checking crossbeam-queue v0.3.14
+    Checking chrono v0.4.45
+   Compiling either v1.19.0
+   Compiling blstrs v0.7.1
+   Compiling itertools v0.10.5
+   Compiling pasta_curves v0.5.2
+    Checking elliptic-curve v0.13.8
+    Checking crossbeam v0.8.5
+    Checking ark-relations v0.5.1
+    Checking internment v0.5.6
+    Checking move-asm v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+    Checking legacy-move-compiler v0.0.1 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling clear_on_drop v0.2.5
+   Compiling better_typeid_derive v0.1.1
+    Checking stable_deref_trait v1.2.1
+    Checking triomphe v0.1.17
+    Checking better_any v0.1.1
+    Checking bellpepper-core v0.4.0
+    Checking move-model v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+    Checking ark-snark v0.5.1
+   Compiling neptune v13.0.0
+   Compiling ambassador v0.4.2
+    Checking dashmap v7.0.0-rc2
+    Checking curve25519-dalek v3.2.0
+    Checking half v2.7.1
+   Compiling indexmap v1.9.3
+   Compiling thiserror-impl v2.0.21
+    Checking smallbitvec v2.6.1
+    Checking ed25519 v1.5.3
+    Checking move-vm-types v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+    Checking curve25519-dalek-ng v4.1.1
+    Checking ark-crypto-primitives v0.5.0
+    Checking bellpepper v0.4.1
+    Checking ecdsa v0.16.9
+    Checking primeorder v0.13.6
+   Compiling darling_core v0.24.1
+   Compiling claims v0.7.1
+   Compiling hashbrown v0.17.2
+   Compiling num-conv v0.2.2
+   Compiling memchr v2.8.3
+   Compiling time-core v0.1.9
+    Checking ciborium-io v0.2.2
+   Compiling winnow v1.0.5
+   Compiling equivalent v1.0.3
+    Checking base64 v0.22.1
+   Compiling thiserror v2.0.21
+    Checking aptos-infallible v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+    Checking linked-hash-map v0.5.6
+    Checking yaml-rust v0.4.5
+    Checking libsecp256k1 v0.7.2
+   Compiling indexmap v2.14.2
+   Compiling toml_parser v1.1.7+spec-1.1.0
+    Checking ciborium-ll v0.2.2
+   Compiling time-macros v0.2.32
+   Compiling aho-corasick v1.1.5
+   Compiling darling_core v0.20.11
+   Compiling darling_macro v0.24.1
+    Checking p256 v0.13.2
+    Checking bulletproofs v4.0.0
+    Checking ark-groth16 v0.5.0
+    Checking ed25519-dalek v1.0.1
+    Checking x25519-dalek v1.2.0 (https://github.com/aptos-labs/x25519-dalek?rev=b9cdbaf36bf2a83438d9f660e5a708c82ed60d8e#b9cdbaf3)
+    Checking bls12_381 v0.8.0
+    Checking ark-bls12-381 v0.5.0
+    Checking ark-bn254 v0.5.0
+    Checking hashbrown v0.16.1
+   Compiling ring v0.16.20
+    Checking serde-name v0.1.2
+   Compiling num-bigint-dig v0.8.6
+    Checking deranged v0.5.9
+    Checking ryu v1.0.23
+    Checking powerfmt v0.2.1
+   Compiling heck v0.4.1
+   Compiling regex-syntax v0.8.12
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+    Checking siphasher v1.0.4
+    Checking phf_shared v0.12.1
+   Compiling toml_edit v0.25.21+spec-1.1.0
+    Checking time v0.3.55
+   Compiling regex-automata v0.4.19
+   Compiling strum_macros v0.25.3
+    Checking aptos-crypto v0.0.3 (/private/tmp/host-partition/graph5/aptos-crypto)
+    Checking serde_yaml v0.8.26
+error: failed to run custom build command for `ring v0.16.20`
+
+Caused by:
+  process didn't exit successfully: `~/ranvier-worktrees/alpha-qualification-5ze850zl/guest/rv64/target/release/build/ring-52717fa2409284c1/build-script-build` (exit status: 101)
+  --- stderr
+
+  thread 'main' (14242992) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.16.20/build.rs:358:10:
+  called `Option::unwrap()` on a `None` value
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+exit=101

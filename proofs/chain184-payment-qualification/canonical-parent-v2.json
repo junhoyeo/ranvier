@@ -1,0 +1,22 @@
+{
+  "case": "canonical-parent-v2",
+  "qualification_control_passed": true,
+  "proof_eligible": false,
+  "pid": 19008,
+  "monitor_attached": true,
+  "sample_count": 65,
+  "peak_sampled_rss_bytes": 481378304,
+  "peak_sampled_footprint_bytes": 479872896,
+  "min_free_bytes": 14448320512,
+  "elapsed_seconds": 10.228294291002385,
+  "interpreter_exit": 1,
+  "guest_metrics": {
+    "guest_exit": 1,
+    "clocks": 84931713,
+    "elapsed_ms": 7158,
+    "public_bytes": 0
+  },
+  "public_file_exists": false,
+  "public_matches_reference": false,
+  "failure_reason": null
+}

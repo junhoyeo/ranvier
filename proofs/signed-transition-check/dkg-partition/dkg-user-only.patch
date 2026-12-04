@@ -1,0 +1,153 @@
+--- a/src/pvss/mod.rs
++++ b/src/pvss/mod.rs
+@@ -15,0 +16 @@
++#[cfg(not(target_os = "zkvm"))]
+--- a/src/pvss/chunky/public_parameters.rs
++++ b/src/pvss/chunky/public_parameters.rs
+@@ -28 +28,3 @@
+-use rand::{thread_rng, CryptoRng, RngCore};
++#[cfg(not(target_os = "zkvm"))]
++use rand::thread_rng;
++use rand::{CryptoRng, RngCore};
+@@ -179,0 +182,19 @@
++#[cfg(target_os = "zkvm")]
++impl<E: Pairing> Default for PublicParameters<E> {
++    fn default() -> Self {
++        panic!("unsupported DKG parameter generation in restricted zkVM guest");
++    }
++}
++
++#[cfg(target_os = "zkvm")]
++impl<E: Pairing> WithMaxNumShares for PublicParameters<E> {
++    fn with_max_num_shares(_n: usize) -> Self {
++        panic!("unsupported DKG parameter generation in restricted zkVM guest");
++    }
++
++    fn with_max_num_shares_for_generate(_n: usize) -> Self {
++        panic!("unsupported DKG parameter generation in restricted zkVM guest");
++    }
++}
++
++#[cfg(not(target_os = "zkvm"))]
+@@ -187,0 +209 @@
++#[cfg(not(target_os = "zkvm"))]
+--- a/src/pvss/chunky/transcript.rs
++++ b/src/pvss/chunky/transcript.rs
+@@ -347,0 +348 @@
++    #[cfg(not(target_os = "zkvm"))]
+@@ -465,0 +467,12 @@
++    }
++
++    #[cfg(target_os = "zkvm")]
++    fn verify<A: Serialize + Clone>(
++        &self,
++        sc: &Self::SecretSharingConfig,
++        pp: &Self::PublicParameters,
++        spks: &Vec<Self::SigningPubKey>,
++        eks: &Vec<Self::EncryptPubKey>,
++        session_ids: &Vec<A>,
++    ) -> anyhow::Result<()> {
++        panic!("unsupported DKG verification in restricted zkVM guest");
+--- a/src/pvss/das/unweighted_protocol.rs
++++ b/src/pvss/das/unweighted_protocol.rs
+@@ -31,0 +32 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -154,0 +156 @@
++    #[cfg(not(target_os = "zkvm"))]
+@@ -241,0 +244,12 @@
++    }
++
++    #[cfg(target_os = "zkvm")]
++    fn verify<A: Serialize + Clone>(
++        &self,
++        sc: &Self::SecretSharingConfig,
++        pp: &Self::PublicParameters,
++        spks: &Vec<Self::SigningPubKey>,
++        eks: &Vec<Self::EncryptPubKey>,
++        auxs: &Vec<A>,
++    ) -> anyhow::Result<()> {
++        panic!("unsupported DKG verification in restricted zkVM guest");
+--- a/src/pvss/das/weighted_protocol.rs
++++ b/src/pvss/das/weighted_protocol.rs
+@@ -187,0 +188 @@
++    #[cfg(not(target_os = "zkvm"))]
+@@ -284,0 +286,12 @@
++    }
++
++    #[cfg(target_os = "zkvm")]
++    fn verify<A: Serialize + Clone>(
++        &self,
++        sc: &Self::SecretSharingConfig,
++        pp: &Self::PublicParameters,
++        spks: &Vec<Self::SigningPubKey>,
++        eks: &Vec<Self::EncryptPubKey>,
++        auxs: &Vec<A>,
++    ) -> anyhow::Result<()> {
++        panic!("unsupported DKG verification in restricted zkVM guest");
+--- a/src/pvss/insecure_field/transcript.rs
++++ b/src/pvss/insecure_field/transcript.rs
+@@ -22,0 +23 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -112,0 +114 @@
++    #[cfg(not(target_os = "zkvm"))]
+@@ -153,0 +156,12 @@
++    }
++
++    #[cfg(target_os = "zkvm")]
++    fn verify<A: Serialize + Clone>(
++        &self,
++        sc: &Self::SecretSharingConfig,
++        pp: &Self::PublicParameters,
++        _spks: &Vec<Self::SigningPubKey>,
++        eks: &Vec<Self::EncryptPubKey>,
++        _aux: &Vec<A>,
++    ) -> anyhow::Result<()> {
++        panic!("unsupported DKG verification in restricted zkVM guest");
+--- a/src/weighted_vuf/bls/mod.rs
++++ b/src/weighted_vuf/bls/mod.rs
+@@ -15,0 +16 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -78,0 +80 @@
++    #[cfg(not(target_os = "zkvm"))]
+@@ -105,0 +108,10 @@
++    }
++
++    #[cfg(target_os = "zkvm")]
++    fn verify_share(
++        pp: &Self::PublicParameters,
++        apk: &Self::AugmentedPubKeyShare,
++        msg: &[u8],
++        proof: &Self::ProofShare,
++    ) -> anyhow::Result<()> {
++        panic!("unsupported DKG verification in restricted zkVM guest");
+--- a/src/weighted_vuf/pinkas/mod.rs
++++ b/src/weighted_vuf/pinkas/mod.rs
+@@ -18,0 +19 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -107,0 +109 @@
++    #[cfg(not(target_os = "zkvm"))]
+@@ -142,0 +145,10 @@
++    }
++
++    #[cfg(target_os = "zkvm")]
++    fn augment_pubkey(
++        pp: &Self::PublicParameters,
++        pk: Self::PubKeyShare,
++        // lpk: &Self::BlsPubKey,
++        delta: Self::Delta,
++    ) -> anyhow::Result<Self::AugmentedPubKeyShare> {
++        panic!("unsupported DKG verification in restricted zkVM guest");
+@@ -210,0 +223 @@
++    #[cfg(not(target_os = "zkvm"))]
+@@ -264,0 +278,11 @@
++    }
++
++    #[cfg(target_os = "zkvm")]
++    fn verify_proof(
++        pp: &Self::PublicParameters,
++        _pk: &Self::PubKey,
++        apks: &[Option<Self::AugmentedPubKeyShare>],
++        msg: &[u8],
++        proof: &Self::Proof,
++    ) -> anyhow::Result<()> {
++        panic!("unsupported DKG verification in restricted zkVM guest");

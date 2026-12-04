@@ -1,0 +1,11 @@
+[workspace]
+[package]
+name = "ranvier-sp1-rayon-current-thread-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rayon = "=1.12.0"
+num_cpus = "=1.17.0"
+sp1-zkvm = "=6.10.0"

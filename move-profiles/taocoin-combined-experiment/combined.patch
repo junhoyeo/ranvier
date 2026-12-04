@@ -1,0 +1,511 @@
+--- a/aptos-framework/sources/transaction_fee.move
++++ b/aptos-framework/sources/transaction_fee.move
+@@ -10,6 +10,7 @@
+     use std::features;
+     use std::option::{Self, Option};
+     use aptos_framework::event;
++    use aptos_framework::account;
+ 
+     friend aptos_framework::block;
+     friend aptos_framework::genesis;
+@@ -76,34 +77,18 @@
+         storage_fee_refund_octas: u64
+     }
+ 
+-    /// Burn transaction fees in epilogue.
+-    public(friend) fun burn_fee(
+-        account: address, fee: u64
+-    ) acquires AptosFABurnCapabilities, AptosCoinCapabilities {
+-        if (exists<AptosFABurnCapabilities>(@aptos_framework)) {
+-            let burn_ref =
+-                &borrow_global<AptosFABurnCapabilities>(@aptos_framework).burn_ref;
+-            aptos_account::burn_from_fungible_store_for_gas(burn_ref, account, fee);
+-        } else {
+-            let burn_cap =
+-                &borrow_global<AptosCoinCapabilities>(@aptos_framework).burn_cap;
+-            if (features::operations_default_to_fa_apt_store_enabled()) {
+-                let (burn_ref, burn_receipt) = coin::get_paired_burn_ref(burn_cap);
+-                aptos_account::burn_from_fungible_store_for_gas(&burn_ref, account, fee);
+-                coin::return_paired_burn_ref(burn_ref, burn_receipt);
+-            } else {
+-                coin::burn_from_for_gas<TaoCoin>(account, fee, burn_cap);
+-            };
+-        };
++    // The resource account has a zero authentication key and no retained signer capability.
++    fun holding_address(): address {
++        account::create_resource_address(&@aptos_framework, b"ranvier fee holding")
+     }
+ 
+-    /// Mint refund in epilogue.
+-    public(friend) fun mint_and_refund(
+-        account: address, refund: u64
+-    ) acquires AptosCoinMintCapability {
+-        let mint_cap = &borrow_global<AptosCoinMintCapability>(@aptos_framework).mint_cap;
+-        let refund_coin = coin::mint(refund, mint_cap);
+-        coin::deposit_for_gas_fee(account, refund_coin);
++    public(friend) fun burn_fee(account: address, fee: u64) {
++        aptos_account::transfer_for_gas(account, holding_address(), fee);
++    }
++
++    // Net refunds remain disabled until per-slot escrow is authenticated and settled.
++    public(friend) fun mint_and_refund(_account: address, _refund: u64) {
++        abort error::not_implemented(ENO_LONGER_SUPPORTED)
+     }
+ 
+     /// Only called during genesis.
+@@ -111,6 +96,10 @@
+         aptos_framework: &signer, burn_cap: BurnCapability<TaoCoin>
+     ) {
+         system_addresses::assert_aptos_framework(aptos_framework);
++        let (_holding, _capability) = account::create_resource_account(
++            aptos_framework, b"ranvier fee holding"
++        );
++        aptos_account::initialize_fee_holding_store(holding_address());
+ 
+         if (features::operations_default_to_fa_apt_store_enabled()) {
+             let burn_ref = coin::convert_and_take_paired_burn_ref(burn_cap);
+--- /dev/null
++++ b/aptos-framework/sources/tao_withdraw.move
+@@ -0,0 +1,98 @@
++/// Isolated prototype. This module is not present in any qualified genesis.
++module 0x1::tao_withdraw {
++    use std::signer;
++    use std::vector;
++    use aptos_framework::coin::{Self, BurnCapability};
++    use aptos_framework::event;
++    use aptos_framework::tao_coin::TaoCoin;
++
++    const E_NOT_FRAMEWORK: u64 = 1;
++    const E_AMOUNT: u64 = 2;
++    const E_BENEFICIARY: u64 = 3;
++    const E_NONCE: u64 = 4;
++
++    struct Authority has key { burn: BurnCapability<TaoCoin> }
++    struct Requests has key { next_nonce: u64 }
++
++    // SHA256("ranvier/tao-withdrawal/request/v1" || 0x00 || sender32 ||
++    // nonce_u64_be || amount_u64_be || beneficiary32), using these decoded
++    // fields, not BCS event bytes. The guest applies the instance intent domain.
++    #[event]
++    struct WithdrawalRequested has drop, store {
++        sender: address,
++        nonce: u64,
++        amount: u64,
++        beneficiary: vector<u8>,
++    }
++
++    /// Genesis must install the capability; never expose this through a user entry.
++    public fun initialize(framework: &signer, burn: BurnCapability<TaoCoin>) {
++        assert!(signer::address_of(framework) == @0x1, E_NOT_FRAMEWORK);
++        move_to(framework, Authority { burn });
++    }
++
++    public entry fun withdraw(user: &signer, nonce: u64, amount: u64, beneficiary: vector<u8>) acquires Authority, Requests {
++        assert!(amount > 0, E_AMOUNT);
++        assert!(vector::length(&beneficiary) == 32, E_BENEFICIARY);
++        let sender = signer::address_of(user);
++        if (!exists<Requests>(sender)) move_to(user, Requests { next_nonce: 0 });
++        let requests = borrow_global_mut<Requests>(sender);
++        assert!(requests.next_nonce == nonce, E_NONCE);
++        requests.next_nonce = nonce + 1;
++        let value = coin::withdraw<TaoCoin>(user, amount);
++        coin::burn(value, &borrow_global<Authority>(@0x1).burn);
++        event::emit(WithdrawalRequested { sender, nonce, amount, beneficiary });
++    }
++
++    #[test_only] use std::option;
++    #[test_only] use aptos_framework::tao_coin;
++    #[test_only] use aptos_framework::fungible_asset;
++
++    #[test(user = @0x123)]
++    #[expected_failure(abort_code = 2)]
++    fun rejects_zero(user: signer) {
++        withdraw(&user, 0, 0, vector[]);
++    }
++
++    #[test(user = @0x123)]
++    #[expected_failure(abort_code = 3)]
++    fun rejects_non_account_id(user: signer) {
++        withdraw(&user, 0, 1, vector[]);
++    }
++
++    #[test(user = @0x123)]
++    #[expected_failure(abort_code = 4)]
++    fun rejects_nonce_gap(user: signer) {
++        withdraw(&user, 1, 1, vector[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
++    }
++
++    #[test(framework = @0x1, user = @0x123)]
++    #[expected_failure(abort_code = 4)]
++    fun rejects_replay(framework: signer, user: signer) {
++        let (burn, mint) = tao_coin::initialize_for_test(&framework);
++        initialize(&framework, burn);
++        coin::deposit(signer::address_of(&user), coin::mint<TaoCoin>(100, &mint));
++        let beneficiary = vector[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
++        withdraw(&user, 0, 40, copy beneficiary);
++        withdraw(&user, 0, 40, beneficiary);
++        coin::destroy_mint_cap(mint);
++    }
++
++    #[test(framework = @0x1, user = @0x123)]
++    fun destroys_paired_supply(framework: signer, user: signer) {
++        let (burn, mint) = tao_coin::initialize_for_test(&framework);
++        initialize(&framework, burn);
++        coin::deposit(signer::address_of(&user), coin::mint<TaoCoin>(100, &mint));
++        let before = *option::borrow(&coin::supply<TaoCoin>());
++        let metadata = option::destroy_some(coin::paired_metadata<TaoCoin>());
++        assert!(before == 100, 102);
++        assert!(*option::borrow(&coin::coin_supply<TaoCoin>()) == 0, 103);
++        assert!(*option::borrow(&fungible_asset::supply(metadata)) == 100, 104);
++        withdraw(&user, 0, 40, vector[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
++        assert!(*option::borrow(&coin::supply<TaoCoin>()) == before - 40, 100);
++        assert!(*option::borrow(&coin::coin_supply<TaoCoin>()) == 0, 105);
++        assert!(*option::borrow(&fungible_asset::supply(metadata)) == 60, 106);
++        assert!(coin::balance<TaoCoin>(signer::address_of(&user)) == 60, 101);
++        coin::destroy_mint_cap(mint);
++    }
++}
+--- a/aptos-framework/sources/transaction_fee.spec.move
++++ b/aptos-framework/sources/transaction_fee.spec.move
+@@ -71,75 +71,6 @@
+     spec initialize_fee_collection_and_distribution(_aptos_framework: &signer, _burn_percentage: u8) {
+     }
+ 
+-    /// `AptosCoinCapabilities` should be exists.
+-    spec burn_fee(account: address, fee: u64) {
+-        use aptos_std::type_info;
+-        use aptos_framework::optional_aggregator;
+-        use aptos_framework::coin;
+-        use aptos_framework::coin::{CoinInfo, CoinStore};
+-        // TODO(fa_migration)
+-        pragma verify = false;
+-
+-        aborts_if !exists<AptosCoinCapabilities>(@aptos_framework);
+-
+-        // This function essentially calls `coin::burn_coin`, monophormized for `TaoCoin`.
+-        let account_addr = account;
+-        let amount = fee;
+-
+-        let aptos_addr = type_info::type_of<TaoCoin>().account_address;
+-        let coin_store = global<CoinStore<TaoCoin>>(account_addr);
+-        let post post_coin_store = global<CoinStore<TaoCoin>>(account_addr);
+-
+-        // modifies global<CoinStore<TaoCoin>>(account_addr);
+-
+-        aborts_if amount != 0 && !(exists<CoinInfo<TaoCoin>>(aptos_addr)
+-            && exists<CoinStore<TaoCoin>>(account_addr));
+-        aborts_if coin_store.coin.value < amount;
+-
+-        let maybe_supply = global<CoinInfo<TaoCoin>>(aptos_addr).supply;
+-        let supply_aggr = option::borrow(maybe_supply);
+-        let value = optional_aggregator::optional_aggregator_value(supply_aggr);
+-
+-        let post post_maybe_supply = global<CoinInfo<TaoCoin>>(aptos_addr).supply;
+-        let post post_supply = option::borrow(post_maybe_supply);
+-        let post post_value = optional_aggregator::optional_aggregator_value(post_supply);
+-
+-        aborts_if option::is_some(maybe_supply) && value < amount;
+-
+-        ensures post_coin_store.coin.value == coin_store.coin.value - amount;
+-        ensures if (option::is_some(maybe_supply)) {
+-            post_value == value - amount
+-        } else {
+-            option::is_none(post_maybe_supply)
+-        };
+-        ensures coin::supply<TaoCoin> == old(coin::supply<TaoCoin>) - amount;
+-    }
+-
+-    spec mint_and_refund(account: address, refund: u64) {
+-        use aptos_std::type_info;
+-        use aptos_framework::tao_coin::TaoCoin;
+-        use aptos_framework::coin::{CoinInfo, CoinStore};
+-        use aptos_framework::coin;
+-        // TODO(fa_migration)
+-        pragma verify = false;
+-        // pragma opaque;
+-
+-        let aptos_addr = type_info::type_of<TaoCoin>().account_address;
+-
+-        aborts_if (refund != 0) && !exists<CoinInfo<TaoCoin>>(aptos_addr);
+-        include coin::CoinAddAbortsIf<TaoCoin> { amount: refund };
+-
+-        aborts_if !exists<CoinStore<TaoCoin>>(account);
+-        // modifies global<CoinStore<TaoCoin>>(account);
+-
+-        aborts_if !exists<AptosCoinMintCapability>(@aptos_framework);
+-
+-        let supply = coin::supply<TaoCoin>;
+-        let post post_supply = coin::supply<TaoCoin>;
+-        aborts_if [abstract] supply + refund > MAX_U128;
+-        ensures post_supply == supply + refund;
+-    }
+-
+     /// Ensure caller is admin.
+     /// Aborts if `AptosCoinCapabilities` already exists.
+     spec store_aptos_coin_burn_cap(aptos_framework: &signer, burn_cap: BurnCapability<TaoCoin>) {
+--- a/aptos-framework/sources/transaction_validation.move
++++ b/aptos-framework/sources/transaction_validation.move
+@@ -55,6 +55,7 @@
+ 
+     /// Transaction exceeded its allocated max gas
+     const EOUT_OF_GAS: u64 = 6;
++    const EREFUND_SETTLEMENT_UNAVAILABLE: u64 = 7;
+ 
+     /// Prologue errors. These are separated out from the other errors in this
+     /// module since they are mapped separately to major VM statuses, and are
+@@ -607,6 +608,7 @@
+         // it's important to maintain the error code consistent with vm
+         // to do failed transaction cleanup.
+         if (!skip_gas_payment(is_simulation, gas_payer)) {
++            assert!(storage_fee_refunded == 0, error::not_implemented(EREFUND_SETTLEMENT_UNAVAILABLE));
+             if (features::operations_default_to_fa_apt_store_enabled()) {
+                 assert!(
+                     aptos_account::is_fungible_balance_at_least(gas_payer, transaction_fee_amount),
+@@ -827,6 +829,7 @@
+             is_simulation,
+             gas_payer_address
+         )) {
++            assert!(storage_fee_refunded == 0, error::not_implemented(EREFUND_SETTLEMENT_UNAVAILABLE));
+             if (features::operations_default_to_fa_apt_store_enabled()) {
+                 assert!(
+                     aptos_account::is_fungible_balance_at_least(gas_payer_address, transaction_fee_amount),
+--- a/aptos-framework/sources/aptos_account.move
++++ b/aptos-framework/sources/aptos_account.move
+@@ -312,6 +312,22 @@
+         fungible_asset::is_address_balance_at_least(store_addr, amount)
+     }
+ 
++    /// Create the holding store during genesis, before fee epilogues run.
++    public(friend) fun initialize_fee_holding_store(owner: address) {
++        ensure_primary_fungible_store_exists(owner);
++    }
++
++    /// Move existing TaoCoin between primary stores for the fee epilogue.
++    public(friend) fun transfer_for_gas(source: address, recipient: address, amount: u64) {
++        if (amount != 0) {
++            let source_store = primary_fungible_store_address(source);
++            let recipient_store = ensure_primary_fungible_store_exists(recipient);
++            fungible_asset::unchecked_deposit(
++                recipient_store, fungible_asset::unchecked_withdraw(source_store, amount)
++            );
++        };
++    }
++
+     /// Burn from APT Primary FungibleStore for gas charge
+     public(friend) fun burn_from_fungible_store_for_gas(
+         ref: &BurnRef, account: address, amount: u64
+--- a/aptos-framework/sources/genesis.move
++++ b/aptos-framework/sources/genesis.move
+@@ -95,15 +95,16 @@
+             b"multi_agent_script_prologue",
+             b"epilogue",
+         );
+-        // Give the decentralized on-chain governance control over the core framework account.
+-        aptos_governance::store_signer_cap(&aptos_framework_account, @aptos_framework, aptos_framework_signer_cap);
+-
+-        // put reserved framework reserved accounts under aptos governance
++        // Do not retain governance control over reserved accounts.
++        // Drop the capability; genesis retains the signer only for initialization.
++        let _ = aptos_framework_signer_cap;
++
++        // Create reserved accounts without retaining their signer capabilities.
+         let framework_reserved_addresses = vector<address>[@0x2, @0x3, @0x4, @0x5, @0x6, @0x7, @0x8, @0x9, @0xa];
+         while (!vector::is_empty(&framework_reserved_addresses)) {
+             let address = vector::pop_back<address>(&mut framework_reserved_addresses);
+             let (_, framework_signer_cap) = account::create_framework_reserved_account(address);
+-            aptos_governance::store_signer_cap(&aptos_framework_account, address, framework_signer_cap);
++            let _ = framework_signer_cap;
+         };
+ 
+         consensus_config::initialize(&aptos_framework_account, consensus_config);
+@@ -142,12 +143,10 @@
+         coin::create_coin_conversion_map(aptos_framework);
+         coin::create_pairing<TaoCoin>(aptos_framework);
+ 
+-        // Give stake module MintCapability<TaoCoin> so it can mint rewards.
+-        stake::store_aptos_coin_mint_cap(aptos_framework, mint_cap);
+-        // Give transaction_fee module BurnCapability<TaoCoin> so it can burn gas.
++        // Local non-redeemable candidate: no reward or refund mint authority.
++        aptos_framework::tao_withdraw::initialize(aptos_framework, copy burn_cap);
+         transaction_fee::store_aptos_coin_burn_cap(aptos_framework, burn_cap);
+-        // Give transaction_fee module MintCapability<TaoCoin> so it can mint refunds.
+-        transaction_fee::store_aptos_coin_mint_cap(aptos_framework, mint_cap);
++        aptos_framework::tao_deposit::initialize(aptos_framework, mint_cap, x"888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb");
+     }
+ 
+     /// Only called for testnets and e2e tests.
+@@ -160,21 +159,13 @@
+         coin::create_coin_conversion_map(aptos_framework);
+         coin::create_pairing<TaoCoin>(aptos_framework);
+ 
+-        // Give stake module MintCapability<TaoCoin> so it can mint rewards.
+-        stake::store_aptos_coin_mint_cap(aptos_framework, mint_cap);
+-        // Give transaction_fee module BurnCapability<TaoCoin> so it can burn gas.
++        // Local non-redeemable candidate: no reward or refund mint authority.
+         transaction_fee::store_aptos_coin_burn_cap(aptos_framework, burn_cap);
+-        // Give transaction_fee module MintCapability<TaoCoin> so it can mint refunds.
+-        transaction_fee::store_aptos_coin_mint_cap(aptos_framework, mint_cap);
++        coin::destroy_mint_cap(mint_cap);
+ 
+         let core_resources = account::create_account(@core_resources);
+         account::rotate_authentication_key_internal(&core_resources, core_resources_auth_key);
+-        // Fixed local TEST fixtures. Core resources receives neither funds nor mint capability.
+-        create_account(aptos_framework, @0x3c52b58f3afaeec111bfa14981a0ab8fbee70751534f14f37d6f9b9d673943de, 1_000_000_000);
+-        let publisher = create_account(aptos_framework, @0xa11ce, 0);
+-        account::rotate_authentication_key_internal(
+-            &publisher, x"b5d9a01b127818894d53264bf9fc78730fe226a58b2d38b45f79dce6b13933bc"
+-        );
++
+     }
+ 
+     fun create_accounts(aptos_framework: &signer, accounts: vector<AccountMap>) {
+--- a/aptos-framework/sources/code.move
++++ b/aptos-framework/sources/code.move
+@@ -115,6 +115,11 @@
+ 
+     /// Permissions
+     public(friend) fun check_code_publishing_permission(s: &signer) {
++        let addr = signer::address_of(s);
++        assert!(
++            !system_addresses::is_framework_reserved_address(addr) && !system_addresses::is_vm_address(addr),
++            error::permission_denied(ENO_CODE_PERMISSION),
++        );
+         assert!(
+             permissioned_signer::check_permission_exists(s, CodePublishingPermission {}),
+             error::permission_denied(ENO_CODE_PERMISSION),
+--- /dev/null
++++ b/aptos-framework/sources/tao_deposit.move
+@@ -0,0 +1,133 @@
++// LOCAL PROVISIONAL PROBE ONLY. No L1 withdrawal authority.
++module aptos_framework::tao_deposit {
++    friend aptos_framework::genesis;
++    use std::bcs;
++    use std::hash;
++    use std::vector;
++    use aptos_framework::coin;
++    use aptos_framework::tao_coin::TaoCoin;
++
++    /// Persisted consumed-prefix state: cursor, cumulative principal and
++    /// the `ranvier/tao-deposit/v1` chain digest at the cursor. The genesis
++    /// values are index zero, zero rao and 32 zero bytes.
++    struct Consumed has key {
++        instance: vector<u8>,
++        next_index: u64,
++        cumulative_rao: u128,
++        prefix_digest: vector<u8>,
++    }
++
++    /// The only deposit mint authority. Installed by qualified setup code
++    /// that already holds the capability; no entry accepts or extracts it,
++    /// and only the module account may host it.
++    struct Mint has key { capability: coin::MintCapability<TaoCoin> }
++
++    /// No installed mint authority: this genesis cannot issue.
++    const E_UNBACKED: u64 = 1;
++    const E_ZERO_AMOUNT: u64 = 2;
++    /// Replays and gaps both fail: only the exact next index may proceed.
++    const E_NOT_CONTIGUOUS: u64 = 3;
++    const E_INSTANCE: u64 = 5;
++    const E_AUTHORITY: u64 = 6;
++
++    public(friend) fun initialize(framework: &signer, capability: coin::MintCapability<TaoCoin>, instance: vector<u8>) {
++        assert!(std::signer::address_of(framework) == @aptos_framework, E_AUTHORITY);
++        assert!(vector::length(&instance) == 32, E_INSTANCE);
++        move_to(framework, Consumed { instance, next_index: 0, cumulative_rao: 0,
++            prefix_digest: x"0000000000000000000000000000000000000000000000000000000000000000" });
++        move_to(framework, Mint { capability });
++    }
++
++    /// One raw TaoCoin per consumed rao to the deposit's recorded Move
++    /// receiver. The funded entry is bound to the accepted transition and
++    /// its operator by the proof path, not by this module.
++    /// Private: callable only by the fixed host dispatch that bypasses
++    /// visibility; ordinary BCS entry calls are rejected by the VM. The
++    /// host wrapper owns the transaction envelope and gas.
++    fun consume(
++        receiver: address,
++        refund: address,
++        index: u64,
++        rao: u64,
++    ) acquires Consumed, Mint {
++        assert!(rao > 0, E_ZERO_AMOUNT);
++        let state = borrow_global_mut<Consumed>(@aptos_framework);
++        assert!(index == state.next_index, E_NOT_CONTIGUOUS);
++        assert!(exists<Mint>(@aptos_framework), E_UNBACKED);
++        let next_digest = hash::sha2_256(step_preimage(
++            &state.instance, &state.prefix_digest, index, receiver, refund, rao,
++        ));
++        let mint = borrow_global<Mint>(@aptos_framework);
++        coin::deposit<TaoCoin>(receiver, coin::mint<TaoCoin>(rao, &mint.capability));
++        // Persist cursor, amount and hash only after the mint succeeded;
++        // any abort rolls both the mint and this state back.
++        state.next_index = index + 1;
++        state.cumulative_rao = state.cumulative_rao + (rao as u128);
++        state.prefix_digest = next_digest;
++    }
++
++    /// The exact `ranvier/tao-deposit/v1` chain-step preimage, shared with
++    /// the L1 record codec (see fixtures/tao-deposits/prefix-v1.json).
++    fun step_preimage(
++        instance: &vector<u8>,
++        previous: &vector<u8>,
++        index: u64,
++        receiver: address,
++        refund: address,
++        rao: u64,
++    ): vector<u8> {
++        let out = b"ranvier/tao-deposit/v1";
++        vector::push_back(&mut out, 0);
++        vector::append(&mut out, *instance);
++        vector::append(&mut out, *previous);
++        vector::append(&mut out, be_u64(index));
++        vector::append(&mut out, bcs::to_bytes(&receiver));
++        vector::append(&mut out, bcs::to_bytes(&refund));
++        vector::append(&mut out, be_u64(rao));
++        out
++    }
++
++    fun be_u64(value: u64): vector<u8> {
++        let out = vector::empty<u8>();
++        let i = 0;
++        while (i < 8) {
++            vector::push_back(&mut out, ((value >> ((7 - i) * 8)) & 0xff) as u8);
++            i = i + 1;
++        };
++        out
++    }
++
++    #[view]
++    public fun next_index(): u64 acquires Consumed {
++        borrow_global<Consumed>(@aptos_framework).next_index
++    }
++
++    #[view]
++    public fun cumulative_rao(): u128 acquires Consumed {
++        borrow_global<Consumed>(@aptos_framework).cumulative_rao
++    }
++
++    #[view]
++    public fun prefix_digest(): vector<u8> acquires Consumed {
++        borrow_global<Consumed>(@aptos_framework).prefix_digest
++    }
++
++    #[view]
++    public fun mint_installed(): bool {
++        exists<Mint>(@aptos_framework)
++    }
++
++    // Pure codec cross-check for the frozen prefix vector; recomputes one
++    // authenticated chain step without touching any state.
++    #[view]
++    public fun step_digest(
++        instance: vector<u8>,
++        previous: vector<u8>,
++        index: u64,
++        receiver: address,
++        refund: address,
++        rao: u64,
++    ): vector<u8> {
++        hash::sha2_256(step_preimage(&instance, &previous, index, receiver, refund, rao))
++    }
++}

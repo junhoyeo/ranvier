@@ -1,0 +1,31 @@
+{
+  "source": "standalone diagnostic probe (uncommitted /tmp/probe_justifications3.py), same docker isolation flags as capture_grandpa.py",
+  "purpose": "Determine whether the pinned node stores FRNK justifications with GRANDPA-finalized blocks when finality crosses the justification-period boundary, since the 4-block and 513-block capture runs exported zero justifications.",
+  "configuration": {
+    "sealing": "250",
+    "network": "none",
+    "pull": "never",
+    "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+    "wasm_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+    "run_utc": "2026-12-04T01:33:41Z"
+  },
+  "observed_finalized_number": 519,
+  "chain_getBlock_justifications": {
+    "1": null,
+    "2": null,
+    "3": null,
+    "505": null,
+    "506": null,
+    "507": null,
+    "508": null,
+    "509": null,
+    "510": null,
+    "511": null,
+    "512": null,
+    "513": null,
+    "514": null,
+    "515": null,
+    "516": null
+  },
+  "conclusion": "chain_getBlock reports no justifications for blocks 1-3 or 505-519 (including the 512 justification_generation_period boundary), so the node database holds no FRNK justification anywhere below the finalized head; the export-blocks result is not a copy step loss."
+}

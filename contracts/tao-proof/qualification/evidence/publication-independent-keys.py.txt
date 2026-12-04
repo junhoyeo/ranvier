@@ -1,0 +1,11 @@
+import json, hashlib, xxhash
+from eth_utils import keccak
+from pathlib import Path
+b=Path("/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3")
+r=json.loads((b/"subtensor498-publication-capture-dec3.json").read_text()); a=bytes.fromhex(r["fixture"][2:]); acc=bytes.fromhex(r["fixture_native_account"][2:]); pid=bytes.fromhex(r["publication_id"][2:]);
+def h(s): return b"".join(xxhash.xxh64(s.encode(),seed=i).intdigest().to_bytes(8,"little") for i in range(2))
+def c(x): return hashlib.blake2b(x,digest_size=16).digest()+x
+array=int.from_bytes(keccak(bytes(32)),"big"); mapping=int.from_bytes(keccak(pid+(1).to_bytes(32,"big")),"big"); slots=[0,2]+[array+i for i in range(12)]+[mapping+i for i in range(7)]
+keys=["0x"+(h("EVM")+h("AccountStorages")+c(a)+c(n.to_bytes(32,"big"))).hex() for n in slots]+["0x"+(h("System")+h("Account")+c(acc)).hex()]
+for n in (0,1):
+ d=json.loads((b/f"subtensor498-publication-capture-dec3.json.proof-{n}.json").read_text()); assert d["calls"][0][1][0]==keys; assert d["responses"][0]["result"]["at"]==d["frozen_block"]; assert d["runtime_version"]["stateVersion"]==1; assert hashlib.blake2b(bytes.fromhex(d["scale_header"][2:]),digest_size=32).hexdigest()==d["frozen_block"][2:]; print(n,"independent keys",len(keys),"header",d["frozen_block"],"root",d["header"]["stateRoot"])

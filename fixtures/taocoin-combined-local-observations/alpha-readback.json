@@ -1,0 +1,49 @@
+{
+  "chain_id": 83,
+  "owner": "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+  "sponsor": "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+  "agent": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
+  "provider": "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68",
+  "transactions": [
+    {
+      "status": "success",
+      "abort_code": null,
+      "agent_sequence": 1,
+      "sponsor_sequence": 0,
+      "vault_alpha_raw": 83,
+      "grant_remaining_raw": 83,
+      "receipts": 1,
+      "nonce0_used": true,
+      "nonce1_used": false,
+      "provider_alpha_before_raw": 0,
+      "provider_alpha_raw": 17,
+      "gas_used": 1461,
+      "gas_unit_price_rao": 100,
+      "storage_refund_rao": 0,
+      "sponsor_before_rao": 999201200,
+      "sponsor_after_rao": 999055100,
+      "net_fee_rao": 146100
+    },
+    {
+      "status": "kept_abort",
+      "abort_code": 204,
+      "agent_sequence": 2,
+      "sponsor_sequence": 0,
+      "vault_alpha_raw": 83,
+      "grant_remaining_raw": 83,
+      "receipts": 1,
+      "nonce0_used": true,
+      "nonce1_used": false,
+      "provider_alpha_before_raw": 17,
+      "provider_alpha_raw": 17,
+      "gas_used": 7,
+      "gas_unit_price_rao": 100,
+      "storage_refund_rao": 0,
+      "sponsor_before_rao": 999055100,
+      "sponsor_after_rao": 999054400,
+      "net_fee_rao": 700
+    }
+  ],
+  "root": "4f55acbfa2b1dd186832341099cc6fd947d4b884847402dba3b935deac66aac9",
+  "version": 9
+}

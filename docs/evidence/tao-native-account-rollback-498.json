@@ -1,0 +1,55 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "transactions": [
+    {
+      "label": "deploy rollback-only factory",
+      "substrate_block": "0x4f77b05700b60dadf01fd49dfccbd02b2642a336a605cdbcf778002f8f331b12",
+      "tx": "0xd763210c79da5eea67bfd04189cbfe4f11f7d1e0730bc8890f1acba572f333e0",
+      "status": "0x1",
+      "gas": 669961,
+      "evm_block": "0x02f422ef3e2cd9be24979ffb2485603c6941ec7413893d02bef6f37f9f8e0771",
+      "input_value": 0
+    },
+    {
+      "label": "outer revert after native transfer",
+      "substrate_block": "0x82432cd09af87dd766ac60485f0c35dad07d9feef2fc7b5c5b1cfc697495fb95",
+      "tx": "0x98a7d239bf540549770f8272383d8d4bdc066bc49ad0c5c24078a2b0dbac12b8",
+      "status": "0x0",
+      "gas": 54417,
+      "evm_block": "0x693efcf7d3d74fb1ca61e8a7cddab4e4c2f44d0ada4036d13ea4d53ac34411e1",
+      "input_value": 300000000000000
+    }
+  ],
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "evm_genesis": "0x81327987f57b71253d7a5807c018344a8b4c9ff797ed71716d7f4502084e0212",
+  "spec_version": 498,
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "chain_id": 42,
+  "peers": 0,
+  "case": "rollback",
+  "factory": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "child": "0x549192cC71A0C4FC1FC7BbCFAb76b89dEBdc91A4",
+  "source": "0xc3cd98c7467d94c53da160a238254b6bbd547758013d1f72fcb809edfa93c44a",
+  "recipient": "0x0000000000000000000000000000000000000000000000000000000000007777",
+  "before": [
+    0,
+    0
+  ],
+  "after": [
+    0,
+    0
+  ],
+  "parent_simulation": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "error": {
+      "code": -32603,
+      "message": "VM Exception while processing transaction: revert",
+      "data": "0x"
+    }
+  },
+  "reached_post_transfer_revert": false,
+  "qualification": "rollback qualified only if reached_post_transfer_revert is true; no proof authority",
+  "outcome": "pass"
+}

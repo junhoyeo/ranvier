@@ -1,0 +1,177 @@
+--- a/aptos-scratchpad/Cargo.toml
++++ b/aptos-scratchpad/Cargo.toml
+@@ -19,5 +19,4 @@
+ aptos-metrics-core = { workspace = true }
+ aptos-types = { workspace = true }
+-aptos-vm = { workspace = true }
+ bitvec = { workspace = true }
+ criterion = { workspace = true, optional = true }
+@@ -26,6 +25,9 @@
+ once_cell = { workspace = true }
+ proptest = { workspace = true, optional = true }
++thiserror = { workspace = true }
++
++[target.'cfg(not(target_os = "zkvm"))'.dependencies]
++aptos-vm = { workspace = true }
+ rayon = { workspace = true }
+-thiserror = { workspace = true }
+
+ [dev-dependencies]
+--- a/aptos-scratchpad/src/sparse_merkle/mod.rs
++++ b/aptos-scratchpad/src/sparse_merkle/mod.rs
+@@ -112,5 +112,8 @@
+     root: Option<SubTree>,
+     children: Mutex<Vec<Arc<Inner>>>,
++    #[cfg(not(target_os = "zkvm"))]
+     family: HashValue,
++    #[cfg(target_os = "zkvm")]
++    family: Arc<()>,
+     generation: u64,
+ }
+@@ -119,5 +122,8 @@
+     fn drop(&mut self) {
+         // Drop the root in a different thread, because that's the slowest part.
++        #[cfg(not(target_os = "zkvm"))]
+         SUBTREE_DROPPER.schedule_drop(self.root.take());
++        #[cfg(target_os = "zkvm")]
++        drop(self.root.take());
+
+         let mut stack = self.drain_children_for_drop();
+@@ -138,5 +144,8 @@
+ impl Inner {
+     fn new(root: SubTree) -> Arc<Self> {
++        #[cfg(not(target_os = "zkvm"))]
+         let family = HashValue::random();
++        #[cfg(target_os = "zkvm")]
++        let family = Arc::new(());
+         let me = Arc::new(Self {
+             root: Some(root),
+@@ -158,5 +167,8 @@
+             root: Some(child_root),
+             children: Mutex::new(Vec::new()),
++            #[cfg(not(target_os = "zkvm"))]
+             family: self.family,
++            #[cfg(target_os = "zkvm")]
++            family: Arc::clone(&self.family),
+             generation: self.generation + 1,
+         });
+@@ -254,5 +266,8 @@
+
+     pub fn is_family(&self, other: &Self) -> bool {
+-        self.inner.family == other.inner.family
++        #[cfg(not(target_os = "zkvm"))]
++        { self.inner.family == other.inner.family }
++        #[cfg(target_os = "zkvm")]
++        { Arc::ptr_eq(&self.inner.family, &other.inner.family) }
+     }
+
+@@ -269,4 +284,5 @@
+         shard_id: u8,
+     ) -> HashMap<NibblePath, HashValue> {
++        #[cfg(not(target_os = "zkvm"))]
+         let _timer = TIMER.timer_with(&["new_node_hashes_since"]);
+
+--- a/aptos-scratchpad/src/sparse_merkle/updater.rs
++++ b/aptos-scratchpad/src/sparse_merkle/updater.rs
+@@ -13,8 +13,11 @@
+ use aptos_crypto::{hash::SPARSE_MERKLE_PLACEHOLDER_HASH, HashValue};
+ use aptos_types::proof::{definition::NodeInProof, SparseMerkleLeafNode, SparseMerkleProofExt};
++#[cfg(not(target_os = "zkvm"))]
+ use aptos_vm::AptosVM;
++#[cfg(not(target_os = "zkvm"))]
+ use once_cell::sync::Lazy;
+ use std::cmp::Ordering;
+
++#[cfg(not(target_os = "zkvm"))]
+ static POOL: Lazy<rayon::ThreadPool> = Lazy::new(|| {
+     rayon::ThreadPoolBuilder::new()
+@@ -316,9 +319,12 @@
+     fn run(self, proof_reader: &impl ProofRead) -> Result<InMemSubTreeInfo> {
+         // Limit total tasks that are potentially sent to other threads.
++        #[cfg(not(target_os = "zkvm"))]
+         const MAX_PARALLELIZABLE_DEPTH: usize = 8;
+         // No point to introduce Rayon overhead if work is small.
++        #[cfg(not(target_os = "zkvm"))]
+         const MIN_PARALLELIZABLE_SIZE: usize = 2;
+
+         let generation = self.generation;
++        #[cfg(not(target_os = "zkvm"))]
+         let depth = self.depth;
+         match self.maybe_end_recursion()? {
+@@ -326,4 +332,7 @@
+             MaybeEndRecursion::Continue(myself) => {
+                 let (left, right) = myself.into_children(proof_reader)?;
++                #[cfg(target_os = "zkvm")]
++                let (left_ret, right_ret) = (left.run(proof_reader), right.run(proof_reader));
++                #[cfg(not(target_os = "zkvm"))]
+                 let (left_ret, right_ret) = if depth <= MAX_PARALLELIZABLE_DEPTH
+                     && left.updates.len() >= MIN_PARALLELIZABLE_SIZE
+--- a/aptos-experimental-layered-map/src/layer.rs
++++ b/aptos-experimental-layered-map/src/layer.rs
+@@ -8,4 +8,5 @@
+     metrics::LAYER,
+ };
++#[cfg(not(target_os = "zkvm"))]
+ use aptos_crypto::HashValue;
+ use aptos_drop_helper::ArcAsyncDrop;
+@@ -19,5 +20,8 @@
+     children: Mutex<Vec<Arc<LayerInner<K, V>>>>,
+     use_case: &'static str,
++    #[cfg(not(target_os = "zkvm"))]
+     family: HashValue,
++    #[cfg(target_os = "zkvm")]
++    family: Arc<()>,
+     layer: u64,
+     // Base layer when self is created -- `self` won't even weak-link to a node created in
+@@ -29,5 +33,8 @@
+     fn drop(&mut self) {
+         // Drop the tree nodes in a different thread, because that's the slowest part.
++        #[cfg(not(target_os = "zkvm"))]
+         DROPPER.schedule_drop(self.peak.take_for_drop());
++        #[cfg(target_os = "zkvm")]
++        drop(self.peak.take_for_drop());
+
+         let mut stack = self.drain_children_for_drop();
+@@ -48,5 +55,8 @@
+ impl<K: ArcAsyncDrop, V: ArcAsyncDrop> LayerInner<K, V> {
+     fn new_family(use_case: &'static str) -> Arc<Self> {
++        #[cfg(not(target_os = "zkvm"))]
+         let family = HashValue::random();
++        #[cfg(target_os = "zkvm")]
++        let family = Arc::new(());
+         Arc::new(Self {
+             peak: FlattenPerfectTree::new_with_empty_nodes(1),
+@@ -64,5 +74,8 @@
+             children: Mutex::new(Vec::new()),
+             use_case: self.use_case,
++            #[cfg(not(target_os = "zkvm"))]
+             family: self.family,
++            #[cfg(target_os = "zkvm")]
++            family: Arc::clone(&self.family),
+             layer: self.layer + 1,
+             base_layer,
+@@ -129,5 +142,8 @@
+
+     fn is_family(&self, other: &Self) -> bool {
+-        self.inner.family == other.inner.family
++        #[cfg(not(target_os = "zkvm"))]
++        { self.inner.family == other.inner.family }
++        #[cfg(target_os = "zkvm")]
++        { Arc::ptr_eq(&self.inner.family, &other.inner.family) }
+     }
+
+--- a/aptos-experimental-layered-map/src/node.rs
++++ b/aptos-experimental-layered-map/src/node.rs
+@@ -63,4 +63,5 @@
+             },
+             (myself, other) => {
++                #[cfg(not(target_os = "zkvm"))]
+                 let _timer = TIMER.timer_with(&["_", "leaf_content_collision"]);
+
+--- a/aptos-experimental-layered-map/src/map/new_layer_impl.rs
++++ b/aptos-experimental-layered-map/src/map/new_layer_impl.rs
+@@ -23,3 +23,4 @@
+         S: core::hash::BuildHasher,
+     {
++        #[cfg(not(target_os = "zkvm"))]
+         let _timer = TIMER.timer_with(&[self.top_layer.use_case(), "new_layer"]);

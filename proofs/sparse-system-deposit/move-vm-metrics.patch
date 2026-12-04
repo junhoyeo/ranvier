@@ -1,0 +1,26 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -27,4 +27,5 @@
+ ///
+ /// Note: the timer uses "exponential" buckets with a factor of 2.
++#[cfg(not(target_os = "zkvm"))]
+ pub static VM_TIMER: Lazy<HistogramVec> = Lazy::new(|| {
+     let factor = 2.0;
+@@ -49,4 +50,17 @@
+ });
+
++// RAII wall-clock measurements have no reader in the pinned execution path.
++// The guest has no wall clock. Do not synthesize a duration for any caller.
++#[cfg(target_os = "zkvm")]
++pub struct GuestTimer;
++#[cfg(target_os = "zkvm")]
++pub struct GuestSample;
++#[cfg(target_os = "zkvm")]
++impl GuestTimer {
++    pub fn timer_with_label(&self, _label: &str) -> GuestSample { GuestSample }
++}
++#[cfg(target_os = "zkvm")]
++pub static VM_TIMER: GuestTimer = GuestTimer;
++
+ pub static VERIFIED_MODULE_CACHE_SIZE: Lazy<IntGauge> = Lazy::new(|| {
+     register_int_gauge!(
