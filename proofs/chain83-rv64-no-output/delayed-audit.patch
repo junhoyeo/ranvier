@@ -1,0 +1,94 @@
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -871,6 +871,7 @@
+     }
+ 
+     pub(crate) fn read_delayed_field(&self, id: DelayedFieldID) -> Option<DelayedFieldValue> {
++        eprintln!("CHAIN83_DELAYED_AUDIT read_delayed_field");
+         self.unsync_map.fetch_delayed_field(&id)
+     }
+ }
+@@ -1231,6 +1232,7 @@
+         state_value: StateValue,
+         layout: &MoveTypeLayout,
+     ) -> anyhow::Result<(StateValue, HashSet<DelayedFieldID>)> {
++        eprintln!("CHAIN83_DELAYED_AUDIT replace_values_with_identifiers");
+         let mapping = TemporaryValueToIdentifierMapping::new(self, self.txn_idx);
+         let function_value_extension = self.as_function_value_extension();
+ 
+@@ -1271,6 +1273,7 @@
+         bytes: &Bytes,
+         layout: &MoveTypeLayout,
+     ) -> anyhow::Result<(Bytes, HashSet<DelayedFieldID>)> {
++        eprintln!("CHAIN83_DELAYED_AUDIT replace_identifiers_with_values");
+         // Cfg due to deserialize_to_delayed_field_id use.
+         #[cfg(test)]
+         fail_point!("delayed_field_test", |_| {
+@@ -1838,6 +1841,7 @@
+         &self,
+         id: &Self::Identifier,
+     ) -> Result<DelayedFieldValue, PanicOr<DelayedFieldsSpeculativeError>> {
++        eprintln!("CHAIN83_DELAYED_AUDIT get_delayed_field_value");
+         match &self.latest_view {
+             ViewState::Sync(state) => get_delayed_field_value_impl(
+                 &state.captured_reads,
+@@ -1862,6 +1866,7 @@
+         delta: &SignedU128,
+         max_value: u128,
+     ) -> Result<bool, PanicOr<DelayedFieldsSpeculativeError>> {
++        eprintln!("CHAIN83_DELAYED_AUDIT delayed_field_try_add_delta_outcome");
+         match &self.latest_view {
+             ViewState::Sync(state) => delayed_field_try_add_delta_outcome_impl(
+                 &state.captured_reads,
+@@ -1893,6 +1898,7 @@
+     }
+ 
+     fn generate_delayed_field_id(&self, width: u32) -> Self::Identifier {
++        eprintln!("CHAIN83_DELAYED_AUDIT generate_delayed_field_id");
+         let index = match &self.latest_view {
+             ViewState::Sync(state) => state.counter.fetch_add(1, Ordering::SeqCst),
+             ViewState::Unsync(state) => {
+@@ -1907,6 +1913,7 @@
+     }
+ 
+     fn validate_delayed_field_id(&self, id: &Self::Identifier) -> Result<(), PanicError> {
++        eprintln!("CHAIN83_DELAYED_AUDIT validate_delayed_field_id");
+         let unique_index = id.extract_unique_index();
+ 
+         let start_counter = match &self.latest_view {
+@@ -1937,6 +1944,7 @@
+         BTreeMap<Self::ResourceKey, (StateValueMetadata, u64, TriompheArc<MoveTypeLayout>)>,
+         PanicError,
+     > {
++        eprintln!("CHAIN83_DELAYED_AUDIT get_reads_needing_exchange");
+         match &self.latest_view {
+             ViewState::Sync(state) => state
+                 .captured_reads
+@@ -1959,6 +1967,7 @@
+         delayed_write_set_ids: &HashSet<Self::Identifier>,
+         skip: &HashSet<Self::ResourceKey>,
+     ) -> PartialVMResult<BTreeMap<Self::ResourceKey, (StateValueMetadata, u64)>> {
++        eprintln!("CHAIN83_DELAYED_AUDIT get_group_reads_needing_exchange");
+         match &self.latest_view {
+             ViewState::Sync(state) => {
+                 self.get_group_reads_needing_exchange_parallel(state, delayed_write_set_ids, skip)
+--- a/src/executor.rs
++++ b/src/executor.rs
+@@ -2133,7 +2133,9 @@
+ 
+         let mut second_phase = Vec::new();
+         let mut updates = HashMap::new();
++        eprintln!("CHAIN83_DELAYED_AUDIT sequential_change_set count={}", output_before_guard.delayed_field_change_set().len());
+         for (id, change) in output_before_guard.delayed_field_change_set().into_iter() {
++            eprintln!("CHAIN83_DELAYED_AUDIT sequential_change {:?}", id);
+             match change {
+                 DelayedChange::Create(value) => {
+                     assert_none!(
+@@ -2175,6 +2177,7 @@
+             );
+         }
+         for (id, value) in updates.into_iter() {
++            eprintln!("CHAIN83_DELAYED_AUDIT sequential_write {:?}", id);
+             unsync_map.write_delayed_field(id, value);
+         }
+ 

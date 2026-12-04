@@ -168,22 +168,22 @@ warning: `rand` (lib) generated 10 warnings (run `cargo fix --lib -p rand` to ap
    Compiling once_cell v1.21.4
     Checking socket2 v0.6.5
 error[E0583]: file not found for module `sys`
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:184:1
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:184:1
     |
 184 | mod sys;
     | ^^^^^^^^
     |
-    = help: to create the module `sys`, create file "/Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sys.rs" or "/Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sys/mod.rs"
+    = help: to create the module `sys`, create file "~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sys.rs" or "~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sys/mod.rs"
     = note: if there is a `mod sys` elsewhere in the crate already, import it with `use crate::...` instead
 
 error: Socket2 doesn't support the compile target
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:187:1
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:187:1
     |
 187 | compile_error!("Socket2 doesn't support the compile target");
     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0061]: this function takes 4 arguments but 3 arguments were supplied
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sockaddr.rs:297:33
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/sockaddr.rs:297:33
     |
 297 |               Some(SocketAddr::V6(SocketAddrV6::new(
     |  _________________________________^^^^^^^^^^^^^^^^^-
@@ -208,67 +208,67 @@ help: provide the argument
     |
 
 error[E0308]: mismatched types
-    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2474:23
+    --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2474:23
      |
 2474 | from!(net::TcpStream, Socket);
      |                       ^^^^^^ expected `Socket`, found `()`
      |
-    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+    ::: ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
      |
  111 |             fn from(socket: $from) -> $for {
      |                ---- implicitly returns `()` as its body has no tail or `return` expression
 
 error[E0308]: mismatched types
-    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2475:25
+    --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2475:25
      |
 2475 | from!(net::TcpListener, Socket);
      |                         ^^^^^^ expected `Socket`, found `()`
      |
-    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+    ::: ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
      |
  111 |             fn from(socket: $from) -> $for {
      |                ---- implicitly returns `()` as its body has no tail or `return` expression
 
 error[E0308]: mismatched types
-    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2476:23
+    --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2476:23
      |
 2476 | from!(net::UdpSocket, Socket);
      |                       ^^^^^^ expected `Socket`, found `()`
      |
-    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+    ::: ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
      |
  111 |             fn from(socket: $from) -> $for {
      |                ---- implicitly returns `()` as its body has no tail or `return` expression
 
 error[E0308]: mismatched types
-    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2477:15
+    --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2477:15
      |
 2477 | from!(Socket, net::TcpStream);
      |               ^^^^^^^^^^^^^^ expected `TcpStream`, found `()`
      |
-    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+    ::: ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
      |
  111 |             fn from(socket: $from) -> $for {
      |                ---- implicitly returns `()` as its body has no tail or `return` expression
 
 error[E0308]: mismatched types
-    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2478:15
+    --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2478:15
      |
 2478 | from!(Socket, net::TcpListener);
      |               ^^^^^^^^^^^^^^^^ expected `TcpListener`, found `()`
      |
-    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+    ::: ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
      |
  111 |             fn from(socket: $from) -> $for {
      |                ---- implicitly returns `()` as its body has no tail or `return` expression
 
 error[E0308]: mismatched types
-    --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2479:15
+    --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/socket.rs:2479:15
      |
 2479 | from!(Socket, net::UdpSocket);
      |               ^^^^^^^^^^^^^^ expected `UdpSocket`, found `()`
      |
-    ::: /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
+    ::: ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5/src/lib.rs:111:16
      |
  111 |             fn from(socket: $from) -> $for {
      |                ---- implicitly returns `()` as its body has no tail or `return` expression
