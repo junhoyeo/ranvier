@@ -126,19 +126,21 @@ byte-at-a-time compiler-builtins implementation. The replacement scans the
 prefix until both pointers are aligned, compares complete aligned 8-byte words,
 and scans the first differing word and remaining bytes in address order. It
 returns the first unsigned-byte difference, and only loads words when at least
-eight bytes remain. Differently aligned pointers use a byte loop. The length
-counter and word-bound comparison are unsigned; callers must provide valid
-ranges, as for `memcmp` generally. Other targets do not link this override.
+eight bytes remain. Differently aligned pointers use an eight-byte unrolled
+byte-comparison loop, followed by a byte tail. The length counter and loop
+bounds are unsigned; callers must provide valid ranges, as for `memcmp`
+generally. Other targets do not link this override.
 
-The SP1 `memcmp-parity` guest executes 756,030 comparisons, covering pointer
+The SP1 `memcmp-parity` guest executes 756,045 comparisons, covering pointer
 alignments, empty and dangling zero-length inputs, matching and unequal data,
 first mismatch positions in both argument orders, overlapping/identical
 ranges, mixed mismatches, and lengths around 4 KiB and 8 KiB. Its exact-end
 cases do not constitute an inaccessible guard-page test; the no-overread
 argument also relies on inspection of the assembly. The pinned payment capture
-produced identical 873 public bytes at 44,428,338 global clocks, down from
-47,664,843 before this change. This is an executor measurement, not a proof
-or a universal performance claim.
+produced identical 873 public bytes at 42,836,602 global clocks. The first
+aligned-word version used 44,428,338; the earlier compiler-builtins version
+used 47,664,843. These are executor measurements, not proofs or universal
+performance claims.
 
 ## Ed25519 strict verification on SP1
 

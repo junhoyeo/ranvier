@@ -118,6 +118,18 @@ pub fn main() {
     let dangling = core::ptr::NonNull::<u8>::dangling().as_ptr();
     assert_eq!(unsafe { cmp(dangling, dangling, 0) }, 0);
     count += 3;
-    assert_eq!(count, 756_030);
+    for len in [4095, 4096, 4097, 8191, 8192] {
+        let left = a.0.len() - len;
+        let right = b.0.len() - len - 1;
+        b.0[right..right + len].copy_from_slice(&a.0[left..]);
+        assert_eq!(unsafe { cmp(a.0.as_ptr().add(left), b.0.as_ptr().add(right), len) }, 0);
+        let last = right + len - 1;
+        b.0[last] ^= 0xff;
+        let expected = i32::from(a.0[a.0.len() - 1]) - i32::from(b.0[last]);
+        assert_eq!(unsafe { cmp(a.0.as_ptr().add(left), b.0.as_ptr().add(right), len) }, expected);
+        assert_eq!(unsafe { cmp(b.0.as_ptr().add(right), a.0.as_ptr().add(left), len) }, -expected);
+        count += 3;
+    }
+    assert_eq!(count, 756_045);
     sp1_zkvm::io::commit_slice(&count.to_le_bytes());
 }
