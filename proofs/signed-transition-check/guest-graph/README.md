@@ -8,7 +8,14 @@ provenance was not reconstructible (several were rebuilt after `/private/tmp`
 was purged, and later trees accumulated live `DIAG` timer instrumentation).
 `prepare.py` rebuilds the baseline from immutable inputs only and verifies
 every tree byte-for-byte against the recorded baseline
-(`expected-trees.json`).
+(`expected-trees.json`). Every Aptos input — the overlay crates and the
+workspace root manifest the inheritance resolver reads — is staged from the
+git tree at the pinned revision, never from the checkout's working tree, so
+uncommitted edits or untracked files cannot reach the stage. The
+`aptos-framework` baseline digest was re-recorded for this: the previous
+digest included ~2,000 gitignored `build/` artifacts (compiled Move
+bytecode/ABIs) that only existed in the recording checkout's working tree —
+exactly the unrecorded working-tree state this staging rule now excludes.
 
 This is a **diagnostic graph**, not a proof, not a program registration, and
 not a settlement authority. The guest must never emit public output or
@@ -52,7 +59,10 @@ framework/executor partition PRs.
 ## Reproduce
 
 Prerequisites: the pinned Aptos checkout (the standard Cargo git checkout
-works), a Cargo home containing the locked dependencies (git checkouts for
+works; every Aptos input, including the workspace root manifest the
+inheritance resolver reads, is staged from the git tree at the pinned
+revision, so the checkout's working tree is never read), a Cargo home
+containing the locked dependencies (git checkouts for
 merlin, bcs and the unoverlaid aptos-core crates; registry archives above),
 the pinned SP1 toolchain and RV64 cross-compiler described in
 [docs/evidence/sp1-guest-dependency.md](../../../docs/evidence/sp1-guest-dependency.md),

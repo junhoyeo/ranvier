@@ -10,6 +10,10 @@ Ranvier adapter revision, and hash-pinned patch files vendored beside this
 script from recorded branch tips. The preparer refuses wrong revisions, wrong
 archive digests, a patch that does not apply, or an existing output directory.
 It never edits the Cargo home, the pinned checkouts, or this repository.
+All Aptos inputs -- the overlay crates and the workspace root manifest the
+inheritance resolver reads -- are staged from the git tree at the pinned
+revision, never from the checkout's working tree, so uncommitted edits or
+untracked files in the checkout cannot reach the stage.
 
 The stage uses relative paths only and can be moved. The guest crate is
 <stage>/guest; each overlay is a sibling directory. Live instrumentation
@@ -25,6 +29,7 @@ The aptos-core checkout must be at the pinned revision. The ranvier repo must
 contain the adapter revision (any local ref that resolves to it; the working
 tree is not used).
 """
+import atexit
 import hashlib
 import json
 import shutil
@@ -36,6 +41,10 @@ from pathlib import Path
 
 APTOS_REV = "e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 RANVIER_ADAPTER_REV = "334fcf49f0b3ff0da02819908cfed9bdc5eab214"
+
+# SHA-256 of the workspace root manifest at APTOS_REV. The staged manifest is
+# digest-checked so inheritance always resolves against the pinned tree.
+APTOS_ROOT_MANIFEST_SHA256 = "1fc2c2658c9007e77bda301505353c455c2f43e707b1b3c2d2817197ce8b809e"
 
 ARCHIVE_SHA256 = {
     "rand-0.7.3.crate": "6a6b1679d49b24bbfe0c803429aa1874472f50d9b363131f0e89fc356b544d03",
@@ -103,8 +112,8 @@ def git_archive(repo, rev, paths, dest):
     archive.unlink()
 
 
-def resolve_inheritance(checkout, crate_dir):
-    run([sys.executable, str(HERE.parent / "host-partition/resolve-workspace-inheritance.py"), str(checkout), str(crate_dir)])
+def resolve_inheritance(manifest_dir, crate_dir):
+    run([sys.executable, str(HERE.parent / "host-partition/resolve-workspace-inheritance.py"), str(manifest_dir), str(crate_dir)])
 
 
 def extract_archive(archive_path, dest):
@@ -138,19 +147,32 @@ def main():
         if got != want:
             raise SystemExit(f"vendored {rel} is {got}, expected {want}")
 
+    # 0b. Stage the workspace root manifest from the pinned git tree; every
+    #     inheritance resolution below reads this copy, so the checkout's
+    #     working tree (root Cargo.toml included) is never consulted.
+    pinned_manifest_dir = Path(tempfile.mkdtemp(prefix="ranvier-pinned-manifest-"))
+    atexit.register(shutil.rmtree, pinned_manifest_dir, True)
+    git_archive(checkout, APTOS_REV, ["Cargo.toml"], pinned_manifest_dir)
+    if sha256_file(pinned_manifest_dir / "Cargo.toml") != APTOS_ROOT_MANIFEST_SHA256:
+        raise SystemExit("pinned workspace root manifest digest mismatch")
+
     # 1. rand/rand_core guest-entropy diagnostic overlay (repo layer, merged).
     #    Also stages the transport probe crate with its symlinked workspace.
     run(["sh", str(HERE.parent / "diagnostic/prepare.sh"), str(archives), str(out)])
 
-    # 2. Transport overlay: copy the pinned crates, apply both target-only
+    # 2. Transport overlay: stage the pinned crates from the git tree at
+    #    APTOS_REV (never the working tree), apply both target-only
     #    partitions, resolve workspace inheritance, redirect the probe's
     #    patch section (mirrors host-partition/prepare.sh from PR #146).
-    for crate, src in OVERLAY_CRATES.items():
-        shutil.copytree(checkout / src, out / crate)
+    with tempfile.TemporaryDirectory() as tmp:
+        staging = Path(tmp)
+        git_archive(checkout, APTOS_REV, sorted(OVERLAY_CRATES.values()), staging)
+        for crate, src in OVERLAY_CRATES.items():
+            shutil.move(str(staging / src), str(out / crate))
     patch_file(HERE.parent / "host-partition/aptos-crypto-zkvm-host-only-split.patch", out)
     patch_file(HERE / "layers/aptos-transport-zkvm-split.patch", out)
     for crate in OVERLAY_CRATES:
-        resolve_inheritance(checkout, out / crate)
+        resolve_inheritance(pinned_manifest_dir, out / crate)
     with open(out / "proofs/signed-transition-check/Cargo.toml", "a") as probe_manifest:
         probe_manifest.write("\n[patch.\"https://github.com/aptos-labs/aptos-core\"]\n")
         for crate in OVERLAY_CRATES:
@@ -175,15 +197,15 @@ def main():
         for crate, src in ARCHIVED_CRATES.items():
             shutil.move(str(staging / src), str(out / crate))
     for crate in ("aptos-vm", "aptos-block-executor", "aptos-vm-types"):
-        resolve_inheritance(checkout, out / crate)
+        resolve_inheritance(pinned_manifest_dir, out / crate)
     patch_file(HERE / "layers/layout.patch", out / "aptos-vm-types")
     patch_file(HERE / "layers/guest-guards.patch", out)
 
     # 7. Storage family identity overlay (#156). The published layer applies
     #    before workspace resolution and via git apply (mirrors its prepare.py).
     patch_git(HERE / "layers/family.patch", out)
-    resolve_inheritance(checkout, out / "aptos-scratchpad")
-    resolve_inheritance(checkout, out / "aptos-experimental-layered-map")
+    resolve_inheritance(pinned_manifest_dir, out / "aptos-scratchpad")
+    resolve_inheritance(pinned_manifest_dir, out / "aptos-experimental-layered-map")
 
     # 8. Restricted RS256 JWT verifier (#157).
     with tempfile.TemporaryDirectory() as tmp:
