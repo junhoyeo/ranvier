@@ -104,10 +104,23 @@ module flowx_clmm::swap_math {
         fee_amount = if (exact_in && sqrt_ratio_next != sqrt_ratio_target) {
             amount_remaining - amount_in
         } else {
-            full_math_u64::mul_div_round(amount_in, fee_rate, constants::get_fee_rate_denominator_value() - fee_rate)
+            full_math_u64::mul_div_ceil(amount_in, fee_rate, constants::get_fee_rate_denominator_value() - fee_rate)
         };
 
         (sqrt_ratio_next, amount_in, amount_out, fee_amount)
+    }
+
+    #[test]
+    fun fractional_target_fees_round_up() {
+        let price = constants::get_q64();
+        let (_, input, _, fee) = compute_swap_step(price, price + 1, 1, 10, 1, true);
+        assert!(input == 1 && fee == 1, 0);
+        let (_, input, _, fee) = compute_swap_step(price, price + 1, 1, 10, 1, false);
+        assert!(input == 1 && fee == 1, 1);
+        let (_, input, _, fee) = compute_swap_step(price, price + 1, 1, 10, 400000, true);
+        assert!(input == 1 && fee == 1, 2);
+        let (_, input, _, fee) = compute_swap_step(price, price + 1, 1, 10, 400000, false);
+        assert!(input == 1 && fee == 1, 3);
     }
 
     #[test]
@@ -215,7 +228,7 @@ module flowx_clmm::swap_math {
             false
         );
         assert!(amount_in == 1, 0);
-        assert!(fee_amount == 0, 0);
+        assert!(fee_amount == 1, 0);
         assert!(amount_out == 1, 0);
         assert!(sqrt_price_next == 97167715013975172611346, 0);
 
@@ -247,7 +260,7 @@ module flowx_clmm::swap_math {
             false
         );
         assert!(amount_in == 1, 0);
-        assert!(fee_amount == 0, 0);
+        assert!(fee_amount == 1, 0);
         assert!(amount_out == 26214, 0);
         assert!(sqrt_price_next == price_target, 0);
     }
