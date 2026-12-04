@@ -49,7 +49,7 @@
 //! bytes, unknown authorities and targets that do not descend from the
 //! spec-derived genesis.
 #![cfg(test)]
-use codec::{Compact, Decode, Encode};
+use parity_scale_codec::{Compact, Decode, Encode};
 use sp_core::{
     crypto::Pair as _,
     ed25519::{Pair, Public, Signature},
@@ -62,7 +62,10 @@ use std::path::PathBuf;
 
 const RELEASE_SHA256: &str = "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e";
 const GENESIS: &str = "3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650";
-const ALICE_GRANDPA_ED25519: &str =
+// The dev chain's single GRANDPA authority: ed25519 development fixture key
+// //One (16f97016…), pinned by `authority_keys_from_seed("One")` in the
+// pinned node's localnet chain spec.
+const AUTHORITY_GRANDPA_ED25519: &str =
     "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4";
 const GENESIS_SET_ID: u64 = 0;
 const FRNK: [u8; 4] = *b"FRNK";
@@ -329,7 +332,7 @@ fn anchors() -> Anchors {
     genesis_scale.extend_from_slice(&compact_bytes(0));
     let genesis_hash = blake2_256(&genesis_scale);
     assert_eq!(hex::encode(genesis_hash), GENESIS);
-    let key = [twox_128("Grandpa"), twox_128("Authorities")].concat();
+    let key = [twox_128(b"Grandpa"), twox_128(b"Authorities")].concat();
     let value = top
         .iter()
         .find(|(k, _)| *k == key)
@@ -345,7 +348,7 @@ fn anchors() -> Anchors {
     }
     assert_eq!(offset, value.len());
     assert_eq!(authorities.len(), 1);
-    assert_eq!(hex::encode(authorities[0].0), ALICE_GRANDPA_ED25519);
+    assert_eq!(hex::encode(authorities[0].0), AUTHORITY_GRANDPA_ED25519);
     assert_eq!(authorities[0].1, 1);
     Anchors {
         authorities,
@@ -560,7 +563,9 @@ fn captured_justifications_verify_against_spec_genesis() {
     let first = &blocks[0].header;
     assert_eq!(first.number, 1);
     assert_eq!(first.parent, anchors.genesis_hash);
-    let mut previous = first.hash();
+    // The exported chain links block N's parent to block N-1's recomputed
+    // hash, with block 1 linking to the independently derived genesis.
+    let mut previous = anchors.genesis_hash;
     for (index, block) in blocks.iter().enumerate() {
         assert_eq!(block.header.number, index as u64 + 1);
         assert_eq!(block.header.parent, previous);
@@ -613,7 +618,7 @@ fn captured_justifications_verify_against_spec_genesis() {
     let runtime = &evidence["runtime_api_probes"]["GrandpaApi_grandpa_authorities@finalized"];
     assert_eq!(
         runtime["decoded"][0]["id"].as_str().unwrap(),
-        ALICE_GRANDPA_ED25519
+        AUTHORITY_GRANDPA_ED25519
     );
     assert_eq!(runtime["decoded"][0]["weight"].as_u64().unwrap(), 1);
     let set_id = &evidence["runtime_api_probes"]["GrandpaApi_current_set_id@finalized"];

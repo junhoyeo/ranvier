@@ -5,14 +5,20 @@
 """Capture real GRANDPA finality from a new isolated spec-498 authority dev chain.
 
 This driver starts a fresh disposable development chain with the pinned release
-runtime, GRANDPA enabled (no `--no-grandpa`), and interval sealing. It does not
-reuse, re-label or extend the manual-seal chain captured for #180: the database,
-container and blocks are new. The pinned dev genesis is identical (same spec and
-same release Wasm), so the independently derivable trust anchor is the pinned
-genesis hash, not any prior capture. No public RPC, no network, no pull, no
-operator key and no transaction is used. The node runs with one authority
-(5Caq1V1MnhfNNoGza9sqx1so37LNq2N5xMeR7xpVpv7Nqgnf, weight 1, the development
-Alice ed25519 key embedded in the pinned dev chain spec patch).
+runtime and the node's real authority configuration: NO `--sealing` flag (the
+pinned node's service starts the GRANDPA voter only when `sealing.is_none()`;
+any `--sealing` value selects the manual-seal worker, which advances
+`chain_getFinalizedHead` without storing any GRANDPA justification), real Aura
+authoring, and a keystore holding the dev chain's two public authority fixture
+keys from `authority_keys_from_seed("One")`: sr25519 //One for Aura and
+ed25519 //One for GRANDPA. It does not reuse, re-label or extend the
+manual-seal chain captured for #180: the database, container and blocks are
+new. The pinned dev genesis is identical (same spec and same release Wasm), so
+the independently derivable trust anchor is the pinned genesis hash, not any
+prior capture. No public RPC, no network, no pull, no operator key and no
+transaction is used. The node runs with one GRANDPA authority (5Caq1V1MnhfN
+NoGza9sqx1so37LNq2N5xMeR7xpVpv7Nqgnf, weight 1, the ed25519 development
+fixture key //One embedded in the pinned dev chain spec patch).
 
 The captured evidence is raw: exported SignedBlock records (headers and FRNK
 justifications read from the node database after stopping the node) plus the
@@ -42,10 +48,14 @@ BINARY = "/target/non-fast-runtime/release/node-subtensor"
 SHA256 = "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e"
 CODE_HASH = "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d"
 GENESIS = "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650"
-# Public development fixture key from the pinned dev chain spec patch; never a
-# wallet read from the environment.
-ALICE_GRANDPA_ED25519 = "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4"
-ALICE_GRANDPA_SS58 = "5Caq1V1MnhfNNoGza9sqx1so37LNq2N5xMeR7xpVpv7Nqgnf"
+# Public development fixture keys from the pinned dev chain spec patch
+# (`authority_keys_from_seed("One")` in the pinned node's localnet chain
+# spec); never wallets read from the environment. The GRANDPA authority is
+# ed25519 //One (16f97016..., SS58 5Caq1V1M...); the Aura authoring authority
+# is sr25519 //One (ac859f8a...).
+AUTHORITY_GRANDPA_ED25519 = "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4"
+AUTHORITY_GRANDPA_SS58 = "5Caq1V1MnhfNNoGza9sqx1so37LNq2N5xMeR7xpVpv7Nqgnf"
+AURA_SR25519_ONE = "ac859f8a216eeb1b320b4c76d118da3d7407fa523484d0a980126d3b4d0d220a"
 ROOT = Path(__file__).resolve().parent
 FIXTURES = ROOT / "fixtures"
 SOCKET = Path("/var/run/docker.sock")
@@ -342,14 +352,17 @@ def parse_signed_block_just_header(data, offset):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wasm", type=Path)
-    # The pinned node persists a block justification only when finality
-    # crosses a `justification_generation_period` (512) boundary (the node
-    # source pins GRANDPA_JUSTIFICATION_PERIOD = 512), so the default target
-    # must reach past block 512 or the export carries no justification at
-    # all. Interval 250 ms keeps the ~512-block run inside the timeout.
-    parser.add_argument("--want-finalized", type=int, default=512)
-    parser.add_argument("--timeout", type=int, default=300)
-    parser.add_argument("--interval-ms", type=int, default=250)
+    # The GRANDPA voter only runs when NO `--sealing` flag is given (the
+    # pinned node's service gates it on `sealing.is_none()`; any `--sealing`
+    # value selects the manual-seal worker, whose finality advances
+    # `chain_getFinalizedHead` without ever storing a GRANDPA justification —
+    # that was the recorded blocked-no-justification outcome). With the real
+    # Aura authoring the voter finalizes a few blocks behind the best chain
+    # and persists an FRNK justification at the first finalized block (and at
+    # every `justification_generation_period` 512 boundary), so a short run
+    # is enough. First finality takes ~30 s on this image.
+    parser.add_argument("--want-finalized", type=int, default=2)
+    parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--db-quota-mb", type=int, default=512)
     parser.add_argument("--keep-container", action="store_true")
     args = parser.parse_args()
@@ -357,7 +370,11 @@ def main():
     check(hashlib.sha256(wasm.read_bytes()).hexdigest() == SHA256, "wrong Wasm")
     check(FIXTURES.is_dir(), "missing fixtures directory")
     check(not (FIXTURES / "evidence.json").exists(), "fixtures already captured")
-    check(shutil.disk_usage(ROOT).free > 13 * 1024**3, "requires more than 13 GiB free")
+    # Per-job space budget (the owner waived the old 13 GiB blanket guard):
+    # this run's host footprint is ~10 MiB (fixtures, evidence, keystore) plus
+    # container overhead; require a 2 GiB floor and let the watchdog enforce
+    # the 5 GiB emergency stop line during the run.
+    check(shutil.disk_usage(ROOT).free > 2 * 1024**3, "requires more than 2 GiB free")
     check(SOCKET.is_socket(), "local Docker Unix socket unavailable")
     check(
         run([*DOCKER, "image", "inspect", IMAGE, "--format", "{{.Id}}"]) == IMAGE_ID,
@@ -369,7 +386,10 @@ def main():
         "release_sha256": SHA256,
         "container": node.name,
         "outcome": "failed",
-        "sealing": f"interval-ms={args.interval_ms}",
+        # No `--sealing` flag: the GRANDPA voter is gated on `sealing.is_none()`.
+        "sealing": None,
+        "authoring": "aura",
+        "authority_keys": "//One (sr25519 aura, ed25519 grandpa)",
         "want_finalized": args.want_finalized,
         "timeout_s": args.timeout,
         "grandpa_disabled": False,
@@ -395,6 +415,7 @@ def main():
     ]
     started = False
     container_id = None
+    keystore = None
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         try:
@@ -431,7 +452,7 @@ def main():
             check(grandpa_key in top, "grandpa authorities missing from raw spec")
             authorities = decode_authority_list(bytes.fromhex(top[grandpa_key][2:]))
             check(
-                authorities == [(ALICE_GRANDPA_ED25519, 1)],
+                authorities == [(AUTHORITY_GRANDPA_ED25519, 1)],
                 f"unexpected genesis grandpa authority set: {authorities}",
             )
             report["spec_authorities"] = [
@@ -440,22 +461,69 @@ def main():
             report["spec_set_id"] = 0
             spec_path = tmp / "qual.json"
             spec_path.write_text(json.dumps(spec))
-            check(shutil.disk_usage(ROOT).free > 13 * 1024**3, "disk below launch threshold")
+            # Authority keystore: the dev chain's authorities come from
+            # `authority_keys_from_seed("One")` in the pinned node's localnet
+            # chain spec — sr25519 //One for Aura (block authoring) and
+            # ed25519 //One for GRANDPA (the spec-pinned authority below).
+            # Without the `aura` key the node seals no block; without the
+            # `gran` key the voter cannot sign. `key insert` writes the
+            # substrate keystore files into a host temp dir (two public
+            # development fixture keys, bounded and removed after the run).
+            keystore = Path(tempfile.mkdtemp(prefix="ranvier-grandpa-ks-"))
+            report["keystore_files"] = []
+            for scheme, key_type in (("sr25519", "aura"), ("ed25519", "gran")):
+                run(
+                    [
+                        *DOCKER,
+                        "run",
+                        "--rm",
+                        "--network",
+                        "none",
+                        "--entrypoint",
+                        BINARY,
+                        "-v",
+                        f"{spec_path}:/qual.json:ro",
+                        "-v",
+                        f"{keystore}:/ks",
+                        IMAGE,
+                        "key",
+                        "insert",
+                        "--chain",
+                        "/qual.json",
+                        "--keystore-path",
+                        "/ks",
+                        "--scheme",
+                        scheme,
+                        "--suri",
+                        "//One",
+                        "--key-type",
+                        key_type,
+                    ]
+                )
+            report["keystore_files"] = sorted(
+                path.name for path in keystore.iterdir()
+            )
+            check(
+                len(report["keystore_files"]) == 2,
+                "authority keystore incomplete",
+            )
             # The node process is supervised by a shell so the container (and
             # its tmpfs) survives a clean node shutdown for the export below.
+            # No `--sealing` flag: the GRANDPA voter only runs when
+            # `sealing.is_none()` (pinned node service.rs).
             node_command = " ".join(
                 [
                     BINARY,
                     "--chain",
                     "/qual.json",
-                    "--alice",
+                    "--validator",
                     "--base-path",
                     "/db",
+                    "--keystore-path",
+                    "/ks",
                     "--unsafe-force-node-key-generation",
                     "--rpc-methods",
                     "unsafe",
-                    "--sealing",
-                    f"{args.interval_ms}",
                     "--no-mdns",
                     "--no-telemetry",
                     "--no-prometheus",
@@ -480,6 +548,11 @@ def main():
                     node.name,
                     "-v",
                     f"{spec_path}:/qual.json:ro",
+                    # The keystore stays writable so the node's aura->babe key
+                    # copy does not warn; it holds only the two public
+                    # development fixture authority keys.
+                    "-v",
+                    f"{keystore}:/ks",
                     "--tmpfs",
                     f"/db:size={args.db_quota_mb}m",
                     "--entrypoint",
@@ -508,7 +581,7 @@ def main():
             }
             # The real database bound is the tmpfs cap passed above. This
             # watchdog is a *sampled* reporter and a sampled free-disk guard:
-            # it stops the node if host free disk reaches the 13 GiB stop line.
+            # it stops the node if host free disk reaches the 5 GiB stop line.
             report["db_budget"] = {
                 "kind": "tmpfs-size-cap",
                 "quota_mb": args.db_quota_mb,
@@ -532,8 +605,8 @@ def main():
                         report["db_budget"]["sampled_max_used_mb"], used
                     )
                     report["db_budget"]["sampled_free_gib"] = round(free / 1024**3, 2)
-                    if free <= 13 * 1024**3:
-                        stop_reason.append("free disk reached the 13 GiB stop")
+                    if free <= 5 * 1024**3:
+                        stop_reason.append("free disk reached the 5 GiB stop")
                     if stop_reason:
                         subprocess.run([*DOCKER, "stop", node.name], check=False, timeout=30)
                         return
@@ -642,8 +715,8 @@ def main():
                     break
                 time.sleep(1.0)
             finalized_number = int(node.rpc("chain_getHeader", finalized)["number"], 16)
-            report["finalized_head"] = finalized
-            report["finalized_number"] = finalized_number
+            report["node_finalized_head"] = finalized
+            report["node_finalized_number"] = finalized_number
             report["timeout"] = finalized_number < args.want_finalized
 
             if finalized_number == 0:
@@ -652,6 +725,25 @@ def main():
                 report["outcome"] = "blocked-no-finality"
                 print(json.dumps({"outcome": report["outcome"], "finalized": 0}))
                 return
+
+            # The node persists a justification with the first finalized block
+            # and at every justification-period (512) boundary, so the
+            # observed finalized head usually sits past the last block that
+            # actually carries one. Walk back to the nearest
+            # justification-bearing block and cut the capture there: later
+            # blocks are finalized by commits whose justifications the node
+            # did not persist, so they are not justification-backed evidence.
+            justified = None
+            for number in range(finalized_number, 0, -1):
+                block_hash = node.rpc("chain_getBlockHash", number)
+                signed = node.rpc("chain_getBlock", block_hash)
+                if signed.get("justifications"):
+                    justified = (block_hash, number)
+                    break
+            check(justified is not None, "no stored justification below the finalized head")
+            finalized, finalized_number = justified
+            report["finalized_head"] = finalized
+            report["finalized_number"] = finalized_number
 
             headers = {}
             for n in range(0, finalized_number + 1):
@@ -789,6 +881,10 @@ def main():
                 subprocess.run([*DOCKER, "stop", node.name], check=False, timeout=30)
                 if not args.keep_container:
                     subprocess.run([*DOCKER, "rm", node.name], check=False, timeout=30)
+            # Remove the temporary authority-keystore directory (its two
+            # public fixture keys are re-created by `key insert` on each run).
+            if keystore is not None:
+                shutil.rmtree(keystore, ignore_errors=True)
             try:
                 (FIXTURES / "evidence.json").write_text(json.dumps(report, indent=2) + "\n")
             except Exception as exc:  # pragma: no cover - evidence preservation
