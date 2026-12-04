@@ -73,7 +73,9 @@ impl AptosExecutor {
 
     /// Local sparse qualification only: use the same upstream on-demand module
     /// loading as the zkVM candidate. Native production defaults are unchanged.
-    pub(crate) fn new_local_sparse_qualification(settings: ExecutionSettings) -> Result<Self> {
+    /// Public so the native direct-read comparison test can drive the exact
+    /// guest execution path without framework prefetch.
+    pub fn new_local_sparse_qualification(settings: ExecutionSettings) -> Result<Self> {
         let mut executor = Self::new(settings)?;
         executor
             .config
