@@ -9,6 +9,8 @@ pub mod chain184_settlement;
 pub mod chain184_sparse_alpha;
 pub mod chain184_sparse_qualification;
 pub mod chain184_qualification;
+// Source-only batched settlement prototype: no qualified guest uses it yet.
+pub mod chain184_batch;
 pub mod chain83_alpha_envelope;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
