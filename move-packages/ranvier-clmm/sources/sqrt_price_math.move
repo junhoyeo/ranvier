@@ -148,6 +148,15 @@ module flowx_clmm::sqrt_price_math {
         liquidity: u128,
         round_up: bool
     ): u64 {
+        (get_amount_x_delta_wide(sqrt_ratio_0, sqrt_ratio_1, liquidity, round_up) as u64)
+    }
+
+    public fun get_amount_x_delta_wide(
+        sqrt_ratio_0: u128,
+        sqrt_ratio_1: u128,
+        liquidity: u128,
+        round_up: bool
+    ): u256 {
         if (sqrt_ratio_0 == 0 || sqrt_ratio_1 == 0) {
             abort E_INVALID_PRICE
         };
@@ -171,7 +180,7 @@ module flowx_clmm::sqrt_price_math {
         };
 
         let denominator = full_math_u128::full_mul(sqrt_ratio_0, sqrt_ratio_1);
-        (math_u256::div_round(numerator, denominator, round_up) as u64)
+        math_u256::div_round(numerator, denominator, round_up)
     }
 
     /// Gets the amountY delta between two prices
@@ -187,6 +196,15 @@ module flowx_clmm::sqrt_price_math {
         liquidity: u128,
         round_up: bool
     ): u64 {
+        (get_amount_y_delta_wide(sqrt_ratio_0, sqrt_ratio_1, liquidity, round_up) as u64)
+    }
+
+    public fun get_amount_y_delta_wide(
+        sqrt_ratio_0: u128,
+        sqrt_ratio_1: u128,
+        liquidity: u128,
+        round_up: bool
+    ): u256 {
         let sqrt_ratio_diff = if (sqrt_ratio_0 > sqrt_ratio_1) {
             (sqrt_ratio_0 - sqrt_ratio_1)
         } else {
@@ -197,12 +215,10 @@ module flowx_clmm::sqrt_price_math {
             return 0
         };
 
-        (
-            math_u256::div_round(
-                full_math_u128::full_mul(liquidity, sqrt_ratio_diff),
-                (constants::get_q64() as u256),
-                round_up
-            ) as u64
+        math_u256::div_round(
+            full_math_u128::full_mul(liquidity, sqrt_ratio_diff),
+            (constants::get_q64() as u256),
+            round_up
         )
     }
 

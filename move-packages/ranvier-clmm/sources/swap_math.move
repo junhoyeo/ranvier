@@ -31,18 +31,21 @@ module flowx_clmm::swap_math {
         let amount_out = 0;
         let fee_amount = 0;
         let sqrt_ratio_next = 0;
+        let target_selected = false;
         if (exact_in) {
             let amount_remaining_less_fee = full_math_u64::mul_div_floor(
                 amount_remaining,
                 constants::get_fee_rate_denominator_value() - fee_rate,
                 constants::get_fee_rate_denominator_value()
             );
-            amount_in = if (x_for_y) {
-                sqrt_price_math::get_amount_x_delta(sqrt_ratio_target, sqrt_ratio_current, liquidity, true)
+            let target_amount_in = if (x_for_y) {
+                sqrt_price_math::get_amount_x_delta_wide(sqrt_ratio_target, sqrt_ratio_current, liquidity, true)
             } else {
-                sqrt_price_math::get_amount_y_delta(sqrt_ratio_current, sqrt_ratio_target, liquidity, true)
+                sqrt_price_math::get_amount_y_delta_wide(sqrt_ratio_current, sqrt_ratio_target, liquidity, true)
             };
-            sqrt_ratio_next = if (amount_remaining_less_fee >= amount_in) {
+            sqrt_ratio_next = if ((amount_remaining_less_fee as u256) >= target_amount_in) {
+                target_selected = true;
+                amount_in = (target_amount_in as u64);
                 sqrt_ratio_target
             } else {
                 sqrt_price_math::get_next_sqrt_price_from_input(
@@ -53,13 +56,13 @@ module flowx_clmm::swap_math {
                 )
             };
         } else {
-            amount_out = if (x_for_y) {
-                sqrt_price_math::get_amount_y_delta(sqrt_ratio_target, sqrt_ratio_current, liquidity, false)
+            let target_amount_out = if (x_for_y) {
+                sqrt_price_math::get_amount_y_delta_wide(sqrt_ratio_target, sqrt_ratio_current, liquidity, false)
             } else {
-                sqrt_price_math::get_amount_x_delta(sqrt_ratio_current, sqrt_ratio_target, liquidity, false)
+                sqrt_price_math::get_amount_x_delta_wide(sqrt_ratio_current, sqrt_ratio_target, liquidity, false)
             };
 
-            sqrt_ratio_next = if (amount_remaining >= amount_out) {
+            sqrt_ratio_next = if ((amount_remaining as u256) >= target_amount_out) {
                 sqrt_ratio_target
             } else {
                 sqrt_price_math::get_next_sqrt_price_from_output(
@@ -71,43 +74,64 @@ module flowx_clmm::swap_math {
             };
         };
 
-        let max = sqrt_ratio_target == sqrt_ratio_next;
-
         if (x_for_y) {
-            amount_in = if (max && exact_in) {
+            amount_in = if (target_selected && exact_in) {
                 amount_in
             } else {
                 sqrt_price_math::get_amount_x_delta(sqrt_ratio_next, sqrt_ratio_current, liquidity, true)
             };
-            amount_out = if (max && !exact_in) {
-                amount_out
+            let output_wide = sqrt_price_math::get_amount_y_delta_wide(sqrt_ratio_next, sqrt_ratio_current, liquidity, false);
+            amount_out = if (!exact_in && output_wide > (amount_remaining as u256)) {
+                amount_remaining
             } else {
-                sqrt_price_math::get_amount_y_delta(sqrt_ratio_next, sqrt_ratio_current, liquidity, false)
+                (output_wide as u64)
             };
         } else {
-            amount_in = if (max && exact_in) {
+            amount_in = if (target_selected && exact_in) {
                 amount_in
             } else {
                 sqrt_price_math::get_amount_y_delta(sqrt_ratio_current, sqrt_ratio_next, liquidity, true)
             };
-            amount_out = if (max && !exact_in) {
-                amount_out
+            let output_wide = sqrt_price_math::get_amount_x_delta_wide(sqrt_ratio_current, sqrt_ratio_next, liquidity, false);
+            amount_out = if (!exact_in && output_wide > (amount_remaining as u256)) {
+                amount_remaining
             } else {
-                sqrt_price_math::get_amount_x_delta(sqrt_ratio_current, sqrt_ratio_next, liquidity, false)
+                (output_wide as u64)
             };
         };
 
-        if (!exact_in && amount_out > amount_remaining) {
-            amount_out = amount_remaining;
-        };
-
-        fee_amount = if (exact_in && sqrt_ratio_next != sqrt_ratio_target) {
+        fee_amount = if (exact_in && !target_selected) {
             amount_remaining - amount_in
         } else {
             full_math_u64::mul_div_ceil(amount_in, fee_rate, constants::get_fee_rate_denominator_value() - fee_rate)
         };
 
         (sqrt_ratio_next, amount_in, amount_out, fee_amount)
+    }
+
+    #[test]
+    fun exact_out_rounding_can_reach_target_and_caps_wide_output() {
+        let q = constants::get_q64();
+        let (price, input, output, fee) = compute_swap_step(q, q - 1, q * 2, 1, 3000, false);
+        assert!(price == q - 1 && input == 3 && output == 1 && fee == 1, 0);
+        let (price, input, output, fee) = compute_swap_step(q, q + 1, q * 3, 1, 3000, false);
+        assert!(price == q + 1 && input == 3 && output == 1 && fee == 1, 1);
+        let (price, input, output, fee) = compute_swap_step(q / 2, q / 2 + 1, 1u128 << 127, 1, 0, false);
+        assert!(price == q / 2 + 1 && input == (1u64 << 63) && output == 1 && fee == 0, 2);
+    }
+
+    #[test]
+    fun distant_target_quotes_do_not_narrow_before_partial_swap() {
+        let q = constants::get_q64();
+        let liquidity = 1u128 << 65;
+        let (_, input, output, fee) = compute_swap_step(q, q / 2, liquidity, 1000000, 3000, true);
+        assert!(input + fee == 1000000 && output > 0, 0);
+        let (_, input, output, _) = compute_swap_step(q, q / 2, liquidity, 1000000, 3000, false);
+        assert!(input > 0 && output == 1000000, 1);
+        let (_, input, output, fee) = compute_swap_step(q, q * 2, liquidity, 1000000, 3000, true);
+        assert!(input + fee == 1000000 && output > 0, 2);
+        let (_, input, output, _) = compute_swap_step(q, q * 2, liquidity, 1000000, 3000, false);
+        assert!(input > 0 && output == 1000000, 3);
     }
 
     #[test]
