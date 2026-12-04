@@ -21,6 +21,7 @@
           "lower": -8,
           "upper": 8,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 399901,
@@ -36,6 +37,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -78,6 +80,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 549836,
@@ -93,6 +96,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -107,6 +111,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -167,6 +172,7 @@
           "lower": -12,
           "upper": 12,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 719749,
@@ -182,6 +188,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -196,6 +203,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -210,6 +218,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -304,6 +313,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -318,6 +328,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -332,6 +343,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -411,6 +423,7 @@
           "upper": 10,
           "cap_x": 7410107,
           "cap_y": 4237912,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 52,
@@ -426,6 +439,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -440,6 +454,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -454,6 +469,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -532,6 +548,7 @@
           "lower": -8,
           "upper": 8,
           "amount": 8698405,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 6959,
@@ -547,6 +564,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -561,6 +579,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -575,6 +594,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -653,6 +673,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 233412,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 228,
@@ -668,6 +689,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -682,6 +704,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -696,6 +719,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -774,6 +798,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 5401596,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 5283,
@@ -789,6 +814,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -803,6 +829,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -817,6 +844,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -908,6 +936,7 @@
           "lower": -8,
           "upper": 8,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 399901,
@@ -923,6 +952,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -965,6 +995,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 549836,
@@ -980,6 +1011,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -994,6 +1026,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1054,6 +1087,7 @@
           "lower": -12,
           "upper": 12,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 719749,
@@ -1069,6 +1103,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1083,6 +1118,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1097,6 +1133,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -1191,6 +1228,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1205,6 +1243,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1219,6 +1258,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -1311,6 +1351,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1325,6 +1366,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1339,6 +1381,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -1430,6 +1473,7 @@
           "lower": -8,
           "upper": 8,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 399901,
@@ -1445,6 +1489,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1487,6 +1532,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 549836,
@@ -1502,6 +1548,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1516,6 +1563,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1576,6 +1624,7 @@
           "lower": -12,
           "upper": 12,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 719749,
@@ -1591,6 +1640,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1605,6 +1655,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1619,6 +1670,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -1713,6 +1765,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1727,6 +1780,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1741,6 +1795,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -1820,6 +1875,7 @@
           "upper": 10,
           "cap_x": 7410107,
           "cap_y": 4237912,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 52,
@@ -1835,6 +1891,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1849,6 +1906,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1863,6 +1921,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -1941,6 +2000,7 @@
           "lower": -8,
           "upper": 8,
           "amount": 8698405,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 6959,
@@ -1956,6 +2016,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -1970,6 +2031,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -1984,6 +2046,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -2062,6 +2125,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 233412,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 228,
@@ -2077,6 +2141,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2091,6 +2156,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -2105,6 +2171,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -2183,6 +2250,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 5401596,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 5283,
@@ -2198,6 +2266,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2212,6 +2281,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -2226,6 +2296,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -2304,6 +2375,7 @@
           "lower": -8,
           "upper": 8,
           "amount": "9223372036854775808",
+          "position_id": "alice",
           "expected": {
             "status": "abort",
             "reason": "insufficient_position_liquidity",
@@ -2318,6 +2390,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2332,6 +2405,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -2346,6 +2420,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -2437,6 +2512,7 @@
           "lower": -8,
           "upper": 8,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 399901,
@@ -2452,6 +2528,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2494,6 +2571,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 549836,
@@ -2509,6 +2587,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2523,6 +2602,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -2583,6 +2663,7 @@
           "lower": -12,
           "upper": 12,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 719749,
@@ -2598,6 +2679,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2612,6 +2694,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -2626,6 +2709,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -2720,6 +2804,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2734,6 +2819,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -2748,6 +2834,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -2827,6 +2914,7 @@
           "upper": 10,
           "cap_x": 7410107,
           "cap_y": 4237912,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 52,
@@ -2842,6 +2930,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2856,6 +2945,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -2870,6 +2960,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -2948,6 +3039,7 @@
           "lower": -8,
           "upper": 8,
           "amount": 8698405,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 6959,
@@ -2963,6 +3055,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -2977,6 +3070,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -2991,6 +3085,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -3069,6 +3164,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 233412,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 228,
@@ -3084,6 +3180,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -3098,6 +3195,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -3112,6 +3210,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -3190,6 +3289,7 @@
           "lower": -10,
           "upper": 10,
           "amount": 5401596,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 5283,
@@ -3205,6 +3305,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -3219,6 +3320,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -3233,6 +3335,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -3311,6 +3414,7 @@
           "lower": 1,
           "upper": 2,
           "amount": 1,
+          "position_id": "bob",
           "expected": {
             "status": "abort",
             "reason": "invalid_ticks",
@@ -3325,6 +3429,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -8,
                 "upper": 8,
@@ -3339,6 +3444,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -10,
                 "upper": 10,
@@ -3353,6 +3459,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -12,
                 "upper": 12,
@@ -3444,6 +3551,7 @@
           "lower": -40,
           "upper": 40,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 1997902,
@@ -3459,6 +3567,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -3501,6 +3610,7 @@
           "lower": -50,
           "upper": 50,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 2746429,
@@ -3516,6 +3626,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -3530,6 +3641,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -3590,6 +3702,7 @@
           "lower": -60,
           "upper": 60,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 3594426,
@@ -3605,6 +3718,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -3619,6 +3733,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -3633,6 +3748,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -3727,6 +3843,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -3741,6 +3858,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -3755,6 +3873,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -3833,6 +3952,7 @@
           "lower": -50,
           "upper": 50,
           "amount": 3049577,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 14905,
@@ -3848,6 +3968,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -3862,6 +3983,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -3876,6 +3998,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -3970,6 +4093,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -3984,6 +4108,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -3998,6 +4123,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -4076,6 +4202,7 @@
           "lower": -60,
           "upper": 60,
           "amount": 1583414,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 5710,
@@ -4091,6 +4218,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4105,6 +4233,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -4119,6 +4248,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -4199,20 +4329,21 @@
           "limit": "18557751677670031987",
           "expected": {
             "status": "success",
-            "amount_in": 5386976,
+            "amount_in": 5386977,
             "amount_out": 5382065,
             "fee": 2694,
-            "price": "18465618584652557159",
+            "price": "18465618585481919902",
             "tick": 20,
             "active_liquidity": 3295367009,
             "fee_growth_x": 22067798618560,
             "fee_growth_y": 31463809126243,
             "reserves": [
               4982433,
-              11707729
+              11707730
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4227,6 +4358,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -4241,6 +4373,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -4332,6 +4465,7 @@
           "lower": -40,
           "upper": 40,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 1997902,
@@ -4347,6 +4481,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4389,6 +4524,7 @@
           "lower": -50,
           "upper": 50,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 2746429,
@@ -4404,6 +4540,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4418,6 +4555,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -4478,6 +4616,7 @@
           "lower": -60,
           "upper": 60,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 3594426,
@@ -4493,6 +4632,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4507,6 +4647,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -4521,6 +4662,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -4615,6 +4757,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4629,6 +4772,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -4643,6 +4787,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -4735,6 +4880,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4749,6 +4895,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -4763,6 +4910,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -4854,6 +5002,7 @@
           "lower": -40,
           "upper": 40,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 1997902,
@@ -4869,6 +5018,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4911,6 +5061,7 @@
           "lower": -50,
           "upper": 50,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 2746429,
@@ -4926,6 +5077,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -4940,6 +5092,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -5000,6 +5153,7 @@
           "lower": -60,
           "upper": 60,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 3594426,
@@ -5015,6 +5169,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5029,6 +5184,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -5043,6 +5199,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -5137,6 +5294,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5151,6 +5309,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -5165,6 +5324,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -5243,6 +5403,7 @@
           "lower": -50,
           "upper": 50,
           "amount": 3049577,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 14905,
@@ -5258,6 +5419,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5272,6 +5434,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -5286,6 +5449,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -5380,6 +5544,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5394,6 +5559,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -5408,6 +5574,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -5486,6 +5653,7 @@
           "lower": -60,
           "upper": 60,
           "amount": 1583414,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 5710,
@@ -5501,6 +5669,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5515,6 +5684,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -5529,6 +5699,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -5609,20 +5780,21 @@
           "limit": "18557751677670031987",
           "expected": {
             "status": "success",
-            "amount_in": 5386976,
+            "amount_in": 5386977,
             "amount_out": 5382065,
             "fee": 2694,
-            "price": "18465618584652557159",
+            "price": "18465618585481919902",
             "tick": 20,
             "active_liquidity": 3295367009,
             "fee_growth_x": 22067798618560,
             "fee_growth_y": 31463809126243,
             "reserves": [
               4982433,
-              11707729
+              11707730
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5637,6 +5809,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -5651,6 +5824,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -5729,20 +5903,22 @@
           "lower": -40,
           "upper": 40,
           "amount": "9223372036854775808",
+          "position_id": "alice",
           "expected": {
             "status": "abort",
             "reason": "insufficient_position_liquidity",
-            "price": "18465618584652557159",
+            "price": "18465618585481919902",
             "tick": 20,
             "active_liquidity": 3295367009,
             "fee_growth_x": 22067798618560,
             "fee_growth_y": 31463809126243,
             "reserves": [
               4982433,
-              11707729
+              11707730
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5757,6 +5933,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -5771,6 +5948,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -5862,6 +6040,7 @@
           "lower": -40,
           "upper": 40,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 1997902,
@@ -5877,6 +6056,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5919,6 +6099,7 @@
           "lower": -50,
           "upper": 50,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 2746429,
@@ -5934,6 +6115,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -5948,6 +6130,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -6008,6 +6191,7 @@
           "lower": -60,
           "upper": 60,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 3594426,
@@ -6023,6 +6207,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -6037,6 +6222,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -6051,6 +6237,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -6145,6 +6332,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -6159,6 +6347,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -6173,6 +6362,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -6251,6 +6441,7 @@
           "lower": -50,
           "upper": 50,
           "amount": 3049577,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 14905,
@@ -6266,6 +6457,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -6280,6 +6472,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -6294,6 +6487,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -6388,6 +6582,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -6402,6 +6597,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -6416,6 +6612,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -6494,6 +6691,7 @@
           "lower": -60,
           "upper": 60,
           "amount": 1583414,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 5710,
@@ -6509,6 +6707,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -6523,6 +6722,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -6537,6 +6737,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -6617,20 +6818,21 @@
           "limit": "18557751677670031987",
           "expected": {
             "status": "success",
-            "amount_in": 5386976,
+            "amount_in": 5386977,
             "amount_out": 5382065,
             "fee": 2694,
-            "price": "18465618584652557159",
+            "price": "18465618585481919902",
             "tick": 20,
             "active_liquidity": 3295367009,
             "fee_growth_x": 22067798618560,
             "fee_growth_y": 31463809126243,
             "reserves": [
               4982433,
-              11707729
+              11707730
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -6645,6 +6847,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -6659,6 +6862,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -6737,20 +6941,22 @@
           "lower": 1,
           "upper": 10,
           "amount": 1,
+          "position_id": "bob",
           "expected": {
             "status": "abort",
             "reason": "invalid_ticks",
-            "price": "18465618584652557159",
+            "price": "18465618585481919902",
             "tick": 20,
             "active_liquidity": 3295367009,
             "fee_growth_x": 22067798618560,
             "fee_growth_y": 31463809126243,
             "reserves": [
               4982433,
-              11707729
+              11707730
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -40,
                 "upper": 40,
@@ -6765,6 +6971,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -50,
                 "upper": 50,
@@ -6779,6 +6986,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -60,
                 "upper": 60,
@@ -6870,6 +7078,7 @@
           "lower": -240,
           "upper": 240,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 11927695,
@@ -6885,6 +7094,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -6927,6 +7137,7 @@
           "lower": -300,
           "upper": 300,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 16376054,
@@ -6942,6 +7153,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -6956,6 +7168,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7016,6 +7229,7 @@
           "lower": -360,
           "upper": 360,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 21405701,
@@ -7031,6 +7245,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7045,6 +7260,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7059,6 +7275,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -7153,6 +7370,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7167,6 +7385,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7181,6 +7400,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -7275,6 +7495,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7289,6 +7510,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7303,6 +7525,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -7382,6 +7605,7 @@
           "upper": 300,
           "cap_x": 2907548,
           "cap_y": 7409048,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 50021,
@@ -7397,6 +7621,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7411,6 +7636,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7425,6 +7651,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -7503,6 +7730,7 @@
           "lower": -240,
           "upper": 240,
           "amount": 4913124,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 117912,
@@ -7518,6 +7746,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7532,6 +7761,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7546,6 +7776,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -7637,6 +7868,7 @@
           "lower": -240,
           "upper": 240,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 11927695,
@@ -7652,6 +7884,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7694,6 +7927,7 @@
           "lower": -300,
           "upper": 300,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 16376054,
@@ -7709,6 +7943,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7723,6 +7958,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7783,6 +8019,7 @@
           "lower": -360,
           "upper": 360,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 21405701,
@@ -7798,6 +8035,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7812,6 +8050,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7826,6 +8065,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -7920,6 +8160,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -7934,6 +8175,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -7948,6 +8190,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -8040,6 +8283,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8054,6 +8298,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -8068,6 +8313,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -8159,6 +8405,7 @@
           "lower": -240,
           "upper": 240,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 11927695,
@@ -8174,6 +8421,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8216,6 +8464,7 @@
           "lower": -300,
           "upper": 300,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 16376054,
@@ -8231,6 +8480,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8245,6 +8495,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -8305,6 +8556,7 @@
           "lower": -360,
           "upper": 360,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 21405701,
@@ -8320,6 +8572,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8334,6 +8587,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -8348,6 +8602,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -8442,6 +8697,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8456,6 +8712,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -8470,6 +8727,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -8564,6 +8822,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8578,6 +8837,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -8592,6 +8852,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -8672,7 +8933,7 @@
           "limit": "17794504645015599730",
           "expected": {
             "status": "abort",
-            "reason": "insufficient_liquidity",
+            "reason": "price_limit_reached",
             "price": "18154882241784121700",
             "tick": -319,
             "active_liquidity": 1200000000,
@@ -8684,6 +8945,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8698,6 +8960,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -8712,6 +8975,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -8803,6 +9067,7 @@
           "lower": -240,
           "upper": 240,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 11927695,
@@ -8818,6 +9083,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8860,6 +9126,7 @@
           "lower": -300,
           "upper": 300,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 16376054,
@@ -8875,6 +9142,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8889,6 +9157,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -8949,6 +9218,7 @@
           "lower": -360,
           "upper": 360,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 21405701,
@@ -8964,6 +9234,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -8978,6 +9249,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -8992,6 +9264,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -9086,6 +9359,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9100,6 +9374,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -9114,6 +9389,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -9208,6 +9484,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9222,6 +9499,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -9236,6 +9514,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -9315,6 +9594,7 @@
           "upper": 300,
           "cap_x": 2907548,
           "cap_y": 7409048,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 50021,
@@ -9330,6 +9610,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9344,6 +9625,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -9358,6 +9640,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -9436,6 +9719,7 @@
           "lower": -240,
           "upper": 240,
           "amount": 4913124,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 117912,
@@ -9451,6 +9735,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9465,6 +9750,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -9479,6 +9765,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -9557,6 +9844,7 @@
           "lower": -240,
           "upper": 240,
           "amount": "9223372036854775808",
+          "position_id": "alice",
           "expected": {
             "status": "abort",
             "reason": "insufficient_position_liquidity",
@@ -9571,6 +9859,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9585,6 +9874,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -9599,6 +9889,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -9690,6 +9981,7 @@
           "lower": -240,
           "upper": 240,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 11927695,
@@ -9705,6 +9997,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9747,6 +10040,7 @@
           "lower": -300,
           "upper": 300,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 16376054,
@@ -9762,6 +10056,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9776,6 +10071,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -9836,6 +10132,7 @@
           "lower": -360,
           "upper": 360,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 21405701,
@@ -9851,6 +10148,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9865,6 +10163,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -9879,6 +10178,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -9973,6 +10273,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -9987,6 +10288,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -10001,6 +10303,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -10095,6 +10398,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -10109,6 +10413,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -10123,6 +10428,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -10202,6 +10508,7 @@
           "upper": 300,
           "cap_x": 2907548,
           "cap_y": 7409048,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 50021,
@@ -10217,6 +10524,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -10231,6 +10539,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -10245,6 +10554,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -10323,6 +10633,7 @@
           "lower": -240,
           "upper": 240,
           "amount": 4913124,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 117912,
@@ -10338,6 +10649,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -10352,6 +10664,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -10366,6 +10679,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -10444,6 +10758,7 @@
           "lower": 1,
           "upper": 60,
           "amount": 1,
+          "position_id": "bob",
           "expected": {
             "status": "abort",
             "reason": "invalid_ticks",
@@ -10458,6 +10773,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -240,
                 "upper": 240,
@@ -10472,6 +10788,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -300,
                 "upper": 300,
@@ -10486,6 +10803,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -360,
                 "upper": 360,
@@ -10577,6 +10895,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 39208640,
@@ -10592,6 +10911,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -10634,6 +10954,7 @@
           "lower": -1000,
           "upper": 1000,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 53645018,
@@ -10649,6 +10970,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -10663,6 +10985,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -10723,6 +11046,7 @@
           "lower": -1200,
           "upper": 1200,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 69879170,
@@ -10738,6 +11062,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -10752,6 +11077,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -10766,6 +11092,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -10860,6 +11187,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -10874,6 +11202,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -10888,6 +11217,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -10966,6 +11296,7 @@
           "lower": -1000,
           "upper": 1000,
           "amount": 3921975,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 378731,
@@ -10981,6 +11312,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -10995,6 +11327,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -11009,6 +11342,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -11087,6 +11421,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 448713,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 35905,
@@ -11102,6 +11437,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -11116,6 +11452,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -11130,6 +11467,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -11224,6 +11562,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -11238,6 +11577,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -11252,6 +11592,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -11330,6 +11671,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 7619597,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 609700,
@@ -11345,6 +11687,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -11359,6 +11702,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -11373,6 +11717,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -11464,6 +11809,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 39208640,
@@ -11479,6 +11825,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -11521,6 +11868,7 @@
           "lower": -1000,
           "upper": 1000,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 53645018,
@@ -11536,6 +11884,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -11550,6 +11899,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -11610,6 +11960,7 @@
           "lower": -1200,
           "upper": 1200,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 69879170,
@@ -11625,6 +11976,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -11639,6 +11991,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -11653,6 +12006,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -11747,6 +12101,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -11761,6 +12116,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -11775,6 +12131,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -11867,6 +12224,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -11881,6 +12239,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -11895,6 +12254,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -11986,6 +12346,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 39208640,
@@ -12001,6 +12362,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12043,6 +12405,7 @@
           "lower": -1000,
           "upper": 1000,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 53645018,
@@ -12058,6 +12421,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12072,6 +12436,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -12132,6 +12497,7 @@
           "lower": -1200,
           "upper": 1200,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 69879170,
@@ -12147,6 +12513,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12161,6 +12528,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -12175,6 +12543,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -12269,6 +12638,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12283,6 +12653,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -12297,6 +12668,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -12375,6 +12747,7 @@
           "lower": -1000,
           "upper": 1000,
           "amount": 3921975,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 378731,
@@ -12390,6 +12763,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12404,6 +12778,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -12418,6 +12793,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -12496,6 +12872,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 448713,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 35905,
@@ -12511,6 +12888,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12525,6 +12903,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -12539,6 +12918,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -12633,6 +13013,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12647,6 +13028,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -12661,6 +13043,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -12739,6 +13122,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 7619597,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 609700,
@@ -12754,6 +13138,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12768,6 +13153,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -12782,6 +13168,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -12860,6 +13247,7 @@
           "lower": -800,
           "upper": 800,
           "amount": "9223372036854775808",
+          "position_id": "alice",
           "expected": {
             "status": "abort",
             "reason": "insufficient_position_liquidity",
@@ -12874,6 +13262,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -12888,6 +13277,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -12902,6 +13292,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -12993,6 +13384,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 1000000000,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 39208640,
@@ -13008,6 +13400,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13050,6 +13443,7 @@
           "lower": -1000,
           "upper": 1000,
           "amount": 1100000000,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 53645018,
@@ -13065,6 +13459,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13079,6 +13474,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -13139,6 +13535,7 @@
           "lower": -1200,
           "upper": 1200,
           "amount": 1200000000,
+          "position_id": "carol",
           "expected": {
             "status": "success",
             "amount_x": 69879170,
@@ -13154,6 +13551,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13168,6 +13566,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -13182,6 +13581,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -13276,6 +13676,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13290,6 +13691,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -13304,6 +13706,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -13382,6 +13785,7 @@
           "lower": -1000,
           "upper": 1000,
           "amount": 3921975,
+          "position_id": "bob",
           "expected": {
             "status": "success",
             "amount_x": 378731,
@@ -13397,6 +13801,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13411,6 +13816,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -13425,6 +13831,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -13503,6 +13910,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 448713,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 35905,
@@ -13518,6 +13926,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13532,6 +13941,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -13546,6 +13956,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -13640,6 +14051,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13654,6 +14066,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -13668,6 +14081,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -13746,6 +14160,7 @@
           "lower": -800,
           "upper": 800,
           "amount": 7619597,
+          "position_id": "alice",
           "expected": {
             "status": "success",
             "amount_x": 609700,
@@ -13761,6 +14176,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13775,6 +14191,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -13789,6 +14206,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,
@@ -13867,6 +14285,7 @@
           "lower": 1,
           "upper": 200,
           "amount": 1,
+          "position_id": "bob",
           "expected": {
             "status": "abort",
             "reason": "invalid_ticks",
@@ -13881,6 +14300,7 @@
             ],
             "positions": [
               {
+                "position_id": "alice",
                 "owner": "alice",
                 "lower": -800,
                 "upper": 800,
@@ -13895,6 +14315,7 @@
                 ]
               },
               {
+                "position_id": "bob",
                 "owner": "bob",
                 "lower": -1000,
                 "upper": 1000,
@@ -13909,6 +14330,7 @@
                 ]
               },
               {
+                "position_id": "carol",
                 "owner": "carol",
                 "lower": -1200,
                 "upper": 1200,

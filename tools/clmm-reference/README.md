@@ -27,8 +27,8 @@ integers outside the JavaScript safe range are decimal strings. Consumers must
 parse both as exact integers. A case with an abort contains its setup prefix and
 ends at that abort; successful operations have an expected snapshot each.
 
-- `mint` and `burn`: owner, lower, upper, amount (liquidity delta).
-- `collect`: owner, lower, upper, cap_x, cap_y.
+- `mint` and `burn`: position_id, owner, lower, upper, amount (liquidity delta).
+- `collect`: position_id, owner, lower, upper, cap_x, cap_y.
 - `swap`: down (X in/Y out if true), exact_in, amount, limit (sqrt price).
 
 `expected` has status `success` or `abort`. An abort has a symbolic model
@@ -36,13 +36,14 @@ ends at that abort; successful operations have an expected snapshot each.
 Success returns amount_x/y for position operations or amount_in/out and fee
 for swaps. The remaining fields are the post-operation state: price, tick,
 active_liquidity, fee_growth_x/y, reserves [x,y], positions and initialized_ticks.
-Each position gives owner, bounds, liquidity, owed [x,y], and last inside fee
+Each position gives position_id, owner, bounds, liquidity, owed [x,y], and last inside fee
 growth [x,y]. Each initialized tick gives tick, gross, signed net, and outside
 fee growth [x,y]. Growth and outside subtraction wrap modulo 2^128. Pool
 reserves include owed but not yet collected principal and fees.
 
 ## Scope and assumptions
 
+Swap steps stop at each bitmap word edge, including uninitialized edges.
 Input and mint deltas round up, output and burn deltas round down. The v3 swap
 step charges fee up on input; exact-in consumes the residual as fee when a step
 does not reach its target. No protocol fee is charged. A limit reached before
@@ -51,9 +52,9 @@ identity, address ordering validation, balances outside the pool, oracle,
 slippage parameters, transfer failures and VM integer-width aborts are not
 modeled. Generated inputs avoid the last category. The deliberately oversized burn
 is within u64; its mapping to a specific Move abort must be established
-independently. Position accounting updates on collect;
-confirm this interface and abort mapping before treating fixtures as parity
-results. Empty boundary records are retained internally to allow a zero-liquidity
+independently. Collect updates fee accounting only when position liquidity is nonzero; after a
+final burn, collect leaves the fee-growth checkpoint unchanged. Confirm abort
+mapping before treating fixtures as parity results. Empty boundary records are retained internally to allow a zero-liquidity
 position to collect after its last burn; they are omitted from initialized ticks.
 Independent tests cover round-trip prices, rounding, crossing, rollback, fee
 wrap and collect caps. Generated vectors alone cannot establish correctness.

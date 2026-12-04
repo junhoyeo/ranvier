@@ -97,18 +97,19 @@ class Pool:
             pos['owed'][i] += ((inside[i] - pos['last'][i]) % MOD) * pos['liquidity'] // Q
         pos['last'] = inside
 
-    def change(self, owner, lower, upper, amount, mint):
+    def change(self, position_id, owner, lower, upper, amount, mint):
         require(-BOUND <= lower < upper <= BOUND and lower % self.spacing == upper % self.spacing == 0, 'invalid_ticks')
         require(amount > 0, 'invalid_liquidity')
-        key = (owner, lower, upper)
+        key = position_id
         pos = self.positions.get(key)
+        require(pos is None or (pos['owner'], pos['lower'], pos['upper']) == (owner, lower, upper), 'position_mismatch')
         if not mint:
             require(pos is not None and pos['liquidity'] >= amount, 'insufficient_position_liquidity')
         for tick in (lower, upper):
             if tick not in self.ticks or (mint and self.ticks[tick]['gross'] == 0):
                 self.ticks[tick] = {'gross': 0, 'net': 0, 'outside': self.growth.copy() if tick <= self.tick else [0, 0]}
         if pos is None:
-            pos = {'owner': owner, 'lower': lower, 'upper': upper, 'liquidity': 0, 'owed': [0, 0], 'last': self.inside(lower, upper)}
+            pos = {'position_id': position_id, 'owner': owner, 'lower': lower, 'upper': upper, 'liquidity': 0, 'owed': [0, 0], 'last': self.inside(lower, upper)}
             self.positions[key] = pos
         self.accrue(pos)
         sign = 1 if mint else -1
@@ -131,11 +132,13 @@ class Pool:
         self.check()
         return {'amount_x': x, 'amount_y': y}
 
-    def collect(self, owner, lower, upper, cap_x, cap_y):
+    def collect(self, position_id, owner, lower, upper, cap_x, cap_y):
         require(cap_x >= 0 and cap_y >= 0, 'invalid_collect_cap')
-        pos = self.positions.get((owner, lower, upper))
+        pos = self.positions.get(position_id)
         require(pos is not None, 'position_not_found')
-        self.accrue(pos)
+        require((pos['owner'], pos['lower'], pos['upper']) == (owner, lower, upper), 'position_mismatch')
+        if pos['liquidity']:
+            self.accrue(pos)
         amounts = [min(cap_x, pos['owed'][0]), min(cap_y, pos['owed'][1])]
         for i in range(2):
             require(amounts[i] <= self.reserves[i], 'insufficient_reserves')
@@ -146,17 +149,23 @@ class Pool:
 
     def swap(self, down, exact_in, amount, limit):
         require(amount > 0, 'invalid_amount')
-        require((MIN_PRICE <= limit < self.price) if down else (self.price < limit < MAX_PRICE), 'invalid_price_limit')
+        require((MIN_PRICE < limit < self.price) if down else (self.price < limit < MAX_PRICE), 'invalid_price_limit')
         remaining, total_in, total_out, total_fee = amount, 0, 0, 0
         while remaining:
             require(self.price != limit, 'price_limit_reached')
-            # An initialized boundary at the current price can be crossed without an amount.
-            candidates = [t for t, v in self.ticks.items() if v['gross'] and (t <= self.tick if down else t > self.tick)]
-            boundary = (max(candidates) if down else min(candidates)) if candidates else None
-            boundary_price = tick_price(boundary) if boundary is not None else limit
+            # A swap step ends at a bitmap word edge even if no tick is initialized.
+            compressed = self.tick // self.spacing + (0 if down else 1)
+            word = compressed // 256
+            low = word * 256 * self.spacing
+            high = (word * 256 + 255) * self.spacing
+            candidates = [t for t, v in self.ticks.items() if v['gross'] and low <= t <= high
+                          and (t <= self.tick if down else t > self.tick)]
+            boundary = (max(candidates) if down else min(candidates)) if candidates else (low if down else high)
+            boundary = max(-BOUND, min(BOUND, boundary))
+            boundary_price = tick_price(boundary)
             target = max(limit, boundary_price) if down else min(limit, boundary_price)
+            old_price = self.price
             if self.liquidity == 0:
-                require(boundary is not None and target == boundary_price, 'insufficient_liquidity')
                 self.price = target
             elif target != self.price:
                 nxt, inp, out, fee = swap_step(self.price, target, self.liquidity, remaining, self.fee_rate, exact_in)
@@ -167,12 +176,13 @@ class Pool:
                 total_out += out
                 total_fee += fee
                 self.price = nxt
-            if boundary is not None and self.price == boundary_price:
-                entry = self.ticks[boundary]
-                entry['outside'] = [(self.growth[i] - entry['outside'][i]) % MOD for i in range(2)]
-                self.liquidity += -entry['net'] if down else entry['net']
+            if self.price == boundary_price:
+                entry = self.ticks.get(boundary)
+                if entry is not None and entry['gross']:
+                    entry['outside'] = [(self.growth[i] - entry['outside'][i]) % MOD for i in range(2)]
+                    self.liquidity += -entry['net'] if down else entry['net']
                 self.tick = boundary - 1 if down else boundary
-            else:
+            elif self.price != old_price:
                 self.tick = price_tick(self.price)
         input_index = 0 if down else 1
         self.reserves[input_index] += total_in
@@ -186,6 +196,20 @@ class Pool:
         assert sum(t['net'] for t in self.ticks.values()) == 0
         assert all(v['gross'] >= abs(v['net']) for v in self.ticks.values())
         assert all(0 <= g < MOD for g in self.growth)
+        claims = [0, 0]
+        for pos in self.positions.values():
+            for i in range(2):
+                claims[i] += pos['owed'][i]
+            if pos['liquidity']:
+                inside = self.inside(pos['lower'], pos['upper'])
+                for i in range(2):
+                    claims[i] += ((inside[i] - pos['last'][i]) % MOD) * pos['liquidity'] // Q
+                a, b = tick_price(pos['lower']), tick_price(pos['upper'])
+                if self.price < b:
+                    claims[0] += delta_x(max(self.price, a), b, pos['liquidity'], False)
+                if self.price > a:
+                    claims[1] += delta_y(a, min(self.price, b), pos['liquidity'], False)
+        assert all(claims[i] <= self.reserves[i] for i in range(2)), (claims, self.reserves)
 
     def apply(self, kind, **args):
         before = deepcopy(self.__dict__)
@@ -199,6 +223,9 @@ class Pool:
         except Abort as exc:
             self.__dict__ = before
             return {'status': 'abort', 'reason': str(exc)}
+        except BaseException:
+            self.__dict__ = before
+            raise
 
     def state(self):
         return {'price': self.price, 'tick': self.tick, 'active_liquidity': self.liquidity,

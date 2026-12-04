@@ -22,6 +22,8 @@ def make_case(seed, fee, count):
     case = {'id': f'{seed}-{fee}', 'fee_rate': fee, 'spacing': spacing,
             'initial_tick': initial_tick, 'accounts': accounts, 'operations': []}
     def add(kind, **args):
+        if kind in ('mint', 'burn', 'collect'):
+            args['position_id'] = args['owner']
         expected = pool.apply(kind, **args)
         case['operations'].append({'kind': kind, **args, 'expected': {**expected, **pool.state()}})
     for i, owner in enumerate(accounts):
