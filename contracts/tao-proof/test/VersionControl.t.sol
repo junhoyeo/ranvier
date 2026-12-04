@@ -17,6 +17,26 @@ interface VmVersionControl {
 contract VersionControlTest {
     VmVersionControl constant vm = VmVersionControl(address(uint160(uint256(keccak256("hevm cheat code")))));
 
+    /// The deployment-specific runtime pin: the exact v6.1 wrapper bytes this
+    /// package's committed pipeline (solc 0.8.30, Paris, via_ir) produces,
+    /// which is what NativePublicationSettlement's
+    /// keccak256(type(SP1V61).runtimeCode) pin binds, and which a deployment
+    /// of the wrapper in this build satisfies. The pin is pipeline-specific:
+    /// under the legacy pipeline the same pinned sources compile to runtime
+    /// keccak 0xc9f81481555174516efd6ccdebed19296ec74c3c9b6f21b4e4989fe9fa9def0c.
+    /// Neither runtime is qualified. The verifier the private-chain capture
+    /// deployed and recorded (qualification/evidence/capture.json
+    /// verifier_code_hash 0x67ef7021...) is the v6.0.0 wrapper under the
+    /// legacy pipeline, a different contract; that capture authenticates only
+    /// those bytes and transfers to no other runtime. The separately
+    /// qualified 498 port (v6.0.0, PRECOMPILE_ADD 0x06 -> 0x09, its own
+    /// pipeline in qualification/sp1-groth16) is unaffected by this profile.
+    /// A compiler or pipeline change fails this test and must be re-pinned
+    /// and re-documented deliberately.
+    function testV61RuntimePinMatchesCommittedPipeline() public pure {
+        require(keccak256(type(V61).runtimeCode) == 0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5);
+    }
+
     function testV60ControlAndV61VersionMismatch() public {
         string memory path = string.concat(vm.projectRoot(), "/test/vectors/upstream-groth16-fixture.json");
         string memory fixture = vm.readFile(path);

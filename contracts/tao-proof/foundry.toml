@@ -3,7 +3,10 @@ solc_version = "0.8.30"
 evm_version = "paris"
 # NativePublicationRedemption's constructor-deployed inbox pass-through exceeds
 # the legacy pipeline's stack budget; the IR pipeline compiles it unchanged.
+# via_ir build artifacts omit storageLayout, which the qualification capture
+# tooling reads, so it is requested explicitly.
 via_ir = true
+extra_output = ["storageLayout"]
 fs_permissions = [
     { access = "read", path = "./test/vectors" },
     { access = "read", path = "./upstream" },
