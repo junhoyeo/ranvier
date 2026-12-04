@@ -1,5 +1,6 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
 pub mod chain83_local;
+mod deposit_transition;
 mod ledger;
 pub mod withdrawal_projection;
 pub mod chain83_alpha;
@@ -18,6 +19,7 @@ use aptos_types::{
     },
     transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus},
 };
+pub use deposit_transition::execute_chain83_genesis_deposits;
 pub use ledger::{
     batch_digest, decode_snapshot, execute_native, execute_serial_fixture_payment,
     execute_serial_transition, observe_test_storage_fees, pin_snapshot_rows, NativeOutput,
