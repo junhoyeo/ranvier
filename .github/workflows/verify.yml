@@ -80,6 +80,12 @@ jobs:
           "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
           "$aptos" move test --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
+      - name: Compile and test the CLMM package
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          "$aptos" move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-latest-git-deps
+          "$aptos" move compile --package-dir move-packages/ranvier-clmm --skip-fetch-latest-git-deps --save-metadata
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |
