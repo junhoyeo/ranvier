@@ -28,6 +28,19 @@ module rollback_fixture::fixture {
         assert!(signer::address_of(admin) == @rollback_fixture, 1);
         primary_fungible_store::deposit(to, fungible_asset::mint(&borrow_global<Fixture>(@rollback_fixture).mint, amount));
     }
+    public entry fun setup_pool(user: &signer) acquires Fixture {
+        let f = borrow_global_mut<Fixture>(@rollback_fixture);
+        assert!(vector::is_empty(&f.pool), 2);
+        let p = pool::create(user, assets::usdc(), f.y, 3000, 60, 18446744073709551616);
+        vector::push_back(&mut f.pool, p);
+    }
+    public entry fun open_first_position(user: &signer) acquires Fixture {
+        let f = borrow_global_mut<Fixture>(@rollback_fixture);
+        let p = *vector::borrow(&f.pool, 0);
+        assert!(vector::is_empty(&f.position), 2);
+        let pos = pool::open_position(user, p, i32::neg_from(60), i32::from(60));
+        vector::push_back(&mut f.position, pos);
+    }
     public entry fun setup(user: &signer) acquires Fixture {
         let f = borrow_global_mut<Fixture>(@rollback_fixture);
         assert!(vector::is_empty(&f.pool), 2);
@@ -46,6 +59,10 @@ module rollback_fixture::fixture {
         pool::modify_liquidity(user, p, c, 3000000, true, 1000000, 1000000);
         vector::push_back(&mut f.position, b);
         vector::push_back(&mut f.position, c);
+    }
+    public entry fun one_cross_swap(user: &signer) acquires Fixture {
+        let p = *vector::borrow(&borrow_global<Fixture>(@rollback_fixture).pool, 0);
+        pool::swap(user, p, true, true, 4000, tick_math::get_sqrt_price_at_tick(i32::neg_from(119)), 1);
     }
     public entry fun cross_swap(user: &signer) acquires Fixture {
         let p = *vector::borrow(&borrow_global<Fixture>(@rollback_fixture).pool, 0);
@@ -66,6 +83,10 @@ module rollback_fixture::fixture {
         let p = object::object_address(vector::borrow(&f.pool, 0));
         (p, primary_fungible_store::balance(p, assets::usdc()), primary_fungible_store::balance(p, f.y),
          primary_fungible_store::balance(user, assets::usdc()), primary_fungible_store::balance(user, f.y))
+    }
+    #[view]
+    public fun pool(): address acquires Fixture {
+        object::object_address(vector::borrow(&borrow_global<Fixture>(@rollback_fixture).pool, 0))
     }
     #[view]
     public fun position(): address acquires Fixture {

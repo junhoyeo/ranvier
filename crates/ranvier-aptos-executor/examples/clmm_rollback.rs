@@ -5,7 +5,10 @@ use aptos_types::{
     on_chain_config::CurrentTimeMicroseconds,
     state_store::{
         state_key::{inner::StateKeyInner, StateKey},
+        state_slot::StateSlot,
+        state_storage_usage::StateStorageUsage,
         state_value::StateValue,
+        StateViewResult, TStateView,
     },
     transaction::{EntryFunction, ExecutionStatus, TransactionOutput, TransactionStatus},
 };
@@ -15,7 +18,42 @@ use move_core_types::{
 };
 use ranvier_aptos_executor::{AptosExecutor, ExecutionSettings};
 use ranvier_core::Mode;
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    },
+};
+
+static NEXT_METRIC_ID: AtomicUsize = AtomicUsize::new(1);
+
+struct RecordingView<'a> {
+    parent: &'a InMemoryStateStore,
+    reads: Mutex<BTreeSet<StateKey>>,
+}
+
+impl TStateView for RecordingView<'_> {
+    type Key = StateKey;
+
+    fn next_version(&self) -> u64 {
+        self.parent.next_version()
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        self.parent.get_usage()
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        self.reads
+            .lock()
+            .map_err(|_| {
+                aptos_types::state_store::errors::StateViewError::Other("read lock poisoned".into())
+            })?
+            .insert(key.clone());
+        self.parent.get_state_slot(key)
+    }
+}
 
 fn run(
     vm: &AptosExecutor,
@@ -34,7 +72,48 @@ fn run(
         .max_gas_amount(2_000_000)
         .entry_function(entry)
         .sign();
-    let output = vm.execute(state, vec![tx], Mode::SequentialOnly)?.remove(0);
+    let tx_bytes = bcs::to_bytes(&tx)?.len();
+    let recording = RecordingView {
+        parent: state,
+        reads: Mutex::new(BTreeSet::new()),
+    };
+    let output = vm
+        .execute(&recording, vec![tx], Mode::SequentialOnly)?
+        .remove(0);
+    let reads = recording
+        .reads
+        .lock()
+        .map_err(|_| anyhow::anyhow!("read lock poisoned"))?;
+    let parent = state.to_btree_map();
+    let present = reads.iter().filter(|key| parent.contains_key(*key)).count();
+    let table_reads = reads
+        .iter()
+        .filter(|key| matches!(key.inner(), StateKeyInner::TableItem { .. }))
+        .count();
+    let parent_value_bytes: usize = reads
+        .iter()
+        .filter_map(|key| parent.get(key))
+        .map(|v| v.bytes().len())
+        .sum();
+    let write_rows = output.write_set().write_op_iter().count();
+    let write_value_bytes: usize = output
+        .write_set()
+        .write_op_iter()
+        .map(|(_, op)| op.bytes().map_or(0, |v| v.len()))
+        .sum();
+    println!(
+        "METRIC {}",
+        serde_json::json!({
+            "record_id": NEXT_METRIC_ID.fetch_add(1, Ordering::Relaxed),
+        "module": module, "function": function, "seq": seq,
+            "status": format!("{:?}", output.status()), "gas_units": output.gas_used(),
+            "signed_tx_bcs_bytes": tx_bytes, "read_keys": reads.len(), "read_present": present,
+            "read_absent": reads.len() - present, "read_table_keys": table_reads,
+            "read_parent_value_bytes": parent_value_bytes, "write_rows": write_rows,
+            "write_value_bytes": write_value_bytes, "write_set_bcs_bytes": bcs::to_bytes(output.write_set())?.len()
+        })
+    );
+    drop(reads);
     state.apply_write_set(output.write_set())?;
     Ok(output)
 }
@@ -366,6 +445,165 @@ fn crossing_rollback(
     Ok(())
 }
 
+fn measure_lifecycle(
+    vm: &AptosExecutor,
+    initial: &InMemoryStateStore,
+    user: &Account,
+) -> Result<()> {
+    let state = InMemoryStateStore::new_with_state_values(initial.to_btree_map());
+    ok(
+        &run(vm, &state, user, 0, "0xf17::fixture", "setup_pool", vec![])?,
+        "measure pool create",
+    )?;
+    ok(
+        &run(
+            vm,
+            &state,
+            user,
+            1,
+            "0xf17::fixture",
+            "open_first_position",
+            vec![],
+        )?,
+        "measure position open",
+    )?;
+    let pool: AccountAddress = bcs::from_bytes(&view(&state, "pool", vec![])?[0])?;
+    let pos: AccountAddress = bcs::from_bytes(&view(&state, "position", vec![])?[0])?;
+    let limit: u128 = bcs::from_bytes(&view(&state, "price_limit", vec![])?[0])?;
+    let pool_arg = bcs::to_bytes(&pool)?;
+    let pos_arg = bcs::to_bytes(&pos)?;
+    ok(
+        &run(
+            vm,
+            &state,
+            user,
+            2,
+            "0xc1aa::router",
+            "increase_liquidity",
+            vec![
+                pool_arg.clone(),
+                pos_arg.clone(),
+                bcs::to_bytes(&1_000_000u128)?,
+                bcs::to_bytes(&1_000_000u64)?,
+                bcs::to_bytes(&1_000_000u64)?,
+                bcs::to_bytes(&0u128)?,
+                bcs::to_bytes(&u128::MAX)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        )?,
+        "measure mint",
+    )?;
+
+    let no_cross = InMemoryStateStore::new_with_state_values(state.to_btree_map());
+    ok(
+        &run(
+            vm,
+            &no_cross,
+            user,
+            3,
+            "0xc1aa::router",
+            "swap_exact_in",
+            vec![
+                pool_arg.clone(),
+                bcs::to_bytes(&true)?,
+                bcs::to_bytes(&100u64)?,
+                bcs::to_bytes(&limit)?,
+                bcs::to_bytes(&1u64)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        )?,
+        "measure no-cross swap",
+    )?;
+    let no_cross_state: PoolState = bcs::from_bytes(&snapshot(&no_cross, *user.address())?.1)?;
+    ensure!(
+        (no_cross_state.tick as i32) > -60,
+        "no-cross swap crossed a tick"
+    );
+
+    let ranges = InMemoryStateStore::new_with_state_values(state.to_btree_map());
+    ok(
+        &run(
+            vm,
+            &ranges,
+            user,
+            3,
+            "0xf17::fixture",
+            "add_crossing_ranges",
+            vec![],
+        )?,
+        "measure crossing ranges",
+    )?;
+    let one = InMemoryStateStore::new_with_state_values(ranges.to_btree_map());
+    ok(
+        &run(
+            vm,
+            &one,
+            user,
+            4,
+            "0xf17::fixture",
+            "one_cross_swap",
+            vec![],
+        )?,
+        "measure one-cross swap",
+    )?;
+    let one_state: PoolState = bcs::from_bytes(&snapshot(&one, *user.address())?.1)?;
+    ensure!(
+        (one_state.tick as i32) < -60
+            && (one_state.tick as i32) >= -120
+            && one_state.liquidity == 2_000_000,
+        "one-cross state mismatch"
+    );
+    let two = InMemoryStateStore::new_with_state_values(ranges.to_btree_map());
+    ok(
+        &run(vm, &two, user, 4, "0xf17::fixture", "cross_swap", vec![])?,
+        "measure two-cross swap",
+    )?;
+    let two_state: PoolState = bcs::from_bytes(&snapshot(&two, *user.address())?.1)?;
+    ensure!(
+        (two_state.tick as i32) == -147 && two_state.liquidity == 3_000_000,
+        "two-cross state mismatch"
+    );
+
+    ok(
+        &run(
+            vm,
+            &state,
+            user,
+            3,
+            "0xc1aa::router",
+            "decrease_liquidity",
+            vec![
+                pool_arg.clone(),
+                pos_arg.clone(),
+                bcs::to_bytes(&1_000_000u128)?,
+                bcs::to_bytes(&0u64)?,
+                bcs::to_bytes(&0u64)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        )?,
+        "measure burn",
+    )?;
+    ok(
+        &run(
+            vm,
+            &state,
+            user,
+            4,
+            "0xc1aa::router",
+            "collect",
+            vec![
+                pool_arg,
+                pos_arg,
+                bcs::to_bytes(&1_000_000u64)?,
+                bcs::to_bytes(&1_000_000u64)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        )?,
+        "measure collect",
+    )?;
+    Ok(())
+}
+
 fn router_smoke(vm: &AptosExecutor, state: &InMemoryStateStore, user: &Account) -> Result<()> {
     let pool: AccountAddress = bcs::from_bytes(&snapshot(state, *user.address())?.0[0])?;
     let pos: AccountAddress = bcs::from_bytes(&view(state, "position", vec![])?[0])?;
@@ -576,6 +814,7 @@ fn main() -> Result<()> {
         )?,
         "mint y",
     )?;
+    measure_lifecycle(&vm, &state, &user)?;
     ok(
         &run(&vm, &state, &user, 0, "0xf17::fixture", "setup", vec![])?,
         "setup",
