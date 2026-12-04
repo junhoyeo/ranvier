@@ -38,3 +38,15 @@ genesis, materialized Ranvier framework, sender/sponsor fixture keys); it
 copies the framework into the evidence directory and never writes into the
 retained locations. Outputs: per-batch fixture directories, witnesses, pins,
 and `report.json`.
+
+## Recorded local run (2026-12-05)
+
+Evidence directory
+`/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/batch-settlement-evidence`
+(generators, replays, profiles, `cycle-profile.json`, full-suite test log).
+All three sizes pass with byte-equal outputs and post roots; the N=10/100
+batches carry one mid-batch kept abort (204) recorded with its fee while
+every later payment succeeds. Cycle table and linear fit are in
+`docs/design/BATCHED-SETTLEMENT.md`. The batch guest ELF was built with
+`build_batch_guest.py` and profiled with `profile_batch_guest.py` (plain
+execute on the existing `ranvier-cycle-profile` binary; no prover).
