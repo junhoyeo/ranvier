@@ -1,0 +1,67 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "transactions": [
+    {
+      "label": "deploy funded rollback observer",
+      "substrate_block": "0x505e8331508150939f3fd2ae00c104b7a3baec83826ad6ce31411e7e3565491d",
+      "tx": "0x09f86bc467114fa66cf6226c0521bdc7cc44f7e78a01e13afbd785313f2950f6",
+      "status": "0x1",
+      "gas": 886175,
+      "evm_block": "0x3225abb8f1c9ba4841cd1873a6a11a2263329180147808a738221256edb6ab88",
+      "input_value": 300000000000000
+    },
+    {
+      "label": "direct call to self-only transfer rejected",
+      "substrate_block": "0x33c44cd8d6de3806b5b0ecee580506872155e8fda668821f234a2091fb88f8cd",
+      "tx": "0xc96d0d4d2a865b3d8771c7ac7f7cf5adf57ccf186e8fc6f29b78ccdcff004c40",
+      "status": "0x0",
+      "gas": 21237,
+      "evm_block": "0xc72e4e5c1e06097a324502a208fa8acc5c0b76da67aae57a07e1fe22d32d876e",
+      "input_value": 0
+    },
+    {
+      "label": "observe rollback in committed outer frame",
+      "substrate_block": "0xbf0ec908373b6d145ea81780016f3866c337a2ff735a82fe70ec3c5be6ad426f",
+      "tx": "0x3d5888d465185934bdd641a33a8ca4a01a9a04d5bd4ac9f8ecb635da6ea72204",
+      "status": "0x1",
+      "gas": 116021,
+      "evm_block": "0x8d5297767c0d5b75a1b817b273b935f127a7a875176cc883859611b7b9575e4c",
+      "input_value": 0
+    }
+  ],
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "evm_genesis": "0x81327987f57b71253d7a5807c018344a8b4c9ff797ed71716d7f4502084e0212",
+  "spec_version": 498,
+  "code_hash": "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
+  "chain_id": 42,
+  "peers": 0,
+  "observer": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "source": "0xc075a6a1dcae43c88cd3b7ed4eeedddeea6a54530d396e20f7ea9f61c03acfe3",
+  "recipient": "0x0000000000000000000000000000000000000000000000000000000000007777",
+  "before_rao": [
+    300000,
+    0
+  ],
+  "in_reverted_frame_rao": [
+    200000,
+    100000
+  ],
+  "after_rao": [
+    300000,
+    0
+  ],
+  "position_intent_paid_before": [
+    false,
+    false,
+    0
+  ],
+  "position_intent_paid_after": [
+    false,
+    false,
+    0
+  ],
+  "creation_bytecode_sha256": "bc0f371d06eca0a839ad809cd97be7ec4ce62687e250dfd7a523614185b38ae1",
+  "qualification": "one nested EVM call on the pinned private runtime, not a proof or redemption",
+  "outcome": "pass"
+}

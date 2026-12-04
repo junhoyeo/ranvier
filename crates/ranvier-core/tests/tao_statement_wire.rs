@@ -329,7 +329,9 @@ fn withdrawal_request_fixture_cross_check() {
     // resulting withdrawal leaf is admissible and never aliases a refund
     // intent, whatever the deposit index.
     let instance = d(1);
-    let request = sha256(&preimage);
+    let request =
+        ranvier_core::tao_statement::withdrawal_request_digest(&sender, 0, 40, &beneficiary);
+    assert_eq!(request, sha256(&preimage));
     let intent = ranvier_core::tao_statement::withdrawal_intent(&instance, &request);
     assert_ne!(
         intent,

@@ -3,92 +3,10 @@
 //! independently stored eligible historical records and a new transition domain.
 use anyhow::{ensure, Result};
 use aptos_crypto::HashValue;
-use aptos_types::{
-    fee_statement::FeeStatement,
-    state_store::StateView,
-    transaction::{ExecutionStatus, TransactionOutput, TransactionStatus},
-};
-use aptos_vm::{data_cache::AsMoveResolver, move_vm_ext::SessionId, AptosVM};
-use aptos_vm_environment::environment::AptosEnvironment;
-use aptos_vm_types::{
-    module_and_script_storage::AsAptosCodeStorage, module_write_set::ModuleWriteSet,
-    output::VMOutput,
-};
+use aptos_types::transaction::TransactionOutput;
+use aptos_vm::AptosVM;
 use move_core_types::{account_address::AccountAddress, ident_str};
-use move_vm_runtime::module_traversal::{TraversalContext, TraversalStorage};
-use move_vm_types::gas::UnmeteredGasMeter;
-
-/// One observed record. This struct does not prove eligibility or finality.
-#[derive(Clone, Copy)]
-pub(crate) struct Deposit {
-    pub(crate) instance: [u8; 32],
-    pub(crate) receiver: AccountAddress,
-    pub(crate) refund: AccountAddress,
-    pub(crate) index: u64,
-    pub(crate) rao: u64,
-}
-
-/// Mirrors the pinned Aptos validator system transaction output path, with a
-/// fixed private Move function and no signer. A distinct session id is derived
-/// from the domain and the record, never from a user transaction.
-pub(crate) fn dispatch(state: &impl StateView, record: &Deposit) -> Result<TransactionOutput> {
-    let env = AptosEnvironment::new(state);
-    let vm = AptosVM::new(&env, state);
-    let resolver = state.as_move_resolver();
-    let modules = state.as_aptos_code_storage(&env);
-    let mut preimage = b"ranvier/local-tao-system-dispatch/v1\0".to_vec();
-    preimage.extend_from_slice(&record.instance);
-    preimage.extend_from_slice(record.receiver.as_ref());
-    preimage.extend_from_slice(record.refund.as_ref());
-    preimage.extend_from_slice(&record.index.to_be_bytes());
-    preimage.extend_from_slice(&record.rao.to_be_bytes());
-    let id = SessionId::ValidatorTxn {
-        script_hash: HashValue::sha3_256_of(&preimage).to_vec(),
-    };
-    let mut session = vm.new_session(&resolver, id, None);
-    let args = vec![
-        bcs::to_bytes(&record.receiver)?,
-        bcs::to_bytes(&record.refund)?,
-        bcs::to_bytes(&record.index)?,
-        bcs::to_bytes(&record.rao)?,
-    ];
-    let result = session.execute_function_bypass_visibility(
-        &"0x1::tao_deposit".parse()?,
-        ident_str!("consume"),
-        vec![],
-        args,
-        &mut UnmeteredGasMeter,
-        &mut TraversalContext::new(&TraversalStorage::new()),
-        &modules,
-    )?;
-    ensure!(
-        result.return_values.is_empty() && result.mutable_reference_outputs.is_empty(),
-        "unexpected Move return values"
-    );
-    let cfg = &env
-        .storage_gas_params()
-        .as_ref()
-        .map_err(|e| anyhow::anyhow!("storage gas parameters: {e}"))?
-        .change_set_configs;
-    let changes = session.finish(cfg, &modules)?;
-    println!("system session changes: v1_deltas={} v1_writes={} resource_writes={} delayed_fields={} events={}", changes.aggregator_v1_delta_set().len(), changes.aggregator_v1_write_set().len(), changes.resource_write_set().len(), changes.delayed_field_change_set().len(), changes.events().len());
-    // Aptos VMOutput::try_materialize does not resolve V2 delayed fields.
-    // Fail closed until the block executor's delayed-field path is integrated.
-    ensure!(
-        changes.delayed_field_change_set().is_empty(),
-        "delayed fields require block executor materialization: {:?}",
-        changes.delayed_field_change_set()
-    );
-    let output = VMOutput::new(
-        changes,
-        ModuleWriteSet::empty(),
-        FeeStatement::zero(),
-        TransactionStatus::Keep(ExecutionStatus::Success),
-    );
-    output
-        .try_materialize_into_transaction_output(state)
-        .map_err(|e| anyhow::anyhow!("materialization: {e}"))
-}
+pub(crate) use ranvier_aptos_executor::tao_system_dispatch::{dispatch, Deposit};
 
 /// Require the exact Move abort, not merely any failed VM or materialization call.
 pub(crate) fn expect_not_contiguous(result: Result<TransactionOutput>) -> Result<()> {

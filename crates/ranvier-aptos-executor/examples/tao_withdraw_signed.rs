@@ -220,18 +220,17 @@ fn main() -> Result<()> {
         sponsor0 - sponsor1 == net_fee && holder1 - holder0 == net_fee,
         "sponsor/holding fee mismatch"
     );
-    let mut request = b"ranvier/tao-withdrawal/request/v1\0".to_vec();
-    request.extend_from_slice(event.sender.as_ref());
-    request.extend_from_slice(&event.nonce.to_be_bytes());
-    request.extend_from_slice(&event.amount.to_be_bytes());
-    request.extend_from_slice(&event.beneficiary);
-    let request_digest = ranvier_core::sha256::sha256(&request);
+    let native: [u8; 32] = event.beneficiary.as_slice().try_into()?;
+    let request_digest = ranvier_core::tao_statement::withdrawal_request_digest(
+        &event.sender.into_bytes(),
+        event.nonce,
+        event.amount,
+        &native,
+    );
     let instance: AccountAddress =
         "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb".parse()?;
-    let mut intent_preimage = b"ranvier/tao-intent/withdrawal/v1\0".to_vec();
-    intent_preimage.extend_from_slice(instance.as_ref());
-    intent_preimage.extend_from_slice(&request_digest);
-    let intent = ranvier_core::sha256::sha256(&intent_preimage);
+    let intent =
+        ranvier_core::tao_statement::withdrawal_intent(&instance.into_bytes(), &request_digest);
     let out = Path::new(&args[4]);
     fs::create_dir(out)?;
     fs::write(

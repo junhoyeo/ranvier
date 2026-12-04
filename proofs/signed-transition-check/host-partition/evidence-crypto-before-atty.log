@@ -221,34 +221,34 @@ warning: `rand` (lib) generated 10 warnings (run `cargo fix --lib -p rand` to ap
    Compiling tiny-keccak v2.0.2
     Checking atty v0.2.14
 error[E0425]: cannot find function `is` in this scope
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:98:6
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:98:6
     |
  98 |     !is(stream)
     |      ^^ not found in this scope
     |
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:40:8
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:40:8
     |
  39 | #[cfg(all(unix, not(target_arch = "wasm32")))]
     |           ---- the item is gated here
  40 | pub fn is(stream: Stream) -> bool {
     |        ^^
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:53:8
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:53:8
     |
  52 | #[cfg(target_os = "hermit")]
     |       -------------------- the item is gated behind the `hermit` feature
  53 | pub fn is(stream: Stream) -> bool {
     |        ^^
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:66:8
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:66:8
     |
  65 | #[cfg(windows)]
     |       ------- the item is gated here
  66 | pub fn is(stream: Stream) -> bool {
     |        ^^
 note: found an item that was configured out
-   --> /Users/junhoyeo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:158:8
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:158:8
     |
 157 | #[cfg(target_arch = "wasm32")]
     |       ---------------------- the item is gated behind the `wasm32` feature

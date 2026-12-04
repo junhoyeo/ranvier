@@ -1,0 +1,21 @@
+{
+  "negative_mismatch_rejected": true,
+  "proof_eligible": false,
+  "pid": 32381,
+  "runner": "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/framework-split/proofs/execute-host/target/debug/ranvier-guest-execute",
+  "monitor_attached": true,
+  "sample_count": 636,
+  "peak_sampled_rss_bytes": 486719488,
+  "peak_sampled_footprint_bytes": 485214080,
+  "elapsed_seconds": 97.83416108399979,
+  "interpreter_exit": 1,
+  "guest_metrics": {
+    "guest_exit": 1,
+    "clocks": 1079493414,
+    "elapsed_ms": 94905,
+    "public_bytes": 0
+  },
+  "comparison_marker": true,
+  "public_file_exists": false,
+  "failure_reason": null
+}
