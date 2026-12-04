@@ -119,6 +119,27 @@ does not build or qualify the RV64 guest, prove execution, or authenticate L1
 finality. The actual publication context and ELF-derived vkey must be supplied
 and checked separately.
 
+## Guest byte comparison
+
+On the SP1 RV64 target, the payment guest links `src/memcmp.s` instead of the
+byte-at-a-time compiler-builtins implementation. The replacement scans the
+prefix until both pointers are aligned, compares complete aligned 8-byte words,
+and scans the first differing word and remaining bytes in address order. It
+returns the first unsigned-byte difference, and only loads words when at least
+eight bytes remain. Differently aligned pointers use a byte loop. The length
+counter and word-bound comparison are unsigned; callers must provide valid
+ranges, as for `memcmp` generally. Other targets do not link this override.
+
+The SP1 `memcmp-parity` guest executes 756,030 comparisons, covering pointer
+alignments, empty and dangling zero-length inputs, matching and unequal data,
+first mismatch positions in both argument orders, overlapping/identical
+ranges, mixed mismatches, and lengths around 4 KiB and 8 KiB. Its exact-end
+cases do not constitute an inaccessible guard-page test; the no-overread
+argument also relies on inspection of the assembly. The pinned payment capture
+produced identical 873 public bytes at 44,428,338 global clocks, down from
+47,664,843 before this change. This is an executor measurement, not a proof
+or a universal performance claim.
+
 ## Ed25519 strict verification on SP1
 
 For this guest, the locally patched `ed25519-dalek` 1.0.1 routes

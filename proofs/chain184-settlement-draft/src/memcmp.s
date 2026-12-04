@@ -1,0 +1,52 @@
+    # SP1 6.10 RV64 guest: memcmp with an aligned 8-byte equality fast path.
+    # a0/a1 are pointers, a2 is the byte length; only caller-saved a-registers
+    # are clobbered. All word loads are aligned and contained in the range.
+    # On mismatch, byte scanning preserves the first unsigned-byte difference.
+    # a2 is an unsigned usize; bltu checks the word-loop bound without a signed
+    # conversion. As with libc, both ranges must be valid for the entire length.
+    .section .text.memcmp,"ax",@progbits
+    .p2align 2
+    .globl memcmp
+    .type memcmp,@function
+memcmp:
+    beqz a2, .Lequal
+    xor a3, a0, a1
+    andi a3, a3, 7
+    bnez a3, .Lbytes
+.Lalign:
+    andi a3, a0, 7
+    beqz a3, .Lwords
+    lbu a3, 0(a0)
+    lbu a4, 0(a1)
+    bne a3, a4, .Ldiff
+    addi a0, a0, 1
+    addi a1, a1, 1
+    addi a2, a2, -1
+    bnez a2, .Lalign
+    j .Lequal
+.Lwords:
+    li a3, 8
+    bltu a2, a3, .Lbytes
+    ld a3, 0(a0)
+    ld a4, 0(a1)
+    bne a3, a4, .Lbytes
+    addi a0, a0, 8
+    addi a1, a1, 8
+    addi a2, a2, -8
+    j .Lwords
+.Lbytes:
+    beqz a2, .Lequal
+    lbu a3, 0(a0)
+    lbu a4, 0(a1)
+    bne a3, a4, .Ldiff
+    addi a0, a0, 1
+    addi a1, a1, 1
+    addi a2, a2, -1
+    j .Lbytes
+.Ldiff:
+    sub a0, a3, a4
+    ret
+.Lequal:
+    li a0, 0
+    ret
+    .size memcmp, .-memcmp
