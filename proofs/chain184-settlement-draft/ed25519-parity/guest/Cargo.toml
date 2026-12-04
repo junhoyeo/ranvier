@@ -1,0 +1,8 @@
+[workspace]
+[package]
+name="ranvier-ed25519-vector-guest"
+version="0.1.0"
+edition="2021"
+[dependencies]
+sp1-zkvm={version="=6.10.0",features=["bump"]}
+ranvier-ed25519-core={path="../../../../patches/ed25519-verify"}

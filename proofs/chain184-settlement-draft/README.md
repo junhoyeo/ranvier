@@ -119,6 +119,39 @@ does not build or qualify the RV64 guest, prove execution, or authenticate L1
 finality. The actual publication context and ELF-derived vkey must be supplied
 and checked separately.
 
+## Ed25519 strict verification on SP1
+
+For this guest, the locally patched `ed25519-dalek` 1.0.1 routes
+`verify_strict` to `ranvier-ed25519-core` on the SP1 target. The helper uses
+`curve25519-dalek` 4.1.3 SP1 patch commit
+`9fad7289094280e236796f1743a008dc081a09ba` for point operations. Native code keeps the original dalek 1 implementation. Aptos
+still performs its normal signature and public-key parsing and S-malleability
+check before calling strict verification.
+
+The helper checks canonical S, decompresses A and R, rejects small-order A
+and R, hashes their original encoded bytes, and compares the cofactorless
+verification equation as curve points. It does not add canonical A or R
+rejection: the pinned dalek 1 strict path does not impose that rule. The local
+`ed25519-parity` harness compares actual Aptos wrapper results with both the
+native helper and an SP1 guest using the production Aptos wrappers over 1,689
+cases, including speccheck, Wycheproof, deterministic generated/mutated
+cases, and named encoding boundaries. The SP1 public result streams matched
+the native results byte-for-byte. Separate diagnostics compare point
+decompression and raw challenge hashes, plus MultiEd25519 and signature-trait
+batch verification. This finite test is not a
+proof of equivalence. An earlier wrapper test guest produced a five-shard
+core proof that was locally verified (verification key
+`0x0023bfe71af348dd1882173963c38844313c3504196ba909064514d80dd19ddf`,
+proof SHA-256
+`7f2bfb15de6f9006220682198ae1c36d74b386027fd710ff6f1c6294f22be5ae`).
+The full payment guest was not proved.
+
+On the pinned payment capture the changed guest produced 873 identical public
+bytes (SHA-256
+`ead41f43550dfb40a795f8f382f69b1359db5041152329633a66e42b41f7558a`)
+at 47,664,843 global clocks, compared with 55,338,863 before the change. This
+measurement uses the local SP1 6.10 executor and is not a proving benchmark.
+
 ## Allocator: SP1 bump allocator
 
 The guest enables the `bump` feature of `sp1-zkvm`, replacing the default

@@ -1,0 +1,8 @@
+[workspace]
+[package]
+name="ranvier-ed25519-legacy-guard"
+version="0.1.0"
+edition="2021"
+[dependencies]
+sp1-zkvm="=6.10.0"
+ed25519-dalek={path="../../../../patches/ed25519-dalek",default-features=false,features=["legacy_compatibility","u64_backend"]}
