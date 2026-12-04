@@ -232,39 +232,49 @@ Profiled with the existing `ranvier-cycle-profile` binary (sp1-core-executor
 6.10.0 `profiling`, plain execute) on the batch-draft guest ELF, local
 fixtures, one mid-batch kept abort in the N=10 and N=100 batches:
 
-| Batch | Payments | Total RV64 steps | Steps per payment | Witness | Wall (executor) |
+| Guest revision | Payments | Total RV64 steps | Steps per payment | Witness | Wall (executor) |
 | --- | ---: | ---: | ---: | --- | ---: |
 | Reference (retained 2-tx window, ELF def686d0) | 2 | 733,886,426 | 366,943,213 | 61 rows / 191,026 B | 18.4 s |
-| Batch-draft guest | 1 | 556,782,569 | 556,782,569 | 60 rows / 189,913 B | 6.4 s |
-| Batch-draft guest | 10 | 2,140,042,448 | 214,004,245 | 68 rows / 196,781 B | 25.2 s |
-| Batch-draft guest | 100 | 17,966,486,324 | 179,664,863 | 158 rows / 270,594 B | 207.7 s |
+| View observation | 1 | 556,782,569 | 556,782,569 | 60 rows / 189,913 B | 6.4 s |
+| View observation | 10 | 2,140,042,448 | 214,004,245 | 68 rows / 196,781 B | 25.2 s |
+| View observation | 100 | 17,966,486,324 | 179,664,863 | 158 rows / 270,594 B | 207.7 s |
+| Direct reads + warm-up | 1 | 88,196,660 | 88,196,660 | 58 rows / 185,853 B | 1.0 s |
+| Direct reads + warm-up | 10 | 197,345,911 | 19,734,591 | 66 rows / 192,721 B | 2.3 s |
+| Direct reads + warm-up | 100 | 1,325,285,584 | 13,252,856 | 156 rows / 266,534 B | 15.8 s |
 
-Linear fit: **total(N) ≈ 381.5M fixed + 175.9M × N**, and the retained
-2-tx reference sits on the same line (381.5M + 2×175.9M ≈ 733.3M). Two
-readings follow:
+Linear fits: view observation **total(N) ≈ 381.5M fixed + 175.9M × N** (the
+retained 2-tx reference sits on the same line: 381.5M + 2×175.9M ≈
+733.3M); direct reads + warm-up **total(N) ≈ 72.0M fixed + 12.5M × N**.
+Three readings follow:
 
 1. **Batching amortizes the fixed part.** Per-payment cost falls from
    366.9M (per-window) to 214.0M at N=10 (1.7×) and 179.7M at N=100 (2.0×),
    approaching the 175.9M marginal cost asymptotically. The fixed 381.5M —
    module load/verify/deserialize, gas schedule, shared-row witness
    verification — is paid once per **range** instead of once per window.
-2. **The marginal cost is now the binding constraint, and it is
-   observation, not execution.** The per-boundary view-call observation
-   (payment_state, supply ×3, alpha_supply, payer/holding balance ≈ 7 fresh
-   `AptosVM` view calls per boundary, ~25M steps each) is the bulk of the
-   175.9M marginal. This is precisely the cost the direct-storage-reads work
-   on `perf/chain184-guest-cycles` removes: the same single-window guest
-   measured **733.9M → 227.0M steps** (31% of baseline) once its fifteen view
-   calls became direct authenticated reads. The two levers compose — with
-   direct reads in the batch core the marginal cost drops toward interpreter
-   + per-tx write hashing, and the batch guest should be re-measured on that
-   base (the direct-read readers are not yet visible outside
-   `chain184_sparse_alpha`; exposing them is the immediate follow-up).
-   Until then, batching alone caps out near ~176M steps per payment.
+2. **The marginal cost was observation, not execution.** The per-boundary
+   view-call observation (payment_state, supply ×3, alpha_supply,
+   payer/holding balance ≈ 7 fresh `AptosVM` view calls per boundary, ~25M
+   steps each) was the bulk of the 175.9M marginal. The direct-reads work on
+   `perf/chain184-guest-cycles` replaces those view calls with
+   authenticated reads and adds the verified-module warm-up (its
+   single-window guest: 733.9M → 227.0M → 102.2M steps).
+3. **The levers compose.** Batching + direct reads + warm-up lands at
+   **13.25M steps per payment at N=100 — 27.7× below the retained
+   per-window cost** — and a 100-payment range totals 1.33B steps, only
+   1.8× the two-payment window's 734M, so a range of ~100 payments fits the
+   same proof envelope as today's single window. At 12.5M marginal steps
+   per payment, a prover budget that handles today's window plausibly
+   covers ranges in the hundreds of payments; the binding constraint moves
+   to witness size (rows cap at 4096 ≈ ~2,500 payments) and sequencer
+   interval policy, not cycles.
 
-Proving wall-clock time for a 100-payment range (~208 s executor profile on
-this machine) and L1 submission cadence remain to be measured with a real
-prover run; do not extrapolate them from the executor profile.
+All revisions assert byte-equal outputs and post roots against the
+independent full-state reference, including the recorded mid-batch abort;
+the direct-read witnesses are smaller (the view-only framework module rows
+prune away). Proving wall-clock time per range and L1 submission cadence
+remain to be measured with a real prover run; do not extrapolate them from
+the executor profile.
 
 ## Batch interval trade-off
 

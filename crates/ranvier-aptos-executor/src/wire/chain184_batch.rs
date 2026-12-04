@@ -11,6 +11,7 @@
 //! envelope, witness and observation formats are the existing ones; nothing
 //! here changes pinned public values.
 use super::chain83_alpha::{Fee, PaymentState, Supply, TrustedPins};
+use super::chain184_sparse_alpha::{alpha_metadata, alpha_supply, balance, payment_state, supply};
 use super::*;
 use crate::authenticated_state::{CumulativeOverlay, WitnessState};
 use anyhow::bail;
@@ -163,103 +164,6 @@ fn typed_grant(
     );
     Ok(cap)
 }
-fn view<T: serde::de::DeserializeOwned>(
-    state: &impl TStateView<Key = StateKey>,
-    module: ModuleId,
-    name: &str,
-    types: Vec<move_core_types::language_storage::TypeTag>,
-    args: Vec<Vec<u8>>,
-) -> Result<T> {
-    let values = aptos_vm::AptosVM::execute_view_function(
-        state,
-        module,
-        Identifier::new(name)?,
-        types,
-        args,
-        2_000_000,
-    )
-    .values
-    .map_err(|e| anyhow::anyhow!("view {name}: {e:?}"))?;
-    ensure!(values.len() == 1, "unexpected view result count");
-    Ok(bcs::from_bytes(&values[0])?)
-}
-
-fn payment_state(
-    state: &impl TStateView<Key = StateKey>,
-    pins: &TrustedPins,
-) -> Result<PaymentState> {
-    let values = aptos_vm::AptosVM::execute_view_function(
-        state,
-        ModuleId::new(pins.owner, Identifier::new("fixture_alpha")?),
-        Identifier::new("payment_state")?,
-        vec![],
-        vec![
-            bcs::to_bytes(&pins.owner)?,
-            bcs::to_bytes(&pins.agent)?,
-            bcs::to_bytes(&pins.provider)?,
-        ],
-        2_000_000,
-    )
-    .values
-    .map_err(|e| anyhow::anyhow!("payment_state: {e:?}"))?;
-    ensure!(values.len() == 6, "payment_state count");
-    Ok(PaymentState {
-        vault: bcs::from_bytes(&values[0])?,
-        grant_remaining: bcs::from_bytes(&values[1])?,
-        receipts: bcs::from_bytes(&values[2])?,
-        nonce0_used: bcs::from_bytes(&values[3])?,
-        nonce1_used: bcs::from_bytes(&values[4])?,
-        provider_balance: bcs::from_bytes(&values[5])?,
-    })
-}
-
-fn supply(state: &impl TStateView<Key = StateKey>) -> Result<Supply> {
-    let coin: move_core_types::language_storage::TypeTag = "0x1::tao_coin::TaoCoin".parse()?;
-    let metadata = "0x1::fungible_asset::Metadata".parse()?;
-    let module = ModuleId::new(AccountAddress::ONE, Identifier::new("coin")?);
-    let total: Option<u128> = view(state, module.clone(), "supply", vec![coin.clone()], vec![])?;
-    let coin: Option<u128> = view(state, module, "coin_supply", vec![coin], vec![])?;
-    let fungible: Option<u128> = view(
-        state,
-        ModuleId::new(AccountAddress::ONE, Identifier::new("fungible_asset")?),
-        "supply",
-        vec![metadata],
-        vec![bcs::to_bytes(&AccountAddress::TEN)?],
-    )?;
-    if let (Some(t), Some(c), Some(f)) = (total, coin, fungible) {
-        ensure!(c.checked_add(f) == Some(t), "supply mismatch");
-    }
-    Ok(Supply {
-        total,
-        coin,
-        fungible,
-    })
-}
-
-fn alpha_supply(
-    state: &impl TStateView<Key = StateKey>,
-    owner: AccountAddress,
-) -> Result<Option<u128>> {
-    let asset = format!("{}::fixture_alpha::Alpha", owner.to_hex_literal()).parse()?;
-    view(
-        state,
-        ModuleId::new(AccountAddress::ONE, Identifier::new("coin")?),
-        "supply",
-        vec![asset],
-        vec![],
-    )
-}
-
-fn balance(state: &impl TStateView<Key = StateKey>, address: AccountAddress) -> Result<u64> {
-    view(
-        state,
-        ModuleId::new(AccountAddress::ONE, Identifier::new("coin")?),
-        "balance",
-        vec!["0x1::tao_coin::TaoCoin".parse()?],
-        vec![bcs::to_bytes(&address)?],
-    )
-}
-
 /// Classify one VM status. Kept success and kept Move abort are batch
 /// outcomes; anything else (discard, retry) cannot be part of a fee-conserving
 /// batch and fails the derivation.
@@ -390,6 +294,17 @@ pub fn execute_batch(
         );
         tx.verify_signature().context("invalid signature")?;
     }
+    // Warm the verified-module cache with the digests of every module byte
+    // row in the witness, once per range: the bytes are authenticated by the
+    // pinned state root and on-chain publication already ran the full
+    // bytecode verifier before they entered state, so re-verifying identical
+    // bytes inside this guest is redundant (see chain184_sparse_alpha).
+    move_vm_runtime::mark_module_hashes_verified(
+        witness
+            .module_row_hashes()?
+            .into_iter()
+            .map(|digest| *digest.as_ref()),
+    );
     // One executor, one VM/module cache, one gas schedule for the whole batch.
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
@@ -441,14 +356,8 @@ pub fn execute_batch(
     let mut holding_balances = vec![balance(&state, pins.fee_holding)?];
     let alpha_type: move_core_types::language_storage::TypeTag =
         format!("{}::fixture_alpha::Alpha", pins.owner.to_hex_literal()).parse()?;
-    let alpha_metadata: Option<AccountAddress> = view(
-        &state,
-        ModuleId::new(AccountAddress::ONE, Identifier::new("coin")?),
-        "paired_metadata",
-        vec![alpha_type.clone()],
-        vec![],
-    )?;
-    let alpha_metadata = alpha_metadata.context("Alpha metadata absent")?;
+    let alpha_metadata_addr =
+        alpha_metadata(&state, pins.owner)?.context("Alpha metadata absent")?;
     for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
@@ -499,7 +408,7 @@ pub fn execute_batch(
                     == (
                         aptos_types::account_address::create_derived_object_address(
                             pins.provider,
-                            alpha_metadata
+                            alpha_metadata_addr
                         ),
                         amount
                     ),
@@ -616,7 +525,7 @@ pub fn execute_batch(
         alpha_effects.push(ranvier_core::alpha_effects::PaymentEffect {
             signed_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(tx)?).as_ref(),
             asset_type_bcs_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(&alpha_type)?).as_ref(),
-            metadata: alpha_metadata.into_bytes(),
+            metadata: alpha_metadata_addr.into_bytes(),
             fixture_module_sha3: *pins.fixture_module_sha3.as_ref(),
             vault_module_sha3: *pins.vault_module_sha3.as_ref(),
             owner: pins.owner.into_bytes(),
