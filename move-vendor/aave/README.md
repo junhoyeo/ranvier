@@ -48,6 +48,41 @@ bytes; math 2 / 4,764; ACL 1 / 4,691; oracle 1 / 9,335; local feeds 2 /
 not include the mock-underlyings test package or package metadata.
 
 The Move lifecycle test uses the upstream mock assets and Aptos test framework.
-Native publication, a signed local lifecycle, and publish gas remain unmeasured.
+## Local publish measurement
+
+Using the pinned staging module and `publish_size_profile --aave` with Aptos
+CLI 7.11.1 and in-memory Aptos test genesis, the six packages published in
+this order: config, math, ACL, local feeds, oracle, pool. Each transaction was
+executed separately with the default local executor, 2,000,000 maximum gas,
+and a gas unit price of 100. The staging module itself was published first at
+`0xcafe` for 3,013 gas. It is not assumed to exist in other profiles.
+
+| Package | Chunk gas, in order | Total |
+| --- | --- | ---: |
+| Config | 7,814; 13,182; 21,983 | 42,979 |
+| Math | 2,922; 4,911 | 7,833 |
+| ACL | 3,231; 6,080 | 9,311 |
+| Local feeds | 1,857; 3,651 | 5,508 |
+| Oracle | 5,050; 12,834 | 17,884 |
+| Pool | 13,346; 12,052; 12,059; 4,380; 15,257; 15,343; 17,813; 117,354 | 207,604 |
+
+All 19 chunks succeeded. They consumed 291,119 gas total, excluding the
+one-time staging-module publish; the maximum was 117,354 gas, or 5.8677% of
+the 2,000,000 per-transaction limit. These transactions were not measured in a
+single block. The pool metadata was 100,850 bytes, so the probe splits metadata
+and module payloads into chunks of at most 30,000 bytes each. This measures
+local Aptos test genesis, not the TaoCoin profile or proof cost.
+
+Reproduce after compiling the pinned `large_packages` source at `0xcafe`
+into `target/aave-profile-staging/build/Staging` with `--save-metadata` and
+compiling each package with the named addresses above and `--save-metadata`:
+
+```sh
+CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR="$PWD/target" cargo run --locked \
+  --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+  --example publish_size_profile -- --aave "$PWD"
+```
+
+A signed local coordinator lifecycle remains unmeasured.
 The existing settlement guest does not admit these modules; proof cost and
 lending effect validation remain unqualified.
