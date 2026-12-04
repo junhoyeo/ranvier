@@ -5,7 +5,7 @@ use super::*;
 const TAG: [u8; 8] = *b"RVLBAT01";
 pub const EXECUTION_SPEC: &str = "97859ba1b9dae51c4f91dd8e63da729aae320256aeb4439b7a584b6d94f57962";
 pub const FEE_POLICY: &str = "ce8f2b6be45ebbbaebe4a78881c5f0650e4280df806102db640fe2843a797495";
-const PARENT_ROOT: &str = "9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917";
+const PARENT_ROOT: &str = "d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0";
 const SIGNED_SHA3: &str = "6991b647291b5f9ea6718eb83dc2c71ba6ab9a761d4cb544afead8cfa82fb872";
 const CHAIN_ID: u8 = 184;
 const VERSION: u64 = 7;

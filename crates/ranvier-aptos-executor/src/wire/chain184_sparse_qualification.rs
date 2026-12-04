@@ -145,7 +145,7 @@ fn append_facts(h: &mut Sha256, x: &SparseProjection) -> Result<()> {
 /// is intentionally absent; its profile is an external inductive assumption.
 pub fn execute(witness_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
     ensure!(signed_bcs.len() == 871, "wrong signed fixture length");
-    let root = hash("9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917")?;
+    let root = hash("d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0")?;
     let witness = WitnessState::new(root, 7, witness_bytes)?;
     execute_on_witness(&witness, signed_bcs)
 }
@@ -158,7 +158,7 @@ pub fn execute_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<V
 
 /// Executes once and returns the authenticated observations used by both codecs.
 pub fn derive_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<SparseProjection> {
-    let root = hash("9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917")?;
+    let root = hash("d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0")?;
     ensure!(
         witness.root() == root && witness.version() == 7 && signed_bcs.len() == 871,
         "wrong pinned context"

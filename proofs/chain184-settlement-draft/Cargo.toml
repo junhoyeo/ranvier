@@ -8,8 +8,8 @@ publish = false
 sp1-zkvm = "=6.10.0"
 serde = { version = "1", features = ["derive"] }
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
-ranvier-aptos-executor = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/settlement-guest/crates/ranvier-aptos-executor" }
-ranvier-core = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/settlement-guest/crates/ranvier-core" }
+ranvier-aptos-executor = { path = "../../crates/ranvier-aptos-executor" }
+ranvier-core = { path = "../../crates/ranvier-core" }
 aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 [patch."crates-io"]

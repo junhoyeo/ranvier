@@ -34,6 +34,27 @@ pub struct SparseObservation {
     pub holding_balances: Vec<u64>,
 }
 
+fn check_replay_sequence(parent: Option<u64>, index: usize, replay: ReplayProtector) -> Result<()> {
+    let expected = parent.unwrap_or(0).checked_add(u64::try_from(index)?)
+        .context("sender sequence overflow")?;
+    ensure!(matches!(replay, ReplayProtector::SequenceNumber(n) if n == expected),
+        "unsupported replay protector or wrong sender sequence");
+    Ok(())
+}
+
+#[cfg(test)]
+mod replay_sequence_tests {
+    use super::*;
+    #[test]
+    fn absent_and_present_senders_require_their_expected_sequence() {
+        assert!(check_replay_sequence(None, 0, ReplayProtector::SequenceNumber(0)).is_ok());
+        assert!(check_replay_sequence(None, 0, ReplayProtector::SequenceNumber(1)).is_err());
+        assert!(check_replay_sequence(Some(7), 0, ReplayProtector::SequenceNumber(7)).is_ok());
+        assert!(check_replay_sequence(Some(7), 0, ReplayProtector::SequenceNumber(8)).is_err());
+        assert!(check_replay_sequence(None, 1, ReplayProtector::SequenceNumber(1)).is_ok());
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct Vault {
     owner: AccountAddress,
@@ -238,14 +259,13 @@ pub fn execute(
         "expected two canonical signed transactions"
     );
     let account_key = StateKey::resource_typed::<AccountResource>(&pins.agent)?;
-    let account_value = witness.get_state_value(&account_key)?.context("sender account absent")?;
-    let account: AccountResource = bcs::from_bytes(account_value.bytes())?;
-    let parent_sequence = account.sequence_number();
+    // The pinned profile permits deferred creation of a sender account. The
+    // authenticated absence is distinct from a missing witness opening.
+    let parent_sequence = witness.get_state_value(&account_key)?
+        .map(|value| bcs::from_bytes::<AccountResource>(value.bytes()).map(|account| account.sequence_number()))
+        .transpose()?;
     for (index, tx) in txns.iter().enumerate() {
-        let expected_sequence = parent_sequence.checked_add(u64::try_from(index)?)
-            .context("sender sequence overflow")?;
-        ensure!(matches!(tx.replay_protector(), ReplayProtector::SequenceNumber(n) if n == expected_sequence),
-            "unsupported replay protector or wrong sender sequence");
+        check_replay_sequence(parent_sequence, index, tx.replay_protector())?;
         ensure!(
             tx.chain_id() == chain && tx.sender() == pins.agent,
             "sender or chain mismatch"

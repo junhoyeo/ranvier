@@ -83,6 +83,42 @@ publication ID against inbox known answer
 `42cb597ad9834b41dd784b1519addf50c554a066200cf505fd4d7261da09b017` and
 compare full bytes to Solidity before use. These checks have not been run.
 
+## Native statement witness capture (source only)
+
+`chain184_settlement_capture` records the sparse openings needed by the full
+publication-v2 statement path, including context and envelope reads, and checks
+its output against independently prepared public bytes. It accepts a canonical
+`RVAPAR01` parent (the `v7-parent.bcs` format emitted by the fresh-lineage
+replay), an envelope, BCS context, seed openings, and the independent expected
+statement. It writes a new witness only after replay succeeds and missing,
+altered, wrong-root and extra-opening controls reject. It does not establish an
+accepted predecessor, a proof, or parent finality. This branch now pins the locally replayed fresh-lineage v7 root
+`d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0`
+and the retained signed vector. Seed keys are reopened against the supplied
+parent, rather than reusing proofs from a different root. This local pin is not
+an accepted head; the changed guest and its independently authenticated inputs
+still need full qualification.
+
+Build and run only after the shared resource guard and target are coordinated:
+
+```text
+chain184_settlement_capture PARENT ENVELOPE CONTEXT SEED EXPECTED_PUBLIC NEW_WITNESS
+```
+
+The fresh-root native example compiled offline with Rust 1.90.0 and replayed
+against the independent native Alpha reference, fresh parent, signed inputs and
+outputs. It matched the expected public bytes and rejected wrong-root, altered,
+missing and extra openings. The guarded run recorded 61 openings, exit 0 and
+191,026 witness bytes (SHA-256
+`95b2d1c0b644b3befc554c2535737c1ce8134b91cfbd25392bf5ed70d4de8068`).
+Local evidence is under
+`/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/fresh-payment-capture-test-1/`.
+The test context has a synthetic zero vkey and predecessor. It was not
+published and is never an accepted head or authorization. This native run
+does not build or qualify the RV64 guest, prove execution, or authenticate L1
+finality. The actual publication context and ELF-derived vkey must be supplied
+and checked separately.
+
 ## Later build, run, and sizing (not executed)
 
 Obtain explicit resource authorization and review the supervisors first. Use
