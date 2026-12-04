@@ -1,0 +1,24 @@
+{
+  "parent_version": 9,
+  "pre_root": "daa0838b18d63747e86c7f5e9c60fd0e4e95c5fe1013b7365679b570da057c7d",
+  "post_root": "5f5378b75da3fcf82e7777e3a5e9c0244869a2bdf2ad7aeac8c799a4856bf58d",
+  "status": "Keep(Success)",
+  "gas_used": 453,
+  "gas_unit_price": 100,
+  "storage_fee_refund": 0,
+  "net_fee_rao": 45300,
+  "supply_before": "1000100000",
+  "supply_after": "1000060000",
+  "sender": "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+  "sender_before": 100000,
+  "sender_after": 60000,
+  "fee_holder": "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d",
+  "fee_holder_before": 945600,
+  "fee_holder_after": 990900,
+  "withdrawal_requested": {
+    "sender": "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+    "nonce": 0,
+    "amount": 40000,
+    "beneficiary": "0101010101010101010101010101010101010101010101010101010101010101"
+  }
+}

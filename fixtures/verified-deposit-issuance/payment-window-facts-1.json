@@ -1,0 +1,72 @@
+{
+  "parent_version": 7,
+  "parent_root": "d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0",
+  "chain_id": 184,
+  "parent_clock_microseconds": 0,
+  "payments": [
+    {
+      "sender": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
+      "sender_account_present_before": false,
+      "replay_protector": {
+        "kind": "sequence",
+        "value": 0
+      },
+      "signed_sequence": 0,
+      "stored_sequence_before": null,
+      "expiration_timestamp_secs": 4000000,
+      "fee_payer": "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+      "fee_payer_account_present_before": false,
+      "fee_payer_sequence_before": null,
+      "fee_payer_balance_before": 999201200
+    },
+    {
+      "sender": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
+      "sender_account_present_before": true,
+      "replay_protector": {
+        "kind": "sequence",
+        "value": 1
+      },
+      "signed_sequence": 1,
+      "stored_sequence_before": 1,
+      "expiration_timestamp_secs": 4000000,
+      "fee_payer": "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+      "fee_payer_account_present_before": false,
+      "fee_payer_sequence_before": null,
+      "fee_payer_balance_before": 999055100
+    }
+  ],
+  "capability_authenticated": {
+    "capability_id": 1,
+    "owner": "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+    "agent": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
+    "budget_total": 100,
+    "budget_spent": 0,
+    "expires_at_secs": 18446744073709551615,
+    "nonce_min": 0,
+    "nonce_max": 2,
+    "recipient_count": 1,
+    "revoked": false,
+    "vault_custody_rao": 100,
+    "vault_next_capability_id": 2,
+    "vault_receipts_issued": 0,
+    "nonce_0_used": false,
+    "nonce_1_used": false
+  },
+  "capability_derived_from_setup_event": {
+    "capability_id": 1,
+    "agent": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
+    "budget_total": 100,
+    "expires_at_secs": 18446744073709551615,
+    "nonce_min": 0,
+    "nonce_max": 2,
+    "recipient_count": 1
+  },
+  "payment_state_derived": {
+    "vault_custody_rao": 100,
+    "grant_remaining_rao": 100,
+    "receipts_issued": 0,
+    "nonce_0_used": false,
+    "nonce_1_used": false,
+    "provider_balance_rao": 0
+  }
+}
