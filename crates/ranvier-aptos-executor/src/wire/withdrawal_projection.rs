@@ -57,6 +57,43 @@ pub struct Projection {
     pub outbox_root: Digest,
     pub post_parent: Vec<u8>,
 }
+/// A qualified offline envelope and its actual native execution. The identities
+/// are local-only and do not identify a deployed verifier or accepted head.
+pub struct EnvelopeProjection {
+    pub ordered_inputs: Digest,
+    pub execution_spec_id: String,
+    pub fee_policy_id: String,
+    pub execution: Projection,
+}
+
+/// Verify the before-state profile and envelope, bind it to an independently
+/// pinned root/version, then execute exactly its one signed withdrawal.
+/// No caller-supplied transaction bytes are accepted separately from the envelope.
+pub fn execute_envelope(
+    parent_bytes: &[u8],
+    envelope_bytes: &[u8],
+    pin: &ContextPin,
+) -> Result<EnvelopeProjection> {
+    use super::chain83_local::{chain83_local_spec, verify_chain83_local};
+    let batch = verify_chain83_local(parent_bytes, envelope_bytes)?;
+    ensure!(
+        *batch.parent_root().as_ref() == pin.root && batch.parent_version() == pin.version,
+        "envelope differs from independently pinned parent"
+    );
+    let [signed] = batch.transactions() else {
+        anyhow::bail!("withdrawal envelope requires exactly one transaction")
+    };
+    let parent: Parent = bcs::from_bytes(parent_bytes)?;
+    let spec = chain83_local_spec(&parent.values)?;
+    let execution = execute(parent_bytes, signed, pin)?;
+    Ok(EnvelopeProjection {
+        ordered_inputs: *batch.digest().as_ref(),
+        execution_spec_id: spec.execution_spec_id,
+        fee_policy_id: spec.fee_policy_id,
+        execution,
+    })
+}
+
 fn view<T: serde::de::DeserializeOwned>(
     state: &Parent,
     module: &str,
