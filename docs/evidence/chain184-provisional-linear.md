@@ -40,7 +40,11 @@ From `crates/ranvier-aptos-executor`, use the separately retained exact strict g
 ```sh
 cargo +1.90.0 run --locked --offline --example chain184_linear_withdrawal -- \
   "$GENESIS" "$SETUP" "$PAYMENT_DIR" "$LOCAL_SENDER_KEY" "$LOCAL_SPONSOR_KEY" "$NEW_OUTPUT_DIR"
-cargo +1.90.0 run --locked --offline --example chain184_linear_receipt_replay -- "$NEW_OUTPUT_DIR"
+cargo +1.90.0 run --locked --offline --example chain184_linear_receipt_replay -- "$NEW_OUTPUT_DIR" "$PUBLICATION_SECONDS" "$EPOCH" "$HEIGHT"
 ```
+
+The extended replay was built and run locally with publication seconds `0`, epoch `1` and height `1`. It produced burn outbox root `cd6618ca5151c972c68fa165f6aa2be95d057f2fb34fd40d6b6202df6196aeb0`, equal to the independently encoded leaf from `fixtures/chain184-withdrawal-statement-reference/reference.py`, and the replay produced the empty outbox root. The complete outputs and poststates matched the retained v10 and v11 artifacts. A separate run with publication seconds `1796328000` rejected the expired signed transaction. The time `0` is a local test value, not an actual publication.
+
+The replay's publication time, epoch and height arguments are explicit local test inputs, not authenticated L1 context. The time check rejects a parent clock after the supplied time and signed expiry at or before it. The epoch and height determine the locally computed outbox leaf; they are not inferred from native version numbers. This qualification is neither an SP1 guest nor a settlement statement, and does not authenticate a publication, accepted head, prior counters or L1 deposit history. The local prefix remains distinct from #178.
 
 The files in `fixtures/chain184-provisional-linear` contain signed transactions, output vectors and measured trace only; **no private keys**. The large native parent snapshots are retained separately, not committed. The source uses one worker, local chain ID 184 and fee gas price 100 rao/unit; all are qualification constants, not funded policy.

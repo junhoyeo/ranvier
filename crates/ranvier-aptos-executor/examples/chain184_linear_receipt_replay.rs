@@ -1,15 +1,29 @@
 //! Key-free re-execution of the local chain184 v9 withdrawal and nonce replay.
 //! No proof, network submission, settlement authority or signer is involved.
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
+use aptos_types::on_chain_config::{CurrentTimeMicroseconds, OnChainConfig};
+use aptos_types::transaction::{
+    authenticator::{AccountAuthenticator, TransactionAuthenticator},
+    ReplayProtector, TransactionPayload,
+};
 use aptos_types::transaction::{
     ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus,
+};
+use move_core_types::{
+    account_address::AccountAddress,
+    identifier::Identifier,
+    language_storage::{ModuleId, TypeTag},
 };
 use ranvier_aptos_executor::{
     apply_outputs, state_commitment, wire::encode_parent, AptosExecutor, ExecutionSettings,
     StateSnapshot,
 };
 use ranvier_core::Mode;
+use ranvier_core::{
+    sha256::{hex, sha256},
+    tao_statement::{outbox_root, withdrawal_intent, Kind, Obligation},
+};
 use std::{fs, path::PathBuf};
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Parent {
@@ -44,12 +58,68 @@ impl aptos_types::state_store::TStateView for Parent {
         )
     }
 }
-fn main() -> Result<()> {
-    let directory = PathBuf::from(
-        std::env::args_os()
-            .nth(1)
-            .ok_or_else(|| anyhow::anyhow!("usage: chain184_linear_receipt_replay CORPUS"))?,
+#[derive(serde::Deserialize)]
+struct WithdrawalRequested {
+    sender: AccountAddress,
+    nonce: u64,
+    amount: u64,
+    beneficiary: Vec<u8>,
+}
+
+fn supply(state: &Parent) -> Result<u128> {
+    fn view<T: serde::de::DeserializeOwned>(
+        state: &Parent,
+        module: &str,
+        function: &str,
+        types: Vec<TypeTag>,
+        args: Vec<Vec<u8>>,
+    ) -> Result<T> {
+        let values = aptos_vm::AptosVM::execute_view_function(
+            state,
+            ModuleId::new(AccountAddress::ONE, Identifier::new(module)?),
+            Identifier::new(function)?,
+            types,
+            args,
+            2_000_000,
+        )
+        .values
+        .map_err(|e| anyhow::anyhow!("view {module}::{function}: {e:?}"))?;
+        ensure!(values.len() == 1, "unexpected supply view count");
+        Ok(bcs::from_bytes(&values[0])?)
+    }
+    let tao: TypeTag = "0x1::tao_coin::TaoCoin".parse()?;
+    let total: Option<u128> = view(state, "coin", "supply", vec![tao.clone()], vec![])?;
+    let coin: Option<u128> = view(state, "coin", "coin_supply", vec![tao], vec![])?;
+    let fa: Option<u128> = view(
+        state,
+        "fungible_asset",
+        "supply",
+        vec!["0x1::fungible_asset::Metadata".parse()?],
+        vec![bcs::to_bytes(&AccountAddress::TEN)?],
+    )?;
+    let (total, coin, fa) = (
+        total.context("untracked total supply")?,
+        coin.context("untracked coin supply")?,
+        fa.context("untracked FA supply")?,
     );
+    ensure!(
+        coin.checked_add(fa) == Some(total),
+        "supply components differ"
+    );
+    Ok(total)
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let [directory, publication_seconds, epoch, height] = args.as_slice() else {
+        anyhow::bail!(
+            "usage: chain184_linear_receipt_replay CORPUS PUBLICATION_SECONDS EPOCH HEIGHT"
+        )
+    };
+    let directory = PathBuf::from(directory);
+    let publication_seconds: u64 = publication_seconds.parse()?;
+    let epoch: u64 = epoch.parse()?;
+    let height: u64 = height.parse()?;
     let parent_bytes = fs::read(directory.join("v9-parent.bcs"))?;
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&parent_bytes))
@@ -100,6 +170,49 @@ fn main() -> Result<()> {
             "invalid signed input"
         );
         tx.verify_signature()?;
+        ensure!(
+            matches!(tx.replay_protector(), ReplayProtector::SequenceNumber(n) if n == 4 + step),
+            "wrong account sequence mode"
+        );
+        match tx.authenticator_ref() {
+            TransactionAuthenticator::FeePayer {
+                sender: AccountAuthenticator::Ed25519 { .. },
+                secondary_signer_addresses,
+                secondary_signers,
+                fee_payer_signer: AccountAuthenticator::Ed25519 { .. },
+                ..
+            } if secondary_signer_addresses.is_empty() && secondary_signers.is_empty() => (),
+            _ => anyhow::bail!("unsupported authenticator"),
+        }
+        let clock =
+            CurrentTimeMicroseconds::fetch_config(&parent).context("missing parent clock")?;
+        ensure!(
+            u128::from(clock.microseconds) <= u128::from(publication_seconds) * 1_000_000,
+            "parent clock after publication"
+        );
+        ensure!(
+            tx.expiration_timestamp_secs() > publication_seconds,
+            "transaction expired at publication"
+        );
+        let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+            anyhow::bail!("not an entry function")
+        };
+        ensure!(
+            entry.module() == &"0x1::tao_withdraw".parse::<ModuleId>()?
+                && entry.function().as_str() == "withdraw"
+                && entry.ty_args().is_empty()
+                && entry.args().len() == 3,
+            "wrong withdrawal payload"
+        );
+        let nonce: u64 = bcs::from_bytes(&entry.args()[0])?;
+        let amount: u64 = bcs::from_bytes(&entry.args()[1])?;
+        let recipient: Vec<u8> = bcs::from_bytes(&entry.args()[2])?;
+        ensure!(
+            amount > 0 && recipient.len() == 32,
+            "invalid withdrawal request"
+        );
+        let sender = tx.sender();
+        let before_supply = supply(&parent)?;
         let expected_bytes = fs::read(directory.join(outputs_file))?;
         ensure!(
             format!("{:x}", HashValue::sha3_256_of(&expected_bytes)) == output_digest,
@@ -119,17 +232,98 @@ fn main() -> Result<()> {
                 "replay not rejected"
             )
         }
+        let clock_key = aptos_types::state_store::state_key::StateKey::on_chain_config::<
+            CurrentTimeMicroseconds,
+        >()?;
+        ensure!(
+            got[0]
+                .write_set()
+                .write_op_iter()
+                .all(|(key, _)| key != &clock_key),
+            "clock changed during execution"
+        );
+        let event_type: TypeTag = "0x1::tao_withdraw::WithdrawalRequested".parse()?;
+        let events: Vec<_> = got[0]
+            .events()
+            .iter()
+            .filter(|e| e.type_tag() == &event_type)
+            .collect();
+        let event = if step == 0 {
+            ensure!(events.len() == 1, "expected exactly one withdrawal event");
+            let event: WithdrawalRequested = bcs::from_bytes(events[0].event_data())?;
+            ensure!(
+                event.sender == sender
+                    && event.nonce == nonce
+                    && event.amount == amount
+                    && event.beneficiary == recipient,
+                "signed payload and event differ"
+            );
+            Some(event)
+        } else {
+            ensure!(events.is_empty(), "replay emitted withdrawal");
+            None
+        };
         apply_outputs(&mut parent.values, &got);
         parent.version = parent
             .version
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("version exhausted"))?;
+        let after_supply = supply(&parent)?;
         ensure!(
             format!("{:x}", state_commitment(&parent.values)?) == next_root
                 && encode_parent(parent.version, parent.values.clone())?
                     == fs::read(directory.join(next_file))?,
             "poststate mismatch"
         );
+        if let Some(event) = event {
+            ensure!(
+                before_supply.checked_sub(after_supply) == Some(u128::from(event.amount)),
+                "burn amount differs from request"
+            );
+            let mut request = b"ranvier/tao-withdrawal/request/v1\0".to_vec();
+            request.extend_from_slice(event.sender.as_ref());
+            request.extend_from_slice(&event.nonce.to_be_bytes());
+            request.extend_from_slice(&event.amount.to_be_bytes());
+            request.extend_from_slice(&event.beneficiary);
+            let request = sha256(&request);
+            ensure!(
+                hex(&request) == "5bdc85eaf951d74a2c2d1c58c31490bcd5f92d9e400b41ee466c3e11d51156dc",
+                "independent request reference differs"
+            );
+            let instance = *HashValue::from_hex(
+                "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb",
+            )?
+            .as_ref();
+            let intent = withdrawal_intent(&instance, &request);
+            ensure!(
+                hex(&intent) == "7c226e9fd31b7818f7aec69e97123a3f3b25b1e9029488c9ac8424ed8138290c",
+                "independent intent reference differs"
+            );
+            let leaf = Obligation {
+                instance,
+                epoch,
+                height,
+                index: 0,
+                intent,
+                kind: Kind::Withdrawal,
+                amount: event.amount,
+                beneficiary: event
+                    .beneficiary
+                    .try_into()
+                    .map_err(|_| anyhow::anyhow!("beneficiary length"))?,
+            };
+            let root = outbox_root(&[leaf]).context("invalid withdrawal leaf")?;
+            println!(
+                "qualification-only outbox_count=1 root={} epoch={epoch} height={height}",
+                hex(&root)
+            );
+        } else {
+            ensure!(before_supply == after_supply, "replay changed supply");
+            println!(
+                "qualification-only outbox_count=0 root={}",
+                hex(&outbox_root(&[]).context("empty outbox")?)
+            );
+        }
         println!(
             "step={step} version={} root={next_root} complete-output-and-state matched",
             parent.version
