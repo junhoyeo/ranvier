@@ -3,7 +3,10 @@ use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
     on_chain_config::CurrentTimeMicroseconds,
-    state_store::{state_key::StateKey, state_value::StateValue},
+    state_store::{
+        state_key::{inner::StateKeyInner, StateKey},
+        state_value::StateValue,
+    },
     transaction::{EntryFunction, ExecutionStatus, TransactionOutput, TransactionStatus},
 };
 use aptos_vm::AptosVM;
@@ -12,7 +15,7 @@ use move_core_types::{
 };
 use ranvier_aptos_executor::{AptosExecutor, ExecutionSettings};
 use ranvier_core::Mode;
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 fn run(
     vm: &AptosExecutor,
@@ -160,6 +163,68 @@ fn snapshot(state: &InMemoryStateStore, user: AccountAddress) -> Result<(Vec<Vec
         .to_vec();
     Ok((values, pool_bytes))
 }
+#[allow(dead_code)]
+#[derive(Debug, serde::Deserialize)]
+struct Observation {
+    timestamp_s: u64,
+    tick_cumulative: u64,
+    seconds_per_liquidity: [u8; 32],
+    initialized: bool,
+}
+#[allow(dead_code)]
+#[derive(Debug, serde::Deserialize)]
+struct PoolState {
+    signer_ref: AccountAddress,
+    asset_x: AccountAddress,
+    asset_y: AccountAddress,
+    fee_rate: u64,
+    tick_spacing: u32,
+    max_liquidity_per_tick: u128,
+    sqrt_price: u128,
+    tick: u32,
+    liquidity: u128,
+    fee_growth_x: u128,
+    fee_growth_y: u128,
+    ticks: AccountAddress,
+    bitmap: AccountAddress,
+    observations: Vec<Observation>,
+    observation_index: u64,
+    observation_cardinality: u64,
+    observation_cardinality_next: u64,
+}
+
+// Capture full resource bytes and every row in both pool tables, not only the
+// pool's table handles. Position resources are independent state keys.
+fn application_rows(
+    state: &InMemoryStateStore,
+    user: AccountAddress,
+) -> Result<(Vec<Vec<u8>>, BTreeMap<StateKey, Vec<u8>>)> {
+    let positions: Vec<AccountAddress> = bcs::from_bytes(&view(state, "positions", vec![])?[0])?;
+    let pool_bytes = snapshot(state, user)?.1;
+    let pool: PoolState = bcs::from_bytes(&pool_bytes)?;
+    let map = state.to_btree_map();
+    let position_bytes = positions
+        .iter()
+        .map(|p| -> Result<Vec<u8>> {
+            let key = StateKey::resource(p, &"0xc1aa::pool::Position".parse()?)?;
+            Ok(map.get(&key).context("missing position")?.bytes().to_vec())
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let rows = map
+        .iter()
+        .filter_map(|(key, value)| match key.inner() {
+            StateKeyInner::TableItem { handle, .. }
+                if handle.0 == pool.ticks || handle.0 == pool.bitmap =>
+            {
+                Some((key.clone(), value.bytes().to_vec()))
+            }
+            _ => None,
+        })
+        .collect::<BTreeMap<_, _>>();
+    ensure!(!rows.is_empty(), "missing tick/bitmap rows");
+    Ok((position_bytes, rows))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 struct Position {
     pool: AccountAddress,
@@ -179,6 +244,126 @@ fn position(state: &InMemoryStateStore, address: AccountAddress) -> Result<Posit
     Ok(bcs::from_bytes(
         values.get(&key).context("missing position")?.bytes(),
     )?)
+}
+
+fn crossing_rollback(
+    vm: &AptosExecutor,
+    initial: &InMemoryStateStore,
+    user: &Account,
+    fixture: &Account,
+) -> Result<()> {
+    // Fork immediately after the first position was minted, before any swaps.
+    let state = InMemoryStateStore::new_with_state_values(initial.to_btree_map());
+    ok(
+        &run(
+            vm,
+            &state,
+            user,
+            1,
+            "0xf17::fixture",
+            "add_crossing_ranges",
+            vec![],
+        )?,
+        "crossing ranges",
+    )?;
+    ok(
+        &run(
+            vm,
+            &state,
+            fixture,
+            2,
+            "0xf17::fixture",
+            "set_frozen",
+            vec![bcs::to_bytes(user.address())?, bcs::to_bytes(&true)?],
+        )?,
+        "freeze crossing output",
+    )?;
+    // Simulate a later ledger time before submitting the next signed transaction.
+    let mut map = state.to_btree_map();
+    let key = StateKey::on_chain_config::<CurrentTimeMicroseconds>()?;
+    let old = map.get(&key).context("missing clock")?;
+    let mut clock: CurrentTimeMicroseconds = bcs::from_bytes(old.bytes())?;
+    ensure!(clock.microseconds == 1_000_000, "unexpected initial clock");
+    clock.microseconds = 11_000_000;
+    map.insert(
+        key,
+        StateValue::new_with_metadata(bcs::to_bytes(&clock)?.into(), old.metadata().clone()),
+    );
+    let state = InMemoryStateStore::new_with_state_values(map);
+    let before = snapshot(&state, *user.address())?;
+    let pool: PoolState = bcs::from_bytes(&before.1)?;
+    ensure!(
+        pool.observations[0].timestamp_s == 1,
+        "oracle not initialized at setup time"
+    );
+    let rows = application_rows(&state, *user.address())?;
+    ensure!(rows.0.len() == 3, "expected three positions");
+    let tick_rows = rows.1.keys().filter(|key| matches!(key.inner(), StateKeyInner::TableItem{handle, ..} if handle.0 == pool.ticks)).count();
+    let bitmap_rows = rows.1.len() - tick_rows;
+    ensure!(
+        tick_rows >= 4 && bitmap_rows > 0,
+        "missing initialized tick or bitmap rows"
+    );
+    let out = run(vm, &state, user, 2, "0xf17::fixture", "cross_swap", vec![])?;
+    let expected: ModuleId = "0x1::fungible_asset".parse()?;
+    ensure!(
+        matches!(out.status(), TransactionStatus::Keep(ExecutionStatus::MoveAbort { location: move_core_types::vm_status::AbortLocation::Module(m), code: 0x50003, .. }) if *m == expected),
+        "crossing frozen output: {:?}",
+        out.status()
+    );
+    ensure!(
+        snapshot(&state, *user.address())? == before
+            && application_rows(&state, *user.address())? == rows,
+        "crossing abort changed pool, balances, positions, ticks, or bitmap"
+    );
+    ok(
+        &run(
+            vm,
+            &state,
+            fixture,
+            3,
+            "0xf17::fixture",
+            "set_frozen",
+            vec![bcs::to_bytes(user.address())?, bcs::to_bytes(&false)?],
+        )?,
+        "unfreeze crossing output",
+    )?;
+    ok(
+        &run(vm, &state, user, 3, "0xf17::fixture", "cross_swap", vec![])?,
+        "crossing success",
+    )?;
+    let after = snapshot(&state, *user.address())?;
+    let after_pool: PoolState = bcs::from_bytes(&after.1)?;
+    ensure!(
+        after_pool.tick == (-147i32) as u32
+            && after_pool.liquidity == 3_000_000
+            && after_pool.sqrt_price == 18_312_572_719_614_527_194
+            && after_pool.fee_growth_x > 0,
+        "control did not cross expected initialized ticks: {after_pool:?}"
+    );
+    ensure!(
+        after_pool.observations[after_pool.observation_index as usize].timestamp_s == 11,
+        "control did not write advanced-time oracle"
+    );
+    let after_rows = application_rows(&state, *user.address())?;
+    let changed_ticks = rows
+        .1
+        .iter()
+        .filter(|(key, value)| {
+            matches!(key.inner(), StateKeyInner::TableItem {handle, ..} if handle.0 == pool.ticks)
+                && after_rows.1.get(*key) != Some(*value)
+        })
+        .count();
+    ensure!(
+        changed_ticks >= 2,
+        "control did not change crossed tick rows"
+    );
+    ensure!(rows.1.iter().filter(|(key, _)| matches!(key.inner(), StateKeyInner::TableItem {handle, ..} if handle.0 == pool.bitmap)).all(|(key, value)| after_rows.1.get(key) == Some(value)), "unexpected bitmap mutation");
+    let y_before: u64 = bcs::from_bytes(&before.0[4])?;
+    let y_after: u64 = bcs::from_bytes(&after.0[4])?;
+    ensure!(y_after - y_before == 12_842, "unexpected cross output");
+    println!("PASS frozen crossing: {tick_rows} tick rows, {bitmap_rows} bitmap rows, 3 positions and oracle unchanged; unfrozen control crossed 2 ticks and wrote oracle at t=11");
+    Ok(())
 }
 
 fn router_smoke(vm: &AptosExecutor, state: &InMemoryStateStore, user: &Account) -> Result<()> {
@@ -395,6 +580,7 @@ fn main() -> Result<()> {
         &run(&vm, &state, &user, 0, "0xf17::fixture", "setup", vec![])?,
         "setup",
     )?;
+    crossing_rollback(&vm, &state, &user, &fixture)?;
     let initial = snapshot(&state, *user.address())?;
     ok(
         &run(&vm, &state, &user, 1, "0xf17::fixture", "swap", vec![])?,
@@ -422,6 +608,7 @@ fn main() -> Result<()> {
         "freeze",
     )?;
     let before = snapshot(&state, *user.address())?;
+    let before_rows = application_rows(&state, *user.address())?;
     let out = run(&vm, &state, &user, 2, "0xf17::fixture", "swap", vec![])?;
     println!("frozen swap: {:?}", out.status());
     let expected: ModuleId = "0x1::fungible_asset".parse()?;
@@ -430,8 +617,9 @@ fn main() -> Result<()> {
         "expected frozen-store abort from fungible_asset"
     );
     ensure!(
-        snapshot(&state, *user.address())? == before,
-        "abort changed reserves, user balances, or pool resource"
+        snapshot(&state, *user.address())? == before
+            && application_rows(&state, *user.address())? == before_rows,
+        "abort changed reserves, user balances, pool, positions, or tick/bitmap rows"
     );
     ok(
         &run(

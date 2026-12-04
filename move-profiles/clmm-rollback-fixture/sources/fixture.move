@@ -37,6 +37,20 @@ module rollback_fixture::fixture {
         vector::push_back(&mut f.pool, p);
         vector::push_back(&mut f.position, pos);
     }
+    public entry fun add_crossing_ranges(user: &signer) acquires Fixture {
+        let f = borrow_global_mut<Fixture>(@rollback_fixture);
+        let p = *vector::borrow(&f.pool, 0);
+        let b = pool::open_position(user, p, i32::neg_from(120), i32::neg_from(60));
+        let c = pool::open_position(user, p, i32::neg_from(180), i32::neg_from(120));
+        pool::modify_liquidity(user, p, b, 2000000, true, 1000000, 1000000);
+        pool::modify_liquidity(user, p, c, 3000000, true, 1000000, 1000000);
+        vector::push_back(&mut f.position, b);
+        vector::push_back(&mut f.position, c);
+    }
+    public entry fun cross_swap(user: &signer) acquires Fixture {
+        let p = *vector::borrow(&borrow_global<Fixture>(@rollback_fixture).pool, 0);
+        pool::swap(user, p, true, true, 13000, tick_math::get_sqrt_price_at_tick(i32::neg_from(179)), 1);
+    }
     public entry fun set_frozen(admin: &signer, user: address, frozen: bool) acquires Fixture {
         assert!(signer::address_of(admin) == @rollback_fixture, 1);
         let f = borrow_global<Fixture>(@rollback_fixture);
@@ -56,6 +70,17 @@ module rollback_fixture::fixture {
     #[view]
     public fun position(): address acquires Fixture {
         object::object_address(vector::borrow(&borrow_global<Fixture>(@rollback_fixture).position, 0))
+    }
+    #[view]
+    public fun positions(): vector<address> acquires Fixture {
+        let positions = &borrow_global<Fixture>(@rollback_fixture).position;
+        let result = vector[];
+        let i = 0;
+        while (i < vector::length(positions)) {
+            vector::push_back(&mut result, object::object_address(vector::borrow(positions, i)));
+            i = i + 1;
+        };
+        result
     }
     #[view]
     public fun price_limit(): u128 { tick_math::get_sqrt_price_at_tick(i32::neg_from(59)) }
