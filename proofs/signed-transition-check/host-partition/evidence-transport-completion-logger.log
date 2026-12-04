@@ -1,0 +1,11 @@
+# aptos-transport-zkvm-split completion — -p aptos-logger guest check (completion gates)
+# gates exercised: prelude spawn_named re-export, LoggerFilterUpdater struct/impl + use tokio::time
+#                  + FILTER_REFRESH_INTERVAL, hostname dep + HOSTNAME static -> None on zkvm
+# cmd: cargo check --release --locked --offline --target riscv64im-succinct-zkvm-elf -p aptos-logger
+# env: same as the crypto regression above
+
+=== cargo check -p aptos-logger (guest, completion gates) ===
+    Checking tracing-subscriber v0.3.23
+    Checking aptos-logger v0.1.0 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-logger)
+    Finished `release` profile [optimized] target(s) in 1.95s
+logger_exit=0
