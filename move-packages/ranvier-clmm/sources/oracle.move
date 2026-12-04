@@ -145,7 +145,7 @@ module flowx_clmm::oracle {
             abort E_NOT_INITIALIZED
         };
 
-        if (next >= OBSERVATION_CAP) {
+        if (next > OBSERVATION_CAP) {
             abort E_EXCEEDED_OBSERVATION_CAP
         };
 
@@ -430,6 +430,13 @@ module flowx_clmm::oracle {
     fun observe_for_testing(oracle: &Oracle, seconds_agos: vector<u64>): (vector<I64>, vector<u256>) {
         let (time, tick, index, liquidity, cardinality) = (oracle.time, oracle.tick, oracle.index, oracle.liquidity, oracle.cardinality);
         observe(&oracle.observations, time, seconds_agos, tick, index, liquidity, cardinality)
+    }
+
+    #[test]
+    fun cap_is_inclusive() {
+        let oracle = initialize_for_testing(0, i32::zero(), 0);
+        grow_for_testing(&mut oracle, 1000);
+        assert!(oracle.cardinality_next == 1000, 0);
     }
 
     #[test]

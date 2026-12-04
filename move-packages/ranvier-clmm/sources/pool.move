@@ -17,6 +17,7 @@ module flowx_clmm::pool {
     use flowx_clmm::position_accounting::{Self, State};
     use flowx_clmm::tick_bitmap;
     use flowx_clmm::i32::{Self, I32};
+    use flowx_clmm::i64::I64;
     use flowx_clmm::oracle::{Self, Observation};
     use flowx_clmm::tick::{Self, TickInfo};
     use flowx_clmm::tick_math;
@@ -209,6 +210,17 @@ module flowx_clmm::pool {
         let before = fungible_asset::balance(destination);
         fungible_asset::deposit(destination, fungible_asset::withdraw(from, source, amount));
         assert!(fungible_asset::balance(destination) - before == amount, E_BALANCE_MISMATCH);
+    }
+
+    public fun grow_observations(pool: Object<Pool>, next: u64) acquires Pool {
+        let state = borrow_global_mut<Pool>(object::object_address(&pool));
+        state.observation_cardinality_next = oracle::grow(&mut state.observations, state.observation_cardinality_next, next);
+    }
+
+    public fun observe(pool: Object<Pool>, seconds_agos: vector<u64>): (vector<I64>, vector<u256>) acquires Pool {
+        let state = borrow_global<Pool>(object::object_address(&pool));
+        oracle::observe(&state.observations, timestamp::now_seconds(), seconds_agos, state.tick,
+            state.observation_index, state.liquidity, state.observation_cardinality)
     }
 
     public fun sqrt_price(pool: Object<Pool>): u128 acquires Pool {

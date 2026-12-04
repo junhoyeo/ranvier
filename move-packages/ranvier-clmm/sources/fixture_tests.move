@@ -179,6 +179,45 @@ module flowx_clmm::fixture_tests {
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    fun oracle_grows_and_interpolates(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        let x = assets::usdc(); let y = assets::btc();
+        assets::mint(&admin, object::object_address(&x), signer::address_of(&user), 1000000);
+        assets::mint(&admin, object::object_address(&y), signer::address_of(&user), 1000000);
+        let p = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
+        pool::grow_observations(p, 2);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        timestamp::update_global_time_for_test_secs(10);
+        pool::modify_liquidity(&user, p, position, 100000, true, 1000000, 1000000);
+        timestamp::update_global_time_for_test_secs(20);
+        pool::modify_liquidity(&user, p, position, 100000, false, 0, 0);
+        let (_, seconds) = pool::observe(p, vector[5]);
+        let expected = (10u256 << 128) + (((10u256 << 128) / 100000) * 5 / 10);
+        assert!(*vector::borrow(&seconds, 0) == expected, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 1, location = flowx_clmm::oracle)]
+    fun oracle_rejects_older_than_history(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        let x = assets::usdc(); let y = assets::btc();
+        assets::mint(&admin, object::object_address(&x), signer::address_of(&user), 1000000);
+        assets::mint(&admin, object::object_address(&y), signer::address_of(&user), 1000000);
+        let p = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
+        pool::grow_observations(p, 2);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        timestamp::update_global_time_for_test_secs(10);
+        pool::modify_liquidity(&user, p, position, 100000, true, 1000000, 1000000);
+        timestamp::update_global_time_for_test_secs(20);
+        pool::modify_liquidity(&user, p, position, 100000, false, 0, 0);
+        pool::observe(p, vector[11]);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
     fun mint_burn_collect_uses_real_assets(admin: signer, user: signer, framework: signer) {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
