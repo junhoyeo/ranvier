@@ -2,6 +2,7 @@
 pub mod chain83_local;
 mod ledger;
 pub mod withdrawal_projection;
+pub mod chain83_alpha;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };
