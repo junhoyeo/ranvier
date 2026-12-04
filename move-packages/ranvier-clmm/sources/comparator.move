@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
-// Adapted from FlowX clmm-contracts, revision 95441b22ca9d5d7420a6e527afcfc1a2639fcc39.
+// SPDX-License-Identifier: Apache-2.0
+// Adapted via FlowX clmm-contracts from aptos-core comparator; original revision unspecified.
+// Reference pin: aptos-core e33e3c1b9e8c4780b488df66fed58ee990de8b16.
 // Copied from: https://github.com/aptos-labs/aptos-core/tree/main/aptos-move/framework/aptos-framework/sources/comparator.move
 module flowx_clmm::comparator {
     use std::bcs;
