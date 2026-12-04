@@ -103,40 +103,51 @@ impl WitnessState {
         })
     }
 
-    /// Compute an atomic root for one complete materialized output. Every
-    /// written key needs a verified old proof; do not use stale sibling forks.
+    /// Compute an atomic root for one complete materialized output.
     pub fn root_after(&self, output: &TransactionOutput) -> Result<HashValue> {
-        ensure!(
-            matches!(output.status(), TransactionStatus::Keep(_)) && !output.has_new_epoch_event(),
-            "unsupported output"
-        );
-        let mut updates = Vec::new();
-        let mut seen = BTreeSet::new();
-        for (key, op) in output.write_set().write_op_iter() {
-            ensure!(seen.insert(key.clone()), "duplicate write key");
-            let old = self
-                .rows
-                .get(key)
-                .ok_or_else(|| anyhow::anyhow!("write key lacks old proof"))?;
-            ensure!(
-                (op.is_creation() && old.value.is_none())
-                    || ((op.is_modification() || op.is_deletion()) && old.value.is_some()),
-                "write operation disagrees with authenticated old state"
-            );
-            self.used
-                .lock()
-                .map_err(|_| anyhow::anyhow!("poisoned access set"))?
-                .insert(key.clone());
-            updates.push((
-                key.hash(),
-                op.as_state_value().as_ref().map(CryptoHash::hash),
-            ));
-        }
+        Ok(self.roots_after(std::slice::from_ref(output))?[0])
+    }
+
+    /// Apply a complete ordered output vector to one authenticated base tree.
+    /// Openings are all against the original root, while later updates use the
+    /// in-memory tree produced by earlier writes. No sibling fork is combined.
+    pub fn roots_after(&self, outputs: &[TransactionOutput]) -> Result<Vec<HashValue>> {
         let tree = SparseMerkleTree::new(self.root);
-        Ok(tree
-            .freeze(&tree)
-            .batch_update(updates.iter(), self)?
-            .root_hash())
+        let mut current = tree.freeze(&tree);
+        let mut changed: BTreeMap<StateKey, Option<StateValue>> = BTreeMap::new();
+        let mut roots = Vec::with_capacity(outputs.len());
+        for output in outputs {
+            ensure!(
+                matches!(output.status(), TransactionStatus::Keep(_))
+                    && !output.has_new_epoch_event(),
+                "unsupported output"
+            );
+            let mut updates = Vec::new();
+            let mut seen = BTreeSet::new();
+            for (key, op) in output.write_set().write_op_iter() {
+                ensure!(seen.insert(key.clone()), "duplicate write key");
+                let row = self
+                    .rows
+                    .get(key)
+                    .ok_or_else(|| anyhow::anyhow!("write key lacks old proof"))?;
+                let old = changed.get(key).unwrap_or(&row.value);
+                ensure!(
+                    (op.is_creation() && old.is_none())
+                        || ((op.is_modification() || op.is_deletion()) && old.is_some()),
+                    "write operation disagrees with authenticated old state"
+                );
+                self.used
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("poisoned access set"))?
+                    .insert(key.clone());
+                let value = op.as_state_value();
+                updates.push((key.hash(), value.as_ref().map(CryptoHash::hash)));
+                changed.insert(key.clone(), value);
+            }
+            current = current.batch_update(updates.iter(), self)?;
+            roots.push(current.root_hash());
+        }
+        Ok(roots)
     }
 
     /// Enforce that the witness contains no unused rows after execution and

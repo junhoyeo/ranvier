@@ -176,3 +176,57 @@ fn unauthenticated_sibling_types_and_bad_preimages_reject() -> Result<()> {
     assert!(WitnessState::new(root, 0, &bcs::to_bytes(&vec![row])?).is_err());
     Ok(())
 }
+
+#[test]
+fn sequential_outputs_use_one_authenticated_parent_without_forks() -> Result<()> {
+    let mut full: StateSnapshot = (0..12).map(|n| (key(n), value(n))).collect();
+    let root = state_commitment(&full)?;
+    let rows: Vec<_> = [key(0), key(1), key(12)]
+        .into_iter()
+        .map(|k| opening(&full, k))
+        .collect();
+    let state = WitnessState::new(root, 7, &bcs::to_bytes(&rows)?)?;
+    let first = TransactionOutput::new_success_with_write_set(
+        WriteSetMut::new(vec![
+            (key(0), WriteOp::legacy_modification(bytes(200).into())),
+            (key(12), WriteOp::legacy_creation(bytes(201).into())),
+        ])
+        .freeze()?,
+    );
+    let second = TransactionOutput::new_success_with_write_set(
+        WriteSetMut::new(vec![
+            (key(0), WriteOp::legacy_modification(bytes(202).into())),
+            (key(1), WriteOp::legacy_deletion()),
+            (key(12), WriteOp::legacy_modification(bytes(203).into())),
+        ])
+        .freeze()?,
+    );
+    let roots = state.roots_after(&[first.clone(), second.clone()])?;
+    apply_outputs(&mut full, &[first]);
+    assert_eq!(roots[0], state_commitment(&full)?);
+    apply_outputs(&mut full, &[second]);
+    assert_eq!(roots[1], state_commitment(&full)?);
+    state.ensure_no_extra()?;
+    Ok(())
+}
+
+#[test]
+fn deletion_then_recreation_preserves_sequential_root() -> Result<()> {
+    let mut full: StateSnapshot = (0..12).map(|n| (key(n), value(n))).collect();
+    let root = state_commitment(&full)?;
+    let row = opening(&full, key(0));
+    let state = WitnessState::new(root, 7, &bcs::to_bytes(&vec![row])?)?;
+    let first = TransactionOutput::new_success_with_write_set(
+        WriteSetMut::new(vec![(key(0), WriteOp::legacy_deletion())]).freeze()?,
+    );
+    let second = TransactionOutput::new_success_with_write_set(
+        WriteSetMut::new(vec![(key(0), WriteOp::legacy_creation(bytes(177).into()))]).freeze()?,
+    );
+    let roots = state.roots_after(&[first.clone(), second.clone()])?;
+    apply_outputs(&mut full, &[first]);
+    assert_eq!(roots[0], state_commitment(&full)?);
+    apply_outputs(&mut full, &[second]);
+    assert_eq!(roots[1], state_commitment(&full)?);
+    state.ensure_no_extra()?;
+    Ok(())
+}
