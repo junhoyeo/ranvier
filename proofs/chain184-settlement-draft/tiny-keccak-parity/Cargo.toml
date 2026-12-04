@@ -1,0 +1,8 @@
+[workspace]
+[package]
+name = "ranvier-tiny-keccak-parity"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+sp1-zkvm = { version = "=6.10.0", features = ["bump"] }
+tiny-keccak = { path = "../../../patches/tiny-keccak", features = ["sha3", "keccak", "shake"] }

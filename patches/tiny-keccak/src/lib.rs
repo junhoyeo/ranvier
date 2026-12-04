@@ -336,14 +336,56 @@ impl Buffer {
     fn xorin(&mut self, src: &[u8], offset: usize, len: usize) {
         self.execute(offset, len, |dst| {
             assert!(dst.len() <= src.len());
-            let len = dst.len();
-            let mut dst_ptr = dst.as_mut_ptr();
-            let mut src_ptr = src.as_ptr();
-            for _ in 0..len {
-                unsafe {
-                    *dst_ptr ^= *src_ptr;
-                    src_ptr = src_ptr.offset(1);
-                    dst_ptr = dst_ptr.offset(1);
+            #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
+            {
+                let mut remaining = dst.len();
+                let mut dst_ptr = dst.as_mut_ptr();
+                let mut src_ptr = src.as_ptr();
+                if ((dst_ptr as usize) ^ (src_ptr as usize)) & 7 == 0 {
+                    while remaining != 0 && (dst_ptr as usize) & 7 != 0 {
+                        // Both pointers are within their respective slices.
+                        unsafe {
+                            *dst_ptr ^= *src_ptr;
+                            src_ptr = src_ptr.add(1);
+                            dst_ptr = dst_ptr.add(1);
+                        }
+                        remaining -= 1;
+                    }
+                    while remaining >= 8 {
+                        // SAFETY: both pointers are 8-byte aligned and both
+                        // initialized slices have at least 8 bytes remaining.
+                        // Safe callers cannot alias src with mutable self.
+                        unsafe {
+                            let left = dst_ptr.cast::<u64>();
+                            let right = src_ptr.cast::<u64>();
+                            *left ^= *right;
+                            src_ptr = src_ptr.add(8);
+                            dst_ptr = dst_ptr.add(8);
+                        }
+                        remaining -= 8;
+                    }
+                }
+                while remaining != 0 {
+                    // This also handles pointers with different alignments.
+                    unsafe {
+                        *dst_ptr ^= *src_ptr;
+                        src_ptr = src_ptr.add(1);
+                        dst_ptr = dst_ptr.add(1);
+                    }
+                    remaining -= 1;
+                }
+            }
+            #[cfg(not(all(target_os = "zkvm", target_arch = "riscv64")))]
+            {
+                let len = dst.len();
+                let mut dst_ptr = dst.as_mut_ptr();
+                let mut src_ptr = src.as_ptr();
+                for _ in 0..len {
+                    unsafe {
+                        *dst_ptr ^= *src_ptr;
+                        src_ptr = src_ptr.offset(1);
+                        dst_ptr = dst_ptr.offset(1);
+                    }
                 }
             }
         });
@@ -480,6 +522,44 @@ fn bits_to_rate(bits: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use crate::{left_encode, right_encode};
+
+    #[test]
+    fn xorin_matches_bytewise_reference_for_all_ranges() {
+        use super::Buffer;
+
+        let mut source = [0u8; 208];
+        for (i, byte) in source.iter_mut().enumerate() {
+            *byte = (i as u8).wrapping_mul(73).wrapping_add(19);
+        }
+        for offset in 0..=200 {
+            for len in 0..=200 - offset {
+                for align in 0..8 {
+                    let mut buffer = Buffer([0xa596_312d_e407_c8fbu64; 25]);
+                    let mut expected = [0u8; 200];
+                    buffer.setout(&mut expected, 0, 200);
+                    for i in 0..len {
+                        expected[offset + i] ^= source[align + i];
+                    }
+                    buffer.xorin(&source[align..], offset, len);
+                    let mut actual = [0u8; 200];
+                    buffer.setout(&mut actual, 0, 200);
+                    assert_eq!(actual, expected, "offset={offset} len={len} align={align}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn xorin_rejects_short_source() {
+        super::Buffer::default().xorin(&[0u8; 2], 0, 3);
+    }
+
+    #[test]
+    #[should_panic]
+    fn xorin_rejects_out_of_range_destination() {
+        super::Buffer::default().xorin(&[0u8; 2], 199, 2);
+    }
 
     #[test]
     fn test_left_encode() {

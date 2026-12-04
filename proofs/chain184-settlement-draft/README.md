@@ -119,6 +119,22 @@ does not build or qualify the RV64 guest, prove execution, or authenticate L1
 finality. The actual publication context and ELF-derived vkey must be supplied
 and checked separately.
 
+## SP1 Keccak absorb
+
+On SP1 RV64, tiny-keccak's `Buffer::xorin` uses aligned 64-bit XORs only
+when the source and destination have the same alignment. It scans the
+prefix and tail bytewise and retains the original bytewise path when
+alignments differ. Both slices are bounds-checked before the operation; the
+word path only reads and writes fully contained aligned words. Non-SP1 targets
+retain the original loop.
+
+On the pinned capture this changed 42,836,602 to 41,794,750 global clocks
+(2.43% fewer), with identical public bytes. This gain is workload-dependent:
+an isolated mixed short-update parity workload increased from 37,833,929 to
+41,306,988 clocks (9.18% more). The `tiny-keccak-parity` guest tests SHA3,
+SHAKE and Keccak over streaming, empty-update, alignment and rate-boundary
+cases; its SHA3/SHAKE results are compared to Python `hashlib`.
+
 ## Guest byte comparison
 
 On the SP1 RV64 target, the payment guest links `src/memcmp.s` instead of the
