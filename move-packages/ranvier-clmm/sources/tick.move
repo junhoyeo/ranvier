@@ -359,6 +359,28 @@ module flowx_clmm::tick {
     }
     
     #[test]
+    fun fee_growth_inside_wraps() {
+        let ticks = table::new<I32, TickInfo>();
+        let lower = i32::neg_from(10);
+        let upper = i32::from(10);
+        table::add(&mut ticks, lower, TickInfo {
+            liquidity_gross: 1, liquidity_net: i128::zero(),
+            fee_growth_outside_x: 7, fee_growth_outside_y: 2,
+            reward_growths_outside: vector::empty(), tick_cumulative_out_side: i64::zero(),
+            seconds_per_liquidity_out_side: 0, seconds_out_side: 0
+        });
+        table::add(&mut ticks, upper, TickInfo {
+            liquidity_gross: 1, liquidity_net: i128::zero(),
+            fee_growth_outside_x: 9, fee_growth_outside_y: 1,
+            reward_growths_outside: vector::empty(), tick_cumulative_out_side: i64::zero(),
+            seconds_per_liquidity_out_side: 0, seconds_out_side: 0
+        });
+        let (x, y, _) = get_fee_and_reward_growths_inside(&ticks, lower, upper, i32::zero(), 3, 5, vector::empty());
+        assert!(x == 0xffffffffffffffffffffffffffffffff - 12 && y == 2, 0);
+        table::drop_unchecked(ticks);
+    }
+
+    #[test]
     public fun test_get_fee_growth_inside() {
         use aptos_std::table;
         use flowx_clmm::i32::{Self, I32};
