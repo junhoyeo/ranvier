@@ -2,7 +2,8 @@
 use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
-    state_store::state_key::StateKey,
+    on_chain_config::CurrentTimeMicroseconds,
+    state_store::{state_key::StateKey, state_value::StateValue},
     transaction::{EntryFunction, ExecutionStatus, TransactionOutput, TransactionStatus},
 };
 use aptos_vm::AptosVM;
@@ -159,13 +160,180 @@ fn snapshot(state: &InMemoryStateStore, user: AccountAddress) -> Result<(Vec<Vec
         .to_vec();
     Ok((values, pool_bytes))
 }
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+struct Position {
+    pool: AccountAddress,
+    lower: u32,
+    upper: u32,
+    liquidity: u128,
+    fee_growth_x: u128,
+    fee_growth_y: u128,
+    owed_x: u64,
+    owed_y: u64,
+    rewards: Vec<(u128, u64)>,
+}
+
+fn position(state: &InMemoryStateStore, address: AccountAddress) -> Result<Position> {
+    let key = StateKey::resource(&address, &"0xc1aa::pool::Position".parse()?)?;
+    let values = state.to_btree_map();
+    Ok(bcs::from_bytes(
+        values.get(&key).context("missing position")?.bytes(),
+    )?)
+}
+
+fn router_smoke(vm: &AptosExecutor, state: &InMemoryStateStore, user: &Account) -> Result<()> {
+    let pool: AccountAddress = bcs::from_bytes(&snapshot(state, *user.address())?.0[0])?;
+    let pos: AccountAddress = bcs::from_bytes(&view(state, "position", vec![])?[0])?;
+    let limit: u128 = bcs::from_bytes(&view(state, "price_limit", vec![])?[0])?;
+    let a = bcs::to_bytes(&pool)?;
+    let b = bcs::to_bytes(&pos)?;
+    let cases: Vec<(&str, Vec<Vec<u8>>)> = vec![
+        (
+            "swap_exact_in",
+            vec![
+                a.clone(),
+                bcs::to_bytes(&true)?,
+                bcs::to_bytes(&100u64)?,
+                bcs::to_bytes(&limit)?,
+                bcs::to_bytes(&1u64)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        ),
+        (
+            "swap_exact_out",
+            vec![
+                a.clone(),
+                bcs::to_bytes(&true)?,
+                bcs::to_bytes(&50u64)?,
+                bcs::to_bytes(&limit)?,
+                bcs::to_bytes(&100u64)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        ),
+        (
+            "increase_liquidity",
+            vec![
+                a.clone(),
+                b.clone(),
+                bcs::to_bytes(&100_000u128)?,
+                bcs::to_bytes(&1_000_000u64)?,
+                bcs::to_bytes(&1_000_000u64)?,
+                bcs::to_bytes(&0u128)?,
+                bcs::to_bytes(&u128::MAX)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        ),
+        (
+            "decrease_liquidity",
+            vec![
+                a.clone(),
+                b.clone(),
+                bcs::to_bytes(&50_000u128)?,
+                bcs::to_bytes(&0u64)?,
+                bcs::to_bytes(&0u64)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        ),
+        (
+            "collect",
+            vec![
+                a,
+                b,
+                bcs::to_bytes(&1_000_000u64)?,
+                bcs::to_bytes(&1_000_000u64)?,
+                bcs::to_bytes(&u64::MAX)?,
+            ],
+        ),
+    ];
+    // Golden values for this fixed fixture, in router call order. Balances are
+    // pool X/Y followed by trader X/Y; position fields include accrued fees.
+    let expected = [
+        ([3296, 2702, 996704, 997298], (1_000_000, 0, 0, 0)),
+        ([3348, 2652, 996652, 997348], (1_000_000, 0, 0, 0)),
+        (
+            [3683, 2917, 996317, 997083],
+            (1_100_000, 73_786_976_294_836, 3, 0),
+        ),
+        (
+            [3683, 2917, 996317, 997083],
+            (1_050_000, 73_786_976_294_836, 170, 132),
+        ),
+        (
+            [3513, 2785, 996487, 997215],
+            (1_050_000, 73_786_976_294_836, 0, 0),
+        ),
+    ];
+    let mut seq = 4;
+    for ((name, args), (expected_balances, (liquidity, fee_growth_x, owed_x, owed_y))) in
+        cases.into_iter().zip(expected)
+    {
+        let before = snapshot(state, *user.address())?;
+        let before_pos = position(state, pos)?;
+        let mut expired = args.clone();
+        *expired.last_mut().context("missing deadline")? = bcs::to_bytes(&0u64)?;
+        let rejected = run(vm, state, user, seq, "0xc1aa::router", name, expired)?;
+        seq += 1;
+        let router: ModuleId = "0xc1aa::router".parse()?;
+        ensure!(
+            matches!(rejected.status(), TransactionStatus::Keep(ExecutionStatus::MoveAbort { location: move_core_types::vm_status::AbortLocation::Module(m), code: 0, .. }) if *m == router),
+            "{name} expired: {:?}",
+            rejected.status()
+        );
+        ensure!(
+            snapshot(state, *user.address())? == before && position(state, pos)? == before_pos,
+            "{name} expired changed state"
+        );
+        let output = run(vm, state, user, seq, "0xc1aa::router", name, args)?;
+        seq += 1;
+        ok(&output, name)?;
+        let after = snapshot(state, *user.address())?;
+        let balances = after.0[1..]
+            .iter()
+            .map(|v| bcs::from_bytes::<u64>(v))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let expected_position = Position {
+            pool,
+            lower: (-60i32) as u32,
+            upper: 60,
+            liquidity,
+            fee_growth_x,
+            fee_growth_y: 0,
+            owed_x,
+            owed_y,
+            rewards: vec![],
+        };
+        ensure!(
+            balances == expected_balances,
+            "{name} unexpected balances: {balances:?}"
+        );
+        let actual_position = position(state, pos)?;
+        ensure!(
+            actual_position == expected_position,
+            "{name} unexpected position: {actual_position:?}"
+        );
+        println!("PASS router {name}: exact balances and position; expired call unchanged");
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let paths: Vec<_> = std::env::args_os().skip(1).collect();
     ensure!(
         paths.len() == 4,
         "usage: clmm_rollback <asset-build> <clmm-build> <fixture-build> <staging-build>"
     );
-    let state = InMemoryStateStore::from_head_genesis();
+    // Seed a nonzero local clock so deadline=0 is unambiguously expired.
+    let genesis = InMemoryStateStore::from_head_genesis();
+    let mut values = genesis.to_btree_map();
+    let key = StateKey::on_chain_config::<CurrentTimeMicroseconds>()?;
+    let old = values.get(&key).context("missing genesis clock")?;
+    let mut clock: CurrentTimeMicroseconds = bcs::from_bytes(old.bytes())?;
+    clock.microseconds = 1_000_000;
+    values.insert(
+        key,
+        StateValue::new_with_metadata(bcs::to_bytes(&clock)?.into(), old.metadata().clone()),
+    );
+    let state = InMemoryStateStore::new_with_state_values(values);
     let assets = Account::new_genesis_account(AccountAddress::from_hex_literal("0xd3f1")?);
     let clmm = Account::new_genesis_account(AccountAddress::from_hex_literal("0xc1aa")?);
     let fixture = Account::new_genesis_account(AccountAddress::from_hex_literal("0xf17")?);
@@ -286,5 +454,6 @@ fn main() -> Result<()> {
         "unfrozen swap made no change"
     );
     println!("PASS: pool resource, reserves, and user balances unchanged after kept abort; both success controls passed");
+    router_smoke(&vm, &state, &user)?;
     Ok(())
 }

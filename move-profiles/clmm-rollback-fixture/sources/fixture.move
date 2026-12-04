@@ -8,17 +8,17 @@ module rollback_fixture::fixture {
     use aptos_framework::object::{Self, Object};
     use aptos_framework::primary_fungible_store;
     use defi_local::assets;
-    use flowx_clmm::pool::{Self, Pool};
+    use flowx_clmm::pool::{Self, Pool, Position};
     use flowx_clmm::i32;
     use flowx_clmm::tick_math;
 
-    struct Fixture has key { y: Object<Metadata>, mint: MintRef, transfer: TransferRef, pool: vector<Object<Pool>> }
+    struct Fixture has key { y: Object<Metadata>, mint: MintRef, transfer: TransferRef, pool: vector<Object<Pool>>, position: vector<Object<Position>> }
     fun init_module(admin: &signer) {
         let c = object::create_named_object(admin, b"rollback-output");
         primary_fungible_store::create_primary_store_enabled_fungible_asset(&c, option::none(),
             string::utf8(b"Rollback Output"), string::utf8(b"OUT"), 6, string::utf8(b""), string::utf8(b""));
         move_to(admin, Fixture { y: object::object_from_constructor_ref(&c),
-            mint: fungible_asset::generate_mint_ref(&c), transfer: fungible_asset::generate_transfer_ref(&c), pool: vector[] });
+            mint: fungible_asset::generate_mint_ref(&c), transfer: fungible_asset::generate_transfer_ref(&c), pool: vector[], position: vector[] });
     }
     public entry fun approve(admin: &signer) acquires Fixture {
         pool::approve_asset(admin, assets::usdc());
@@ -35,6 +35,7 @@ module rollback_fixture::fixture {
         let pos = pool::open_position(user, p, i32::neg_from(60), i32::from(60));
         pool::modify_liquidity(user, p, pos, 1000000, true, 1000000, 1000000);
         vector::push_back(&mut f.pool, p);
+        vector::push_back(&mut f.position, pos);
     }
     public entry fun set_frozen(admin: &signer, user: address, frozen: bool) acquires Fixture {
         assert!(signer::address_of(admin) == @rollback_fixture, 1);
@@ -52,6 +53,12 @@ module rollback_fixture::fixture {
         (p, primary_fungible_store::balance(p, assets::usdc()), primary_fungible_store::balance(p, f.y),
          primary_fungible_store::balance(user, assets::usdc()), primary_fungible_store::balance(user, f.y))
     }
+    #[view]
+    public fun position(): address acquires Fixture {
+        object::object_address(vector::borrow(&borrow_global<Fixture>(@rollback_fixture).position, 0))
+    }
+    #[view]
+    public fun price_limit(): u128 { tick_math::get_sqrt_price_at_tick(i32::neg_from(59)) }
     #[view]
     public fun x(): address { object::object_address(&assets::usdc()) }
 }

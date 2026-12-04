@@ -2,6 +2,8 @@
 
 This local-only package exercises signed multi-transaction execution, not a public deployment. It uses an output asset with an admin-controlled freeze reference. The swap fails on the output transfer after the input transfer; the native runner checks the exact frozen-store abort, both user balances, both reserves, and the complete serialized `Pool` resource, including price, tick, liquidity, fee growth and oracle fields. A successful swap before freezing and the same swap after unfreezing provide controls. Gas and account sequence changes on the aborted transaction are expected and are not included in the application snapshot.
 
+The runner also sends signed BCS-encoded transactions directly to all five router entries: exact-in, exact-out, increase, decrease, and collect. For each it checks exact pool and trader balances and position fields; a separate expired-deadline transaction must abort in the router and leave pool, position, and balances unchanged. The fixture seeds its local genesis clock to one second so deadline zero is expired. The fixed expected values describe this test fixture, not a general pricing oracle.
+
 With Aptos CLI 7.11.1 and `APTOS_CORE` pointing to the checkout at commit `e33e3c1b9e8c4780b488df66fed58ee990de8b16`, from the repository root:
 
 ```sh
