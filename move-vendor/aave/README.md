@@ -2,7 +2,7 @@
 
 This is a local testing experiment, not a production lending deployment.
 
-The source and test files in `aave-config`, `aave-math`, `aave-acl`,
+The upstream source and test files in `aave-config`, `aave-math`, `aave-acl`,
 `aave-oracle`, `aave-pool`, and `aave-mock-underlyings` are copied without
 changes from `aave/aptos-aave-v3` commit
 `919362ba93c6291b25a31282b25d3def6e6357b9`, under the accompanying Apache-2.0
@@ -21,6 +21,8 @@ any production use. Unlicensed feed packages are not included.
   from that account and has no reporter authentication, governance, or price
   validity guarantees. It is only a test fixture, not a production oracle.
   Aave's own custom-price path bypasses feed age checks.
+- `aave-pool/tests/local_lifecycle_tests.move` adapts the upstream liquidation
+  test to add a partial repay, collateral withdrawal, and authorized feed update.
 - The pool still uses the upstream APT fee path. It has not been adapted to
   the TaoCoin local-test profile and is not yet suitable for deployment there.
 
@@ -45,6 +47,7 @@ bytes; math 2 / 4,764; ACL 1 / 4,691; oracle 1 / 9,335; local feeds 2 /
 1,070; pool 29 / 113,102. Total: 40 modules / 164,972 bytes. These counts do
 not include the mock-underlyings test package or package metadata.
 
+The Move lifecycle test uses the upstream mock assets and Aptos test framework.
 Native publication, a signed local lifecycle, and publish gas remain unmeasured.
 The existing settlement guest does not admit these modules; proof cost and
 lending effect validation remain unqualified.
