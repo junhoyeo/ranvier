@@ -1,0 +1,49 @@
+{
+  "scope": "local native qualification only; not an authenticated head, publication or proof",
+  "profile": "fresh178",
+  "parent_sha3": "228d3ca9261fddc0e8835a12ceecf01e3f02a493463506902b1ec7b5149bc7f1",
+  "consumed_count": 2,
+  "consumed_cumulative_rao": "1000100000",
+  "consumed_digest": "c2e312bac85759202426d13beabfdaac042bec83fc9619b53c59c2a64c65e8ec",
+  "test_publication_seconds": 0,
+  "test_epoch": 1,
+  "burn_height": 1,
+  "windows": [
+    {
+      "pre_version": 9,
+      "post_version": 10,
+      "pre_root": "daa0838b18d63747e86c7f5e9c60fd0e4e95c5fe1013b7365679b570da057c7d",
+      "post_root": "5f5378b75da3fcf82e7777e3a5e9c0244869a2bdf2ad7aeac8c799a4856bf58d",
+      "signed_tx_sha3": "c177f128dff3a80269c9eecd87d3e5db4cc3d3ab2340efd8cf47bf9023197562",
+      "outputs_sha3": "09b2bc8949bcee0dabdf7e3b647ce5a4306f45226247815fb665fa1bf1fc8f2e",
+      "supply_before_rao": "1000100000",
+      "supply_after_rao": "1000060000",
+      "signed_sender": "76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+      "signed_nonce": 0,
+      "signed_amount_rao": 40000,
+      "signed_beneficiary": "0101010101010101010101010101010101010101010101010101010101010101",
+      "outbox_count": 1,
+      "outbox_root": "cd6618ca5151c972c68fa165f6aa2be95d057f2fb34fd40d6b6202df6196aeb0",
+      "request_digest": "5bdc85eaf951d74a2c2d1c58c31490bcd5f92d9e400b41ee466c3e11d51156dc",
+      "withdrawal_intent": "7c226e9fd31b7818f7aec69e97123a3f3b25b1e9029488c9ac8424ed8138290c"
+    },
+    {
+      "pre_version": 10,
+      "post_version": 11,
+      "pre_root": "5f5378b75da3fcf82e7777e3a5e9c0244869a2bdf2ad7aeac8c799a4856bf58d",
+      "post_root": "d46ad369ff885545ac63935c98e0962262a26750f620e54886848dd981786c12",
+      "signed_tx_sha3": "026b507ef75fb62b1566025b6701a90899e8de292a39f33f8a05b26414ce6681",
+      "outputs_sha3": "81b7120a672f726996d9f4b26b0bd09b27fea413cdbd948881dead188fcd071d",
+      "supply_before_rao": "1000060000",
+      "supply_after_rao": "1000060000",
+      "signed_sender": "76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+      "signed_nonce": 0,
+      "signed_amount_rao": 40000,
+      "signed_beneficiary": "0101010101010101010101010101010101010101010101010101010101010101",
+      "outbox_count": 0,
+      "outbox_root": "0000000000000000000000000000000000000000000000000000000000000000",
+      "request_digest": null,
+      "withdrawal_intent": null
+    }
+  ]
+}

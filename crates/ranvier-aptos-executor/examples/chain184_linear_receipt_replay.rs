@@ -66,6 +66,35 @@ struct WithdrawalRequested {
     beneficiary: Vec<u8>,
 }
 
+#[derive(serde::Deserialize)]
+struct Consumed {
+    instance: Vec<u8>,
+    next_index: u64,
+    cumulative_rao: u128,
+    prefix_digest: Vec<u8>,
+}
+
+fn check_consumed(state: &Parent, expected_prefix: &str) -> Result<()> {
+    let key = aptos_types::state_store::state_key::StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::tao_deposit::Consumed".parse()?,
+    )?;
+    let value = state
+        .values
+        .get(&key)
+        .context("missing consumed resource")?;
+    let consumed: Consumed = bcs::from_bytes(value.bytes())?;
+    ensure!(
+        hex(&consumed.instance)
+            == "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb"
+            && consumed.next_index == 2
+            && consumed.cumulative_rao == 1_000_100_000
+            && hex(&consumed.prefix_digest) == expected_prefix,
+        "wrong local consumed prefix"
+    );
+    Ok(())
+}
+
 fn supply(state: &Parent) -> Result<u128> {
     fn view<T: serde::de::DeserializeOwned>(
         state: &Parent,
@@ -111,10 +140,27 @@ fn supply(state: &Parent) -> Result<u128> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [directory, publication_seconds, epoch, height] = args.as_slice() else {
+    let [profile, directory, publication_seconds, epoch, height] = args.as_slice() else {
         anyhow::bail!(
-            "usage: chain184_linear_receipt_replay CORPUS PUBLICATION_SECONDS EPOCH HEIGHT"
+            "usage: chain184_linear_receipt_replay PROFILE CORPUS PUBLICATION_SECONDS EPOCH HEIGHT"
         )
+    };
+    let (parent_hash, parent_root, v10_root, v11_root, prefix) = match profile.as_str() {
+        "historical" => (
+            "8b24395a6053205cdcd22a3d4a9f23fcf9a1ddaa2856d99144542679292fd445",
+            "a36f4934f8ab5cd6b7b6a95949bfef05fe5d65e0fa5be331d1b63f1730d5dab1",
+            "6314e27a1a5c5e08450311ffe15c041c952021a9e60f311c29105f944bc9bba4",
+            "c14f754416a0e64927603cfe191227dff9d9444b3a646dd18811ace426ab6838",
+            "72e29d38cc95870de36e7a8963855ff90fe7ac851e8f5608724871d3c78bbd71",
+        ),
+        "fresh178" => (
+            "228d3ca9261fddc0e8835a12ceecf01e3f02a493463506902b1ec7b5149bc7f1",
+            "daa0838b18d63747e86c7f5e9c60fd0e4e95c5fe1013b7365679b570da057c7d",
+            "5f5378b75da3fcf82e7777e3a5e9c0244869a2bdf2ad7aeac8c799a4856bf58d",
+            "d46ad369ff885545ac63935c98e0962262a26750f620e54886848dd981786c12",
+            "c2e312bac85759202426d13beabfdaac042bec83fc9619b53c59c2a64c65e8ec",
+        ),
+        _ => anyhow::bail!("unknown local lineage"),
     };
     let directory = PathBuf::from(directory);
     let publication_seconds: u64 = publication_seconds.parse()?;
@@ -122,8 +168,7 @@ fn main() -> Result<()> {
     let height: u64 = height.parse()?;
     let parent_bytes = fs::read(directory.join("v9-parent.bcs"))?;
     ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&parent_bytes))
-            == "8b24395a6053205cdcd22a3d4a9f23fcf9a1ddaa2856d99144542679292fd445",
+        format!("{:x}", HashValue::sha3_256_of(&parent_bytes)) == parent_hash,
         "wrong v9 parent"
     );
     let mut parent: Parent = bcs::from_bytes(&parent_bytes)?;
@@ -131,10 +176,11 @@ fn main() -> Result<()> {
         parent.tag == *b"RVAPAR01"
             && parent.version == 9
             && bcs::to_bytes(&parent)? == parent_bytes
-            && format!("{:x}", state_commitment(&parent.values)?)
-                == "a36f4934f8ab5cd6b7b6a95949bfef05fe5d65e0fa5be331d1b63f1730d5dab1",
+            && format!("{:x}", state_commitment(&parent.values)?) == parent_root,
         "untrusted v9 parent"
     );
+    check_consumed(&parent, prefix)?;
+    let mut facts = Vec::new();
     let vm = AptosExecutor::new(ExecutionSettings {
         concurrency_level: 1,
         ..Default::default()
@@ -147,7 +193,7 @@ fn main() -> Result<()> {
             "v10-parent.bcs",
             "c177f128dff3a80269c9eecd87d3e5db4cc3d3ab2340efd8cf47bf9023197562",
             "09b2bc8949bcee0dabdf7e3b647ce5a4306f45226247815fb665fa1bf1fc8f2e",
-            "6314e27a1a5c5e08450311ffe15c041c952021a9e60f311c29105f944bc9bba4",
+            v10_root,
         ),
         (
             1,
@@ -156,7 +202,7 @@ fn main() -> Result<()> {
             "v11-parent.bcs",
             "026b507ef75fb62b1566025b6701a90899e8de292a39f33f8a05b26414ce6681",
             "81b7120a672f726996d9f4b26b0bd09b27fea413cdbd948881dead188fcd071d",
-            "c14f754416a0e64927603cfe191227dff9d9444b3a646dd18811ace426ab6838",
+            v11_root,
         ),
     ] {
         let tx_bytes = fs::read(directory.join(tx_file))?;
@@ -269,13 +315,14 @@ fn main() -> Result<()> {
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("version exhausted"))?;
         let after_supply = supply(&parent)?;
+        check_consumed(&parent, prefix)?;
         ensure!(
             format!("{:x}", state_commitment(&parent.values)?) == next_root
                 && encode_parent(parent.version, parent.values.clone())?
                     == fs::read(directory.join(next_file))?,
             "poststate mismatch"
         );
-        if let Some(event) = event {
+        let (outbox_count, outbox, request_hash, intent_hash) = if let Some(event) = event {
             ensure!(
                 before_supply.checked_sub(after_supply) == Some(u128::from(event.amount)),
                 "burn amount differs from request"
@@ -313,21 +360,36 @@ fn main() -> Result<()> {
                     .map_err(|_| anyhow::anyhow!("beneficiary length"))?,
             };
             let root = outbox_root(&[leaf]).context("invalid withdrawal leaf")?;
-            println!(
-                "qualification-only outbox_count=1 root={} epoch={epoch} height={height}",
-                hex(&root)
-            );
+            (1, hex(&root), Some(hex(&request)), Some(hex(&intent)))
         } else {
             ensure!(before_supply == after_supply, "replay changed supply");
-            println!(
-                "qualification-only outbox_count=0 root={}",
-                hex(&outbox_root(&[]).context("empty outbox")?)
-            );
-        }
-        println!(
-            "step={step} version={} root={next_root} complete-output-and-state matched",
-            parent.version
-        );
+            (
+                0,
+                hex(&outbox_root(&[]).context("empty outbox")?),
+                None,
+                None,
+            )
+        };
+        facts.push(serde_json::json!({
+            "pre_version": parent.version - 1, "post_version": parent.version,
+            "pre_root": if step == 0 { parent_root } else { v10_root },
+            "post_root": next_root, "signed_tx_sha3": tx_digest, "outputs_sha3": output_digest,
+            "supply_before_rao": before_supply.to_string(), "supply_after_rao": after_supply.to_string(),
+            "signed_sender": hex(sender.as_ref()), "signed_nonce": nonce,
+            "signed_amount_rao": amount, "signed_beneficiary": hex(&recipient),
+            "outbox_count": outbox_count, "outbox_root": outbox,
+            "request_digest": request_hash, "withdrawal_intent": intent_hash,
+        }));
     }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "scope": "local native qualification only; not an authenticated head, publication or proof",
+            "profile": profile, "parent_sha3": parent_hash, "consumed_count": 2,
+            "consumed_cumulative_rao": "1000100000", "consumed_digest": prefix,
+            "test_publication_seconds": publication_seconds, "test_epoch": epoch, "burn_height": height,
+            "windows": facts,
+        }))?
+    );
     Ok(())
 }
