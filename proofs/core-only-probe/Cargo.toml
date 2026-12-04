@@ -5,6 +5,7 @@ version = "0.1.0"
 edition = "2021"
 [dependencies]
 anyhow = "1"
+hashbrown = "0.14.5"
 sp1-sdk = { version = "=6.10.0", default-features = false, features = ["blocking"] }
 sp1-core-executor = "=6.10.0"
 sp1-core-executor-runner = "=6.10.0"
