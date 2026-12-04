@@ -21,6 +21,12 @@ module defi_local::assets {
         });
     }
 
+    #[test_only]
+    public fun initialize_for_testing(admin: &signer) {
+        assert!(signer::address_of(admin) == @defi_local, E_NOT_ADMIN);
+        init_module(admin);
+    }
+
     public fun usdc(): Object<Metadata> acquires Assets { borrow_global<Assets>(@defi_local).usdc }
     public fun btc(): Object<Metadata> acquires Assets { borrow_global<Assets>(@defi_local).btc }
 
@@ -36,7 +42,7 @@ module defi_local::assets {
 
     #[test(admin = @defi_local, user = @0x42)]
     fun mint_and_metadata(admin: signer, user: signer) acquires Assets {
-        init_module(&admin);
+        initialize_for_testing(&admin);
         assert!(fungible_asset::decimals(usdc()) == 6, 10);
         assert!(fungible_asset::decimals(btc()) == 8, 11);
         mint(&admin, object::object_address(&usdc()), signer::address_of(&user), 123);
