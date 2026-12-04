@@ -1,11 +1,15 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+// Pool accounting adapted from FlowX clmm-contracts, revision 95441b22ca9d5d7420a6e527afcfc1a2639fcc39.
 module flowx_clmm::pool {
     use std::signer;
     use std::vector;
-    use aptos_framework::fungible_asset::Metadata;
+    use std::bcs;
+    use aptos_framework::account;
+    use aptos_framework::fungible_asset::{Self, Metadata};
     use aptos_framework::object::{Self, ExtendRef, Object};
     use aptos_framework::timestamp;
     use aptos_framework::primary_fungible_store;
+    use aptos_framework::permissioned_signer;
     use aptos_std::table::{Self, Table};
     use flowx_clmm::constants;
     use flowx_clmm::i128;
@@ -25,6 +29,29 @@ module flowx_clmm::pool {
     const E_WRONG_POOL: u64 = 6;
     const E_ZERO_LIQUIDITY: u64 = 7;
     const E_SLIPPAGE: u64 = 8;
+    const E_DISPATCHABLE_ASSET: u64 = 11;
+    const E_BALANCE_MISMATCH: u64 = 12;
+    const E_NOT_LISTED: u64 = 13;
+    const E_NOT_ADMIN: u64 = 14;
+
+    struct AssetPolicy has key { approved: vector<address> }
+
+    fun init_module(admin: &signer) {
+        move_to(admin, AssetPolicy { approved: vector::empty() });
+    }
+
+    #[test_only]
+    public fun initialize_policy_for_test(admin: &signer) {
+        assert!(signer::address_of(admin) == @flowx_clmm, E_NOT_ADMIN);
+        init_module(admin);
+    }
+
+    public fun approve_asset(admin: &signer, asset: Object<Metadata>) acquires AssetPolicy {
+        assert!(signer::address_of(admin) == @flowx_clmm && !permissioned_signer::is_permissioned_signer(admin), E_NOT_ADMIN);
+        let approved = &mut borrow_global_mut<AssetPolicy>(@flowx_clmm).approved;
+        let address = object::object_address(&asset);
+        if (!vector::contains(approved, &address)) { vector::push_back(approved, address); };
+    }
 
     struct Position has key {
         pool: address,
@@ -56,13 +83,24 @@ module flowx_clmm::pool {
     public fun create(
         creator: &signer, asset_x: Object<Metadata>, asset_y: Object<Metadata>,
         fee_rate: u64, tick_spacing: u32, sqrt_price: u128,
-    ): Object<Pool> {
+    ): Object<Pool> acquires AssetPolicy {
         assert!(object::object_address(&asset_x) != object::object_address(&asset_y), E_DUPLICATE_ASSET);
+        let approved = &borrow_global<AssetPolicy>(@flowx_clmm).approved;
+        assert!(vector::contains(approved, &object::object_address(&asset_x)) && vector::contains(approved, &object::object_address(&asset_y)), E_NOT_LISTED);
         assert!(fee_rate < constants::get_fee_rate_denominator_value(), E_INVALID_FEE);
         assert!(tick_spacing > 0 && tick_spacing <= tick_math::tick_bound(), E_INVALID_SPACING);
         assert!(sqrt_price >= tick_math::min_sqrt_price() && sqrt_price < tick_math::max_sqrt_price(), E_INVALID_PRICE);
         let tick = tick_math::get_tick_at_sqrt_price(sqrt_price);
         let constructor = object::create_object(signer::address_of(creator));
+        let pool_address = object::address_from_constructor_ref(&constructor);
+        let (reserve_owner, _capability) = account::create_resource_account(creator, bcs::to_bytes(&pool_address));
+        let transfer_ref = object::generate_transfer_ref(&constructor);
+        let linear_ref = object::generate_linear_transfer_ref(&transfer_ref);
+        object::transfer_with_ref(linear_ref, signer::address_of(&reserve_owner));
+        object::disable_ungated_transfer(&transfer_ref);
+        let store_x = primary_fungible_store::ensure_primary_store_exists(pool_address, asset_x);
+        let store_y = primary_fungible_store::ensure_primary_store_exists(pool_address, asset_y);
+        assert!(!fungible_asset::is_store_dispatchable(store_x) && !fungible_asset::is_store_dispatchable(store_y), E_DISPATCHABLE_ASSET);
         let pool_signer = object::generate_signer(&constructor);
         let signer_ref = object::generate_extend_ref(&constructor);
         let observations = vector::empty<Observation>();
@@ -135,8 +173,8 @@ module flowx_clmm::pool {
         };
         if (add) {
             assert!(x <= limit_x && y <= limit_y, E_SLIPPAGE);
-            primary_fungible_store::deposit(pool_address, primary_fungible_store::withdraw(owner, state.asset_x, x));
-            primary_fungible_store::deposit(pool_address, primary_fungible_store::withdraw(owner, state.asset_y, y));
+            transfer_exact(owner, pool_address, state.asset_x, x);
+            transfer_exact(owner, pool_address, state.asset_y, y);
         } else {
             assert!(x >= limit_x && y >= limit_y, E_SLIPPAGE);
             position_accounting::add_principal(&mut pos.accounting, x, y);
@@ -158,9 +196,19 @@ module flowx_clmm::pool {
         };
         let (x, y) = position_accounting::collect(&mut pos.accounting, max_x, max_y);
         let pool_signer = object::generate_signer_for_extending(&state.signer_ref);
-        primary_fungible_store::deposit(signer::address_of(owner), primary_fungible_store::withdraw(&pool_signer, state.asset_x, x));
-        primary_fungible_store::deposit(signer::address_of(owner), primary_fungible_store::withdraw(&pool_signer, state.asset_y, y));
+        transfer_exact(&pool_signer, signer::address_of(owner), state.asset_x, x);
+        transfer_exact(&pool_signer, signer::address_of(owner), state.asset_y, y);
         (x, y)
+    }
+
+    fun transfer_exact(from: &signer, to: address, asset: Object<Metadata>, amount: u64) {
+        if (amount == 0) { return };
+        let source = primary_fungible_store::ensure_primary_store_exists(signer::address_of(from), asset);
+        let destination = primary_fungible_store::ensure_primary_store_exists(to, asset);
+        assert!(!fungible_asset::is_store_dispatchable(source) && !fungible_asset::is_store_dispatchable(destination), E_DISPATCHABLE_ASSET);
+        let before = fungible_asset::balance(destination);
+        fungible_asset::deposit(destination, fungible_asset::withdraw(from, source, amount));
+        assert!(fungible_asset::balance(destination) - before == amount, E_BALANCE_MISMATCH);
     }
 
     public fun sqrt_price(pool: Object<Pool>): u128 acquires Pool {
