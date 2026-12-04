@@ -1,6 +1,6 @@
 # Ranvier CLMM: draft math and accounting
 
-This package is incomplete and must not hold assets. It includes an object-backed pool initialization shell, but has no object-backed position, asset settlement, swaps, router, or liquidity entrypoints. It has not been audited.
+This package is incomplete and must not hold assets. It includes object-backed pools and positions with mint, burn, and collection accounting over local fungible assets. It has no swap, router, or user entrypoints. Burn records principal owed; collection transfers it. It has not been audited.
 
 The tick interface uses exact mathematical Q64.64 floor semantics rather than FlowX's intermediate-rounded prices. Its inverse excludes the maximum price. See `docs/clean-room/clmm-tick-math-interface.md` at the repository root and the comparison evidence under `docs/evidence/clmm-tick-comparison/`.
 
