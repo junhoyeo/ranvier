@@ -253,9 +253,13 @@ readings follow:
    (payment_state, supply ×3, alpha_supply, payer/holding balance ≈ 7 fresh
    `AptosVM` view calls per boundary, ~25M steps each) is the bulk of the
    175.9M marginal. This is precisely the cost the direct-storage-reads work
-   on `perf/chain184-guest-cycles` removes; the two levers compose — with
-   direct reads the marginal cost drops to interpreter + per-tx write
-   hashing, so the same table should be re-measured on that branch's guest.
+   on `perf/chain184-guest-cycles` removes: the same single-window guest
+   measured **733.9M → 227.0M steps** (31% of baseline) once its fifteen view
+   calls became direct authenticated reads. The two levers compose — with
+   direct reads in the batch core the marginal cost drops toward interpreter
+   + per-tx write hashing, and the batch guest should be re-measured on that
+   base (the direct-read readers are not yet visible outside
+   `chain184_sparse_alpha`; exposing them is the immediate follow-up).
    Until then, batching alone caps out near ~176M steps per payment.
 
 Proving wall-clock time for a 100-payment range (~208 s executor profile on
