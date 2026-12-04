@@ -71,6 +71,8 @@ move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "
 # aptos-dkg passes dynamically borrowed labels, unsupported by crates.io merlin.
 [patch.crates-io]
 merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+"keccak" = { path = "../../patches/keccak" }
+"tiny-keccak" = { path = "../../patches/tiny-keccak" }
 # Local move-vm-runtime copy exposing the verified-module-cache warm-up used
 # by the chain184 sparse guest. Source is the pinned aptos-core revision plus
 # that one API; keep it in sync when the pin moves.
