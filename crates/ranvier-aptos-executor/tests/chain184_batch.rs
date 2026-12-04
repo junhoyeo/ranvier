@@ -103,7 +103,13 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
     let root = state_commitment(&parent.values).unwrap();
     let witness = WitnessState::new(root, parent.version, &witness_bytes).expect("witness");
     let signed_bcs = bcs::to_bytes(&txns).unwrap();
-    let observation = chain184_batch::execute_batch(&witness, &signed_bcs, &pins)
+    let context = chain184_batch::BatchContext {
+        instance: [0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
+            0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb],
+        epoch: 0,
+        height: 0,
+    };
+    let observation = chain184_batch::execute_batch(&witness, &signed_bcs, &pins, &context)
         .expect("batch replay over sparse witness");
     // One witness, one VM: outputs byte-equal to the full-state reference.
     assert_eq!(observation.outputs_bcs, expected_outputs);
@@ -170,12 +176,46 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
         observation.holding_inflow_rao - observation.new_refundable_principal_rao,
         observation.non_storage_remainder_rao
     );
+    // Withdrawal obligations: when the fixture carries the appended
+    // withdrawal, the outbox must be non-empty, bind the withdrawn amount,
+    // and the supply observation must show the decrease.
+    if let Some(withdrawal) = &observation.withdrawal {
+        assert_eq!(observation.outbox_count, 1);
+        assert_ne!(observation.outbox_root, [0u8; 32]);
+        assert!(withdrawal.obligation.bytes().is_some());
+        assert!(withdrawal.amount > 0);
+        assert_eq!(observation.withdrawn_rao, u128::from(withdrawal.amount));
+        let before_total = observation
+            .tao_supply
+            .first()
+            .and_then(|s| s.total)
+            .expect("pre supply");
+        let after_total = observation
+            .tao_supply
+            .last()
+            .and_then(|s| s.total)
+            .expect("post supply");
+        assert_eq!(before_total - after_total, u128::from(withdrawal.amount));
+        // The withdrawal did not touch the payment state rows.
+        let index = withdrawal.index;
+        assert_eq!(
+            observation.payment_states[index], observation.payment_states[index + 1],
+            "withdrawal changed Alpha state"
+        );
+    } else {
+        assert_eq!(observation.outbox_count, 0);
+        assert_eq!(
+            observation.outbox_root,
+            ranvier_core::tao_statement::EMPTY_OUTBOX_ROOT
+        );
+        assert_eq!(observation.withdrawn_rao, 0);
+    }
     // Negative controls: a reordered batch and a tampered signature reject.
     let mut reordered = txns.clone();
     reordered.swap(0, 1);
-    assert!(chain184_batch::execute_batch(&witness, &bcs::to_bytes(&reordered).unwrap(), &pins).is_err());
+    assert!(chain184_batch::execute_batch(&witness, &bcs::to_bytes(&reordered).unwrap(), &pins, &context).is_err());
     let mut tampered = signed_bcs.clone();
     let last = tampered.len() - 1;
     tampered[last] ^= 1;
-    assert!(chain184_batch::execute_batch(&witness, &tampered, &pins).is_err());
+    assert!(chain184_batch::execute_batch(&witness, &tampered, &pins, &context).is_err());
 }

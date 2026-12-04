@@ -28,8 +28,14 @@ pub fn main() {
     let parent_root = HashValue::from_slice(&pins.parent_root).expect("root");
     let witness =
         WitnessState::new(parent_root, pins.parent_version, &witness_bytes).expect("witness");
+    let context = chain184_batch::BatchContext {
+        instance: pins.instance,
+        epoch: pins.epoch,
+        height: pins.height,
+    };
     let observation =
-        chain184_batch::execute_batch(&witness, &signed_bcs, &pins.trusted()).expect("batch");
+        chain184_batch::execute_batch(&witness, &signed_bcs, &pins.trusted(), &context)
+            .expect("batch");
     witness.ensure_no_extra().expect("unused witness row");
     let outputs_sha3 = *HashValue::sha3_256_of(&observation.outputs_bcs).as_ref();
     let count = observation.statuses.len() as u64;
@@ -44,6 +50,9 @@ pub fn main() {
     public.extend_from_slice(&observation.new_refundable_principal_rao.to_be_bytes());
     public.extend_from_slice(&observation.non_storage_remainder_rao.to_be_bytes());
     public.extend_from_slice(&outputs_sha3);
+    public.extend_from_slice(&observation.outbox_count.to_be_bytes());
+    public.extend_from_slice(&observation.outbox_root);
+    public.extend_from_slice(&observation.withdrawn_rao.to_be_bytes());
     sp1_zkvm::io::commit_slice(&public);
 }
 
@@ -61,6 +70,9 @@ pub struct GuestPins {
     pub fee_holding: [u8; 32],
     pub fixture_module_sha3: [u8; 32],
     pub vault_module_sha3: [u8; 32],
+    pub instance: [u8; 32],
+    pub epoch: u64,
+    pub height: u64,
 }
 impl GuestPins {
     fn trusted(&self) -> TrustedPins {

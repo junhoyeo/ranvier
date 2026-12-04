@@ -66,15 +66,16 @@ fn sequence(state: &InMemoryStateStore, who: &Account) -> Result<u64> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let [genesis_path, framework_root, package_dir, sender_key, sponsor_key, out_dir, count, abort_index] =
+    let [genesis_path, framework_root, package_dir, sender_key, sponsor_key, out_dir, count, abort_index, withdraw_arg] =
         args.as_slice()
     else {
         bail!(
-            "usage: chain184_batch_fixture GENESIS FRAMEWORK_ROOT PACKAGE_DIR SENDER_KEY SPONSOR_KEY OUT_DIR COUNT ABORT_INDEX(-1 for none)"
+            "usage: chain184_batch_fixture GENESIS FRAMEWORK_ROOT PACKAGE_DIR SENDER_KEY SPONSOR_KEY OUT_DIR COUNT ABORT_INDEX(-1 for none) WITHDRAW(0 to disable)"
         );
     };
     let count: usize = count.parse().context("bad COUNT")?;
     let abort_index: i64 = abort_index.parse().context("bad ABORT_INDEX")?;
+    let withdraw: u64 = withdraw_arg.parse().context("bad WITHDRAW")?;
     ensure!(
         count >= 1 && count <= ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS,
         "COUNT out of prototype bounds"
@@ -83,6 +84,10 @@ fn main() -> Result<()> {
         abort_index < 0 || (abort_index as usize) < count,
         "ABORT_INDEX out of range"
     );
+    // One optional direct fee-payer withdrawal appended after the payments:
+    // the same 0x1::tao_withdraw::withdraw shape as the retained lineage.
+    let withdraw_amount = 40_000u64;
+    let withdraw_beneficiary = vec![1u8; 32];
     let genesis_bytes = fs::read(genesis_path)?;
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&genesis_bytes)) == GENESIS_SHA3,
@@ -308,15 +313,51 @@ fn main() -> Result<()> {
         tx.verify_signature()?;
         txns.push(tx);
     }
+    if withdraw > 0 {
+        let owner_seq = sequence(&state, &sender)?;
+        let entry = EntryFunction::new(
+            "0x1::tao_withdraw".parse()?,
+            Identifier::new("withdraw")?,
+            vec![],
+            vec![
+                bcs::to_bytes(&0u64)?,
+                bcs::to_bytes(&withdraw_amount)?,
+                bcs::to_bytes(&withdraw_beneficiary)?,
+            ],
+        );
+        let tx = sign(&sender, owner_seq, entry, &sponsor);
+        tx.verify_signature()?;
+        txns.push(tx);
+    }
     let outputs = vm.execute(&state, txns.clone(), Mode::SequentialOnly)?;
     ensure!(outputs.len() == txns.len(), "VM output count");
+    let withdrawal_event_type: move_core_types::language_storage::TypeTag =
+        "0x1::tao_withdraw::WithdrawalRequested".parse()?;
     let mut statuses = Vec::with_capacity(outputs.len());
     for (index, output) in outputs.iter().enumerate() {
         let expected_abort = abort_index >= 0 && index as i64 == abort_index;
+        let is_withdrawal = withdraw > 0 && index == txns.len() - 1;
         match output.status() {
             TransactionStatus::Keep(ExecutionStatus::Success) => {
                 ensure!(!expected_abort, "abort position unexpectedly succeeded");
-                statuses.push(serde_json::json!({"index":index,"status":"success"}));
+                if is_withdrawal {
+                    let events: Vec<_> = output
+                        .events()
+                        .iter()
+                        .filter(|event| event.type_tag() == &withdrawal_event_type)
+                        .collect();
+                    ensure!(events.len() == 1, "unexpected withdrawal request count");
+                    // Local diagnostic: the exact event allowlist for the
+                    // withdrawal output, for the batch module's checks.
+                    let tags: Vec<String> = output
+                        .events()
+                        .iter()
+                        .map(|event| format!("{:?}", event.type_tag()))
+                        .collect();
+                    statuses.push(serde_json::json!({"index":index,"status":"withdrawal","events":tags}));
+                } else {
+                    statuses.push(serde_json::json!({"index":index,"status":"success"}));
+                }
             }
             TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 204, .. }) => {
                 ensure!(expected_abort, "unexpected abort at {index}");
@@ -349,6 +390,7 @@ fn main() -> Result<()> {
         "chain_id": 184,
         "count": count,
         "abort_index": abort_index,
+        "withdraw": if withdraw > 0 { withdraw_amount } else { 0 },
         "payment_amount": PAYMENT_AMOUNT,
         "budget": budget,
         "parent_version": version,

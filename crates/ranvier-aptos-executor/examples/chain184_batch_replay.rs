@@ -101,6 +101,14 @@ fn main() -> Result<()> {
     let expected_post_root = state_commitment(&poststate.values)?;
     let pins = pins_from(&parent, &txns, root)?;
     let signed_bcs = bcs::to_bytes(&txns)?;
+    // Local-only statement context for the withdrawal obligation leaves.
+    // A qualified guest binds these from contract-checked context instead.
+    let context = chain184_batch::BatchContext {
+        instance: [0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
+            0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb],
+        epoch: 0,
+        height: 0,
+    };
     // Iterative capture: add openings for every recorded missing key, prune
     // unused rows after success, converge to the minimal witness. The seed
     // carries the rows every batch reads first (modules, chain, features, gas
@@ -131,7 +139,12 @@ fn main() -> Result<()> {
     for _ in 0..8192 {
         let bytes = bcs::to_bytes(&rows.values().cloned().collect::<Vec<_>>())?;
         let view = WitnessState::new(root, parent.version, &bytes)?;
-        let attempt = chain184_batch::execute_batch(&view, &signed_bcs, &pins);
+        // The block executor panics on storage errors during delta
+        // materialization; the witness has already recorded the missing key
+        // by then, so catch the unwind and let the capture loop add openings.
+        let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            chain184_batch::execute_batch(&view, &signed_bcs, &pins, &context)
+        }));
         let missing = view.missing_keys()?;
         if !missing.is_empty() {
             let mut added = 0usize;
@@ -148,7 +161,7 @@ fn main() -> Result<()> {
             continue;
         }
         match attempt {
-            Ok(_) => {
+            Ok(Ok(_)) => {
                 match view.ensure_no_extra() {
                     Ok(()) => {
                         final_bytes = Some(bytes);
@@ -165,7 +178,12 @@ fn main() -> Result<()> {
                     }
                 }
             }
-            Err(err) => return Err(err.context("batch replay failure without missing key")),
+            Ok(Err(err)) => {
+                return Err(err.context("batch replay failure without missing key"))
+            }
+            Err(_) => {
+                bail!("batch replay panicked without a recorded missing key")
+            }
         }
     }
     let capture_secs = start.elapsed().as_secs_f64();
@@ -173,7 +191,7 @@ fn main() -> Result<()> {
     let witness = WitnessState::new(root, parent.version, &witness_bytes)?;
     // The measured replay: one witness, one VM/module cache, one execute call.
     let start = Instant::now();
-    let observation = chain184_batch::execute_batch(&witness, &signed_bcs, &pins)?;
+    let observation = chain184_batch::execute_batch(&witness, &signed_bcs, &pins, &context)?;
     let replay_secs = start.elapsed().as_secs_f64();
     // Full-state equivalence, including the recorded kept abort.
     ensure!(
@@ -201,7 +219,8 @@ fn main() -> Result<()> {
             chain184_batch::execute_batch(
                 &witness,
                 &bcs::to_bytes(&reordered)?,
-                &pins
+                &pins,
+                &context
             )
             .is_err(),
             "reordered batch accepted"
@@ -211,14 +230,14 @@ fn main() -> Result<()> {
     let last = tampered.len() - 1;
     tampered[last] ^= 1;
     ensure!(
-        chain184_batch::execute_batch(&witness, &tampered, &pins).is_err(),
+        chain184_batch::execute_batch(&witness, &tampered, &pins, &context).is_err(),
         "tampered signature accepted"
     );
     let rows_vec: Vec<WitnessRow> = bcs::from_bytes(&witness_bytes)?;
     let mut missing = rows_vec.clone();
     missing.remove(0);
     let missing_view = WitnessState::new(root, parent.version, &bcs::to_bytes(&missing)?)?;
-    let missing_result = chain184_batch::execute_batch(&missing_view, &signed_bcs, &pins);
+    let missing_result = chain184_batch::execute_batch(&missing_view, &signed_bcs, &pins, &context);
     ensure!(
         missing_result.is_err() && !missing_view.missing_keys()?.is_empty(),
         "missing opening accepted or wrong failure"
@@ -231,7 +250,7 @@ fn main() -> Result<()> {
     let mut extra = rows_vec.clone();
     extra.push(openings::opening(&parent.values, &leaves, root, extra_key)?);
     let extra_view = WitnessState::new(root, parent.version, &bcs::to_bytes(&extra)?)?;
-    let extra_result = chain184_batch::execute_batch(&extra_view, &signed_bcs, &pins);
+    let extra_result = chain184_batch::execute_batch(&extra_view, &signed_bcs, &pins, &context);
     ensure!(
         extra_result.is_ok() && extra_view.ensure_no_extra().is_err(),
         "extra opening not detectable"
@@ -279,6 +298,9 @@ fn main() -> Result<()> {
         fee_holding: [u8; 32],
         fixture_module_sha3: [u8; 32],
         vault_module_sha3: [u8; 32],
+        instance: [u8; 32],
+        epoch: u64,
+        height: u64,
     }
     let guest_pins = GuestPins {
         parent_root: *root.as_ref(),
@@ -290,6 +312,9 @@ fn main() -> Result<()> {
         fee_holding: pins.fee_holding.into_bytes(),
         fixture_module_sha3: *pins.fixture_module_sha3.as_ref(),
         vault_module_sha3: *pins.vault_module_sha3.as_ref(),
+        instance: context.instance,
+        epoch: context.epoch,
+        height: context.height,
     };
     let witness_path = Path::new(new_witness);
     let pins_path = witness_path.with_file_name("pins.bcs");
@@ -307,6 +332,15 @@ fn main() -> Result<()> {
         "transaction_count": txns.len(),
         "successes": successes,
         "kept_aborts": aborts,
+        "withdrawn_rao": observation.withdrawn_rao.to_string(),
+        "outbox_count": observation.outbox_count,
+        "outbox_root": ranvier_core::sha256::hex(&observation.outbox_root),
+        "withdrawal": observation.withdrawal.as_ref().map(|w| serde_json::json!({
+            "index": w.index,
+            "amount": w.amount,
+            "request_digest": ranvier_core::sha256::hex(&w.request_digest),
+            "intent": ranvier_core::sha256::hex(&w.intent),
+        })),
         "statuses": statuses,
         "holding_inflow_rao": observation.holding_inflow_rao.to_string(),
         "new_refundable_principal_rao": observation.new_refundable_principal_rao.to_string(),

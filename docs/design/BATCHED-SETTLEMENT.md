@@ -238,14 +238,17 @@ fixtures, one mid-batch kept abort in the N=10 and N=100 batches:
 | View observation | 1 | 556,782,569 | 556,782,569 | 60 rows / 189,913 B | 6.4 s |
 | View observation | 10 | 2,140,042,448 | 214,004,245 | 68 rows / 196,781 B | 25.2 s |
 | View observation | 100 | 17,966,486,324 | 179,664,863 | 158 rows / 270,594 B | 207.7 s |
-| Direct reads + warm-up | 1 | 88,196,660 | 88,196,660 | 58 rows / 185,853 B | 1.0 s |
-| Direct reads + warm-up | 10 | 197,345,911 | 19,734,591 | 66 rows / 192,721 B | 2.3 s |
-| Direct reads + warm-up | 100 | 1,325,285,584 | 13,252,856 | 156 rows / 266,534 B | 15.8 s |
+| Direct reads + warm-up | 1 | 88,426,335 | 88,426,335 | 58 rows / 185,853 B | 1.0 s |
+| Direct reads + warm-up + withdrawal | 10 + 1 withdrawal | 211,466,291 | 19,224,208 | 71 rows / 198,607 B | 2.4 s |
+| Direct reads + warm-up | 100 | 1,325,818,627 | 13,258,186 | 156 rows / 266,534 B | 15.7 s |
+| Direct reads + warm-up + withdrawal | 1 + 1 withdrawal | 102,268,529 | 51,134,265 | 63 rows / 191,739 B | 1.2 s |
 
 Linear fits: view observation **total(N) ≈ 381.5M fixed + 175.9M × N** (the
 retained 2-tx reference sits on the same line: 381.5M + 2×175.9M ≈
-733.3M); direct reads + warm-up **total(N) ≈ 72.0M fixed + 12.5M × N**.
-Three readings follow:
+733.3M); direct reads + warm-up **total(N) ≈ 72.0M fixed + 12.5M × N**, and
+an appended withdrawal costs ~14M steps — the same order as one payment's
+marginal cost (the 10-payment + withdrawal row: 211.5M ≈ 72M + 11 ×
+12.5M). Three readings follow:
 
 1. **Batching amortizes the fixed part.** Per-payment cost falls from
    366.9M (per-window) to 214.0M at N=10 (1.7×) and 179.7M at N=100 (2.0×),
@@ -371,9 +374,14 @@ statement formats are pinned and every constant is local-only.
    Real batches interleave many payers; the pins generalize to per-transaction
    derivation from the envelope, but the effect-row format and fee
    conservation checks need the multi-payer case tested.
-7. **Outbox non-empty.** Withdrawal obligations are designed in but the
-   fixture has none; the first withdrawal-emitting batch needs a qualified
-   event-to-leaf derivation and a payout-side test.
+7. **Outbox non-empty.** The prototype now derives a non-empty outbox end
+   to end: one appended withdrawal produces its obligation leaf (canonical
+   request digest and intent, bound to the statement context), the outbox
+   root, and the exact supply decrease, all asserted against the full-state
+   reference. What remains is the L1 payout-side test (inclusion proof
+   redemption against `NativePublicationRedemption`) and multi-withdrawal
+   ordering; this first version admits exactly one withdrawal as the final
+   transaction of the range.
 8. **Deposit consumption in-range.** Deposits are credited after GRANDPA
    finality on L1, but consumed-deposit transactions change supply and the
    cursor inside a range. Mixing system deposit-consumption entries with user

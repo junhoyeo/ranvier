@@ -49,14 +49,14 @@ def main():
     subprocess.run(["cp", "-R", str(FRAMEWORK), str(framework_copy)], check=True)
     package = framework_copy / "batch-pkg"
     reports = []
-    for count, abort_index in [(1, -1), (10, 5), (100, 50)]:
+    for count, abort_index, withdraw in [(1, -1, 0), (10, 5, 1), (100, 50, 0)]:
         batch_dir = out_root / f"batch-{count}"
         stdout, elapsed = run(
             [
                 "cargo", "+1.90.0", "run", "--example", "chain184_batch_fixture", "--",
                 str(GENESIS), str(framework_copy), str(package),
                 str(SENDER_KEY), str(SPONSOR_KEY), str(batch_dir),
-                str(count), str(abort_index),
+                str(count), str(abort_index), str(withdraw),
             ],
             cwd=CRATE,
             env=cargo_env,
@@ -79,6 +79,7 @@ def main():
             {
                 "count": count,
                 "abort_index": abort_index,
+                "withdraw": withdraw,
                 "generator_seconds": round(elapsed, 3),
                 "fixture": fixture,
                 "replay": replay,
