@@ -147,6 +147,61 @@ module flowx_clmm::tick_bitmap {
         }
     }
 
+    #[test_only]
+    fun tick_from_offset(offset: u32): I32 {
+        if (offset < 512) { i32::neg_from(512 - offset) } else { i32::from(offset - 512) }
+    }
+
+    #[test_only]
+    fun compare_with_naive_scan(start: u32, end: u32) {
+        use std::vector;
+        let initialized = vector[0u32, 1, 127, 255, 256, 257, 400, 511, 512, 513, 767, 768, 900, 1022, 1023];
+        let bitmap = table::new<I32, u256>();
+        let j = 0;
+        while (j < vector::length(&initialized)) {
+            flip_tick(&mut bitmap, tick_from_offset(*vector::borrow(&initialized, j)), 1);
+            j = j + 1;
+        };
+        let i = start;
+        while (i < end) {
+            let direction = 0;
+            while (direction < 2) {
+                let lte = direction == 0;
+                let search = if (lte) { i } else { i + 1 };
+                let lo = search / 256 * 256;
+                let hi = lo + 255;
+                let expected = if (lte) { lo } else { hi };
+                let found = false;
+                let k = 0;
+                while (k < vector::length(&initialized)) {
+                    let candidate = *vector::borrow(&initialized, k);
+                    if (candidate >= lo && candidate <= hi &&
+                        ((lte && candidate <= search) || (!lte && candidate >= search))) {
+                        if (!found || (lte && candidate > expected) || (!lte && candidate < expected)) {
+                            expected = candidate;
+                            found = true;
+                        };
+                    };
+                    k = k + 1;
+                };
+                let (actual, actual_found) = next_initialized_tick_within_one_word(&bitmap, tick_from_offset(i), 1, lte);
+                assert!(i32::eq(actual, tick_from_offset(expected)) && actual_found == found, 0);
+                direction = direction + 1;
+            };
+            i = i + 1;
+        };
+        table::drop_unchecked(bitmap);
+    }
+
+    #[test] fun naive_scan_0() { compare_with_naive_scan(0, 128); }
+    #[test] fun naive_scan_1() { compare_with_naive_scan(128, 256); }
+    #[test] fun naive_scan_2() { compare_with_naive_scan(256, 384); }
+    #[test] fun naive_scan_3() { compare_with_naive_scan(384, 512); }
+    #[test] fun naive_scan_4() { compare_with_naive_scan(512, 640); }
+    #[test] fun naive_scan_5() { compare_with_naive_scan(640, 768); }
+    #[test] fun naive_scan_6() { compare_with_naive_scan(768, 896); }
+    #[test] fun naive_scan_7() { compare_with_naive_scan(896, 1024); }
+
     #[test]
     fun test_unaligned_negative_spacing() {
         let bitmap = table::new<I32, u256>();
