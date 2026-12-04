@@ -53,6 +53,28 @@ impl WitnessState {
     pub fn version(&self) -> u64 {
         self.version
     }
+    /// SHA-3 digests of every module byte row in this witness. The values are
+    /// authenticated by the pinned root, so each digest names module bytes
+    /// that were published and verified on chain before the pinned state.
+    pub fn module_row_hashes(&self) -> Result<Vec<HashValue>> {
+        use aptos_types::state_store::state_key::inner::StateKeyInner;
+        Ok(self
+            .rows
+            .iter()
+            .filter_map(|(key, row)| {
+                let value = row.value.as_ref()?;
+                match key.inner() {
+                    StateKeyInner::AccessPath(path)
+                        if path.try_get_module_id().is_some() =>
+                    {
+                        Some(HashValue::sha3_256_of(value.bytes()))
+                    }
+                    _ => None,
+                }
+            })
+            .collect())
+    }
+
     /// Read-access audit for the local witness exporter, not a trust claim.
     pub fn accessed_keys(&self) -> Result<BTreeSet<StateKey>> {
         Ok(self

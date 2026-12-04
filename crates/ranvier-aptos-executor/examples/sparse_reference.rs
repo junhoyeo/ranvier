@@ -19,6 +19,8 @@ fn main() -> Result<()> {
     let ordered = HashValue::sha3_256_of(&envelope);
     let signed = chain184_envelope::open_payment_sparse(&witness, &envelope, ordered)?;
     let projection = chain184_sparse_qualification::derive_on_witness(&witness, &signed)?;
+    let misses = move_vm_runtime::take_verified_module_cache_misses();
+    eprintln!("bytecode verifier cache misses: {}", misses.len());
     let t = &projection.transition;
     for (i, s) in t.payment_states.iter().enumerate() {
         println!("payment_state[{i}] = {s:?}");

@@ -409,7 +409,7 @@ fn coin_supply(
 }
 
 /// `coin::paired_metadata<CoinType>`: the conversion map table lookup.
-fn paired_metadata(
+pub(crate) fn paired_metadata(
     state: &impl TStateView<Key = StateKey>,
     coin_address: &AccountAddress,
     coin_module: &str,
@@ -546,7 +546,7 @@ fn coin_balance(
 
 /// `fixture_alpha::payment_state(owner, agent, provider)` as direct reads of
 /// the vault, the capability, its nonce table and the provider Alpha balance.
-fn payment_state(
+pub(crate) fn payment_state(
     state: &impl TStateView<Key = StateKey>,
     pins: &TrustedPins,
 ) -> Result<PaymentState> {
@@ -609,7 +609,7 @@ fn payment_state(
 /// The three TAO supply observations previously provided by
 /// `coin::supply<TaoCoin>`, `coin::coin_supply<TaoCoin>` and
 /// `fungible_asset::supply<Metadata>(0xa)`.
-fn supply(state: &impl TStateView<Key = StateKey>) -> Result<Supply> {
+pub(crate) fn supply(state: &impl TStateView<Key = StateKey>) -> Result<Supply> {
     let total = coin_total_supply(state, &AccountAddress::ONE, "tao_coin", "TaoCoin")?;
     let coin = coin_supply(state, &AccountAddress::ONE, "tao_coin", "TaoCoin")?;
     let fungible = fungible_asset_supply(state, APTOS_FUNGIBLE_ASSET)?;
@@ -624,7 +624,7 @@ fn supply(state: &impl TStateView<Key = StateKey>) -> Result<Supply> {
 }
 
 /// `coin::supply<Alpha>` for the tracked Alpha total.
-fn alpha_supply(
+pub(crate) fn alpha_supply(
     state: &impl TStateView<Key = StateKey>,
     owner: AccountAddress,
 ) -> Result<Option<u128>> {
@@ -632,12 +632,12 @@ fn alpha_supply(
 }
 
 /// `coin::balance<TaoCoin>(address)`.
-fn balance(state: &impl TStateView<Key = StateKey>, address: AccountAddress) -> Result<u64> {
+pub(crate) fn balance(state: &impl TStateView<Key = StateKey>, address: AccountAddress) -> Result<u64> {
     coin_balance(state, &address, &AccountAddress::ONE, "tao_coin", "TaoCoin")
 }
 
 /// `coin::paired_metadata<Alpha>`: the Alpha metadata object address.
-fn alpha_metadata(
+pub(crate) fn alpha_metadata(
     state: &impl TStateView<Key = StateKey>,
     owner: AccountAddress,
 ) -> Result<Option<AccountAddress>> {
@@ -745,6 +745,21 @@ pub fn execute(
         }
         tx.verify_signature().context("invalid signature")?;
     }
+    // Warm the verified-module cache with the digests of every module byte
+    // row in the witness. Those bytes are authenticated by the pinned state
+    // root, and on-chain publication already ran the full bytecode verifier
+    // before the bytes entered state, so re-verifying identical bytes inside
+    // this guest is redundant. Modules published inside the proven
+    // transaction are not covered by these digests (their bytes are not in
+    // the parent state), so any genuinely new module still verifies; only
+    // bytes identical to an already-verified, root-authenticated module can
+    // skip verification, which is the same deterministic result.
+    move_vm_runtime::mark_module_hashes_verified(
+        witness
+            .module_row_hashes()?
+            .into_iter()
+            .map(|digest| *digest.as_ref()),
+    );
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
         ..Default::default()
@@ -1055,6 +1070,11 @@ mod direct_read_tests {
 
     const ROOT: &str = "d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0";
 
+    /// The verified-module miss counter is process-global: serialize the
+    /// legacy-view test and the skip-verification test so concurrent legacy
+    /// verifications cannot pollute the miss count.
+    static SERIALIZE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn pins() -> TrustedPins {
         TrustedPins {
             parent_version: 7,
@@ -1218,6 +1238,7 @@ mod direct_read_tests {
 
     #[test]
     fn direct_reads_equal_legacy_views_on_pinned_witness() {
+        let _guard = SERIALIZE.lock().unwrap_or_else(|e| e.into_inner());
         let pins = pins();
 
         // payment_state: includes the absent provider CoinStore, the absent
@@ -1277,5 +1298,50 @@ mod direct_read_tests {
             assert!(direct.is_some());
             assert_access_is_strict_subset(&direct_state, &legacy_state);
         }
+    }
+
+    /// The verified-module warm-up must leave no bytecode-verification work
+    /// for the executor: every module the transaction path loads is
+    /// root-authenticated, so its digest is pinned and no cache miss may
+    /// occur. This is the executable form of the skip-verification argument.
+    #[test]
+    fn module_verification_is_skipped_for_authenticated_modules() {
+        let _guard = SERIALIZE.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = move_vm_runtime::take_verified_module_cache_misses();
+        let projection =
+            chain184_sparse_qualification::derive_on_witness(&pinned_witness(), &signed_fixture())
+                .expect("full sparse derivation");
+        let misses = move_vm_runtime::take_verified_module_cache_misses();
+        let pinned = pinned_witness().module_row_hashes().unwrap();
+        let unknown: Vec<String> = misses
+            .iter()
+            .filter(|m| !pinned.iter().any(|p| p.as_ref() == *m))
+            .map(|m| aptos_crypto::HashValue::from_slice(m).unwrap().to_hex())
+            .collect();
+        assert!(
+            misses.is_empty(),
+            "root-authenticated modules were re-verified: {} misses, {} not in witness: {:?}",
+            misses.len(),
+            unknown.len(),
+            unknown
+        );
+        // The derivation itself is unchanged.
+        let public = chain184_sparse_qualification::qualification_bytes(&projection).unwrap();
+        assert_eq!(
+            HashValue::sha3_256_of(&public).to_hex(),
+            "333e8267ac20fe9071878369dab3475ca62f55bba09d7c8b46aab58bba695ca3"
+        );
+    }
+
+    fn signed_fixture() -> Vec<u8> {
+        let envelope = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/chain184-payment-pins/envelope.bcs"
+        ))
+        .expect("pinned envelope fixture");
+        let witness = pinned_witness();
+        let ordered = HashValue::sha3_256_of(&envelope);
+        chain184_envelope::open_payment_sparse(&witness, &envelope, ordered)
+            .expect("pinned signed fixture")
     }
 }
