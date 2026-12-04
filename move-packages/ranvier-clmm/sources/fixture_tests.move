@@ -23,6 +23,7 @@ module flowx_clmm::fixture_tests {
     use flowx_clmm::comparator;
     use flowx_clmm::tick_math;
     use flowx_clmm::swap_math;
+    use flowx_clmm::liquidity_math;
 
     public fun failing_withdraw_hook<T: key>(
         _store: object::Object<T>, _amount: u64, _transfer_ref: &fungible_asset::TransferRef,
@@ -363,13 +364,17 @@ module flowx_clmm::fixture_tests {
         assert!(primary_fungible_store::balance(object::object_address(&p), y) == 7, 10);
     }
 
-    fun setup_single_range(admin: &signer, user: &signer): object::Object<pool::Pool> {
+    fun setup_unseeded(admin: &signer, user: &signer): object::Object<pool::Pool> {
         assets::initialize_for_test(admin);
         initialize_policy();
         let x = fixture_x(); let y = fixture_y();
         assets::mint(admin, object::object_address(&x), signer::address_of(user), 1000000);
         assets::mint(admin, object::object_address(&y), signer::address_of(user), 1000000);
-        let p = pool::create(user, x, y, 3000, 60, 18446744073709551616);
+        pool::create(user, x, y, 3000, 60, 18446744073709551616)
+    }
+
+    fun setup_single_range(admin: &signer, user: &signer): object::Object<pool::Pool> {
+        let p = setup_unseeded(admin, user);
         let position = pool::open_position(user, p, i32::neg_from(60), i32::from(60));
         pool::modify_liquidity(user, p, position, 1000000, true, 1000000, 1000000);
         p
@@ -470,6 +475,108 @@ module flowx_clmm::fixture_tests {
         assert!(pool::sqrt_price(p) == boundary && i32::eq(pool::current_tick(p), i32::neg_from(61)), 0);
         pool::swap(&user, p, false, true, 10, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 0);
         assert!(pool::sqrt_price(p) > boundary && i32::eq(pool::current_tick(p), i32::neg_from(60)), 1);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    fun router_liquidity_lifecycle(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        let q = 18446744073709551616;
+        let before_x = primary_fungible_store::balance(signer::address_of(&user), fixture_x());
+        let before_y = primary_fungible_store::balance(signer::address_of(&user), fixture_y());
+        router::increase_liquidity(&user, p, position, 1000000, 1000000, 1000000, q, q, 0);
+        router::decrease_liquidity(&user, p, position, 1000000, 0, 0, 0);
+        router::collect(&user, p, position, 1, 0, 0);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_x()) == before_x - 2995, 2);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_y()) == before_y - 2996, 3);
+        router::collect(&user, p, position, 1000000, 1000000, 0);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_x()) == before_x - 1, 0);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_y()) == before_y - 1, 1);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    fun router_forwards_one_sided_mint_and_burn_limits(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let lower = i32::from(60); let upper = i32::from(120);
+        let position = pool::open_position(&user, p, lower, upper);
+        let q = 18446744073709551616;
+        let lower_price = tick_math::get_sqrt_price_at_tick(lower);
+        let upper_price = tick_math::get_sqrt_price_at_tick(upper);
+        let (mint_x, mint_y) = liquidity_math::get_amounts_for_liquidity(q, lower_price, upper_price, 1000000, true);
+        assert!(mint_x > 0 && mint_y == 0, 0);
+        router::increase_liquidity(&user, p, position, 1000000, mint_x, 0, q, q, 0);
+        let (burn_x, burn_y) = liquidity_math::get_amounts_for_liquidity(q, lower_price, upper_price, 1000000, false);
+        assert!(burn_x > 0 && burn_y == 0, 1);
+        router::decrease_liquidity(&user, p, position, 1000000, burn_x, 0, 0);
+        let lower = i32::neg_from(120); let upper = i32::neg_from(60);
+        let position = pool::open_position(&user, p, lower, upper);
+        let lower_price = tick_math::get_sqrt_price_at_tick(lower);
+        let upper_price = tick_math::get_sqrt_price_at_tick(upper);
+        let (mint_x, mint_y) = liquidity_math::get_amounts_for_liquidity(q, lower_price, upper_price, 1000000, true);
+        assert!(mint_x == 0 && mint_y > 0, 2);
+        router::increase_liquidity(&user, p, position, 1000000, 0, mint_y, q, q, 0);
+        let (burn_x, burn_y) = liquidity_math::get_amounts_for_liquidity(q, lower_price, upper_price, 1000000, false);
+        assert!(burn_x == 0 && burn_y > 0, 3);
+        router::decrease_liquidity(&user, p, position, 1000000, 0, burn_y, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 1, location = flowx_clmm::router)]
+    fun router_rejects_unexpected_first_mint_price(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        router::increase_liquidity(&user, p, position, 100, 1000, 1000, 18446744073709551617, 18446744073709551618, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 1, location = flowx_clmm::router)]
+    fun router_rejects_price_above_upper_bound(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        router::increase_liquidity(&user, p, position, 100, 1000, 1000, 18446744073709551614, 18446744073709551615, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 8, location = flowx_clmm::pool)]
+    fun router_rejects_asymmetric_mint_limits(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        router::increase_liquidity(&user, p, position, 1000000, 2995, 1000000, 18446744073709551616, 18446744073709551616, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 0, location = flowx_clmm::router)]
+    fun router_rejects_expired_liquidity(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        timestamp::update_global_time_for_test_secs(1);
+        router::increase_liquidity(&user, p, position, 100, 1000, 1000, 0, 0xffffffffffffffffffffffffffffffff, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 0, location = flowx_clmm::router)]
+    fun router_rejects_expired_decrease(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        timestamp::update_global_time_for_test_secs(1);
+        router::decrease_liquidity(&user, p, position, 100, 0, 0, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 0, location = flowx_clmm::router)]
+    fun router_rejects_expired_collect(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        timestamp::update_global_time_for_test_secs(1);
+        router::collect(&user, p, position, 100, 100, 0);
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
@@ -624,6 +731,32 @@ module flowx_clmm::fixture_tests {
         assert!(primary_fungible_store::balance(user_address, y) == 1000000 - paid_y + collected_y, 3);
         assert!(primary_fungible_store::balance(object::object_address(&p), x) == paid_x - collected_x, 4);
         assert!(primary_fungible_store::balance(object::object_address(&p), y) == paid_y - collected_y, 5);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 5, location = flowx_clmm::pool)]
+    fun restricted_position_owner_cannot_modify(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        features::change_feature_flags_for_testing(&framework, vector[features::get_permissioned_signer_feature()], vector[]);
+        let handle = permissioned_signer::create_permissioned_handle(&user);
+        let restricted = permissioned_signer::signer_from_permissioned_handle(&handle);
+        pool::modify_liquidity(&restricted, p, position, 1, true, 100, 100);
+        permissioned_signer::destroy_permissioned_handle(handle);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 5, location = flowx_clmm::pool)]
+    fun restricted_position_owner_cannot_collect(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        features::change_feature_flags_for_testing(&framework, vector[features::get_permissioned_signer_feature()], vector[]);
+        let handle = permissioned_signer::create_permissioned_handle(&user);
+        let restricted = permissioned_signer::signer_from_permissioned_handle(&handle);
+        pool::collect(&restricted, p, position, 1, 1);
+        permissioned_signer::destroy_permissioned_handle(handle);
     }
 
     #[test(admin = @defi_local, user = @0x42, attacker = @0x43, framework = @0x1)]

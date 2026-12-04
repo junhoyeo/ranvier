@@ -169,7 +169,7 @@ module flowx_clmm::pool {
         owner: &signer, pool: Object<Pool>, position: Object<Position>, amount: u128,
         add: bool, limit_x: u64, limit_y: u64,
     ): (u64, u64) acquires Pool, Position {
-        assert!(object::is_owner(position, signer::address_of(owner)), E_NOT_POSITION_OWNER);
+        assert!(object::is_owner(position, signer::address_of(owner)) && !permissioned_signer::is_permissioned_signer(owner), E_NOT_POSITION_OWNER);
         assert!(amount > 0, E_ZERO_LIQUIDITY);
         let pool_address = object::object_address(&pool);
         let pos = borrow_global_mut<Position>(object::object_address(&position));
@@ -222,7 +222,7 @@ module flowx_clmm::pool {
     }
 
     public fun collect(owner: &signer, pool: Object<Pool>, position: Object<Position>, max_x: u64, max_y: u64): (u64, u64) acquires Pool, Position {
-        assert!(object::is_owner(position, signer::address_of(owner)), E_NOT_POSITION_OWNER);
+        assert!(object::is_owner(position, signer::address_of(owner)) && !permissioned_signer::is_permissioned_signer(owner), E_NOT_POSITION_OWNER);
         let pool_address = object::object_address(&pool);
         let pos = borrow_global_mut<Position>(object::object_address(&position));
         assert!(pos.pool == pool_address, E_WRONG_POOL);
