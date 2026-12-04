@@ -34,7 +34,10 @@ ends at that abort; successful operations have an expected snapshot each.
 `expected` has status `success` or `abort`. An abort has a symbolic model
 `reason` and an unchanged snapshot; the labels are not Move numeric abort codes.
 Success returns amount_x/y for position operations or amount_in/out and fee
-for swaps. The remaining fields are the post-operation state: price, tick,
+for swaps. Every swap also has `steps`: price_start, price_end, target,
+boundary_tick, liquidity, remaining_before, amount_in (excluding fee), amount_out and fee for
+each attempted step. An abort's steps describe the discarded attempt, not
+committed state. The remaining fields are the post-operation state: price, tick,
 active_liquidity, fee_growth_x/y, reserves [x,y], positions and initialized_ticks.
 Each position gives position_id, owner, bounds, liquidity, owed [x,y], and last inside fee
 growth [x,y]. Each initialized tick gives tick, gross, signed net, and outside
@@ -56,5 +59,16 @@ independently. Collect updates fee accounting only when position liquidity is no
 final burn, collect leaves the fee-growth checkpoint unchanged. Confirm abort
 mapping before treating fixtures as parity results. Empty boundary records are retained internally to allow a zero-liquidity
 position to collect after its last burn; they are omitted from initialized ticks.
+Targeted case names identify gap traversal, boundary/dust reversal, price bounds,
+position reuse and near-bound swaps. The `target-fee-wrap-synthetic` case has an
+`initial_state_override` with fee growth near 2^128; it is a constructed model
+state, not a pool reachable through the documented creation interface. A Move
+replay must explicitly inject equivalent state or skip this case; it is not
+ordinary operation parity. Other cases start from normal fresh pools. The targeted corpus has one successful
+and one aborted gap case; one exact-boundary and dust-reversal case; four
+MIN/MAX limit rejections (both directions and both exact modes); one full-burn,
+collect, same-owner double-position and reinitialization case; two near-bound
+price-moving cases; and one synthetic fee-wrap crossing case. These targeted
+cases run regardless of the random seed list.
 Independent tests cover round-trip prices, rounding, crossing, rollback, fee
 wrap and collect caps. Generated vectors alone cannot establish correctness.

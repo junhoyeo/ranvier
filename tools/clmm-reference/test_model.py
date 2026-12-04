@@ -57,6 +57,8 @@ class ReferenceTests(unittest.TestCase):
         second = swap_step(edge, tick_price(-1000), 10**9, amount-first[1]-first[3], 100, True)
         result = p.apply('swap', down=True, exact_in=True, amount=amount, limit=tick_price(-1000))
         self.assertEqual(result['status'], 'success')
+        self.assertEqual(sum(step['fee'] for step in result['steps']), result['fee'])
+        self.assertEqual(sum(step['amount_out'] for step in result['steps']), result['amount_out'])
         self.assertEqual(result['amount_out'], first[2]+second[2])
         self.assertEqual(result['fee'], first[3]+second[3])
         self.assertEqual(p.growth[0], first[3]*Q//10**9 + second[3]*Q//10**9)

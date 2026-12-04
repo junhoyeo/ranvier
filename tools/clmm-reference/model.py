@@ -148,9 +148,11 @@ class Pool:
         return {'amount_x': amounts[0], 'amount_y': amounts[1]}
 
     def swap(self, down, exact_in, amount, limit):
+        self._swap_trace = []
         require(amount > 0, 'invalid_amount')
         require((MIN_PRICE < limit < self.price) if down else (self.price < limit < MAX_PRICE), 'invalid_price_limit')
         remaining, total_in, total_out, total_fee = amount, 0, 0, 0
+        steps = self._swap_trace
         while remaining:
             require(self.price != limit, 'price_limit_reached')
             # A swap step ends at a bitmap word edge even if no tick is initialized.
@@ -165,6 +167,9 @@ class Pool:
             boundary_price = tick_price(boundary)
             target = max(limit, boundary_price) if down else min(limit, boundary_price)
             old_price = self.price
+            remaining_before = remaining
+            step_liquidity = self.liquidity
+            inp = out = fee = 0
             if self.liquidity == 0:
                 self.price = target
             elif target != self.price:
@@ -176,6 +181,9 @@ class Pool:
                 total_out += out
                 total_fee += fee
                 self.price = nxt
+            steps.append({'price_start': old_price, 'price_end': self.price, 'target': target,
+                          'boundary_tick': boundary, 'liquidity': step_liquidity, 'remaining_before': remaining_before,
+                          'amount_in': inp, 'amount_out': out, 'fee': fee})
             if self.price == boundary_price:
                 entry = self.ticks.get(boundary)
                 if entry is not None and entry['gross']:
@@ -188,7 +196,8 @@ class Pool:
         self.reserves[input_index] += total_in
         self.reserves[1 - input_index] -= total_out
         self.check()
-        return {'amount_in': total_in, 'amount_out': total_out, 'fee': total_fee}
+        del self._swap_trace
+        return {'amount_in': total_in, 'amount_out': total_out, 'fee': total_fee, 'steps': steps}
 
     def check(self):
         assert self.liquidity == sum(p['liquidity'] for p in self.positions.values() if p['lower'] <= self.tick < p['upper'])
@@ -221,8 +230,12 @@ class Pool:
             else: raise Abort('unknown_operation')
             return {'status': 'success', **result}
         except Abort as exc:
+            steps = deepcopy(getattr(self, '_swap_trace', [])) if kind == 'swap' else None
             self.__dict__ = before
-            return {'status': 'abort', 'reason': str(exc)}
+            result = {'status': 'abort', 'reason': str(exc)}
+            if steps is not None:
+                result['steps'] = steps
+            return result
         except BaseException:
             self.__dict__ = before
             raise
