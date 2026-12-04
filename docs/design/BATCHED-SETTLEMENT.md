@@ -1,0 +1,373 @@
+# Batched settlement proving — design
+
+**Decision proposal, not a deployed protocol.** Batched settlement proves a
+range of sequencer blocks in one SP1 proof and lets the L1 vault verifier accept
+it as one statement. This document fixes the statement shape, failure
+semantics, witness format, vault continuity, interval trade-off, and the later
+recursive-aggregation option. It designs around the current byte-frozen
+publication-v2 formats: the guest-cycle-reduction work on
+`perf/chain184-guest-cycles` keeps the 873-byte public values, the
+witness/envelope/context formats, and the
+`chain184_sparse_qualification::derive_on_witness` projection semantics
+byte-identical while cutting per-transaction cost; batched settlement is the
+second lever on top of that and changes none of those formats either.
+
+## Scope and current state
+
+At chain184 the measured payment window costs **733,886,426 SP1 RV64 steps**
+for a two-transaction batch (one success, one kept abort) over a 61-opening,
+191,026-byte sparse witness. The phase profile of that window is dominated by
+per-window fixed cost, not per-transaction cost:
+
+| Phase | Share of steps | Amortizable over a batch |
+| --- | ---: | --- |
+| Module bounds/load (other) | 15.2% | Yes — one module cache per batch |
+| Module bytecode verify | 15.1% | Yes |
+| Gas schedule load | 13.0% | Yes — one schedule per VM |
+| Module deserialize | 11.9% | Yes |
+| State proof hashing | 9.6% | Partially — shared rows verified once |
+| Module cache drop | 6.7% | Yes |
+| Move interpreter | 13.3% | No — per transaction |
+| Signature (ed25519) | 1.2% | No — per transaction |
+
+Fifteen `execute_view_function` calls (8 before, 7 after the pair, each with a
+fresh `AptosVM`) account for the balance/supply/payment_state/alpha_supply
+view-caller shares (23.1%, 22.5%, 12.0%, 9.6% inclusive). Direct storage reads
+replace those view calls on `perf/chain184-guest-cycles`; batching removes the
+remaining fixed cost from the per-transaction average by loading modules, the
+gas schedule, and the framework once per **range** instead of once per window.
+
+## Two-tier settlement model
+
+- **Confirmed.** The sequencer executes every admitted transaction immediately
+  (native sequential execution, seconds). Confirmed state is sequencer trust:
+  users of the private chain accept it for everything except L1 payouts. No
+  proof, no L1 interaction.
+- **Finalized.** Every batch interval, the ordered transaction stream of a
+  **range of blocks h..h+k** is proven in one SP1 proof and submitted to the L1
+  vault verifier. The vault advances its accepted head only on a valid proof.
+  **Only L1 withdrawals (vault payouts) wait for finalization.** Payments,
+  grants, and all other application state are usable at confirmation time.
+- **L1 deposits are credited only after GRANDPA finality** on the deposit
+  record side, unchanged from the current inbox/publication model. Deposit
+  consumption inside a proven range still advances the consumed-deposit cursor
+  boundary fields as it does today.
+
+The tiers share one ordered stream: the finalized range must be a prefix of
+the confirmed stream, and the sequencer must not reorder or drop a transaction
+between confirmation and finalization. The proof's start root is the previous
+accepted statement's post root, so any divergence fails the vault's continuity
+check instead of being adjudicated on L1.
+
+## Batch statement for a block range h..h+k
+
+One batch = one statement. The existing `Statement` shape
+(`ranvier-core/src/tao_statement.rs`, 808 bytes, publication-v2 public values
+873 bytes with the publication ID) is kept; the fields change role, not
+encoding:
+
+| Field | Single-window meaning today | Batch meaning |
+| --- | --- | --- |
+| `predecessor` | prior statement digest | prior batch statement digest (unchanged) |
+| `height` | window sequence | batch sequence number (one per accepted range) |
+| `input_count` | 2 (pinned) | **N** = transactions in the range, bounded by a batch cap |
+| `kept_count` | 2 | number of `Keep` statuses in the range (all N; see failure semantics) |
+| `ordered_inputs` | SHA3 of the 2-tx envelope | SHA3 of the canonical N-tx batch envelope |
+| `outputs` | SHA3 of `bcs(Vec<TransactionOutput>)` | same, over all N outputs |
+| `pre_state_root` / `pre_version` | window parent | state root/version at block h (batch start) |
+| `post_state_root` / `post_version` | window post | state root/version at block h+k end; `post_version = pre_version + kept_count` |
+| `old` / `new` `TaoBoundary` | deposit cursor, supply, issued, fee, escrow counters | boundary at h and at end of h+k |
+| `tao_effects`, `alpha_effects` | per-window effect digests | digests over all per-transaction effect rows in the range |
+| `outbox_count` / `outbox_root` | empty (pinned) | withdrawal obligations emitted in the range |
+| `mode`, `epoch`, `instance`, `vkey`, `proof_system`, `execution_spec`, `fee_policy` | pinned | pinned, byte-identical |
+
+The guest executes the **flat ordered transaction stream** of the range in one
+sequential VM session against one sparse witness over `pre_state_root`. Block
+boundaries inside the range are not proven as separate VM sessions; only the
+range start and end roots are committed. The sequencer's per-block confirmed
+roots are local state; the first qualified version does not commit them (see
+open questions).
+
+**Ordering and replay protection.** The ordered-input envelope fixes
+transaction order exactly as today: per-sender sequence numbers are checked
+against the parent sequence (`check_replay_sequence`, already generalized to
+an index into the batch), cross-transaction signed order is enforced, and the
+envelope digest commits the whole vector. Within one sender the range replays
+sequences consecutively; across senders the envelope order is the consensus
+order.
+
+**Fee totals.** Per-transaction fees are already recorded per output
+(`FeeStatement` extraction, storage principal, fee transfer events). The batch
+statement's fee accounting is unchanged: `new.fee_account_transferred =
+old.fee_account_transferred + sum(per-tx fee transfers into the holding
+account)`, checked by the guest against the holding balance delta over the
+range, and per-tx fee rows stay inside the alpha-effects commitment.
+
+**Withdrawals and obligations.** `tao_withdraw::withdraw` events inside the
+range produce obligation leaves (`tao_statement::Obligation`, withdrawal kind,
+beneficiary from the event, amount). The guest derives the outbox root and
+count from the leaves it actually observed and increments
+`new.issued_withdrawals` by the summed amount. The vault's conservation check
+(`withdrawals <= old.supply + minted`) and the payout side (inclusion proofs
+against `outbox_root`) work unchanged. This replaces today's pinned-empty
+outbox with the real derivation; the empty case remains the same bytes.
+
+**Deposits consumed.** The deposit cursor (`0x1::tao_deposit::Consumed`) is
+read from the authenticated pre-state and re-read after the range; the old/new
+boundary count, digest, and cumulative rao are derived, not echoed, and the
+vault cross-checks them against its deposit records prefix as today.
+
+## Failed-transaction handling
+
+A failing transaction is **recorded with its fee and never aborts the batch**:
+
+- `TransactionStatus::Keep(ExecutionStatus::Success)` — normal effect row.
+- `TransactionStatus::Keep(ExecutionStatus::MoveAbort { location, code })` —
+  kept abort: the VM charges gas, advances the ledger version, and emits the
+  fee transfer events. The batch records a `PaymentEffect` row with
+  `status = 1`, the abort code, `paid = 0`, and before/after application state
+  rows that must be equal for the vault/grant/nonce tables (the kept-abort
+  write allowlist check). The next transaction executes against the abort's
+  post state. This is exactly the current 2-tx fixture semantics, minus the
+  pinning of *which* transaction fails and with which code.
+- `TransactionStatus::Discard` / `Retry` — **invalid batch.** A discarded
+  transaction charges no fee and does not advance the version, so a batch
+  containing one cannot satisfy `post_version = pre_version + kept_count` and
+  the fee conservation checks. Admission (signature, chain, sequence, gas
+  price, expiry, authenticator shape) is the sequencer's pre-validation
+  responsibility; a Discard output means the sequencer admitted a transaction
+  the VM prologue rejects, which is a protocol bug, not a payment failure.
+  The guest fails the whole derivation, the sequencer rebuilds the range
+  without that transaction, and nothing reaches L1. Epoch changes and
+  feature/gas/clock writes remain rejected as today.
+
+The effect rows keep the per-transaction before/after state pair, so a reader
+of the alpha-effects digest can reconstruct which transactions paid, which
+aborted and why, and what the vault/grant/nonce state was at each boundary —
+no per-window statement needed.
+
+## Witness format for many transactions over shared sparse state
+
+One `WitnessState` over the pre-batch root, exactly the current `WitnessRow`
+format (key, value, `SparseMerkleProofExt`, sibling-type preimages), with the
+same root/absence authentication and `ensure_no_extra` closure:
+
+- **Shared rows, verified once.** Framework and fixture module bytecode, gas
+  schedule, features, clock, chain ID, and every account/module row touched by
+  more than one transaction appear once. Module verification, deserialization,
+  and gas-schedule loading are paid once per batch, which is the main cycle
+  saving beyond the per-window view-call elimination.
+- **Per-transaction rows.** The payer's coin store and account resource, the
+  vault resource, the grant table item, one **absence opening per fresh nonce**
+  (the `used_nonces` table row created by that payment), and the payee's
+  balance/store rows. These are small and grow linearly.
+- **In-batch read-after-write.** Reads of keys written earlier in the range
+  resolve through `CumulativeOverlay` (fall-through to the witness only for
+  untouched keys); proofs are only against the pre-batch root. Write-op
+  old-value checks in `roots_after` already handle writes to keys written
+  earlier in the same batch against the in-memory tree.
+- **Capture procedure.** The iterative missing-key discovery loop of
+  `chain184_sparse_capture` generalizes unchanged: execute the batch, add
+  openings for recorded missing keys, prune unused rows, converge. One pass
+  over the whole range, not per window.
+- **Bounds.** The current caps are 4096 rows and 8 MiB. Measured with the
+  host prototype (one agent → one provider payment stream, shared module rows):
+  a 1-payment witness is 60 rows / 189,913 bytes, 10 payments 68 rows /
+  196,781 bytes, 100 payments 158 rows / 270,594 bytes — the marginal cost is
+  **~1 row and ~765 bytes per payment** (mostly the absence-opening preimage
+  for that payment's `used_nonces` row), with the module bytecode dominating
+  the fixed 52 present rows. 100 payments sit at 4% of the row cap and 3% of
+  the byte cap; ~2,500 payments would reach the row cap, so larger ranges need
+  the cap revisited as a witness-format constant, not a protocol change (see
+  open questions).
+
+## One VM and module cache per batch
+
+`AptosExecutor::execute` already runs the whole transaction vector as one
+block through `AptosVMBlockExecutorWrapper::execute_block_on_thread_pool`
+with one `AptosModuleCacheManager` — the guest module-cache reuse is a
+property of running N transactions in one `execute` call, which the current
+2-tx window already does. The batch prototype therefore reuses:
+
+- one sparse witness (shared fixed rows),
+- one `AptosExecutor` / module cache / gas schedule for the whole range,
+- one `CumulativeOverlay` for sequential read-after-write,
+- one `roots_after` call producing per-transaction post roots and the final
+  root,
+- per-transaction observation through direct storage reads of the overlay
+  (aligned with the direct-reads direction), replacing per-window view calls.
+
+## How the vault checks continuity (predecessor chaining)
+
+Unchanged from `TaoProofSettlement._admit` / PR #185
+(`feat/native-publication-redemption`): for each accepted batch statement the
+vault requires, before the pinned-verifier call,
+
+1. `instance`, `vkey`, `proof_system`, `execution_spec`, `fee_policy` match the
+   constructor pins (one vkey, one execution spec, one fee policy per
+   instance — a batch-size change never changes them);
+2. `height == acceptedHeight + 1` (one batch per height step) and
+   `predecessor == acceptedHead` (statement-digest chaining);
+3. `old` boundary equals `acceptedBoundary` (deposit cursor, supply, issued,
+   fee, escrow counters);
+4. `preStateRoot == acceptedRoot` and `preVersion == acceptedVersion`
+   (canonical VM state chain; the first batch extends the pinned genesis);
+5. `postVersion == preVersion + keptCount`;
+6. deposit prefix fields match the deposit records at both counts;
+7. monotonicity of deposits/issued/fee/escrow counters, escrow not overdrawn,
+   and the conservation split: consumed rao = minted supply + refunds, proven
+   withdrawals leave supply;
+8. outbox count/root consistency (empty root iff zero count).
+
+The proof must verify under the pinned vkey over exactly the 873-byte
+publication-v2 public values; the head advances only after the verifier call.
+A rejected batch leaves the vault state unchanged; the sequencer may resubmit
+the same or a rebuilt range as the next statement (height does not advance on
+rejection). Because only the start/end roots are committed, the vault does not
+learn per-block roots — continuity is between batch statements, not blocks.
+
+## Measured per-transaction steps (batch-draft guest)
+
+Profiled with the existing `ranvier-cycle-profile` binary (sp1-core-executor
+6.10.0 `profiling`, plain execute) on the batch-draft guest ELF, local
+fixtures, one mid-batch kept abort in the N=10 and N=100 batches:
+
+| Batch | Payments | Total RV64 steps | Steps per payment | Witness | Wall (executor) |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Reference (retained 2-tx window, ELF def686d0) | 2 | 733,886,426 | 366,943,213 | 61 rows / 191,026 B | 18.4 s |
+| Batch-draft guest | 1 | 556,782,569 | 556,782,569 | 60 rows / 189,913 B | 6.4 s |
+| Batch-draft guest | 10 | 2,140,042,448 | 214,004,245 | 68 rows / 196,781 B | 25.2 s |
+| Batch-draft guest | 100 | 17,966,486,324 | 179,664,863 | 158 rows / 270,594 B | 207.7 s |
+
+Linear fit: **total(N) ≈ 381.5M fixed + 175.9M × N**, and the retained
+2-tx reference sits on the same line (381.5M + 2×175.9M ≈ 733.3M). Two
+readings follow:
+
+1. **Batching amortizes the fixed part.** Per-payment cost falls from
+   366.9M (per-window) to 214.0M at N=10 (1.7×) and 179.7M at N=100 (2.0×),
+   approaching the 175.9M marginal cost asymptotically. The fixed 381.5M —
+   module load/verify/deserialize, gas schedule, shared-row witness
+   verification — is paid once per **range** instead of once per window.
+2. **The marginal cost is now the binding constraint, and it is
+   observation, not execution.** The per-boundary view-call observation
+   (payment_state, supply ×3, alpha_supply, payer/holding balance ≈ 7 fresh
+   `AptosVM` view calls per boundary, ~25M steps each) is the bulk of the
+   175.9M marginal. This is precisely the cost the direct-storage-reads work
+   on `perf/chain184-guest-cycles` removes; the two levers compose — with
+   direct reads the marginal cost drops to interpreter + per-tx write
+   hashing, so the same table should be re-measured on that branch's guest.
+   Until then, batching alone caps out near ~176M steps per payment.
+
+Proving wall-clock time for a 100-payment range (~208 s executor profile on
+this machine) and L1 submission cadence remain to be measured with a real
+prover run; do not extrapolate them from the executor profile.
+
+## Batch interval trade-off
+
+| Interval | Proofs per day (at 2 s/block, 1 tx/block) | Withdrawal finality latency | Fixed proof cost share | Witness per proof |
+| --- | ---: | ---: | ---: | --- |
+| 1 block | 43,200 | ~interval + proving time | 100% each | smallest |
+| 10 blocks | 4,320 | ~10 blocks + proving | ~1/10 per tx | small |
+| 100 blocks | 432 | ~100 blocks + proving | ~1/100 per tx | near row cap |
+| 1,000 blocks | 43.2 | hours | ~1/1000 per tx | exceeds caps |
+
+The interval is a product decision on one axis: **withdrawal payout latency
+versus prover invocations and per-transaction proof cost.** Deposits are
+GRANDPA-gated and independent of the interval. Confirmed-tier users never wait
+for the interval. The first qualified version should pick the largest interval
+whose withdrawal latency the product accepts (owner direction: only L1
+withdrawals wait), then revisit after the measured table above: with the
+view-call observation still in place the marginal cost is ~176M steps per
+payment, so the range length that fits one practical proof is bounded by that
+number, not by the interval; once the direct-reads guest lands, re-measure and
+re-derive the cap. Proving wall-clock time per range and the L1 submission
+cadence are to be measured; do not assert them from the executor profile.
+
+## Optional recursive aggregation (later)
+
+Two-phase option once single-range proving is measured:
+
+1. **Range proofs.** Each batch range proven separately as above (flat range,
+   one statement each), each accepted by the vault directly. This works alone
+   and is the first milestone.
+2. **Aggregation guest.** A second-level SP1 guest verifies SP1 proofs inside
+   its own program (SP1 Groth16 verifier in-guest, `sp1-lib` verifier
+   interface) and commits a chain of verified statement digests into one
+   aggregated statement. The vault keeps the same continuity checks over the
+   aggregated head; per-range statements become internal.
+
+Aggregation trades prover-parallelism for guest cycles (in-guest pairing
+checks are expensive), removes per-range L1 submissions, and adds a second
+guest to qualify. It is explicitly **out of scope** until the flat-range
+per-transaction steps are measured and the interval trade-off shows the
+submission cadence is the binding constraint. A middle option — commit per-
+block post roots into the range statement so confirmed-tier roots can be
+cross-checked — is an open question, not a dependency.
+
+## Prototype scope (this branch)
+
+Native-first, host-side, value-free:
+
+- `chain184_batch.rs` wire module: generalized N-transaction batch execution
+  over one `WitnessState` with one `AptosExecutor`, per-transaction status,
+  fees, and effect rows, kept-abort recorded mid-batch, discard rejected.
+- A fixture generator producing a parent with a large-budget capability and
+  N signed payments including a deliberate mid-batch abort.
+- Sparse witness capture for the N-tx batch and equivalence tests: batch
+  execution over the sparse witness must match full-state execution outputs
+  and post roots byte-for-byte, including around the failing transaction.
+- A batch-capable guest ELF and per-transaction step measurements at batch
+  sizes 1, 10, and 100 (reported separately with the measured table).
+
+**Measured (host, local evidence only):** all three sizes pass with
+byte-equal outputs and post roots against the independent full-state
+reference; the N=10 and N=100 fixtures carry one kept abort (code 204,
+mid-batch) that is recorded with a nonzero fee and a zero-payment effect row
+while every later payment still succeeds. The 4 in-crate unit tests and the
+env-gated integration test pass. The cycle measurements below come from the
+batch-draft guest ELF on the existing `ranvier-cycle-profile` binary.
+
+Nothing here is proof-eligible, an accepted head, or L1 authority; the
+statement formats are pinned and every constant is local-only.
+
+## Open questions
+
+1. **Per-block roots.** The flat range commits only start/end roots. Should
+   the statement also commit a digest chain of per-block post roots so the
+   confirmed tier's roots are checkable against the finalized range? Costs
+   guest hashing per block; buys cross-tier auditability.
+2. **Discard policy.** Sequencer pre-validation must guarantee no Discard
+   output. Is a stronger admission checklist (gas price floor, expiry window,
+   authenticator shape) needed, or is the rebuild-on-discard path acceptable
+   as a never-hit invariant?
+3. **Witness caps.** 4096 rows / 8 MiB bound the range size. Measured
+   per-payment rows decide whether the cap needs a format-bumped witness
+   (a new `WitnessRow` version, not a reinterpretation) for ranges beyond
+   ~100 payments.
+4. **Nonce observation.** The fixture `payment_state` view pins nonces 0/1
+   (`is_nonce_used` with fixed arguments). Generalized per-transaction state
+   rows need a nonce-general observation path — direct storage reads of the
+   `used_nonces` table row for each consumed nonce (the direction already
+   taken for the sparse guest), not a new pinned view.
+5. **Capability expiry over a long range.** Expiry binding today compares the
+   parent clock to the publication timestamp. A multi-block range spans more
+   wall-clock time; the check must hold at the range end (or per use), and the
+   clock write rejection stays.
+6. **Multi-payer batches.** The profile pins one agent/sponsor/provider set.
+   Real batches interleave many payers; the pins generalize to per-transaction
+   derivation from the envelope, but the effect-row format and fee
+   conservation checks need the multi-payer case tested.
+7. **Outbox non-empty.** Withdrawal obligations are designed in but the
+   fixture has none; the first withdrawal-emitting batch needs a qualified
+   event-to-leaf derivation and a payout-side test.
+8. **Deposit consumption in-range.** Deposits are credited after GRANDPA
+   finality on L1, but consumed-deposit transactions change supply and the
+   cursor inside a range. Mixing system deposit-consumption entries with user
+   payments in one ordered stream needs its own admission and effect rows.
+9. **Aggregation trigger.** What measured threshold (submission cadence,
+   prover utilization, or per-proof fixed cost) justifies the recursive
+   aggregation guest?
+10. **Batch cap as a product setting.** The interval and the maximum range
+    length are instance policy. They change fee policy identity or execution
+    spec identity if they change guest behavior; otherwise they are
+    sequencer-side configuration visible only through statement heights.
