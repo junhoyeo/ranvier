@@ -29,6 +29,20 @@ module flowx_clmm::position_accounting {
     }
     public fun liquidity(self: &State): u128 { self.liquidity }
     public fun coins_owed(self: &State): (u64, u64) { (self.coins_owed_x, self.coins_owed_y) }
+
+    public fun add_principal(self: &mut State, x: u64, y: u64) {
+        assert!(full_math_u64::add_check(self.coins_owed_x, x) && full_math_u64::add_check(self.coins_owed_y, y), E_COINS_OWED_OVERFLOW);
+        self.coins_owed_x = self.coins_owed_x + x;
+        self.coins_owed_y = self.coins_owed_y + y;
+    }
+
+    public fun collect(self: &mut State, max_x: u64, max_y: u64): (u64, u64) {
+        let x = if (max_x < self.coins_owed_x) { max_x } else { self.coins_owed_x };
+        let y = if (max_y < self.coins_owed_y) { max_y } else { self.coins_owed_y };
+        self.coins_owed_x = self.coins_owed_x - x;
+        self.coins_owed_y = self.coins_owed_y - y;
+        (x, y)
+    }
     fun try_borrow_mut_reward_info(self: &mut State, i: u64): &mut RewardInfo {
         if (i >= vector::length(&self.reward_infos)) {
             vector::push_back(&mut self.reward_infos, RewardInfo { reward_growth_inside_last: 0, coins_owed_reward: 0 });
@@ -122,6 +136,15 @@ module flowx_clmm::position_accounting {
         assert!(liquidity(&state) == 60, 0);
         let (x, y) = coins_owed(&state);
         assert!(x == 100 && y == 50, 1);
+    }
+    #[test]
+    fun collect_is_capped_and_preserves_uncollected_debt() {
+        let state = new();
+        add_principal(&mut state, 100, 50);
+        let (x, y) = collect(&mut state, 30, 100);
+        assert!(x == 30 && y == 50, 0);
+        let (x, y) = coins_owed(&state);
+        assert!(x == 70 && y == 0, 1);
     }
     #[test]
     fun fee_growth_wraps() {
