@@ -19,6 +19,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--module",
+        type=Path,
+        default=ROOT / "move-profiles/tao-withdraw-prototype/sources/tao_withdraw.move",
+        help="withdrawal module source to test (v1 default; v2 derivative passes its own path)",
+    )
     args = parser.parse_args()
     out = args.out.resolve()
     materialize(args.upstream.resolve(), out)
@@ -37,7 +43,7 @@ def main():
                 dest.write_bytes(data)
     package = out / "tao-withdraw-package"
     (package / "sources").mkdir(parents=True)
-    shutil.copyfile(ROOT / "move-profiles/tao-withdraw-prototype/sources/tao_withdraw.move", package / "sources/tao_withdraw.move")
+    shutil.copyfile(args.module, package / "sources/tao_withdraw.move")
     (package / "Move.toml").write_text(
         '[package]\nname = "TaoWithdrawPrototype"\nversion = "0.1.0"\n'
         '[dependencies]\nRanvierFramework = { local = "../aptos-move/framework/aptos-framework" }\n'

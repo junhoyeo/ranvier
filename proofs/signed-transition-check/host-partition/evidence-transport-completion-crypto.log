@@ -1,0 +1,34 @@
+# aptos-transport-zkvm-split completion — -p aptos-crypto guest regression re-run
+# branch: feat/host-transport-split (recovered 29eada9 + completion gates, rebased onto main baa781b)
+# cmd: cargo check --release --locked --offline --target riscv64im-succinct-zkvm-elf -p aptos-crypto
+# env: RUSTC = pinned SP1 succinct-1.96.0-64bit-v3 rustc; RUSTFLAGS = pinned guest flags;
+#      CARGO_TARGET_DIR = warm shared guest target dir; CARGO_BUILD_JOBS=1; driver cargo 1.98.0
+# (tail of the run; full serial rebuild of the crypto closure took 6m02s behind concurrent jobs)
+
+=== cargo check -p aptos-crypto (guest, regression) ===
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> ~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/rand-0.7.3/src/seq/mod.rs:405:27
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: `rand` (lib) generated 10 warnings (run `cargo fix --lib -p rand` to apply 3 suggestions)
+    Checking curve25519-dalek v3.2.0
+    Checking ed25519-dalek v1.0.1
+    Checking num-bigint v0.3.3
+    Checking x25519-dalek v1.2.0 (https://github.com/aptos-labs/x25519-dalek?rev=b9cdbaf36bf2a83438d9f660e5a708c82ed60d8e#b9cdbaf3)
+    Checking aptos-crypto v0.0.3 (~/ranvier-worktrees/tao-proof-settlement-dec3/tp-validate-c/aptos-crypto)
+    Finished `release` profile [optimized] target(s) in 6m 02s
+crypto_exit=0
