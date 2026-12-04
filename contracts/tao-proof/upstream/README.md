@@ -25,12 +25,15 @@ likewise checked by `UpstreamPins.t.sol`:
 
 A source digest pins the sources, not the deployed runtime: the v6.1
 wrapper's runtime codehash is pipeline-specific. Under this package's
-committed pipeline (solc 0.8.30, Paris, `via_ir = true`) it is
-`0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5`, pinned
-by `VersionControl.t.sol`; under the legacy pipeline the same sources give
-`0xc9f81481555174516efd6ccdebed19296ec74c3c9b6f21b4e4989fe9fa9def0c`. Neither
-runtime is qualified. See `../SP1-VERSION-CONTROL.md` for the full hash table
-and what the recorded captures do and do not authenticate.
+committed pipeline (solc 0.8.30, Paris, `via_ir = true`, optimizer 200 runs)
+it is `0x6479470b833ac335e2ea06600fd6734f01a8f14d9dd780cd3a8ecd716c45f703`,
+pinned by `VersionControl.t.sol` and deployed with its identity checked on
+the private 498 chain; without the optimizer the same sources give
+`0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5`, and
+under the legacy pipeline
+`0xc9f81481555174516efd6ccdebed19296ec74c3c9b6f21b4e4989fe9fa9def0c`. No
+runtime is a proof qualification. See `../SP1-VERSION-CONTROL.md` for the
+full hash table and what the recorded captures do and do not authenticate.
 
 The v6.1.0 wrapper's verifier hash equals the SHA-256 of `groth16_vk.bin`
 embedded in the `sp1-verifier` 6.10.0 crate. This identifies the matching
