@@ -12,6 +12,8 @@ The test profile and legacy AptosCoin fixture are different native genesis state
 
 ## Implementation status
 
+See [current status and draft work](docs/STATUS.md) for settlement measurements, DeFi proposals, verification limits, and open settlement items.
+
 | Component | What the implementation does | What this does not establish |
 | --- | --- | --- |
 | Native ledger and services | The native build executes signed Aptos transactions in process. The coordinator compares miner, validator, and local VM results before it commits state, receipt, ordered batch and head in one SQLite transaction. | The configured local coordinator chooses the head. There is no public consensus or L1 validity proof. |

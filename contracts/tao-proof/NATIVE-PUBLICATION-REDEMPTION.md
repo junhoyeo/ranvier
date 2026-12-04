@@ -1,8 +1,8 @@
-# Native publication redemption (source only)
+# Native publication redemption
 
 `NativePublicationRedemption` extends the #181 `NativePublicationSettlement` with the redemption side: it pays native TAO for one outbox leaf of an accepted head exactly once. The claim checks are the #140 `AbstractTaoClaims` checks applied to this contract's own accepted state, and the native movement is the #145 pattern: `transferKeepAlive` to the raw AccountId32 beneficiary with exact before/after free-balance debit and credit checks, and a revert rolling the transfer, the nullifiers, and the delivery counters back together.
 
-This is source-only local work. It has not been compiled or tested here (the disk floor blocked builds); the Foundry tests are written as negative controls plus the reserve invariant and must be run before anything else is claimed about them. No admin, mint, factory, proxy, upgrade path, mock verifier, or positive mock acceptance exists, and no payout is reachable without an accepted head, which requires a real v2 guest proof that does not exist.
+This is unqualified local work. The recorded Foundry gate compiled the contracts, passed formatting, and passed 46 tests; see `qualification/evidence/redemption-forge-gate.log`. The tests are negative controls plus the reserve invariant. No admin, mint, factory, proxy, upgrade path, mock verifier, or positive mock acceptance exists, and no payout is reachable without an accepted head, which requires a real v2 guest proof that does not exist.
 
 ## The born-pinned custody pair
 
@@ -43,7 +43,7 @@ The Foundry tests use simulated precompile controls and the real pinned SP1 v6.1
 ## Limits before any funded activation
 
 - No v2 guest proof exists; no positive proof acceptance has ever been shown for this wiring, and the standard-EVM SP1 v6.1 verifier has not been qualified on Subtensor 498 target precompiles. The pins bind identity, not audit.
-- The nested-transfer rollback this contract relies on was observed on spec 498 only for the separate `NativeRollbackObservation` experiment on branch `test/observe-native-subcall-rollback` (not merged here); the #145 constructor-path rollback remained unqualified. Re-qualify rollback for this contract's exact claim path on the exact runtime.
+- The nested-transfer rollback this contract relies on was observed on spec 498 only for the separate `NativeRollbackObservation` experiment merged in #145; the #145 constructor-path rollback remained unqualified. Re-qualify rollback for this contract's exact claim path on the exact runtime.
 - The tests' precompile controls model the observed unified-balance relationship (native free balance in rao equals EVM wei balance divided by 1e9); they are not Subtensor evidence, and real 498 semantics must be re-verified for this pair.
 - Deposit intake is driver-gated and chain-42-gated; a funded shape needs a qualified permissionless intake. The inbox now publishes against the paired settlement's live accepted head, so successor publications are possible in source, but the positive successor path has never been exercised: no proof has ever advanced a head on this wiring.
 - The reserve identity assumes value enters only through the constructor's existential-deposit funding and the pinned inbox; exact equality is an expectation, the enforced condition is the fail-closed inequality, and the deployment review must pin `ED_RESERVE` from the pinned spec's runtime existential deposit so complete depletion pays in full and floors exactly at the reserve. Real claim-path liveness on the target runtime remains unaudited.
