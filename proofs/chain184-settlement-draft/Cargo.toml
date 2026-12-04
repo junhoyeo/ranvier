@@ -21,6 +21,9 @@ aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1
 "merlin" = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
 "rand" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/rand-0.7.3" }
 "rand_core" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/rand_core-0.5.1" }
+[patch."https://github.com/aptos-labs/bcs.git"]
+bcs = { path = "../../patches/bcs" }
+
 [patch."https://github.com/aptos-labs/aptos-core"]
 "aptos-vm" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-vm" }
 "aptos-block-executor" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/no-namespace-hardened-vq9yuj_w/stage/aptos-block-executor" }

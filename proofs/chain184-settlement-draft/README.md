@@ -119,6 +119,40 @@ does not build or qualify the RV64 guest, prove execution, or authenticate L1
 finality. The actual publication context and ELF-derived vkey must be supplied
 and checked separately.
 
+## BCS witness decoding on SP1
+
+The SP1 payment path decodes the hash-heavy proof and sidecar fields with a
+witness-only BCS mirror: each fixed 32-byte hash is read as two little-endian
+`u128` values and converted to the same `HashValue`. Keys, values, proof
+variants, root depth and child ordering remain unchanged. The original
+canonical reserialization, duplicate checks, sparse-proof verification and
+sidecar authentication still run after decoding. Native non-SP1 execution
+continues to decode the original types directly.
+
+The local BCS copy is based on pinned commit
+`d31fab9d81748e2594be5cd5cdf845786a30562d`. It changes `fill_slice`
+**globally for SP1 RV64**,
+including multibyte integers, to copy the available prefix at once. If input
+ends early it consumes exactly the available bytes and returns the same EOF
+error as the bytewise implementation. Native tests compare result, partial
+destination and remaining input across source/destination lengths 0 through
+128. The fixed-hash test performs 35,840 comparisons; its deterministic seed
+pattern repeats after 256 seeds. Synthetic witness controls cover every single
+truncation and an XOR-0x80 mutation at each byte, not all possible mutations.
+
+The in-repo `bcs_witness_diff` example compares the actual mirror against
+upstream decoding on supplied witnesses, checks every row's fields and
+byte-identical reserialization, and checks selected truncated, mutated and
+trailing inputs. A local run covered the pinned payment and four batch
+witnesses. The SP1 `bcs-witness-parity` guest also compares both paths on a
+witness and malformed controls, requiring an accepted, nonempty, canonical
+baseline. It was run on all five fixtures. Finite comparisons do not prove
+universal semantic equivalence.
+
+On the pinned payment capture this candidate ran at 39,195,660 global clocks
+versus 41,794,750 before the change, with the same 873 public bytes. This is
+an executor measurement, not a proof or universal performance claim.
+
 ## SP1 Keccak absorb
 
 On SP1 RV64, tiny-keccak's `Buffer::xorin` uses aligned 64-bit XORs only

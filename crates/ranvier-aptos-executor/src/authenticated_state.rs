@@ -95,6 +95,9 @@ impl WitnessState {
     pub fn new(root: HashValue, version: u64, bytes: &[u8]) -> Result<Self> {
         ensure!(version < u64::MAX, "exhausted version");
         ensure!(bytes.len() <= 8 * 1024 * 1024, "oversized state witness");
+        #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
+        let witness = crate::fast_witness::decode(bytes)?;
+        #[cfg(not(all(target_os = "zkvm", target_arch = "riscv64")))]
         let witness: Vec<WitnessRow> = bcs::from_bytes(bytes)?;
         ensure!(
             !witness.is_empty() && witness.len() <= 4096,
