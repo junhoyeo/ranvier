@@ -14,6 +14,8 @@ module flowx_clmm::pool {
     use flowx_clmm::constants;
     use flowx_clmm::i128;
     use flowx_clmm::liquidity_math;
+    use flowx_clmm::full_math_u128;
+    use flowx_clmm::swap_math;
     use flowx_clmm::position_accounting::{Self, State};
     use flowx_clmm::tick_bitmap;
     use flowx_clmm::i32::{Self, I32};
@@ -30,6 +32,8 @@ module flowx_clmm::pool {
     const E_WRONG_POOL: u64 = 6;
     const E_ZERO_LIQUIDITY: u64 = 7;
     const E_SLIPPAGE: u64 = 8;
+    const E_PRICE_LIMIT: u64 = 9;
+    const E_PARTIAL_FILL: u64 = 10;
     const E_DISPATCHABLE_ASSET: u64 = 11;
     const E_BALANCE_MISMATCH: u64 = 12;
     const E_NOT_LISTED: u64 = 13;
@@ -221,6 +225,96 @@ module flowx_clmm::pool {
         let state = borrow_global<Pool>(object::object_address(&pool));
         oracle::observe(&state.observations, timestamp::now_seconds(), seconds_agos, state.tick,
             state.observation_index, state.liquidity, state.observation_cardinality)
+    }
+
+    public fun swap(
+        user: &signer, pool: Object<Pool>, x_for_y: bool, exact_in: bool,
+        amount: u64, sqrt_price_limit: u128, amount_limit: u64,
+    ): (u64, u64) acquires Pool {
+        assert!(amount > 0, E_ZERO_LIQUIDITY);
+        let address = object::object_address(&pool);
+        let state = borrow_global_mut<Pool>(address);
+        if (x_for_y) {
+            assert!(sqrt_price_limit < state.sqrt_price && sqrt_price_limit > tick_math::min_sqrt_price(), E_PRICE_LIMIT);
+        } else {
+            assert!(sqrt_price_limit > state.sqrt_price && sqrt_price_limit < tick_math::max_sqrt_price(), E_PRICE_LIMIT);
+        };
+        let timestamp_s = timestamp::now_seconds();
+        let (tick_cumulative, seconds_per_liquidity) = oracle::observe_single(
+            &state.observations, timestamp_s, 0, state.tick, state.observation_index,
+            state.liquidity, state.observation_cardinality,
+        );
+        let old_tick = state.tick;
+        let old_liquidity = state.liquidity;
+        let remaining = amount;
+        let calculated = 0u64;
+        let sqrt_price = state.sqrt_price;
+        let current_tick = state.tick;
+        let liquidity = state.liquidity;
+        let growth = if (x_for_y) { state.fee_growth_x } else { state.fee_growth_y };
+        while (remaining > 0 && sqrt_price != sqrt_price_limit) {
+            let start_price = sqrt_price;
+            let (next_tick, initialized) = tick_bitmap::next_initialized_tick_within_one_word(
+                &state.bitmap, current_tick, state.tick_spacing, x_for_y,
+            );
+            if (i32::lt(next_tick, tick_math::min_tick())) { next_tick = tick_math::min_tick(); }
+            else if (i32::gt(next_tick, tick_math::max_tick())) { next_tick = tick_math::max_tick(); };
+            let next_price = tick_math::get_sqrt_price_at_tick(next_tick);
+            let target = if (x_for_y) { full_math_u128::max(next_price, sqrt_price_limit) }
+                else { full_math_u128::min(next_price, sqrt_price_limit) };
+            let (updated_price, amount_in, amount_out, fee) = swap_math::compute_swap_step(
+                sqrt_price, target, liquidity, remaining, state.fee_rate, exact_in,
+            );
+            sqrt_price = updated_price;
+            if (exact_in) {
+                remaining = remaining - amount_in - fee;
+                calculated = calculated + amount_out;
+            } else {
+                remaining = remaining - amount_out;
+                calculated = calculated + amount_in + fee;
+            };
+            if (liquidity > 0) {
+                growth = full_math_u128::wrapping_add(growth, full_math_u128::mul_div_floor(
+                    (fee as u128), constants::get_q64(), liquidity,
+                ));
+            };
+            if (sqrt_price == next_price) {
+                if (initialized) {
+                    let gx = if (x_for_y) { growth } else { state.fee_growth_x };
+                    let gy = if (x_for_y) { state.fee_growth_y } else { growth };
+                    let net = tick::cross(&mut state.ticks, next_tick, gx, gy, vector::empty(),
+                        seconds_per_liquidity, tick_cumulative, timestamp_s);
+                    if (x_for_y) { net = i128::neg(net); };
+                    liquidity = liquidity_math::add_delta(liquidity, net);
+                };
+                current_tick = if (x_for_y) { i32::sub(next_tick, i32::from(1)) } else { next_tick };
+            } else if (sqrt_price != start_price) {
+                current_tick = tick_math::get_tick_at_sqrt_price(sqrt_price);
+            };
+        };
+        assert!(remaining == 0, E_PARTIAL_FILL);
+        let (input, output) = if (exact_in) { (amount, calculated) } else { (calculated, amount) };
+        if (exact_in) { assert!(output >= amount_limit, E_SLIPPAGE); }
+        else { assert!(input <= amount_limit, E_SLIPPAGE); };
+        if (!i32::eq(current_tick, old_tick)) {
+            let (index, cardinality) = oracle::write(&mut state.observations, state.observation_index,
+                timestamp_s, old_tick, old_liquidity, state.observation_cardinality, state.observation_cardinality_next);
+            state.observation_index = index;
+            state.observation_cardinality = cardinality;
+        };
+        state.sqrt_price = sqrt_price;
+        state.tick = current_tick;
+        state.liquidity = liquidity;
+        if (x_for_y) { state.fee_growth_x = growth; } else { state.fee_growth_y = growth; };
+        let (in_asset, out_asset) = if (x_for_y) { (state.asset_x, state.asset_y) } else { (state.asset_y, state.asset_x) };
+        transfer_exact(user, address, in_asset, input);
+        let pool_signer = object::generate_signer_for_extending(&state.signer_ref);
+        transfer_exact(&pool_signer, signer::address_of(user), out_asset, output);
+        (input, output)
+    }
+
+    public fun current_tick(pool: Object<Pool>): I32 acquires Pool {
+        borrow_global<Pool>(object::object_address(&pool)).tick
     }
 
     public fun sqrt_price(pool: Object<Pool>): u128 acquires Pool {
