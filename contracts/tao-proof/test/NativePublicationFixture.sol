@@ -6,8 +6,13 @@ import {ISP1Verifier} from "../src/ISP1Verifier.sol";
 
 /// Private development-chain qualification only. No proof acceptance or payout.
 /// EVM canonical-chain inclusion is not a GRANDPA finality certificate.
-interface NativeMapping { function addressMapping(address) external view returns (bytes32); }
-interface NativeBalance { function getFreeBalance(bytes32) external view returns (uint256); }
+interface NativeMapping {
+    function addressMapping(address) external view returns (bytes32);
+}
+
+interface NativeBalance {
+    function getFreeBalance(bytes32) external view returns (uint256);
+}
 
 contract NativePublicationFixture {
     struct Prefix {
@@ -84,13 +89,18 @@ contract NativePublicationFixture {
     }
 
     uint256 private nativeBaseline;
+
     function freeBalance() public view returns (uint256) {
         bytes32 account = NativeMapping(address(0x80c)).addressMapping(address(this));
         return NativeBalance(address(0x80e)).getFreeBalance(account);
     }
+
     /// Private fixture only: permanently locks deposited native TAO, no payout.
     function append(bytes32 receiver) external payable {
-        if (msg.sender != 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac || receiver == 0 || msg.value == 0 || msg.value % 1e9 != 0 || msg.value / 1e9 > type(uint64).max || records.length > type(uint64).max) revert Invalid();
+        if (
+            msg.sender != 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac || receiver == 0 || msg.value == 0
+                || msg.value % 1e9 != 0 || msg.value / 1e9 > type(uint64).max || records.length > type(uint64).max
+        ) revert Invalid();
         uint64 amount = uint64(msg.value / 1e9);
         uint256 actual = freeBalance();
         if (actual != nativeBaseline + amount) revert Invalid();
@@ -98,7 +108,11 @@ contract NativePublicationFixture {
         if (refund == 0) revert Invalid();
         uint64 index = count();
         Prefix storage prev = records[index];
-        bytes32 digest = sha256(abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), instance, prev.digest, index, receiver, refund, amount));
+        bytes32 digest = sha256(
+            abi.encodePacked(
+                "ranvier/tao-deposit/v1", bytes1(0), instance, prev.digest, index, receiver, refund, amount
+            )
+        );
         records.push(Prefix(digest, prev.total + amount, block.number));
         nativeBaseline = actual;
     }
@@ -135,9 +149,19 @@ contract NativePublicationFixture {
     {
         return sha256(
             bytes.concat(
-                abi.encodePacked("ranvier/local-native-fixture-publication/v1", bytes1(0), chainId, vault, instance_, p.orderedInputs),
                 abi.encodePacked(
-                    p.inputCount, p.predecessor, p.epoch, p.mode, p.visibleCount, p.eligibleCount, p.height, p.timestamp, p.cutoff
+                    "ranvier/local-native-fixture-publication/v1", bytes1(0), chainId, vault, instance_, p.orderedInputs
+                ),
+                abi.encodePacked(
+                    p.inputCount,
+                    p.predecessor,
+                    p.epoch,
+                    p.mode,
+                    p.visibleCount,
+                    p.eligibleCount,
+                    p.height,
+                    p.timestamp,
+                    p.cutoff
                 )
             )
         );
@@ -175,5 +199,4 @@ contract NativePublicationFixture {
         uint64 target = p.eligibleCount < limit ? p.eligibleCount : limit;
         if (endCount != target) revert Invalid();
     }
-
 }

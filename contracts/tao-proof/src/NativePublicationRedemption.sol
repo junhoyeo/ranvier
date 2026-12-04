@@ -98,7 +98,12 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
     }
 
     event Redeemed(
-        uint64 indexed height, uint64 indexed index, bytes32 indexed intent, uint8 kind, uint64 amount, bytes32 beneficiary
+        uint64 indexed height,
+        uint64 indexed index,
+        bytes32 indexed intent,
+        uint8 kind,
+        uint64 amount,
+        bytes32 beneficiary
     );
 
     error InvalidClaim();
@@ -125,6 +130,7 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
         uint64 inboxLimit_,
         uint64 edReserve_
     )
+        payable
         NativePublicationInboxSettlement(
             instance_,
             vkey_,
@@ -135,13 +141,19 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
             verifierCodehash_,
             address(
                 _deployInbox(
-                    instance_, vkey_, verifier_, verifierCodehash_, inboxEpoch_, inboxMaturity_, inboxWindow_, inboxLimit_
+                    instance_,
+                    vkey_,
+                    verifier_,
+                    verifierCodehash_,
+                    inboxEpoch_,
+                    inboxMaturity_,
+                    inboxWindow_,
+                    inboxLimit_
                 )
             ),
             genesisRoot_,
             genesisVersion_
         )
-        payable
     {
         // One exact funding of the existential-deposit reserve: the rao
         // amount read from the pinned spec's runtime, never deposit
@@ -205,10 +217,8 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
         r.unpaidDepositRefunds = uint256(acceptedBoundary.issuedDepositRefunds) - uint256(paidRefunds);
         r.requiredReserves =
             r.edReserve + r.unconsumedDeposits + r.supplyBacking + r.unpaidWithdrawals + r.unpaidDepositRefunds;
-        r.heldPrincipal =
-            InboxBalance498(BALANCE_PRECOMPILE).getFreeBalance(
-                InboxMapping498(MAPPING_PRECOMPILE).addressMapping(address(this))
-            );
+        r.heldPrincipal = InboxBalance498(BALANCE_PRECOMPILE)
+            .getFreeBalance(InboxMapping498(MAPPING_PRECOMPILE).addressMapping(address(this)));
         return r;
     }
 
@@ -233,10 +243,10 @@ contract NativePublicationRedemption is NativePublicationInboxSettlement {
                 || RedemptionInbox(address(publications)).instance() != instance
                 || RedemptionInbox(address(publications)).VAULT() != address(this)
         ) revert InvalidClaim();
-        if (
-            leaf.instance != instance || leaf.height == 0 || leaf.height > acceptedHeight
-                || leaf.epoch > acceptedEpoch
-        ) revert InvalidClaim();
+        if (leaf.instance != instance || leaf.height == 0 || leaf.height > acceptedHeight || leaf.epoch > acceptedEpoch)
+        {
+            revert InvalidClaim();
+        }
         (uint64 count, bytes32 root) = this.outboxOf(leaf.height);
         if (!S.verifyInclusion(root, count, leaf, siblings)) revert InvalidClaim();
         if (spentPosition[leaf.height][leaf.index] || spentIntent[leaf.intent]) revert InvalidClaim();

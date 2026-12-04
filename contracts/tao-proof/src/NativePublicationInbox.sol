@@ -66,7 +66,9 @@ contract NativePublicationInbox {
     Prefix[] private records;
     mapping(bytes32 => Publication) private publications;
 
-    event Deposit(uint64 indexed index, bytes32 indexed beneficiary, bytes32 indexed refund, uint64 rao, bytes32 digest);
+    event Deposit(
+        uint64 indexed index, bytes32 indexed beneficiary, bytes32 indexed refund, uint64 rao, bytes32 digest
+    );
 
     error Invalid();
     error NativeBalanceMismatch();
@@ -115,9 +117,8 @@ contract NativePublicationInbox {
     /// The vault's native free balance in rao: the custody metric.
     function vaultFree() public view returns (uint256) {
         return
-            InboxBalance498(BALANCE_PRECOMPILE).getFreeBalance(
-                InboxMapping498(MAPPING_PRECOMPILE).addressMapping(VAULT)
-            );
+            InboxBalance498(BALANCE_PRECOMPILE)
+                .getFreeBalance(InboxMapping498(MAPPING_PRECOMPILE).addressMapping(VAULT));
     }
 
     /// One driver-submitted deposit. The exact wei is forwarded to the pinned
@@ -172,16 +173,7 @@ contract NativePublicationInbox {
             else hi = mid - 1;
         }
         Publication memory p = Publication(
-            orderedInputs,
-            predecessor,
-            epoch_,
-            inputCount,
-            mode,
-            visible,
-            lo,
-            block.number,
-            block.timestamp,
-            cutoff
+            orderedInputs, predecessor, epoch_, inputCount, mode, visible, lo, block.number, block.timestamp, cutoff
         );
         id = publicationId(block.chainid, address(this), instance, p);
         if (publications[id].orderedInputs != bytes32(0)) revert Invalid();
@@ -197,12 +189,7 @@ contract NativePublicationInbox {
         return sha256(
             bytes.concat(
                 abi.encodePacked(
-                    "ranvier/local-native-inbox-publication/v1",
-                    bytes1(0),
-                    chainId,
-                    vault,
-                    instance_,
-                    p.orderedInputs
+                    "ranvier/local-native-inbox-publication/v1", bytes1(0), chainId, vault, instance_, p.orderedInputs
                 ),
                 abi.encodePacked(
                     p.inputCount,

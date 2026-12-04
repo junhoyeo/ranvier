@@ -35,10 +35,15 @@ contract VersionControlTest {
         values[0] = bytes1(uint8(values[0]) ^ 1);
         vm.expectRevert(Groth16V60.ProofInvalid.selector);
         v60.verifyProof(bytes32(uint256(key) ^ 1), values, proof);
-        vm.expectRevert(abi.encodeWithSelector(V61.WrongVerifierSelector.selector, bytes4(0x0e78f4db), bytes4(0x4388a21c)));
+        vm.expectRevert(
+            abi.encodeWithSelector(V61.WrongVerifierSelector.selector, bytes4(0x0e78f4db), bytes4(0x4388a21c))
+        );
         v61.verifyProof(key, values, proof);
         // Merely replacing the selector cannot turn this into a v6.1 proof.
-        proof[0] = 0x43; proof[1] = 0x88; proof[2] = 0xa2; proof[3] = 0x1c;
+        proof[0] = 0x43;
+        proof[1] = 0x88;
+        proof[2] = 0xa2;
+        proof[3] = 0x1c;
         vm.expectRevert(V61.InvalidVkRoot.selector);
         v61.verifyProof(key, values, proof);
     }

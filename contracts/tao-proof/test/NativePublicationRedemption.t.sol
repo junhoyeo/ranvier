@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {NativePublicationRedemption as Redemption} from "../src/NativePublicationRedemption.sol";
+import {NativePublicationSettlement} from "../src/NativePublicationSettlement.sol";
 import {TaoProofSettlement} from "../src/TaoProofSettlement.sol";
 import {TaoProofStatement as S} from "../src/TaoProofStatement.sol";
 import {NativePublicationInbox} from "../src/NativePublicationInbox.sol";
@@ -156,7 +157,9 @@ contract NativePublicationRedemptionTest {
         require(inbox().count() == 0);
         Redemption.ReserveAccounting memory r = redemption.reserveAccounting();
         require(r.edReserve == 1 && r.heldPrincipal == 1 && r.requiredReserves == 1);
-        require(r.unconsumedDeposits == 0 && r.supplyBacking == 0 && r.unpaidWithdrawals == 0 && r.unpaidDepositRefunds == 0);
+        require(
+            r.unconsumedDeposits == 0 && r.supplyBacking == 0 && r.unpaidWithdrawals == 0 && r.unpaidDepositRefunds == 0
+        );
         require(r.heldPrincipal == r.requiredReserves);
         deposit(3);
         r = redemption.reserveAccounting();
@@ -166,23 +169,65 @@ contract NativePublicationRedemptionTest {
 
     // The funding is exact: unfunded, overfunded, and zero-reserve
     // deployments all revert, so the reserve can never be ambiguous.
+    // Constructor reverts surface at the creating frame, so every rejection
+    // routes through the external deploy helper to sit one call deeper than
+    // the expectRevert. Argument expressions are hoisted: an expectRevert is
+    // consumed by the next external call, and the sha256 precompile inside
+    // proofSystemV61 would spend it.
     function testEdReserveFundingIsExact() public {
         address verifier = address(redemption.verifier());
         bytes32 verifierCodehash = verifier.codehash;
+        bytes32 ps = proofSystemV61();
         vm.expectRevert(Redemption.UnfundedEdReserve.selector);
-        new Redemption(
-            INSTANCE, KEY, proofSystemV61(), bytes32(uint256(4)), bytes32(uint256(5)), verifier, verifierCodehash,
-            bytes32(uint256(6)), 0, 0, 2, 5, 4, 1
+        this.deploy(
+            INSTANCE,
+            KEY,
+            ps,
+            bytes32(uint256(4)),
+            bytes32(uint256(5)),
+            verifier,
+            verifierCodehash,
+            bytes32(uint256(6)),
+            0,
+            0,
+            2,
+            5,
+            4,
+            1
         );
         vm.expectRevert(Redemption.UnfundedEdReserve.selector);
-        new Redemption{value: 2e9}(
-            INSTANCE, KEY, proofSystemV61(), bytes32(uint256(4)), bytes32(uint256(5)), verifier, verifierCodehash,
-            bytes32(uint256(6)), 0, 0, 2, 5, 4, 1
+        this.deploy{value: 2e9}(
+            INSTANCE,
+            KEY,
+            ps,
+            bytes32(uint256(4)),
+            bytes32(uint256(5)),
+            verifier,
+            verifierCodehash,
+            bytes32(uint256(6)),
+            0,
+            0,
+            2,
+            5,
+            4,
+            1
         );
         vm.expectRevert(Redemption.UnfundedEdReserve.selector);
-        new Redemption{value: 1e9}(
-            INSTANCE, KEY, proofSystemV61(), bytes32(uint256(4)), bytes32(uint256(5)), verifier, verifierCodehash,
-            bytes32(uint256(6)), 0, 0, 2, 5, 4, 0
+        this.deploy{value: 1e9}(
+            INSTANCE,
+            KEY,
+            ps,
+            bytes32(uint256(4)),
+            bytes32(uint256(5)),
+            verifier,
+            verifierCodehash,
+            bytes32(uint256(6)),
+            0,
+            0,
+            2,
+            5,
+            4,
+            0
         );
     }
 
@@ -226,14 +271,18 @@ contract NativePublicationRedemptionTest {
         vm.prank(DRIVER);
         i.append{value: 3e9}(RECEIVER);
         bytes32 first = sha256(
-            abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), i.instance(), bytes32(0), uint64(0), RECEIVER, refund, uint64(3))
+            abi.encodePacked(
+                "ranvier/tao-deposit/v1", bytes1(0), i.instance(), bytes32(0), uint64(0), RECEIVER, refund, uint64(3)
+            )
         );
         (bytes32 got, uint128 total) = i.prefix(1);
         require(got == first && total == 3);
         vm.prank(DRIVER);
         i.append{value: 5e9}(RECEIVER);
         bytes32 second = sha256(
-            abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), i.instance(), first, uint64(1), RECEIVER, refund, uint64(5))
+            abi.encodePacked(
+                "ranvier/tao-deposit/v1", bytes1(0), i.instance(), first, uint64(1), RECEIVER, refund, uint64(5)
+            )
         );
         (got, total) = i.prefix(2);
         require(got == second && total == 8);
@@ -327,12 +376,13 @@ contract NativePublicationRedemptionTest {
         p.height = 100;
         p.timestamp = 1000;
         p.cutoff = 98;
-        bytes32 got = inbox().publicationId(
-            42,
-            address(uint160(0x5B38Da6a701c568545dCfcB03FcB875f56beddC4)),
-            hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-            p
-        );
+        bytes32 got = inbox()
+            .publicationId(
+                42,
+                address(uint160(0x5B38Da6a701c568545dCfcB03FcB875f56beddC4)),
+                hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+                p
+            );
         require(got == 0x42cb597ad9834b41dd784b1519addf50c554a066200cf505fd4d7261da09b017);
     }
 
@@ -362,11 +412,10 @@ contract NativePublicationRedemptionTest {
         s.newState.supply = 1;
         s.taoEffects = S.taoEffects(s);
         bytes memory values = redemption.publicationValues(id, s);
-        (bool directOk, bytes memory directError) = address(redemption.verifier()).staticcall(
-            abi.encodeWithSignature("verifyProof(bytes32,bytes,bytes)", KEY, values, bytes(""))
-        );
+        (bool directOk, bytes memory directError) = address(redemption.verifier())
+            .staticcall(abi.encodeWithSignature("verifyProof(bytes32,bytes,bytes)", KEY, values, bytes("")));
         (bool admitted, bytes memory errorData) =
-            address(redemption).call(abi.encodeCall(Redemption.submitPublication, (id, s, bytes(""))));
+            address(redemption).call(abi.encodeCall(NativePublicationSettlement.submitPublication, (id, s, bytes(""))));
         require(!directOk && !admitted && keccak256(directError) == keccak256(errorData));
         require(redemption.acceptedHeight() == 0 && redemption.acceptedHead() == 0);
         Redemption.ReserveAccounting memory r = redemption.reserveAccounting();
@@ -375,21 +424,27 @@ contract NativePublicationRedemptionTest {
 
     function testLegacySubmissionStillDisabled() public {
         S.Statement memory s = statement();
-        vm.expectRevert(Redemption.LegacySubmissionDisabled.selector);
+        vm.expectRevert(NativePublicationSettlement.LegacySubmissionDisabled.selector);
         TaoProofSettlement(address(redemption)).submit(s, "");
     }
 
     function testWrongVerifierPinRejected() public {
+        // Hoisted: the sha256 precompile inside proofSystemV61 would consume
+        // the expectRevert, and the constructor's revert surfaces at the
+        // creating frame, so the deployment routes through the helper.
         V60 oldVerifier = new V60();
+        address old = address(oldVerifier);
+        bytes32 oldCodehash = old.codehash;
+        bytes32 ps = proofSystemV61();
         vm.expectRevert(TaoProofSettlement.UnpinnedVerifier.selector);
-        new Redemption{value: 1e9}(
+        this.deploy{value: 1e9}(
             INSTANCE,
             KEY,
-            proofSystemV61(),
+            ps,
             bytes32(uint256(4)),
             bytes32(uint256(5)),
-            address(oldVerifier),
-            address(oldVerifier).codehash,
+            old,
+            oldCodehash,
             bytes32(uint256(6)),
             0,
             0,
@@ -397,6 +452,43 @@ contract NativePublicationRedemptionTest {
             5,
             4,
             1
+        );
+    }
+
+    /// Routes a redemption deployment through an external call so constructor
+    /// reverts land one frame deeper than the expectRevert that predicts
+    /// them, and forwards the exact funding value unchanged.
+    function deploy(
+        bytes32 instance_,
+        bytes32 vkey_,
+        bytes32 proofSystem_,
+        bytes32 executionSpec_,
+        bytes32 feePolicy_,
+        address verifier_,
+        bytes32 verifierCodehash_,
+        bytes32 genesisRoot_,
+        uint64 genesisVersion_,
+        uint64 inboxEpoch_,
+        uint256 inboxMaturity_,
+        uint256 inboxWindow_,
+        uint64 inboxLimit_,
+        uint64 edReserve_
+    ) external payable returns (Redemption) {
+        return new Redemption{value: msg.value}(
+            instance_,
+            vkey_,
+            proofSystem_,
+            executionSpec_,
+            feePolicy_,
+            verifier_,
+            verifierCodehash_,
+            genesisRoot_,
+            genesisVersion_,
+            inboxEpoch_,
+            inboxMaturity_,
+            inboxWindow_,
+            inboxLimit_,
+            edReserve_
         );
     }
 
