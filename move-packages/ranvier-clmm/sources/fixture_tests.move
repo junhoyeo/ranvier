@@ -259,7 +259,7 @@ module flowx_clmm::fixture_tests {
         assert!(price == 18312572719614527194 && input == 3927 && fee == 12 && output == 3875, 2);
         let (price, input, output, fee) = swap_math::compute_swap_step(price, t120, 3000000, 4000, 3000, false);
         assert!(price == t120 && input == 3876 && fee == 12 && output == 3926, 3);
-        let (price, input, output, fee) = swap_math::compute_swap_step(price, t60, 2000000, 74, 3000, false);
+        let (price, input, output, fee) = swap_math::compute_swap_step(price, tick_math::get_sqrt_price_at_tick(i32::neg_from(61)), 2000000, 74, 3000, false);
         assert!(price == 18337074901456525096 && input == 74 && fee == 1 && output == 74, 4);
     }
 
@@ -302,6 +302,10 @@ module flowx_clmm::fixture_tests {
         pool::collect(&c, p, pc, 1000000, 1000000);
         assert!(primary_fungible_store::balance(object::object_address(&p), x) == 7, 5);
         assert!(primary_fungible_store::balance(object::object_address(&p), y) == 7, 6);
+        assert!(primary_fungible_store::balance(signer::address_of(&a), x) == 1003012 && primary_fungible_store::balance(signer::address_of(&a), y) == 997004, 7);
+        assert!(primary_fungible_store::balance(signer::address_of(&b), x) == 1005970 && primary_fungible_store::balance(signer::address_of(&b), y) == 994100, 8);
+        assert!(primary_fungible_store::balance(signer::address_of(&c), x) == 1000011 && primary_fungible_store::balance(signer::address_of(&c), y) == 1000010, 9);
+        assert!(primary_fungible_store::balance(signer::address_of(&trader), x) == 991000 && primary_fungible_store::balance(signer::address_of(&trader), y) == 1008879, 10);
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
@@ -371,8 +375,45 @@ module flowx_clmm::fixture_tests {
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    fun swap_crosses_empty_gap_without_charging_gap_fee(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        let x = assets::usdc(); let y = assets::btc();
+        assets::mint(&admin, object::object_address(&x), signer::address_of(&user), 1000000);
+        assets::mint(&admin, object::object_address(&y), signer::address_of(&user), 1000000);
+        let p = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
+        let a = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        let c = pool::open_position(&user, p, i32::neg_from(180), i32::neg_from(120));
+        let (ax, ay) = pool::modify_liquidity(&user, p, a, 1000000, true, 1000000, 1000000);
+        let (cx, cy) = pool::modify_liquidity(&user, p, c, 1000000, true, 1000000, 1000000);
+        assert!(ax == 2996 && ay == 2996 && cx == 0 && cy == 2978, 0);
+        let t60 = tick_math::get_sqrt_price_at_tick(i32::neg_from(60));
+        let t120 = tick_math::get_sqrt_price_at_tick(i32::neg_from(120));
+        let (price, input, output, fee) = swap_math::compute_swap_step(18446744073709551616, t60, 1000000, 4500, 3000, true);
+        assert!(price == t60 && input == 3005 && output == 2995 && fee == 10, 7);
+        let (gap_price, gap_input, gap_output, gap_fee) = swap_math::compute_swap_step(t60, t120, 0, 1485, 3000, true);
+        assert!(gap_price == t120 && gap_input == 0 && gap_output == 0 && gap_fee == 0, 1);
+        let (price, input, output, fee) = swap_math::compute_swap_step(t120, tick_math::get_sqrt_price_at_tick(i32::neg_from(179)), 1000000, 1485, 3000, true);
+        assert!(price == 18309464573731373716 && input == 1480 && output == 1460 && fee == 5, 8);
+        let (input, output) = pool::swap(&user, p, true, true, 4500, tick_math::get_sqrt_price_at_tick(i32::neg_from(179)), 1);
+        assert!(input == 4500 && output == 4455 && pool::sqrt_price(p) == 18309464573731373716 && i32::eq(pool::current_tick(p), i32::neg_from(150)), 2);
+        assert!(primary_fungible_store::balance(object::object_address(&p), x) == 7496 && primary_fungible_store::balance(object::object_address(&p), y) == 1519, 9);
+        let (ax, ay) = pool::collect(&user, p, a, 1000000, 1000000);
+        let (cx, cy) = pool::collect(&user, p, c, 1000000, 1000000);
+        assert!(ax == 9 && ay == 0 && cx == 4 && cy == 0, 3);
+        let (ax, ay) = pool::modify_liquidity(&user, p, a, 1000000, false, 0, 0);
+        let (cx, cy) = pool::modify_liquidity(&user, p, c, 1000000, false, 0, 0);
+        assert!(ax == 5999 && ay == 0 && cx == 1479 && cy == 1517, 4);
+        pool::collect(&user, p, a, 1000000, 1000000);
+        pool::collect(&user, p, c, 1000000, 1000000);
+        assert!(primary_fungible_store::balance(object::object_address(&p), x) == 5, 5);
+        assert!(primary_fungible_store::balance(object::object_address(&p), y) == 2, 6);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
     #[expected_failure(abort_code = 10, location = flowx_clmm::pool)]
-    fun exact_in_gap_price_limit_is_atomic_abort(admin: signer, user: signer, framework: signer) {
+    fun exact_in_gap_price_limit_aborts(admin: signer, user: signer, framework: signer) {
         timestamp::set_time_has_started_for_testing(&framework);
         let p = setup_gap(&admin, &user);
         pool::swap(&user, p, true, true, 100000, tick_math::get_sqrt_price_at_tick(i32::neg_from(100)), 0);
@@ -380,7 +421,7 @@ module flowx_clmm::fixture_tests {
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
     #[expected_failure(abort_code = 10, location = flowx_clmm::pool)]
-    fun exact_out_gap_price_limit_is_atomic_abort(admin: signer, user: signer, framework: signer) {
+    fun exact_out_gap_price_limit_aborts(admin: signer, user: signer, framework: signer) {
         timestamp::set_time_has_started_for_testing(&framework);
         let p = setup_gap(&admin, &user);
         pool::swap(&user, p, true, false, 100000, tick_math::get_sqrt_price_at_tick(i32::neg_from(100)), 1000000);
@@ -398,9 +439,11 @@ module flowx_clmm::fixture_tests {
         let tick = pool::current_tick(p);
         assert!(i32::is_neg(tick), 0);
         timestamp::update_global_time_for_test_secs(20);
-        let (ticks, _) = pool::observe(p, vector[10, 0]);
+        let (ticks, seconds) = pool::observe(p, vector[15, 10, 0]);
         assert!(i64::eq(*vector::borrow(&ticks, 0), i64::zero()), 1);
-        assert!(i64::eq(*vector::borrow(&ticks, 1), i64::neg_from((i32::abs_u32(tick) as u64) * 10)), 2);
+        assert!(*vector::borrow(&seconds, 0) == (((10u256 << 128) / 1000000) * 5 / 10), 3);
+        assert!(i64::eq(*vector::borrow(&ticks, 1), i64::zero()), 4);
+        assert!(i64::eq(*vector::borrow(&ticks, 2), i64::neg_from((i32::abs_u32(tick) as u64) * 10)), 2);
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
@@ -446,6 +489,35 @@ module flowx_clmm::fixture_tests {
         initialize_policy();
         let p = pool::create(&user, assets::usdc(), assets::btc(), 3000, 60, 18446744073709551616);
         pool::swap(&user, p, true, true, 1, 18446744073709551616, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 9, location = flowx_clmm::pool)]
+    fun swap_rejects_limit_on_wrong_side_x(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        pool::swap(&user, p, true, true, 1, tick_math::get_sqrt_price_at_tick(i32::from(1)), 0);
+    }
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 9, location = flowx_clmm::pool)]
+    fun swap_rejects_limit_on_wrong_side_y(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        pool::swap(&user, p, false, true, 1, tick_math::get_sqrt_price_at_tick(i32::neg_from(1)), 0);
+    }
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 9, location = flowx_clmm::pool)]
+    fun swap_rejects_min_endpoint(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        pool::swap(&user, p, true, true, 1, tick_math::min_sqrt_price(), 0);
+    }
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 9, location = flowx_clmm::pool)]
+    fun swap_rejects_max_endpoint(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        pool::swap(&user, p, false, true, 1, tick_math::max_sqrt_price(), 0);
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
