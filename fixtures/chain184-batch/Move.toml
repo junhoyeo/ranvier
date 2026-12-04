@@ -1,0 +1,9 @@
+[package]
+name = "RanvierBatchFixture"
+version = "0.0.0"
+
+[addresses]
+ranvier = "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+
+[dependencies]
+RanvierFramework = { local = "../aptos-framework" }

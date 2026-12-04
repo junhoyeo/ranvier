@@ -1,0 +1,181 @@
+//! Batched settlement prototype tests. The in-process unit tests live in
+//! `wire::chain184_batch`; these integration tests run the full batch replay
+//! over a captured sparse witness when the local fixture directory is
+//! provided through `RANVIER_CHAIN184_BATCH_DIR` (produced by
+//! `chain184_batch_fixture` + `chain184_batch_replay`), and otherwise skip
+//! with an explicit message. Nothing here is proof-eligible or L1 authority.
+use anyhow::{Context, Result};
+use aptos_types::transaction::{SignedTransaction, TransactionOutput, TransactionStatus};
+use move_core_types::{identifier::Identifier, language_storage::ModuleId};
+use ranvier_aptos_executor::{
+    authenticated_state::WitnessState,
+    state_commitment,
+    wire::{chain184_batch, chain83_alpha::TrustedPins},
+    StateSnapshot,
+};
+use std::{env, path::Path};
+
+#[derive(serde::Deserialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: StateSnapshot,
+}
+
+fn load_dir() -> Option<String> {
+    let dir = env::var("RANVIER_CHAIN184_BATCH_DIR").ok()?;
+    for name in [
+        "parent.bcs",
+        "transactions.bcs",
+        "outputs.bcs",
+        "poststate.bcs",
+        "witness.bcs",
+    ] {
+        if !Path::new(&dir).join(name).exists() {
+            panic!("RANVIER_CHAIN184_BATCH_DIR is missing {name}");
+        }
+    }
+    Some(dir)
+}
+
+fn pins_from(parent: &Parent, txns: &[SignedTransaction]) -> Result<TrustedPins> {
+    let first = txns.first().context("empty batch")?;
+    let args = match first.payload() {
+        aptos_types::transaction::TransactionPayload::EntryFunction(entry) => entry.clone(),
+        other => anyhow::bail!("unsupported payload: {other:?}"),
+    };
+    let owner: move_core_types::account_address::AccountAddress =
+        bcs::from_bytes(&args.args()[0])?;
+    let provider: move_core_types::account_address::AccountAddress =
+        bcs::from_bytes(&args.args()[2])?;
+    let root = state_commitment(&parent.values)?;
+    let module_hash = |name: &str| -> Result<aptos_crypto::HashValue> {
+        let key = aptos_types::state_store::state_key::StateKey::module_id(&ModuleId::new(
+            owner,
+            Identifier::new(name)?,
+        ));
+        Ok(aptos_crypto::HashValue::sha3_256_of(
+            parent
+                .values
+                .get(&key)
+                .with_context(|| format!("module {name} absent"))?
+                .bytes(),
+        ))
+    };
+    Ok(TrustedPins {
+        parent_version: parent.version,
+        parent_root: root,
+        framework_digest: ranvier_aptos_executor::profile::framework_digest(&parent.values)?,
+        owner,
+        agent: first.sender(),
+        payer: first
+            .authenticator_ref()
+            .fee_payer_address()
+            .context("missing payer")?,
+        provider,
+        fee_holding: aptos_types::account_address::create_resource_address(
+            move_core_types::account_address::AccountAddress::ONE,
+            b"ranvier fee holding",
+        ),
+        fixture_module_sha3: module_hash("fixture_alpha")?,
+        vault_module_sha3: module_hash("payment_vault")?,
+    })
+}
+
+#[test]
+fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
+    let Some(dir) = load_dir() else {
+        eprintln!("skipping: RANVIER_CHAIN184_BATCH_DIR not set");
+        return;
+    };
+    let dir = Path::new(&dir);
+    let parent: Parent = bcs::from_bytes(&std::fs::read(dir.join("parent.bcs")).unwrap())
+        .expect("parent BCS");
+    assert_eq!(parent.tag, *b"RVAPAR01");
+    let txns: Vec<SignedTransaction> =
+        bcs::from_bytes(&std::fs::read(dir.join("transactions.bcs")).unwrap())
+            .expect("transactions BCS");
+    let expected_outputs = std::fs::read(dir.join("outputs.bcs")).unwrap();
+    let poststate: Parent = bcs::from_bytes(&std::fs::read(dir.join("poststate.bcs")).unwrap())
+        .expect("poststate BCS");
+    let witness_bytes = std::fs::read(dir.join("witness.bcs")).unwrap();
+    let pins = pins_from(&parent, &txns).expect("pins");
+    let root = state_commitment(&parent.values).unwrap();
+    let witness = WitnessState::new(root, parent.version, &witness_bytes).expect("witness");
+    let signed_bcs = bcs::to_bytes(&txns).unwrap();
+    let observation = chain184_batch::execute_batch(&witness, &signed_bcs, &pins)
+        .expect("batch replay over sparse witness");
+    // One witness, one VM: outputs byte-equal to the full-state reference.
+    assert_eq!(observation.outputs_bcs, expected_outputs);
+    assert_eq!(observation.final_root, state_commitment(&poststate.values).unwrap());
+    assert_eq!(observation.final_version, poststate.version);
+    assert_eq!(observation.statuses.len(), txns.len());
+    assert_eq!(observation.fees.len(), txns.len());
+    assert_eq!(observation.payment_states.len(), txns.len() + 1);
+    assert_eq!(observation.tx_roots.len(), txns.len());
+    witness.ensure_no_extra().expect("witness closure");
+    // A failing transaction is recorded with its fee and never aborts the
+    // batch: at least one kept abort must exist, carry a nonzero fee, and be
+    // followed by successful payments.
+    let outputs: Vec<TransactionOutput> = bcs::from_bytes(&observation.outputs_bcs).unwrap();
+    let mut abort_positions = Vec::new();
+    for (index, status) in observation.statuses.iter().enumerate() {
+        match status {
+            chain184_batch::BatchTxStatus::Success => {}
+            chain184_batch::BatchTxStatus::KeptAbort { code } => {
+                assert_eq!(*code, 204, "expected budget-exceeded abort");
+                abort_positions.push(index);
+                assert!(
+                    observation.fees[index].fee_transfer > 0,
+                    "kept abort recorded without a fee"
+                );
+                assert_eq!(
+                    observation.alpha_effects[index].paid, 0,
+                    "abort row must not pay"
+                );
+                assert_eq!(
+                    observation.alpha_effects[index].abort_code, 204
+                );
+                // The abort did not change application state.
+                assert_eq!(
+                    observation.payment_states[index], observation.payment_states[index + 1],
+                    "kept abort changed Alpha state"
+                );
+                assert!(matches!(
+                    outputs[index].status(),
+                    TransactionStatus::Keep(aptos_types::transaction::ExecutionStatus::MoveAbort {
+                        code: 204,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+    assert!(!abort_positions.is_empty(), "fixture must contain a kept abort");
+    let last_abort = *abort_positions.last().unwrap();
+    assert!(
+        last_abort + 1 < txns.len(),
+        "no successful payment after the mid-batch abort"
+    );
+    // The batch fee totals aggregate every transaction, aborts included.
+    let inflow: u128 = observation.fees.iter().map(|f| f.fee_transfer).sum();
+    assert_eq!(inflow, observation.holding_inflow_rao);
+    let principal: u128 = observation
+        .fees
+        .iter()
+        .map(|f| f.principal.slot.added_rao + f.principal.bytes.added_rao)
+        .sum();
+    assert_eq!(principal, observation.new_refundable_principal_rao);
+    assert_eq!(
+        observation.holding_inflow_rao - observation.new_refundable_principal_rao,
+        observation.non_storage_remainder_rao
+    );
+    // Negative controls: a reordered batch and a tampered signature reject.
+    let mut reordered = txns.clone();
+    reordered.swap(0, 1);
+    assert!(chain184_batch::execute_batch(&witness, &bcs::to_bytes(&reordered).unwrap(), &pins).is_err());
+    let mut tampered = signed_bcs.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 1;
+    assert!(chain184_batch::execute_batch(&witness, &tampered, &pins).is_err());
+}
