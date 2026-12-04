@@ -20,6 +20,7 @@ module flowx_clmm::fixture_tests {
     use flowx_clmm::router;
     use flowx_clmm::i32;
     use flowx_clmm::i64;
+    use flowx_clmm::comparator;
     use flowx_clmm::tick_math;
     use flowx_clmm::swap_math;
 
@@ -33,11 +34,23 @@ module flowx_clmm::fixture_tests {
         dispatchable_fungible_asset::register_dispatch_functions(constructor, option::some(hook), option::none(), option::none());
     }
 
+    fun fixture_x(): object::Object<fungible_asset::Metadata> {
+        let a = assets::btc(); let b = assets::usdc();
+        let aa = object::object_address(&a); let bb = object::object_address(&b);
+        if (comparator::is_greater_than(&comparator::compare(&aa, &bb))) { a } else { b }
+    }
+
+    fun fixture_y(): object::Object<fungible_asset::Metadata> {
+        let a = assets::btc(); let b = assets::usdc();
+        let aa = object::object_address(&a); let bb = object::object_address(&b);
+        if (comparator::is_greater_than(&comparator::compare(&aa, &bb))) { b } else { a }
+    }
+
     fun initialize_policy() {
         let package_admin = account::create_signer_for_test(@flowx_clmm);
         pool::initialize_policy_for_test(&package_admin);
-        pool::approve_asset(&package_admin, assets::usdc());
-        pool::approve_asset(&package_admin, assets::btc());
+        pool::approve_asset(&package_admin, fixture_x());
+        pool::approve_asset(&package_admin, fixture_y());
     }
 
     #[test(admin = @defi_local, user = @0x42, attacker = @0x43, framework = @0x1)]
@@ -45,7 +58,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let p = pool::create(&user, assets::usdc(), assets::btc(), 3000, 60, 18446744073709551616);
+        let p = pool::create(&user, fixture_x(), fixture_y(), 3000, 60, 18446744073709551616);
         let owner = object::owner(p);
         assert!(!object::owns(p, signer::address_of(&user)), 0);
         assert!(!object::owns(p, signer::address_of(&attacker)), 1);
@@ -64,8 +77,8 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc();
-        let p = pool::create(&user, x, assets::btc(), 3000, 60, 18446744073709551616);
+        let x = fixture_x();
+        let p = pool::create(&user, x, fixture_y(), 3000, 60, 18446744073709551616);
         assets::mint(&admin, object::object_address(&x), object::object_address(&p), 1);
         let store = primary_fungible_store::primary_store(object::object_address(&p), x);
         let stolen = fungible_asset::withdraw(&user, store, 1);
@@ -78,8 +91,8 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc();
-        let p = pool::create(&user, x, assets::btc(), 3000, 60, 18446744073709551616);
+        let x = fixture_x();
+        let p = pool::create(&user, x, fixture_y(), 3000, 60, 18446744073709551616);
         assets::mint(&admin, object::object_address(&x), object::object_address(&p), 1);
         let store = primary_fungible_store::primary_store(object::object_address(&p), x);
         let stolen = fungible_asset::withdraw(&attacker, store, 1);
@@ -95,7 +108,7 @@ module flowx_clmm::fixture_tests {
         let master = account::create_signer_for_test(@flowx_clmm);
         let handle = permissioned_signer::create_permissioned_handle(&master);
         let restricted = permissioned_signer::signer_from_permissioned_handle(&handle);
-        pool::approve_asset(&restricted, assets::usdc());
+        pool::approve_asset(&restricted, fixture_x());
         permissioned_signer::destroy_permissioned_handle(handle);
     }
 
@@ -109,7 +122,7 @@ module flowx_clmm::fixture_tests {
         primary_fungible_store::create_primary_store_enabled_fungible_asset(&constructor, option::none(),
             string::utf8(b"Unlisted"), string::utf8(b"NO"), 6, string::utf8(b""), string::utf8(b""));
         let unlisted = object::object_from_constructor_ref<fungible_asset::Metadata>(&constructor);
-        pool::create(&user, assets::usdc(), unlisted, 3000, 60, 18446744073709551616);
+        pool::create(&user, fixture_x(), unlisted, 3000, 60, 18446744073709551616);
     }
 
     #[test(admin = @defi_local, user = @0x42)]
@@ -117,7 +130,7 @@ module flowx_clmm::fixture_tests {
     fun non_admin_cannot_approve_asset(admin: signer, user: signer) {
         assets::initialize_for_test(&admin);
         initialize_policy();
-        pool::approve_asset(&user, assets::usdc());
+        pool::approve_asset(&user, fixture_x());
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
@@ -133,7 +146,7 @@ module flowx_clmm::fixture_tests {
         let hook_asset = object::object_from_constructor_ref<fungible_asset::Metadata>(&constructor);
         let package_admin = account::create_signer_for_test(@flowx_clmm);
         pool::approve_asset(&package_admin, hook_asset);
-        pool::create(&user, assets::usdc(), hook_asset, 3000, 60, 18446744073709551616);
+        pool::create(&user, fixture_x(), hook_asset, 3000, 60, 18446744073709551616);
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
@@ -149,7 +162,8 @@ module flowx_clmm::fixture_tests {
         let asset = object::object_from_constructor_ref<fungible_asset::Metadata>(&constructor);
         let package_admin = account::create_signer_for_test(@flowx_clmm);
         pool::approve_asset(&package_admin, asset);
-        let p = pool::create(&user, asset, assets::usdc(), 3000, 60, 18446744073709551616);
+        let p = pool::create(&user, fixture_x(), asset, 3000, 60, 18446744073709551616);
+        assets::mint(&admin, object::object_address(&fixture_x()), signer::address_of(&user), 100000);
         primary_fungible_store::deposit(signer::address_of(&user), fungible_asset::mint(&mint_ref, 100000));
         let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
         register_hook(&constructor);
@@ -168,7 +182,7 @@ module flowx_clmm::fixture_tests {
         let mint_ref = fungible_asset::generate_mint_ref(&constructor);
         let transfer_ref = fungible_asset::generate_transfer_ref(&constructor);
         let y = object::object_from_constructor_ref<fungible_asset::Metadata>(&constructor);
-        let x = assets::usdc();
+        let x = fixture_x();
         let package_admin = account::create_signer_for_test(@flowx_clmm);
         pool::approve_asset(&package_admin, y);
         primary_fungible_store::deposit(signer::address_of(&user), fungible_asset::mint(&mint_ref, 1000000));
@@ -192,7 +206,7 @@ module flowx_clmm::fixture_tests {
         let mint_ref = fungible_asset::generate_mint_ref(&constructor);
         let transfer_ref = fungible_asset::generate_transfer_ref(&constructor);
         let x = object::object_from_constructor_ref<fungible_asset::Metadata>(&constructor);
-        let y = assets::usdc();
+        let y = fixture_x();
         let package_admin = account::create_signer_for_test(@flowx_clmm);
         pool::approve_asset(&package_admin, x);
         primary_fungible_store::deposit(signer::address_of(&user), fungible_asset::mint(&mint_ref, 100000));
@@ -212,7 +226,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc(); let y = assets::btc();
+        let x = fixture_x(); let y = fixture_y();
         assets::mint(&admin, object::object_address(&x), signer::address_of(&user), 1000000);
         assets::mint(&admin, object::object_address(&y), signer::address_of(&user), 1000000);
         let p = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
@@ -233,7 +247,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc(); let y = assets::btc();
+        let x = fixture_x(); let y = fixture_y();
         assets::mint(&admin, object::object_address(&x), signer::address_of(&user), 1000000);
         assets::mint(&admin, object::object_address(&y), signer::address_of(&user), 1000000);
         let p = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
@@ -269,7 +283,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc(); let y = assets::btc();
+        let x = fixture_x(); let y = fixture_y();
         let recipients = vector[signer::address_of(&a), signer::address_of(&b), signer::address_of(&c), signer::address_of(&trader)];
         let i = 0;
         while (i < 4) {
@@ -314,8 +328,8 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc();
-        let y = assets::btc();
+        let x = fixture_x();
+        let y = fixture_y();
         let user_address = signer::address_of(&user);
         assets::mint(&admin, object::object_address(&x), user_address, 1000000);
         assets::mint(&admin, object::object_address(&y), user_address, 1000000);
@@ -352,7 +366,7 @@ module flowx_clmm::fixture_tests {
     fun setup_single_range(admin: &signer, user: &signer): object::Object<pool::Pool> {
         assets::initialize_for_test(admin);
         initialize_policy();
-        let x = assets::usdc(); let y = assets::btc();
+        let x = fixture_x(); let y = fixture_y();
         assets::mint(admin, object::object_address(&x), signer::address_of(user), 1000000);
         assets::mint(admin, object::object_address(&y), signer::address_of(user), 1000000);
         let p = pool::create(user, x, y, 3000, 60, 18446744073709551616);
@@ -364,7 +378,7 @@ module flowx_clmm::fixture_tests {
     fun setup_gap(admin: &signer, user: &signer): object::Object<pool::Pool> {
         assets::initialize_for_test(admin);
         initialize_policy();
-        let x = assets::usdc(); let y = assets::btc();
+        let x = fixture_x(); let y = fixture_y();
         assets::mint(admin, object::object_address(&x), signer::address_of(user), 1000000);
         assets::mint(admin, object::object_address(&y), signer::address_of(user), 1000000);
         let p = pool::create(user, x, y, 3000, 60, 18446744073709551616);
@@ -380,7 +394,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc(); let y = assets::btc();
+        let x = fixture_x(); let y = fixture_y();
         assets::mint(&admin, object::object_address(&x), signer::address_of(&user), 1000000);
         assets::mint(&admin, object::object_address(&y), signer::address_of(&user), 1000000);
         let p = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
@@ -466,12 +480,12 @@ module flowx_clmm::fixture_tests {
         router::swap_exact_in(&user, p, true, 100, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 98, 0);
         let after_in = pool::sqrt_price(p);
         assert!(after_in == 18444918026824895952, 0);
-        assert!(primary_fungible_store::balance(signer::address_of(&user), assets::usdc()) == 996904, 2);
-        assert!(primary_fungible_store::balance(signer::address_of(&user), assets::btc()) == 997102, 3);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_x()) == 996904, 2);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_y()) == 997102, 3);
         router::swap_exact_out(&user, p, false, 10, start, 11, 0);
         assert!(pool::sqrt_price(p) == 18445102459590648050, 1);
-        assert!(primary_fungible_store::balance(signer::address_of(&user), assets::usdc()) == 996914, 4);
-        assert!(primary_fungible_store::balance(signer::address_of(&user), assets::btc()) == 997091, 5);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_x()) == 996914, 4);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_y()) == 997091, 5);
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
@@ -540,7 +554,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let p = pool::create(&user, assets::usdc(), assets::btc(), 3000, 60, 18446744073709551616);
+        let p = pool::create(&user, fixture_x(), fixture_y(), 3000, 60, 18446744073709551616);
         pool::swap(&user, p, true, true, 1, 18446744073709551616, 0);
     }
 
@@ -579,7 +593,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc(); let y = assets::btc();
+        let x = fixture_x(); let y = fixture_y();
         assets::mint(&admin, object::object_address(&x), signer::address_of(&user), 1000000);
         assets::mint(&admin, object::object_address(&y), signer::address_of(&user), 1000000);
         let p = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
@@ -593,8 +607,8 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc();
-        let y = assets::btc();
+        let x = fixture_x();
+        let y = fixture_y();
         let user_address = signer::address_of(&user);
         assets::mint(&admin, object::object_address(&x), user_address, 1000000);
         assets::mint(&admin, object::object_address(&y), user_address, 1000000);
@@ -618,7 +632,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let p = pool::create(&user, assets::usdc(), assets::btc(), 3000, 60, 18446744073709551616);
+        let p = pool::create(&user, fixture_x(), fixture_y(), 3000, 60, 18446744073709551616);
         let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
         pool::modify_liquidity(&attacker, p, position, 100000, true, 1000000, 1000000);
     }
@@ -629,7 +643,7 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let p = pool::create(&user, assets::usdc(), assets::btc(), 3000, 60, 18446744073709551616);
+        let p = pool::create(&user, fixture_x(), fixture_y(), 3000, 60, 18446744073709551616);
         let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
         pool::modify_liquidity(&user, p, position, 100000, true, 0, 0);
     }
@@ -639,8 +653,8 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc();
-        let y = assets::btc();
+        let x = fixture_x();
+        let y = fixture_y();
         let p = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
         let (actual_x, actual_y) = pool::assets(p);
         assert!(object::object_address(&actual_x) == object::object_address(&x), 0);
@@ -654,8 +668,88 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let x = assets::usdc();
+        let x = fixture_x();
         pool::create(&user, x, x, 3000, 60, 18446744073709551616);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    fun pool_addresses_are_deterministic_and_tier_specific(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        let x = fixture_x(); let y = fixture_y();
+        let expected = pool::pool_address(x, y, 100);
+        assert!(!pool::pool_exists(x, y, 100), 3);
+        let a = pool::create(&user, x, y, 100, 2, 18446744073709551616);
+        let b = pool::create(&user, x, y, 500, 10, 18446744073709551616);
+        let c = pool::create(&user, x, y, 3000, 60, 18446744073709551616);
+        let d = pool::create(&user, x, y, 10000, 200, 18446744073709551616);
+        assert!(object::object_address(&a) == expected && pool::pool_exists(x, y, 100), 0);
+        assert!(object::object_address(&c) == @0x6efffb4a4ecf6b71c133867c613acb166ba04e087cfb104515b48ad6c329e419, 2);
+        assert!(object::object_address(&a) != object::object_address(&b) && object::object_address(&b) != object::object_address(&c) && object::object_address(&c) != object::object_address(&d), 1);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, other = @0x43, framework = @0x1)]
+    #[expected_failure(abort_code = 524289, location = aptos_framework::object)]
+    fun duplicate_pool_pair_and_tier_is_rejected(admin: signer, user: signer, other: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        let x = fixture_x(); let y = fixture_y();
+        pool::create(&user, x, y, 3000, 60, 18446744073709551616);
+        pool::create(&other, x, y, 3000, 60, 18446744073709551616);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 3, location = flowx_clmm::pool)]
+    fun low_fee_tier_rejects_spacing_one(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        pool::create(&user, fixture_x(), fixture_y(), 100, 1, 18446744073709551616);
+    }
+
+    #[test(admin = @defi_local)]
+    #[expected_failure(abort_code = 15, location = flowx_clmm::pool)]
+    fun pool_prediction_rejects_noncanonical_pair(admin: signer) {
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        pool::pool_address(fixture_y(), fixture_x(), 3000);
+    }
+
+    #[test(admin = @defi_local)]
+    #[expected_failure(abort_code = 2, location = flowx_clmm::pool)]
+    fun pool_prediction_rejects_unknown_tier(admin: signer) {
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        pool::pool_address(fixture_x(), fixture_y(), 42);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 15, location = flowx_clmm::pool)]
+    fun pool_rejects_noncanonical_pair(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        pool::create(&user, fixture_y(), fixture_x(), 3000, 60, 18446744073709551616);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 2, location = flowx_clmm::pool)]
+    fun pool_rejects_unknown_fee_tier(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        pool::create(&user, fixture_x(), fixture_y(), 42, 60, 18446744073709551616);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 3, location = flowx_clmm::pool)]
+    fun pool_rejects_wrong_fee_spacing(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        pool::create(&user, fixture_x(), fixture_y(), 3000, 10, 18446744073709551616);
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
@@ -664,14 +758,14 @@ module flowx_clmm::fixture_tests {
         timestamp::set_time_has_started_for_testing(&framework);
         assets::initialize_for_test(&admin);
         initialize_policy();
-        pool::create(&user, assets::usdc(), assets::btc(), 3000, 60, 0);
+        pool::create(&user, fixture_x(), fixture_y(), 3000, 60, 0);
     }
 
     #[test(admin = @defi_local, user = @0x42)]
     fun local_assets_are_available(admin: signer, user: signer) {
         assets::initialize_for_test(&admin);
         initialize_policy();
-        let asset = assets::usdc();
+        let asset = fixture_x();
         assets::mint(&admin, object::object_address(&asset), signer::address_of(&user), 100);
         assert!(primary_fungible_store::balance(signer::address_of(&user), asset) == 100, 0);
     }

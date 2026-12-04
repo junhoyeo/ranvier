@@ -12,6 +12,7 @@ module flowx_clmm::pool {
     use aptos_framework::permissioned_signer;
     use aptos_std::table::{Self, Table};
     use flowx_clmm::constants;
+    use flowx_clmm::comparator;
     use flowx_clmm::i128;
     use flowx_clmm::liquidity_math;
     use flowx_clmm::full_math_u128;
@@ -38,11 +39,13 @@ module flowx_clmm::pool {
     const E_BALANCE_MISMATCH: u64 = 12;
     const E_NOT_LISTED: u64 = 13;
     const E_NOT_ADMIN: u64 = 14;
+    const E_NON_CANONICAL_PAIR: u64 = 15;
 
-    struct AssetPolicy has key { approved: vector<address> }
+    struct AssetPolicy has key { approved: vector<address>, registry_cap: account::SignerCapability }
 
     fun init_module(admin: &signer) {
-        move_to(admin, AssetPolicy { approved: vector::empty() });
+        let (_registry, registry_cap) = account::create_resource_account(admin, b"ranvier-clmm-pool-registry");
+        move_to(admin, AssetPolicy { approved: vector::empty(), registry_cap });
     }
 
     #[test_only]
@@ -89,14 +92,14 @@ module flowx_clmm::pool {
         creator: &signer, asset_x: Object<Metadata>, asset_y: Object<Metadata>,
         fee_rate: u64, tick_spacing: u32, sqrt_price: u128,
     ): Object<Pool> acquires AssetPolicy {
-        assert!(object::object_address(&asset_x) != object::object_address(&asset_y), E_DUPLICATE_ASSET);
-        let approved = &borrow_global<AssetPolicy>(@flowx_clmm).approved;
-        assert!(vector::contains(approved, &object::object_address(&asset_x)) && vector::contains(approved, &object::object_address(&asset_y)), E_NOT_LISTED);
-        assert!(fee_rate < constants::get_fee_rate_denominator_value(), E_INVALID_FEE);
-        assert!(tick_spacing > 0 && tick_spacing <= tick_math::tick_bound(), E_INVALID_SPACING);
+        let expected_spacing = validate_pair_and_tier(asset_x, asset_y, fee_rate);
+        let x_address = object::object_address(&asset_x);
+        let y_address = object::object_address(&asset_y);
+        assert!(tick_spacing == expected_spacing, E_INVALID_SPACING);
         assert!(sqrt_price >= tick_math::min_sqrt_price() && sqrt_price < tick_math::max_sqrt_price(), E_INVALID_PRICE);
         let tick = tick_math::get_tick_at_sqrt_price(sqrt_price);
-        let constructor = object::create_object(signer::address_of(creator));
+        let registry = account::create_signer_with_capability(&borrow_global<AssetPolicy>(@flowx_clmm).registry_cap);
+        let constructor = object::create_named_object(&registry, pool_seed(x_address, y_address, fee_rate));
         let pool_address = object::address_from_constructor_ref(&constructor);
         let (reserve_owner, _capability) = account::create_resource_account(creator, bcs::to_bytes(&pool_address));
         let transfer_ref = object::generate_transfer_ref(&constructor);
@@ -119,6 +122,37 @@ module flowx_clmm::pool {
             observation_cardinality_next: cardinality_next,
         });
         object::object_from_constructor_ref<Pool>(&constructor)
+    }
+
+    fun validate_pair_and_tier(asset_x: Object<Metadata>, asset_y: Object<Metadata>, fee_rate: u64): u32 acquires AssetPolicy {
+        let x_address = object::object_address(&asset_x);
+        let y_address = object::object_address(&asset_y);
+        assert!(x_address != y_address, E_DUPLICATE_ASSET);
+        let approved = &borrow_global<AssetPolicy>(@flowx_clmm).approved;
+        assert!(vector::contains(approved, &x_address) && vector::contains(approved, &y_address), E_NOT_LISTED);
+        assert!(comparator::is_greater_than(&comparator::compare(&x_address, &y_address)), E_NON_CANONICAL_PAIR);
+        if (fee_rate == 100) { 2 }
+        else if (fee_rate == 500) { 10 }
+        else if (fee_rate == 3000) { 60 }
+        else if (fee_rate == 10000) { 200 }
+        else { abort E_INVALID_FEE }
+    }
+
+    fun pool_seed(x_address: address, y_address: address, fee_rate: u64): vector<u8> {
+        let seed = bcs::to_bytes(&x_address);
+        vector::append(&mut seed, bcs::to_bytes(&y_address));
+        vector::append(&mut seed, bcs::to_bytes(&fee_rate));
+        seed
+    }
+
+    public fun pool_address(asset_x: Object<Metadata>, asset_y: Object<Metadata>, fee_rate: u64): address acquires AssetPolicy {
+        validate_pair_and_tier(asset_x, asset_y, fee_rate);
+        let registry = account::get_signer_capability_address(&borrow_global<AssetPolicy>(@flowx_clmm).registry_cap);
+        object::create_object_address(&registry, pool_seed(object::object_address(&asset_x), object::object_address(&asset_y), fee_rate))
+    }
+
+    public fun pool_exists(asset_x: Object<Metadata>, asset_y: Object<Metadata>, fee_rate: u64): bool acquires AssetPolicy {
+        exists<Pool>(pool_address(asset_x, asset_y, fee_rate))
     }
 
     public fun open_position(owner: &signer, pool: Object<Pool>, lower: I32, upper: I32): Object<Position> acquires Pool {
