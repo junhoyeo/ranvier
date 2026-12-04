@@ -35,7 +35,9 @@
       "fee_payer_balance_before": 999055100
     }
   ],
-  "capability_authenticated": {
+  "capability_authenticated_at_v7": {
+    "bound_version": 7,
+    "bound_state_root": "d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0",
     "capability_id": 1,
     "owner": "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
     "agent": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
@@ -50,6 +52,25 @@
     "vault_next_capability_id": 2,
     "vault_receipts_issued": 0,
     "nonce_0_used": false,
+    "nonce_1_used": false
+  },
+  "capability_authenticated_after_payment_0": {
+    "bound_version": 8,
+    "bound_state_root": "cf066b1df0c4cdd3c613078090e06297bd54be6dc349da22af59db2f64117956",
+    "capability_id": 1,
+    "owner": "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+    "agent": "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
+    "budget_total": 100,
+    "budget_spent": 17,
+    "expires_at_secs": 18446744073709551615,
+    "nonce_min": 0,
+    "nonce_max": 2,
+    "recipient_count": 1,
+    "revoked": false,
+    "vault_custody_rao": 83,
+    "vault_next_capability_id": 2,
+    "vault_receipts_issued": 1,
+    "nonce_0_used": true,
     "nonce_1_used": false
   },
   "capability_derived_from_setup_event": {

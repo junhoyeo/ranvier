@@ -107,7 +107,14 @@ facts for the settlement line (both committed as fixtures and retained outside):
   the setup `CapabilityIssued` event, and the replay protectors: the agent's
   account is absent in v7 (the sponsored transaction performs the prologue's
   deferred creation at sequence 0, then sequence 1), while the sponsor fee payer
-  also has no `AccountResource` in v7 yet holds a 999,201,200-rao balance.
+  also has no `AccountResource` in v7 yet holds a 999,201,200-rao balance. The
+  capability is read a second time, independently, at the intermediate state
+  after the first payment, and each export is bound to its own state:
+  `capability_authenticated_at_v7` (version 7, root `d7177616…`) and
+  `capability_authenticated_after_payment_0` (version 8, root `cf066b1d…`, which
+  the exporter recomputes and pins against the runner's v8 root) — at v8 the
+  budget spent is 17, vault custody 83, receipts 1 and nonce 0 used, nonce 1
+  unused, expiry still `u64::MAX` as freshly read from that state.
 - `examples/withdrawal_window_facts.rs` (input: `v9-parent.bcs`,
   `withdraw-transaction.bcs`, `withdraw-outputs.bcs`) →
   `verified-issuance-withdrawal-facts-1.json` and
@@ -120,8 +127,9 @@ facts for the settlement line (both committed as fixtures and retained outside):
 Both writers refuse to overwrite an existing output. The capability facts are
 read from the pre-state before any payment output is applied; the replay
 protector loop applies outputs in order so `stored_sequence_before` reflects
-execution order. Each was re-run after the rustfmt-only rebuild; the JSON facts
-are byte-identical (`…-payment-facts-2.json`, `…-withdrawal-facts-2.json`).
+execution order. Each was re-run after the rustfmt-only rebuild and again after
+the intermediate-capability extension; the JSON facts are byte-identical
+(`…-payment-facts-{2,4}.json`, `…-withdrawal-facts-2.json`).
 `cargo fmt --check` covers the qualification crate's own sources; the
 `#[path]`-included `ranvier-core/src/sha256.rs` module keeps the workspace's
 pre-existing formatting and is not reformatted here.
@@ -157,7 +165,14 @@ facts for the settlement line (both committed as fixtures and retained outside):
   the setup `CapabilityIssued` event, and the replay protectors: the agent's
   account is absent in v7 (the sponsored transaction performs the prologue's
   deferred creation at sequence 0, then sequence 1), while the sponsor fee payer
-  also has no `AccountResource` in v7 yet holds a 999,201,200-rao balance.
+  also has no `AccountResource` in v7 yet holds a 999,201,200-rao balance. The
+  capability is read a second time, independently, at the intermediate state
+  after the first payment, and each export is bound to its own state:
+  `capability_authenticated_at_v7` (version 7, root `d7177616…`) and
+  `capability_authenticated_after_payment_0` (version 8, root `cf066b1d…`, which
+  the exporter recomputes and pins against the runner's v8 root) — at v8 the
+  budget spent is 17, vault custody 83, receipts 1 and nonce 0 used, nonce 1
+  unused, expiry still `u64::MAX` as freshly read from that state.
 - `examples/withdrawal_window_facts.rs` (input: `v9-parent.bcs`,
   `withdraw-transaction.bcs`, `withdraw-outputs.bcs`) →
   `verified-issuance-withdrawal-facts-1.json` and
@@ -170,8 +185,9 @@ facts for the settlement line (both committed as fixtures and retained outside):
 Both writers refuse to overwrite an existing output. The capability facts are
 read from the pre-state before any payment output is applied; the replay
 protector loop applies outputs in order so `stored_sequence_before` reflects
-execution order. Each was re-run after the rustfmt-only rebuild; the JSON facts
-are byte-identical (`…-payment-facts-2.json`, `…-withdrawal-facts-2.json`).
+execution order. Each was re-run after the rustfmt-only rebuild and again after
+the intermediate-capability extension; the JSON facts are byte-identical
+(`…-payment-facts-{2,4}.json`, `…-withdrawal-facts-2.json`).
 `cargo fmt --check` covers the qualification crate's own sources; the
 `#[path]`-included `ranvier-core/src/sha256.rs` module keeps the workspace's
 pre-existing formatting and is not reformatted here.

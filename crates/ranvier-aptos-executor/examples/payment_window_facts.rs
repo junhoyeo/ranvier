@@ -1,6 +1,8 @@
 //! Fresh payment-window facts read from the retained v7 snapshot. No proof, L1
 //! admission or payout. The inputs are the fresh #178-records lineage artifacts;
-//! every pin below rejects the older refund=receiver corpus.
+//! every pin below rejects the older refund=receiver corpus. The capability is
+//! read independently at v7 and again at the intermediate v8 state after the
+//! first payment, each bound to that state's version and committed root.
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_transaction_simulation::SimulationStateStore;
@@ -52,6 +54,49 @@ struct CapabilityIssued {
     nonce_min: u64,
     nonce_max: u64,
     recipient_count: u64,
+}
+fn read_vault_capability(
+    state: &aptos_transaction_simulation::InMemoryStateStore,
+    owner: AccountAddress,
+    agent: AccountAddress,
+) -> Result<(Vault, Capability)> {
+    let vault_tag: move_core_types::language_storage::StructTag = format!(
+        "{}::payment_vault::Vault<{}::fixture_alpha::Alpha>",
+        owner.to_hex_literal(),
+        owner.to_hex_literal()
+    )
+    .parse()?;
+    let vault_bytes = state
+        .get_state_value(&StateKey::resource(&owner, &vault_tag)?)?
+        .context("vault absent")?;
+    let vault: Vault = bcs::from_bytes(vault_bytes.bytes())?;
+    let cap_bytes = state
+        .get_state_value(&StateKey::table_item(
+            &TableHandle(vault.capabilities),
+            agent.as_ref(),
+        ))?
+        .context("grant absent")?;
+    let capability: Capability = bcs::from_bytes(cap_bytes.bytes())?;
+    ensure!(
+        vault.owner == owner && capability.owner == owner && capability.agent == agent,
+        "typed grant owner mismatch"
+    );
+    Ok((vault, capability))
+}
+fn nonce_used(
+    state: &aptos_transaction_simulation::InMemoryStateStore,
+    used_nonces: AccountAddress,
+    capability_id: u64,
+    nonce: u64,
+) -> Result<bool> {
+    let value: Option<u64> = match state.get_state_value(&StateKey::table_item(
+        &TableHandle(used_nonces),
+        &bcs::to_bytes(&nonce)?,
+    )) {
+        Ok(Some(bytes)) => Some(bcs::from_bytes(bytes.bytes())?),
+        _ => None,
+    };
+    Ok(value == Some(capability_id))
 }
 fn balance(
     state: &aptos_transaction_simulation::InMemoryStateStore,
@@ -126,37 +171,8 @@ fn main() -> Result<()> {
                 == "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83",
         "wrong payment actors"
     );
-    let vault_tag = format!(
-        "{}::payment_vault::Vault<{}::fixture_alpha::Alpha>",
-        owner.to_hex_literal(),
-        owner.to_hex_literal()
-    )
-    .parse()?;
-    let vault_bytes = state
-        .get_state_value(&StateKey::resource(&owner, &vault_tag)?)?
-        .context("vault absent")?;
-    let vault: Vault = bcs::from_bytes(vault_bytes.bytes())?;
-    let cap_bytes = state
-        .get_state_value(&StateKey::table_item(
-            &TableHandle(vault.capabilities),
-            agent.as_ref(),
-        ))?
-        .context("grant absent")?;
-    let capability: Capability = bcs::from_bytes(cap_bytes.bytes())?;
-    ensure!(
-        vault.owner == owner && capability.owner == owner && capability.agent == agent,
-        "typed grant owner mismatch"
-    );
-    let used = |nonce: u64| -> Result<bool> {
-        let value: Option<u64> = match state.get_state_value(&StateKey::table_item(
-            &TableHandle(capability.used_nonces),
-            &bcs::to_bytes(&nonce)?,
-        )) {
-            Ok(Some(bytes)) => Some(bcs::from_bytes(bytes.bytes())?),
-            _ => None,
-        };
-        Ok(value == Some(capability.capability_id))
-    };
+    let (vault, capability) = read_vault_capability(&state, owner, agent)?;
+
     let state_values = aptos_vm::AptosVM::execute_view_function(
         &state,
         move_core_types::language_storage::ModuleId::new(
@@ -202,8 +218,8 @@ fn main() -> Result<()> {
             && issued[0].agent == agent,
         "capability issuance not found"
     );
-    let nonce0_used = used(0)?;
-    let nonce1_used = used(1)?;
+    let nonce0_used = nonce_used(&state, capability.used_nonces, capability.capability_id, 0)?;
+    let nonce1_used = nonce_used(&state, capability.used_nonces, capability.capability_id, 1)?;
     let clock = CurrentTimeMicroseconds::fetch_config(&state).context("missing parent clock")?;
     let outputs: Vec<TransactionOutput> = bcs::from_bytes(&fs::read(
         Path::new(signed_path)
@@ -213,7 +229,8 @@ fn main() -> Result<()> {
     )?)?;
     ensure!(outputs.len() == txs.len(), "output count mismatch");
     let mut payments = Vec::new();
-    for (tx, output) in txs.iter().zip(&outputs) {
+    let mut intermediate = None;
+    for (index, (tx, output)) in txs.iter().zip(&outputs).enumerate() {
         let payer = tx
             .authenticator_ref()
             .fee_payer_address()
@@ -244,6 +261,46 @@ fn main() -> Result<()> {
             "fee_payer_balance_before": payer_balance,
         }));
         state.apply_write_set(output.write_set())?;
+        if index == 0 {
+            // Second, independent capability read at the intermediate state
+            // after the first payment, bound to that state's version and root.
+            let intermediate_root = state_commitment(&state.to_btree_map())?;
+            ensure!(
+                format!("{intermediate_root:x}")
+                    == "cf066b1df0c4cdd3c613078090e06297bd54be6dc349da22af59db2f64117956",
+                "wrong fresh v8 root"
+            );
+            let (vault8, capability8) = read_vault_capability(&state, owner, agent)?;
+            intermediate = Some(serde_json::json!({
+                "bound_version": 8,
+                "bound_state_root": format!("{intermediate_root:x}"),
+                "capability_id": capability8.capability_id,
+                "owner": capability8.owner.to_hex_literal(),
+                "agent": capability8.agent.to_hex_literal(),
+                "budget_total": capability8.budget_total,
+                "budget_spent": capability8.budget_spent,
+                "expires_at_secs": capability8.expires_at_secs,
+                "nonce_min": capability8.nonce_min,
+                "nonce_max": capability8.nonce_max,
+                "recipient_count": capability8.allowed_recipients.len(),
+                "revoked": capability8.revoked,
+                "vault_custody_rao": vault8.custody,
+                "vault_next_capability_id": vault8.next_capability_id,
+                "vault_receipts_issued": vault8.receipts_issued,
+                "nonce_0_used": nonce_used(
+                    &state,
+                    capability8.used_nonces,
+                    capability8.capability_id,
+                    0
+                )?,
+                "nonce_1_used": nonce_used(
+                    &state,
+                    capability8.used_nonces,
+                    capability8.capability_id,
+                    1
+                )?,
+            }));
+        }
     }
     let facts = serde_json::json!({
         "parent_version": 7,
@@ -251,7 +308,9 @@ fn main() -> Result<()> {
         "chain_id": 184,
         "parent_clock_microseconds": clock.microseconds,
         "payments": payments,
-        "capability_authenticated": {
+        "capability_authenticated_at_v7": {
+            "bound_version": 7,
+            "bound_state_root": format!("{root:x}"),
             "capability_id": capability.capability_id,
             "owner": capability.owner.to_hex_literal(),
             "agent": capability.agent.to_hex_literal(),
@@ -268,6 +327,8 @@ fn main() -> Result<()> {
             "nonce_0_used": nonce0_used,
             "nonce_1_used": nonce1_used,
         },
+        "capability_authenticated_after_payment_0": intermediate
+            .context("intermediate capability export missing")?,
         "capability_derived_from_setup_event": {
             "capability_id": issued[0].capability_id,
             "agent": issued[0].agent.to_hex_literal(),
