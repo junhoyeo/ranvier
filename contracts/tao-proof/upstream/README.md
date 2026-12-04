@@ -15,6 +15,20 @@ local edit fails the suite. All files are MIT-licensed upstream code; see
 | `src/v6.0.0/SP1VerifierGroth16.sol` | `b02203b0252294db5981ad5b38cb217c39562c971d7b6e428eb535bfc6862e91` |
 | `../test/vectors/upstream-groth16-fixture.json` | `ee35af16543ee044e6a9600251cc0767ebc268d2bd7530b82fbdb2dbca4de799` |
 
+The same upstream commit also provides the v6.1.0 verifier. These files are
+likewise checked by `UpstreamPins.t.sol`:
+
+| File | SHA-256 |
+| --- | --- |
+| `src/v6.1.0/Groth16Verifier.sol` | `01ab92508b9d56556ee247c7cb6b2ebd9c17835a4618896462b2a3a8708a50bf` |
+| `src/v6.1.0/SP1VerifierGroth16.sol` | `48e1db5baca3b102242ebd88280b3689a088076688146cd0d98876f5dacb76d0` |
+
+The v6.1.0 wrapper's verifier hash equals the SHA-256 of `groth16_vk.bin`
+embedded in the `sp1-verifier` 6.10.0 crate. This identifies the matching
+outer verifier, not a positive v6.1.0 proof or a deployed target verifier. See
+[`../test/VersionControl.t.sol`](../test/VersionControl.t.sol) and
+[`../SP1-VERSION-CONTROL.md`](../SP1-VERSION-CONTROL.md).
+
 The standard verifier is used for the local Foundry EVM. The isolated Subtensor
 spec 498 target uses a one-constant variant of `Groth16Verifier.sol`
 (`PRECOMPILE_ADD` `0x06` -> `0x09`); see `qualification/sp1-groth16` for that
