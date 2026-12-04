@@ -1,0 +1,71 @@
+--- a/aptos-vm/src/aptos_vm.rs
++++ b/aptos-vm/src/aptos_vm.rs
+@@ -3279,8 +3279,10 @@
+ }
+ 
+ // Ensure encapsulation of AptosVM APIs by using a wrapper.
++#[cfg(not(target_os = "zkvm"))]
+ pub struct AptosSimulationVM;
+ 
++#[cfg(not(target_os = "zkvm"))]
+ impl AptosSimulationVM {
+     /// Patch the randomness seed for simulation because the seed is not being generated
+     /// when the block doesn't need it
+--- a/aptos-vm/src/lib.rs
++++ b/aptos-vm/src/lib.rs
+@@ -124,7 +124,9 @@
+ pub mod validator_txns;
+ pub mod verifier;
+ 
+-pub use crate::aptos_vm::{AptosSimulationVM, AptosVM};
++pub use crate::aptos_vm::AptosVM;
++#[cfg(not(target_os = "zkvm"))]
++pub use crate::aptos_vm::AptosSimulationVM;
+ use crate::sharded_block_executor::{executor_client::ExecutorClient, ShardedBlockExecutor};
+ use aptos_block_executor::txn_provider::default::DefaultTxnProvider;
+ use aptos_types::{
+--- a/aptos-block-executor/src/executor_utilities.rs
++++ b/aptos-block-executor/src/executor_utilities.rs
+@@ -23,6 +23,7 @@
+ use fail::fail_point;
+ use move_core_types::value::MoveTypeLayout;
+ use move_vm_types::delayed_values::delayed_field_id::DelayedFieldID;
++#[cfg(not(target_os = "zkvm"))]
+ use rand::{thread_rng, Rng};
+ use std::collections::BTreeMap;
+ use triomphe::Arc as TriompheArc;
+@@ -177,6 +178,7 @@
+         .collect()
+ }
+ 
++#[cfg(not(target_os = "zkvm"))]
+ pub(crate) fn gen_id_start_value(sequential: bool) -> u32 {
+     // IDs are ephemeral. Pick a random prefix, and different each time,
+     // in case exchange is mistakenly not performed - to more easily catch it.
+@@ -188,6 +190,11 @@
+     thread_rng().gen_range(1 + offset, 1000 + offset) * 1_000_000
+ }
+ 
++#[cfg(target_os = "zkvm")]
++pub(crate) fn gen_id_start_value(_sequential: bool) -> u32 {
++    panic!("diagnostic only: delayed-field entropy unavailable")
++}
++
+ pub(crate) fn map_id_to_values_in_group_writes<
+     T: Transaction,
+     S: TStateView<Key = T::Key> + Sync,
+--- a/aptos-crypto/src/hash.rs
++++ b/aptos-crypto/src/hash.rs
+@@ -168,6 +168,12 @@
+     #[cfg(not(target_os = "zkvm"))]
+     pub fn random() -> Self {
+         Self::random_with_rng(&mut OsRng)
++    }
++
++    /// Diagnostic fail-closed placeholder, never use in a guest execution.
++    #[cfg(target_os = "zkvm")]
++    pub fn random() -> Self {
++        panic!("diagnostic only: OS entropy unavailable")
+     }
+ 
+     /// Creates a random instance with given rng. Useful in unit tests.

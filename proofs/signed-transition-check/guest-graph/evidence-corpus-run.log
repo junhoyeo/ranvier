@@ -1,0 +1,15 @@
+stderr: WARNING: Using insecure random number generator.
+stderr: 
+stderr: thread '<unnamed>' (1) panicked at library/std/src/sys/time/unsupported.rs:13:9:
+stderr: time not implemented on this platform
+stderr: stack backtrace:
+stderr: note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+stderr: time not implemented on this platform
+SP1 execution: exit=1, global_clk=96121806, elapsed_ms=13621, public_bytes=0
+guest did not accept the input
+runner SHA-256 f9ebcb3492b9e243608afaaea8c1eae73c6daeb0e3e6d507a97578cc72e9e635
+elf SHA-256 48a4f034cb280787e35bb23f2237ad98a13e22ccededf0e433163f871ab7f5c0 (25871008 bytes)
+parent.bcs e7cb6caac1bf74980627ee98fd555d69041f13edbba77bd43d52531d61c8a4cd
+batch.bcs 000177d15926f64f233cf111ed498e88bd37020cbbfb33405dc8596763cfb352
+public values file: not created (zero public bytes)
+reference: frozen measured rebuild global_clk=96118754; original measured ELF 96118651

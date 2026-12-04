@@ -1,0 +1,12 @@
+# Two independent fresh prepare.py invocations (2026-12-04).
+# Run 1: stage-baseline-1 (tree digests recorded into expected-trees.json).
+# Run 2: stage-baseline-2 with --verify against expected-trees.json.
+
+$ python3 prepare.py <aptos-checkout> <registry-cache> <repo> <stage-1>
+stage ready: ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1
+guest:       ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-1/guest (relative paths only)
+
+$ python3 prepare.py <aptos-checkout> <registry-cache> <repo> <stage-2> --verify
+stage ready: ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-2
+guest:       ~/ranvier-worktrees/tao-proof-settlement-dec3/stage-baseline-2/guest (relative paths only)
+tree verification: OK (all overlays byte-identical to the recorded baseline)
