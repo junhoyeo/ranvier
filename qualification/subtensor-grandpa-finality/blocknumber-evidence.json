@@ -1,0 +1,16 @@
+{
+  "source": "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/subtensor498-publication/contracts/tao-proof/qualification/evidence/capture.json",
+  "metadata_magic": "meta0e (V14)",
+  "metadata_bytes": 412195,
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "spec_version": 498,
+  "pinned_sdk": "bittensor==11.3.7, bittensor-core==0.1.14",
+  "decoded_with": "RuntimeCodec(metadata_bytes, spec_version=498, transaction_version=2).metadata_ir()",
+  "system_number_value_type": "u32",
+  "system_blockhash_value_type": "H256",
+  "u32_registry_type_id": 4,
+  "pinned_sdk_frame_system": "substrate/frame/system/src/lib.rs:1034: pub(super) type Number<T: Config> = StorageValue<_, BlockNumberFor<T>, ValueQuery>;",
+  "conclusion": "The pinned runtime's BlockNumberFor (Header::Number, and therefore the GRANDPA justification's plain-u32 target numbers) is u32.",
+  "metadata_sha256": "119aa43beb044dd758daf0630d8d301ab266170b2ae3d558b46f24e2cb16c8c6",
+  "source_note": "The metadata blob was captured from the #180 manual-seal chain run (same pinned image and release Wasm, spec 498, pinned genesis); the runtime metadata is a property of the pinned runtime, independent of sealing."
+}
