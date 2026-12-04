@@ -1,6 +1,6 @@
 # Implementation and work-in-progress status
 
-This page summarizes measurements and draft work. Draft PRs are not part of main. Follow the linked PRs for scope, evidence, and updates.
+Status as of December 4, 2026. Measurements refer to the linked draft PRs and their pinned fixtures; later changes may supersede them. Draft PRs are not part of main. Follow the linked PRs for scope, evidence, and updates.
 
 ## Settlement guest cost
 
@@ -18,7 +18,7 @@ This page summarizes measurements and draft work. Draft PRs are not part of main
 | Unrolled misaligned memcmp | 42,836,602 |
 | Aligned tiny-keccak XOR | 41,794,750 |
 
-The last result is about 17.6 times fewer steps than the rebuilt baseline for this capture. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The full payment guest has not been proved. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
+The last result is 5.69% of the rebuilt baseline for this capture, a 17.57x baseline-to-result ratio. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The full payment guest has not been proved. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
 
 [PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. These measurements include direct reads, module warm-up, the Keccak precompile, and the bump allocator, but precede the later Ed25519 and memory optimizations.
 
@@ -44,6 +44,6 @@ The [umbrella issue #192](https://github.com/junhoyeo/ranvier/issues/192) tracks
 
 ## Verification and open settlement work
 
-Hosted GitHub Actions jobs are blocked by an account billing or spending-limit failure. Merges were gated locally using the commands in `.github/workflows/verify.yml`; local runs do not replace hosted CI.
+As of December 4, 2026, hosted GitHub Actions jobs were blocked by an account billing or spending-limit failure. For example, [#199](https://github.com/junhoyeo/ranvier/pull/199) records local Move and executor checks before its merge into the feature branch. Local runs do not replace hosted CI.
 
-The full payment proof remains outstanding after the reboot. The vault must pin the chain-adapted verifier. The 40,000-rao withdrawal remains unpaid. These items are not resolved by local execution measurements.
+The full payment proof remains outstanding. The vault must pin the chain-adapted verifier. The [40,000-rao withdrawal](https://github.com/junhoyeo/ranvier/issues/31) remains unpaid; see also [#147](https://github.com/junhoyeo/ranvier/pull/147). These items are not resolved by local execution measurements.
