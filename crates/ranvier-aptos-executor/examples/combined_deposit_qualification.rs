@@ -15,6 +15,81 @@ use ranvier_core::tao_deposits::{DepositPrefix, TaoDeposit};
 use serde_json::Value;
 use system::{Deposit, Parent};
 
+use anyhow::anyhow;
+use aptos_types::{
+    account_config::{
+        CoinInfoResource, ConcurrentSupplyResource, ObjectGroupResource, TypeInfoResource,
+    },
+    state_store::state_key::StateKey,
+};
+use move_core_types::move_resource::MoveStructType;
+use ranvier_aptos_executor::profile::TaoCoinType;
+type Hash = [u8; 32];
+type Prefix = (u64, Hash, u128);
+fn read<'a>(state: &'a Parent, key: &StateKey) -> Result<&'a [u8]> {
+    state
+        .values
+        .get(key)
+        .map(|v| v.bytes().as_ref())
+        .ok_or_else(|| anyhow!("missing typed state"))
+}
+fn raw_supply(state: &Parent) -> Result<(u128, u128)> {
+    // Read the actual post-materialization V1/FA supply resources under the pinned framework.
+    let info: CoinInfoResource<TaoCoinType> = bcs::from_bytes(read(
+        state,
+        &StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)?,
+    )?)?;
+    ensure!(
+        info.decimals() == 9 && info.symbol()? == "TAO",
+        "invalid gas metadata"
+    );
+    let track = info
+        .supply()
+        .as_ref()
+        .ok_or_else(|| anyhow!("untracked Coin supply"))?;
+    let coin: u128 = match (&track.aggregator, &track.integer) {
+        (Some(a), None) => bcs::from_bytes(read(state, &a.state_key())?)?,
+        (None, Some(i)) => i.value,
+        _ => anyhow::bail!("invalid supply representation"),
+    };
+    let group: ObjectGroupResource = bcs::from_bytes(read(
+        state,
+        &StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag()),
+    )?)?;
+    let pair = TypeInfoResource::try_from_bytes(
+        group
+            .group
+            .get(&"0x1::coin::PairedCoinType".parse()?)
+            .ok_or_else(|| anyhow!("not paired"))?,
+    )?;
+    ensure!(
+        pair.account_address == AccountAddress::ONE
+            && pair.module_name == b"tao_coin"
+            && pair.struct_name == b"TaoCoin",
+        "incorrect 0xa pairing"
+    );
+    let cs: ConcurrentSupplyResource = bcs::from_bytes(
+        group
+            .group
+            .get(&ConcurrentSupplyResource::struct_tag())
+            .ok_or_else(|| anyhow!("missing ConcurrentSupply"))?,
+    )?;
+    Ok((coin, *cs.current.get()))
+}
+fn move_prefix(state: &Parent, instance: &Hash) -> Result<Prefix> {
+    let k = StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?;
+    // Consumed { instance: vector<u8>, next_index: u64, cumulative_rao:u128, prefix_digest:vector<u8> }
+    let (bound, idx, cumulative, hash): (Vec<u8>, u64, u128, Vec<u8>) =
+        bcs::from_bytes(read(state, &k)?)?;
+    ensure!(bound.as_slice() == instance, "cursor instance mismatch");
+    Ok((
+        idx,
+        hash.try_into()
+            .map_err(|_| anyhow!("invalid cursor digest"))?,
+        cumulative,
+    ))
+}
+
 fn addr(v: &Value) -> Result<AccountAddress> {
     Ok(v.as_str()
         .ok_or_else(|| anyhow::anyhow!("expected address"))?
@@ -137,6 +212,39 @@ fn main() -> Result<()> {
         Ok(bcs::from_bytes(&v[0])?)
     };
     ensure!(supply(&parent)? == 0, "nonzero genesis supply");
+    let verify_raw = |p: &Parent| -> Result<()> {
+        let (coin, fa) = raw_supply(p)?;
+        let coin_view = view(p, "coin", "coin_supply", vec![tao.clone()], vec![])?;
+        let fa_view = view(
+            p,
+            "fungible_asset",
+            "supply",
+            vec![meta.clone()],
+            vec![bcs::to_bytes(&AccountAddress::TEN)?],
+        )?;
+        let coin_view: Option<u128> = bcs::from_bytes(&coin_view[0])?;
+        let fa_view: Option<u128> = bcs::from_bytes(&fa_view[0])?;
+        ensure!(
+            coin_view == Some(coin)
+                && fa_view == Some(fa)
+                && coin.checked_add(fa) == Some(supply(p)?),
+            "raw/Move supply mismatch"
+        );
+        let (idx, digest, total) = move_prefix(p, &instance)?;
+        let idx_view = view(p, "tao_deposit", "next_index", vec![], vec![])?;
+        let digest_view = view(p, "tao_deposit", "prefix_digest", vec![], vec![])?;
+        let total_view = view(p, "tao_deposit", "cumulative_rao", vec![], vec![])?;
+        ensure!(
+            bcs::from_bytes::<u64>(&idx_view[0])? == idx
+                && bcs::from_bytes::<Vec<u8>>(&digest_view[0])? == digest
+                && bcs::from_bytes::<u128>(&total_view[0])? == total,
+            "raw/Move cursor mismatch"
+        );
+        println!("raw/Move agree: coin={coin} fa={fa} count={idx} cumulative={total}");
+        Ok(())
+    };
+    verify_raw(&parent)?;
+
     let mut cursor = DepositPrefix::default();
     ensure!(prefix(&history[0])? == cursor, "wrong initial prefix");
     let mut outputs = Vec::new();
@@ -212,6 +320,7 @@ fn main() -> Result<()> {
         ranvier_aptos_executor::apply_outputs(&mut parent.values, std::slice::from_ref(&out));
         outputs.push(out);
         parent.version += 1;
+        verify_raw(&parent)?;
         system::expect_not_contiguous(system::dispatch(&parent, &record))?;
         ensure!(
             supply(&parent)? == next.cumulative_rao && balance(&parent, receiver)? == amount,

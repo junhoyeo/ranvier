@@ -24,3 +24,5 @@ and checks the state root after the burn. A matching local replay does not
 prove that the input snapshot is backed, that the guest verified the transition,
 or that L1 accepted any outbox. See the prototype README for separate Move
 unit tests and the PR for measured Coin, FA, sponsor and fee-holding deltas.
+
+The replay also derives an outbox leaf from the actual typed Move event. It checks the signed call’s sender, nonce, amount and native beneficiary, and reads the full TaoCoin supply before and after execution. It rejects a successful burn without an exactly matching, deliverable request, and emits no leaf for the kept replay abort. For the root comparison only, the test sets the instance to the recorded private inbox, epoch to 0 and settlement heights to 1 and 2. These heights are test inputs, **not** the native versions or L1-accepted headers. This is a deterministic native reference for the guest, not a guest proof or authority to pay.

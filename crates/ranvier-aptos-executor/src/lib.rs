@@ -8,8 +8,10 @@
 pub mod profile;
 mod snapshot;
 pub mod storage_principal;
+pub mod tao_system_dispatch;
 mod vm;
 pub mod wire;
+pub mod withdrawal_effects;
 pub use snapshot::{apply_outputs, state_commitment, StateSnapshot};
 pub use vm::AptosExecutor;
 
