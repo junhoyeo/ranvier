@@ -1,0 +1,31 @@
+# transport completion — prepare.sh reproducibility evidence (feat/host-transport-split)
+# two fresh invocations, then a full-tree comparison
+
+## Run A: absolute paths, default aptos-core checkout discovery, run from the repository root
+
+real	0m2.686s
+user	0m0.293s
+sys	0m1.520s
+
+## Run B: relative paths for archives/scratch/checkout, run from $HOME
+
+real	0m1.764s
+user	0m0.277s
+sys	0m1.254s
+
+## diff -r RunA RunB
+OVERLAYS BYTE-IDENTICAL (diff -r exit 0)
+
+## probe manifest + lockfile equality
+probe Cargo.toml identical
+probe Cargo.lock identical
+
+## patched-file count across the 8 overlay crates (vs pinned checkout, .rs must be cfg gates only)
+aptos-crypto: 4 files differ
+aptos-storage-interface: 2 files differ
+aptos-logger: 4 files differ
+aptos-runtimes: 2 files differ
+aptos-dkg: 1 files differ
+aptos-framework: 2 files differ
+aptos-types: 4 files differ
+move-command-line-common: 2 files differ

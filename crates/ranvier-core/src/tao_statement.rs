@@ -206,6 +206,23 @@ pub enum Kind {
     DepositRefund = 1,
 }
 
+/// Hash the decoded fields of the qualified `WithdrawalRequested` event. Integer
+/// fields in this preimage are big endian, not the event's raw Move BCS bytes.
+pub fn withdrawal_request_digest(
+    sender: &Digest,
+    nonce: u64,
+    amount: u64,
+    beneficiary: &Digest,
+) -> Digest {
+    let mut h = Sha256::new();
+    h.update(b"ranvier/tao-withdrawal/request/v1\0");
+    h.update(sender);
+    h.update(&nonce.to_be_bytes());
+    h.update(&amount.to_be_bytes());
+    h.update(beneficiary);
+    h.finish()
+}
+
 /// Intent for a proven withdrawal: binds the instance and the canonical digest
 /// of the verified withdrawal request in the guest's own disjoint domain. The
 /// guest derives `request` from the executed withdrawal, never from a caller.

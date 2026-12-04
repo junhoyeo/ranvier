@@ -1,0 +1,37 @@
+[workspace]
+[package]
+name = "ranvier-chain83-no-output"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ranvier-aptos-executor = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/chain83-alpha-envelope-binding/crates/ranvier-aptos-executor" }
+ranvier-core = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/chain83-alpha-envelope-binding/crates/ranvier-core" }
+sp1-zkvm = "=6.10.0"
+aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+
+[patch.crates-io]
+jsonwebtoken = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/jsonwebtoken-rs256" }
+ring_016_port = { package = "ring", path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/ring-published/ring-0.16.20" }
+merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+rand = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/graph6-rebuilt/rand-0.7.3" }
+rand_core = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/graph6-rebuilt/rand_core-0.5.1" }
+
+[patch."https://github.com/aptos-labs/aptos-core"]
+aptos-vm = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/aptos-vm" }
+aptos-block-executor = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/block-executor-single-start-no-output" }
+aptos-crypto = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/graph6-rebuilt/aptos-crypto" }
+aptos-storage-interface = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/graph6-rebuilt/aptos-storage-interface" }
+aptos-logger = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/graph6-rebuilt/aptos-logger" }
+aptos-runtimes = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/graph6-rebuilt/aptos-runtimes" }
+aptos-dkg = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/aptos-dkg" }
+aptos-framework = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/aptos-framework" }
+aptos-types = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/aptos-types" }
+aptos-vm-types = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/aptos-vm-types" }
+move-command-line-common = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/dkg-experiment/graph6-rebuilt/move-command-line-common" }
+
+aptos-scratchpad = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/rv64-family-1i6ras4s/aptos-scratchpad" }
+aptos-experimental-layered-map = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/rv64-family-1i6ras4s/aptos-experimental-layered-map" }
+
+move-vm-metrics = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/rv64-system-issue-_1k88c3j/move-vm-metrics" }
