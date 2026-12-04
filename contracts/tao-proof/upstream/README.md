@@ -23,6 +23,15 @@ likewise checked by `UpstreamPins.t.sol`:
 | `src/v6.1.0/Groth16Verifier.sol` | `01ab92508b9d56556ee247c7cb6b2ebd9c17835a4618896462b2a3a8708a50bf` |
 | `src/v6.1.0/SP1VerifierGroth16.sol` | `48e1db5baca3b102242ebd88280b3689a088076688146cd0d98876f5dacb76d0` |
 
+A source digest pins the sources, not the deployed runtime: the v6.1
+wrapper's runtime codehash is pipeline-specific. Under this package's
+committed pipeline (solc 0.8.30, Paris, `via_ir = true`) it is
+`0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5`, pinned
+by `VersionControl.t.sol`; under the legacy pipeline the same sources give
+`0xc9f81481555174516efd6ccdebed19296ec74c3c9b6f21b4e4989fe9fa9def0c`. Neither
+runtime is qualified. See `../SP1-VERSION-CONTROL.md` for the full hash table
+and what the recorded captures do and do not authenticate.
+
 The v6.1.0 wrapper's verifier hash equals the SHA-256 of `groth16_vk.bin`
 embedded in the `sp1-verifier` 6.10.0 crate. This identifies the matching
 outer verifier, not a positive v6.1.0 proof or a deployed target verifier. See

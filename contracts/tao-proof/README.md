@@ -19,6 +19,22 @@ is not a Bittensor settlement, a withdrawal claim, or proof of Move execution.
   state root and version. `submit` runs every admission check, then calls the
   pinned verifier over exactly the canonical statement bytes, and only then
   advances the accepted head, boundary, VM root, version, and outbox.
+- `src/NativePublicationInbox.sol` — the deposit-receiving half of the
+  born-pinned custody pair: driver deposits are forwarded to the pinned vault
+  with an exact native free-balance delta check, and the ordered deposit
+  prefix and publication storage the settlement admits against are recorded
+  here. Publications extend the paired settlement's current accepted head,
+  read live at publish time through the immutable pairing, so successors of
+  proven heads are publishable and the history is proved from the zero
+  genesis. Private-chain controls only.
+- `src/NativePublicationRedemption.sol` — the redemption side derived from
+  `NativePublicationSettlement`: one deployment creates and pins its inbox,
+  funds its never-claimable existential-deposit reserve exactly once, receives
+  custody otherwise only through that inbox, and pays one outbox leaf of an
+  accepted head exactly once using the #140 claim checks and #145-style exact
+  native transfer, nullifiers, delivery bounds, and rollback, so a fully
+  depleted principal pays in full and floors at the reserve. Source only,
+  unqualified; see `NATIVE-PUBLICATION-REDEMPTION.md`.
 - `src/ISP1Verifier.sol`, `src/ITaoDepositRecords.sol` — the required
   interfaces of the pinned verifier and the immutable historical deposit
   records.
@@ -28,7 +44,9 @@ is not a Bittensor settlement, a withdrawal claim, or proof of Move execution.
   regressions, chained continuity (VM root, version, epoch, fees, escrow,
   consumed prefix, replay), a test-only control verifier, and a genuine
   upstream verifier rejection of a real archived proof against an admissible
-  but different statement.
+  but different statement. `NativePublicationRedemption.t.sol` adds negative
+  controls plus the reserve invariant only: no mock verifier and no reachable
+  accepted head anywhere in it.
 
 ## What this does not establish
 
@@ -48,7 +66,11 @@ is not a Bittensor settlement, a withdrawal claim, or proof of Move execution.
 Funded activation of this wiring requires, at minimum:
 
 1. An independently audited and qualified guest program whose verification key
-   is pinned, producing proofs over exactly the canonical statement bytes.
+   is pinned, producing proofs over exactly the canonical statement bytes and,
+   on the publication-bound path, publication IDs derived exactly by the
+   pinned records source (`NativePublicationInbox.publicationId`, domain
+   `ranvier/local-native-inbox-publication/v1` — not interchangeable with the
+   #181 fixture domain; a source or domain change is a new guest and vkey).
 2. A qualified full-VM transition proof (including fees, epilogue, and
    obligations), not a component or a model.
 3. Deposit consumption maturity/cutoff enforcement on the L1 deposit side.

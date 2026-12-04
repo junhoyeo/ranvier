@@ -1,0 +1,36 @@
+== redemption worktree runtime-pin verification (true exit codes) ==
+date (local machine): 2026-12-04T10:28:33+0900
+forge: forge Version: 1.5.1-stable
+branch: feat/native-publication-redemption  commit: bab03aa (plus uncommitted pin work)
+
+Question: does via_ir change the verifier runtime a codehash pin binds, and does any
+recorded qualification apply to the new runtime?
+
+== v6.1 SP1Verifier runtime under the committed pipeline (via_ir, out/v6.1.0/...) ==
+artifact deployedBytecode keccak: 0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5  (13175 bytes)
+probe (pre-pin-test): keccak256(type(V61).runtimeCode) == address(new V61()).codehash == artifact hash
+== what NativePublicationSettlement keccak256(type(SP1V61).runtimeCode) binds; the committed pin
+ test now enforces it, so any compiler or pipeline change fails the suite.
+
+== v6.1 runtime under the legacy pipeline (fresh temp project, same sources, no via_ir) ==
+legacy v6.1 runtime keccak: 0xc9f81481555174516efd6ccdebed19296ec74c3c9b6f21b4e4989fe9fa9def0c  (12146 bytes)
+
+== what the committed capture actually recorded ==
+capture.json verifier_code_hash: 0x67ef7021a6aa5a8f7b0e921c764641f7bfaf0799b875c287f087f6904e50355a
+publication_capture.py deploys out/SP1VerifierGroth16.sol/SP1Verifier.json — the v6.0.0 artifact
+path (both versions name the file SP1VerifierGroth16.sol); v6.1 artifacts live under out/v6.1.0/.
+So the captured runtime is the v6.0.0 wrapper under the LEGACY pipeline: a different contract
+from any v6.1 pin. It authenticates only those bytes, is not a proof qualification, and transfers
+to no other runtime.
+
+== 0x09 precompile mapping in the v6.1 variant ==
+count 'uint256 constant PRECOMPILE_ADD = 0x06;': 1
+staticcall sites: 13 — all route through PRECOMPILE_MODEXP/MUL/ADD/VERIFY
+raw precompile literals outside the constant declarations: 0
+The one-constant 0x06 -> 0x09 port shape is preserved; no v6.1 port has been built or qualified.
+
+== gates after the pin work ==
+forge fmt --check exit: 0
+forge build --force exit: 0
+forge test --offline exit: 0
+Ran 8 test suites in 33.60ms (117.92ms CPU time): 46 tests passed, 0 failed, 0 skipped (46 total tests)

@@ -1,0 +1,34 @@
+== redemption worktree Foundry gate (true exit codes) ==
+date (local machine): 2026-12-04T10:29:22+0900
+forge: forge Version: 1.5.1-stable Commit SHA: b0a9dd9ceda36f63e2326ce530c10e6916f4b8a2 Build Timestamp: 2025-12-22T11:41:09.812070000Z (1766403669) Build Profile: maxperf
+solc: 0.8.30 (pinned in foundry.toml, via_ir = true, extra_output = ["storageLayout"])
+branch: feat/native-publication-redemption  commit: bab03aa (plus uncommitted gate+pin work)
+
+$ cd contracts/tao-proof && forge build --force (from-scratch compile)
+forge build --force exit: 0
+Compiling 22 files with Solc 0.8.30
+Solc 0.8.30 finished in 7.44s
+Compiler run successful with warnings:
+
+$ forge fmt --check
+forge fmt --check exit: 0
+
+$ forge test --offline
+forge test --offline exit: 0
+Ran 8 test suites in 33.67ms (119.67ms CPU time): 46 tests passed, 0 failed, 0 skipped (46 total tests)
+
+$ uv run --offline qualification/test_publication_capture.py (offline, uv-cached deps)
+python qualification test exit: 0
+
+OK
+
+$ ruff check --no-cache generate_vectors.py
+[1;32mAll checks passed![0m
+ruff exit: 0
+
+$ CARGO_TARGET_DIR=../light-target cargo test --offline --locked -p ranvier-core (repo root, warmed shared target)
+cargo test -p ranvier-core exit: 0
+11 suites, 88 passed, 0 failed
+
+Runtime-pin verification (via_ir vs legacy vs recorded capture, 0x09 mapping):
+see redemption-verifier-runtime-pins.log in this directory.

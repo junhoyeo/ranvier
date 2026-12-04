@@ -647,3 +647,19 @@ fn genesis_with_supply_is_modeling_only() {
     assert_eq!(head.state_root, [0; 32]);
     assert_eq!(head.version, 0);
 }
+
+#[test]
+fn local_publication_v2_vectors() {
+    use ranvier_core::tao_statement::{LocalPublication, publication_public_values};
+    fn word(n: u8) -> [u8; 32] { let mut v = [0; 32]; v[31] = n; v }
+    let mut vault = [0; 20]; vault[19] = 7;
+    let p = LocalPublication { chain_id: word(42), vault, instance: d(3), ordered_inputs: d(4), input_count: 5,
+        predecessor: d(6), epoch: 7, mode: 0, visible_count: 8, height: word(9), timestamp: word(10), cutoff: word(11) };
+    let decode = |s: &str| -> Vec<u8> {
+        let s = s.trim().strip_prefix("0x").unwrap();
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i+2], 16).unwrap()).collect()
+    };
+    assert_eq!(p.bytes(), decode(include_str!("../../../contracts/tao-proof/test/vectors/local-publication.hex")));
+    assert_eq!(p.id().to_vec(), decode(include_str!("../../../contracts/tao-proof/test/vectors/local-publication-id.hex")));
+    assert_eq!(publication_public_values(&p.id(), &Statement::default()), decode(include_str!("../../../contracts/tao-proof/test/vectors/local-public-values.hex")));
+}
