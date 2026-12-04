@@ -6,7 +6,30 @@ release runtime, GRANDPA enabled, and interval sealing, so a real single-authori
 GRANDPA voter (the development Alice ed25519 key from the pinned dev chain spec
 patch) actually prevotes, precommits and finalizes blocks. The driver stops the
 node and exports the node database's `SignedBlock` records (`export-blocks
---binary`), which carry the stored `FRNK` justifications. No transaction is sent.
+--binary`), which carry the stored `FRNK` justifications when the node persists
+any (see the justification-persistence blocker below). No transaction is sent.
+
+**Justification-persistence blocker (empirical).** The node source pinned by
+the image labels (subtensor `24df82f…`, which pins the SDK fork at
+`cacb4310…`) sets `GRANDPA_JUSTIFICATION_PERIOD = 512` in
+`node/src/service.rs` and passes it as the grandpa voter config's
+`justification_generation_period`, and the fork's `sc-consensus-grandpa`
+`environment.rs` stores `Some(FRNK, …)` with a commit target that crosses that
+boundary or enacts an authority change. The executed capture contradicts that
+expectation for the pinned binary: fresh interval-sealed chains finalized past
+block 512 and the node database still held no FRNK justification anywhere —
+`chain_getBlock` reports none for blocks 1-3 and 505-519 and the
+`export-blocks --binary` bytes carry none (see
+`fixtures/evidence-blocked-no-justification-513-blocks.json`,
+`fixtures/evidence-blocked-no-justification-4-blocks.json` and
+`fixtures/evidence-probe-chain-get-block-no-justifications.json`). The pinned
+binary is treated as ground truth: on it, dev-chain GRANDPA finality advances
+(`chain_getFinalizedHead` moves) but no justification bytes are stored or
+exposed, so the driver's outcome is `blocked-no-justification` and the offline
+verifier has no justification to verify. The default run still crosses the 512
+boundary to keep testing that hypothesis, and an authority-set change would
+force a justification but is outside this no-transaction capture (and the
+verifier fails closed on FRNK authority-set logs).
 
 ## What the offline verifier establishes
 
@@ -44,12 +67,15 @@ labels; runtime Wasm `7521dae...`) does **not** expose
 `grandpa_proveFinality`, `grandpa_roundState`, or
 `grandpa_subscribeJustifications` (absent from the binary and from the pinned
 Python SDK: `bittensor==11.3.7` trusts `chain_getFinalizedHead` at
-`bittensor/_transport/interface.py`, `get_chain_finalised_head`). The runtime
+`bittensor/_transport/interface.py`, `get_chain_finalised_head`; the executed
+capture records the exact probe responses — all three answer
+`-32601 Method not found`). The runtime
 APIs `GrandpaApi_grandpa_authorities` and `GrandpaApi_current_set_id` are
 available over `state_call` and are recorded as witness cross-checks. Real
-justifications are therefore captured from the node database via
+justifications would therefore have to come from the node database via
 `export-blocks --binary` (`SignedBlock` includes `Option<Justifications>`),
-not from any finality RPC. The binary contains `grandpa_genWarpSyncCheckpoint`
+not from any finality RPC; on the pinned binary the node stores none (see the
+justification-persistence blocker above). The binary contains `grandpa_genWarpSyncCheckpoint`
 (behind `--enable-warp-sync-checkpoint-rpc`), which is a node-claimed
 (unverified) checkpoint, so it is not used as a trust anchor.
 
@@ -63,12 +89,17 @@ uv run --offline --script capture_grandpa.py /Users/junhoyeo/ranvier-worktrees/a
 cargo test --locked
 ```
 
-The driver refuses an existing `fixtures/evidence.json`, checks the Docker
-socket, cached image digest, Wasm SHA-256, spec code hash, spec authority set,
-container isolation (`--network none`, no ports, image id), and disk space
-before each start. It uses `--pull=never`, temporary database storage, and no
+The default run seals past block 512 at a 250 ms interval, so expect a few
+minutes and ~512 `chain_getHeader` round trips before the export. The driver
+refuses an existing `fixtures/evidence.json`, checks the Docker socket, cached
+image digest, Wasm SHA-256, spec code hash, spec authority set, container
+isolation (`--network none`, no ports, image id), and disk space before each
+start. It uses `--pull=never`, temporary database storage, and no
 wallet or operator key. The container is stopped and removed at the end; the
-disposable chain state is discarded after the export is written.
+disposable chain state is discarded after the export is written. On the
+current pinned image the capture ends `blocked-no-justification`, so the
+verifier fixtures are not written and `cargo test` fails on the missing
+fixtures — that is the recorded blocker, not a silent success.
 
 ## Scope guards
 
@@ -133,8 +164,8 @@ disposable chain state is discarded after the export is written.
 
 ## Limitations
 
-This is a single-authority development chain: real GRANDPA cryptography and
-justifications, but not a decentralized quorum. It is not Bittensor mainnet or
+This is a single-authority development chain: real GRANDPA voting and
+cryptography, but not a decentralized quorum. It is not Bittensor mainnet or
 Testnet finality, not a settlement, not a funded instance, and not a zk proof.
 The authority set is the pinned dev genesis patch, so this exercises the
 verification machinery, not trust in a production authority set. `set_id` stays
@@ -145,23 +176,116 @@ spec-derived anchor so that nothing but the pinned spec is trusted.
 Manual-seal evidence from #180 is unchanged and separate: this capture does
 not re-label it, and #180's headers remain non-finality evidence.
 
+## Same-history authentication of deposit records at a finalized header
+
+No deposit record exists on the chain this driver captures: it sends no
+transaction. The historical deposit datasets — #178's loop, ordered and
+forwarded-inbox deposits and #180's publication fixture — were captured on
+disposable chains sealed with `--sealing manual`, no justification was
+captured for any of their headers, and those chains are discarded. This
+capture shares only the pinned genesis with them: after genesis every block
+differs, so the #178/#180 headers, state roots and deposit storage are not on
+this history, and a storage proof for a #178/#180 record against this
+capture's roots would fail. Relabeling those records as finalized at a header
+of this chain would conflate two histories. The rule this qualification keeps:
+a deposit record is authenticated at a finalized header only when the record,
+the header and the justification come from one chain run and one export.
+
+The run that satisfies the rule must (design; not executed here):
+
+1. Start the isolated authority dev chain exactly as this driver does
+   (interval sealing, GRANDPA voter, `--network none`, `--pull=never`, no
+   operator key) and submit the deposit transactions with the public
+   development fixture key, as the #178/#180 drivers did on their
+   manual-seal chains.
+2. Wait until the block containing the deposit is finalized
+   (`chain_getFinalizedHead` numbering at or above the deposit block):
+   finality observed after inclusion, not before.
+3. Capture `state_getReadProof` for the deposit-record storage rows at that
+   block with the #180 publication-capture machinery (twox-128-addressed EVM
+   `AccountStorages` keys, `System.Account`, and the Frontier post-log in the
+   header digest that binds the EVM block and transaction hashes), keeping
+   the proof capture and the export from this single run.
+4. Stop the node and export the database's `SignedBlock` records with
+   justifications to the finalized number.
+5. Verify offline on those bytes only: the FRNK justification against the
+   spec-derived genesis and authority set (this verifier) anchors the header
+   hash; that header carries the state root and extrinsics root; the
+   deposit-record storage read proof verifies against that state root
+   (`sp-trie` `LayoutV1`/`Blake2Hasher`, the #178/#180 trie verifier), and
+   the signed deposit extrinsic authenticates against the extrinsics-root
+   tree if transaction-level inclusion is needed.
+
+GRANDPA finalizes the node's best chain regardless of how blocks were
+authored; what was missing on #178/#180 was never the authoring method —
+those chains are gone, so their histories can no longer be finalized at all.
+Same-history authentication therefore requires one new run containing both
+the deposits and the finality. This no-transaction capture records that
+run's finality machinery as far as the pinned image allows: the voter runs
+and the finalized head advances, but no justification bytes are persisted
+(see the blocker above), so a same-history run on this image would still
+lack verifiable finality evidence.
+
 ## Current status
 
-Static review stage. Neither the isolated node run nor the verifier build has
-been executed yet: physical free disk is below the 13 GiB stop line, and the
-warm target at
+The isolated node run is **executed** (2026-12-04, this worktree): the driver
+now runs end to end on the pinned image with the pinned Wasm, and every
+attempt's raw report is preserved without overwrites in
+`fixtures/evidence-run1-failed-sealing-argument.json`,
+`fixtures/evidence-failed-latest-head-freshness.json`,
+`fixtures/evidence-failed-container-exited-before-export.json`,
+`fixtures/evidence-failed-docker-cp-tmpfs.json`,
+`fixtures/evidence-blocked-no-justification-4-blocks.json`,
+`fixtures/evidence-blocked-no-justification-513-blocks.json` and
+`fixtures/evidence-probe-chain-get-block-no-justifications.json`. The final
+outcome is **blocked-no-justification**: the GRANDPA voter runs and finalizes
+(the observed finalized head advanced to #519 across runs) but the node
+database holds no FRNK justification, so there is nothing for the offline
+verifier to verify yet (see the justification-persistence blocker above).
+
+Executing the staged driver found and fixed five defects, each fixed only
+after its failure was recorded:
+
+1. `ROOT` resolved to the parent `qualification/` directory, so `FIXTURES`
+   pointed at `qualification/fixtures` and the driver aborted before any
+   check; it now resolves to the script's own directory.
+2. `--sealing interval=<ms>` is rejected by the pinned binary (clap accepts
+   `manual`, `instant`, or a bare millisecond count, even though `--help`
+   prints `interval=<ms>`); the driver passes the bare value and records the
+   effective interval.
+3. The freshness check compared the chain head to genesis, but interval
+   sealing authors block 1 immediately; it now pins block 0 to the
+   spec-derived genesis.
+4. The supervisor shell exited with the node (`wait` returned), stopping the
+   container and losing the tmpfs database before the export; it now
+   `exec sleep infinity` after `wait` so the export runs in place after a
+   clean node shutdown.
+5. `docker cp` cannot read files on a running container's tmpfs (the daemon
+   sees only the container's root filesystem; verified directly on this
+   Docker setup), so the export is size-checked with `stat` and streamed out
+   over `docker exec cat` in binary mode.
+
+Also verified on the executed runs (recorded in the evidence files): the
+fail-closed tmpfs cap probe trips (dd ENOSPC one MiB past the 512 MiB quota);
+the container is `--network none` with no ports and the pinned image id; the
+node attempts drand HTTPS fetches and every attempt fails closed under the
+network isolation; `grandpa_proveFinality`, `grandpa_roundState` and
+`grandpa_subscribeJustifications` answer `-32601 Method not found`; and
+`GrandpaApi_grandpa_authorities` / `GrandpaApi_current_set_id` answer over
+`state_call` (the Alice authority set, set id 0, at genesis and at the
+finalized head).
+
+The offline verifier build has **not** been executed: native Cargo slots on
+this machine are occupied by other qualification builds, so this worktree
+took no Cargo slot and spiked no disk. When a slot is free, the build must
+use the family-warm target
 `/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/substrate-proof-verifier/target`
-(from #178) must be used exclusively — the `l1-record-proof` invocation is
-`CARGO_TARGET_DIR=<that target> CARGO_BUILD_JOBS=2 cargo test --offline
---locked`, git SDK deps, no RUSTFLAGS override, trie-db kept no-std, and the
-tree `.cargo/config.toml` sets `--cfg tokio_unstable` which the sibling
-confirmed is part of the git-unit fingerprint — with family start/end
-announcements, before/after disk measurements and no cleanup of shared
-artifacts. The pinned subtensor node service source is not available locally,
-so whether interval or manual sealing starts the GRANDPA voter on this binary
-remains an open question that the authorized run answers empirically (the
-binary contains the grandpa voter machinery and `--no-grandpa` exists;
-`sc-finality-grandpa-rpc` method names are absent). Until the verifier is
-built and run on the exact tested tip, it must not be used as finality
-evidence, and the first pushed commit (7ca0ccb) is unqualified and will be
-superseded by the tested tip before any PR.
+exclusively — `CARGO_TARGET_DIR=<that target> CARGO_BUILD_JOBS=2 cargo test
+--offline --locked`, git SDK deps, no RUSTFLAGS override, trie-db kept
+no-std, and the tree `.cargo/config.toml` sets `--cfg tokio_unstable` which
+the sibling confirmed is part of the git-unit fingerprint — with family
+start/end announcements, before/after disk measurements and no cleanup of
+shared artifacts. Until that build runs on the exact tested tip, nothing here
+is verified finality evidence, and the first pushed commit (7ca0ccb) remains
+unqualified and will be superseded by the tested tip before any PR. The
+branch push stays held until then.

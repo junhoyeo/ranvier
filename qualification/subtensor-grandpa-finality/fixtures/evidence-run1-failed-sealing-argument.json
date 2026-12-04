@@ -1,0 +1,31 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "container": "ranvier-grandpa-98415f7f08dd",
+  "outcome": "failed",
+  "sealing": "interval=1000",
+  "grandpa_disabled": false,
+  "grandpa_rpc_probes": {},
+  "runtime_api_probes": {},
+  "timeline": [],
+  "spec_authorities": [
+    {
+      "id": "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4",
+      "weight": 1
+    }
+  ],
+  "spec_set_id": 0,
+  "container_id": "f1346cd5b4a1e85a094a568b524e46f04851eeaea18ad1b3973015fbfb44e533",
+  "docker_inspect_isolation": {
+    "network": "none",
+    "ports": {},
+    "image": "sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422"
+  },
+  "db_budget": {
+    "kind": "tmpfs-size-cap",
+    "quota_mb": 512,
+    "sampled_max_used_mb": 385,
+    "sampled_free_gib": 15.55,
+    "cap_probe": "enforced"
+  }
+}

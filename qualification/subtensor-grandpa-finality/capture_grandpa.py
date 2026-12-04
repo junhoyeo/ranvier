@@ -46,7 +46,7 @@ GENESIS = "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650"
 # wallet read from the environment.
 ALICE_GRANDPA_ED25519 = "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4"
 ALICE_GRANDPA_SS58 = "5Caq1V1MnhfNNoGza9sqx1so37LNq2N5xMeR7xpVpv7Nqgnf"
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parent
 FIXTURES = ROOT / "fixtures"
 SOCKET = Path("/var/run/docker.sock")
 if not SOCKET.is_socket():
@@ -342,9 +342,14 @@ def parse_signed_block_just_header(data, offset):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wasm", type=Path)
-    parser.add_argument("--want-finalized", type=int, default=4)
-    parser.add_argument("--timeout", type=int, default=150)
-    parser.add_argument("--interval-ms", type=int, default=1000)
+    # The pinned node persists a block justification only when finality
+    # crosses a `justification_generation_period` (512) boundary (the node
+    # source pins GRANDPA_JUSTIFICATION_PERIOD = 512), so the default target
+    # must reach past block 512 or the export carries no justification at
+    # all. Interval 250 ms keeps the ~512-block run inside the timeout.
+    parser.add_argument("--want-finalized", type=int, default=512)
+    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--interval-ms", type=int, default=250)
     parser.add_argument("--db-quota-mb", type=int, default=512)
     parser.add_argument("--keep-container", action="store_true")
     args = parser.parse_args()
@@ -364,7 +369,9 @@ def main():
         "release_sha256": SHA256,
         "container": node.name,
         "outcome": "failed",
-        "sealing": f"interval={args.interval_ms}",
+        "sealing": f"interval-ms={args.interval_ms}",
+        "want_finalized": args.want_finalized,
+        "timeout_s": args.timeout,
         "grandpa_disabled": False,
         "grandpa_rpc_probes": {},
         "runtime_api_probes": {},
@@ -395,6 +402,9 @@ def main():
                 run(
                     docker
                     + [
+                        # `--rm` keeps the read-only build-spec container from
+                        # lingering as a stopped container on shared Docker.
+                        "--rm",
                         "-v",
                         f"{wasm}:/qual/runtime.wasm:ro",
                         "-e",
@@ -445,7 +455,7 @@ def main():
                     "--rpc-methods",
                     "unsafe",
                     "--sealing",
-                    f"interval={args.interval_ms}",
+                    f"{args.interval_ms}",
                     "--no-mdns",
                     "--no-telemetry",
                     "--no-prometheus",
@@ -476,7 +486,12 @@ def main():
                     "/bin/sh",
                     IMAGE,
                     "-c",
-                    f"{cap_probe}; {node_command} & echo $! > /tmp/node.pid; wait",
+                    # The supervisor must outlive the node: `wait` returns when
+                    # the node exits, and if the shell then exits the container
+                    # stops and its tmpfs (the chain database) is lost before
+                    # the export. `exec sleep infinity` keeps the container
+                    # alive for the in-place export after a clean shutdown.
+                    f"{cap_probe}; {node_command} & echo $! > /tmp/node.pid; wait; exec sleep infinity",
                 ]
             )
             started = True
@@ -541,14 +556,19 @@ def main():
                     if node.rpc("eth_chainId") == "0x2a":
                         break
                 except subprocess.CalledProcessError:
+                    # `docker inspect` succeeds on exited containers, so the
+                    # fail-fast check must read the live running state.
                     check(
-                        subprocess.run(
-                            [*DOCKER, "inspect", node.name],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            timeout=10,
-                        ).returncode
-                        == 0,
+                        run(
+                            [
+                                *DOCKER,
+                                "inspect",
+                                node.name,
+                                "--format",
+                                "{{.State.Running}}",
+                            ]
+                        )
+                        == "true",
                         "node exited before RPC",
                     )
                 time.sleep(0.5)
@@ -570,7 +590,9 @@ def main():
                 and node.rpc("system_health")["peers"] == 0,
                 "identity mismatch",
             )
-            check(node.rpc("chain_getBlockHash") == genesis, "not fresh genesis")
+            # Interval sealing authors block 1 immediately, so the fresh-chain
+            # check must pin block 0 to the spec-derived genesis, not the head.
+            check(node.rpc("chain_getBlockHash", 0) == genesis, "not fresh genesis")
             report.update(
                 substrate_genesis=genesis,
                 spec_version=runtime["specVersion"],
@@ -702,12 +724,23 @@ def main():
                     "/tmp/export.bin",
                 ]
             )
-            export_path = tmp / "export.bin"
-            run([*DOCKER, "cp", f"{node.name}:/tmp/export.bin", str(export_path)])
-            export = export_path.read_bytes()
+            # `docker cp` cannot read files on a running container's tmpfs
+            # (verified on this Docker setup: the daemon only sees the
+            # container's root filesystem, not its runtime mount namespace),
+            # so bound the size first and stream the bytes out over
+            # `docker exec` in binary mode.
+            size = int(
+                run([*DOCKER, "exec", node.name, "stat", "-c", "%s", "/tmp/export.bin"])
+            )
             # Hard acceptance bound for the exported bytes: the run fails and
             # no fixtures are written if it is exceeded.
-            check(len(export) <= 4 * 1024 * 1024, "export exceeded its bounded budget")
+            check(size <= 4 * 1024 * 1024, "export exceeded its bounded budget")
+            export = subprocess.check_output(
+                [*DOCKER, "exec", node.name, "cat", "/tmp/export.bin"]
+            )
+            check(len(export) == size, "export size changed while streaming")
+            export_path = tmp / "export.bin"
+            export_path.write_bytes(export)
             report["export_bytes"] = len(export)
             blocks = parse_export(export)
             check(len(blocks) == finalized_number, "export length mismatch")
