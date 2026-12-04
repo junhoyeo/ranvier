@@ -759,6 +759,48 @@ module flowx_clmm::fixture_tests {
         permissioned_signer::destroy_permissioned_handle(handle);
     }
 
+    #[test(admin = @defi_local, user = @0x42, recipient = @0x43, framework = @0x1)]
+    fun transferred_position_allows_new_owner(admin: signer, user: signer, recipient: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        object::transfer(&user, position, signer::address_of(&recipient));
+        pool::collect(&recipient, p, position, 0, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, recipient = @0x43, framework = @0x1)]
+    #[expected_failure(abort_code = 5, location = flowx_clmm::pool)]
+    fun transferred_position_rejects_old_owner(admin: signer, user: signer, recipient: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        object::transfer(&user, position, signer::address_of(&recipient));
+        pool::collect(&user, p, position, 0, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 6, location = flowx_clmm::pool)]
+    fun position_rejects_wrong_pool(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let other = pool::create(&user, fixture_x(), fixture_y(), 500, 10, 18446744073709551616);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        pool::modify_liquidity(&user, other, position, 1, true, 100, 100);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    fun position_can_remint_after_last_burn(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_unseeded(&admin, &user);
+        let position = pool::open_position(&user, p, i32::neg_from(60), i32::from(60));
+        pool::modify_liquidity(&user, p, position, 1000000, true, 1000000, 1000000);
+        pool::modify_liquidity(&user, p, position, 1000000, false, 0, 0);
+        pool::collect(&user, p, position, 1000000, 1000000);
+        pool::modify_liquidity(&user, p, position, 1000000, true, 1000000, 1000000);
+        let (input, output) = pool::swap(&user, p, true, true, 100, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 1);
+        assert!(input == 100 && output == 98, 0);
+    }
+
     #[test(admin = @defi_local, user = @0x42, attacker = @0x43, framework = @0x1)]
     #[expected_failure(abort_code = 5, location = flowx_clmm::pool)]
     fun position_rejects_non_owner(admin: signer, user: signer, attacker: signer, framework: signer) {
