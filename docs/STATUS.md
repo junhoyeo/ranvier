@@ -17,8 +17,9 @@ Status as of December 4, 2026. Measurements refer to the linked draft PRs and th
 | Aligned RV64 memcmp | 44,428,338 |
 | Unrolled misaligned memcmp | 42,836,602 |
 | Aligned tiny-keccak XOR | 41,794,750 |
+| Bulk SP1 witness hash decoding | 39,195,660 |
 
-The last result is 5.69% of the rebuilt baseline for this capture, a 17.57x baseline-to-result ratio. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The full payment guest has not been proved. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
+The last result is 5.34% of the rebuilt baseline for this capture, an 18.73x baseline-to-result ratio. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The full payment guest has not been proved. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
 
 [PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. These measurements include direct reads, module warm-up, the Keccak precompile, and the bump allocator, but precede the later Ed25519 and memory optimizations.
 
