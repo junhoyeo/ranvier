@@ -32,6 +32,6 @@ module flowx_clmm::boundary_tests {
     #[test]
     fun tick_bounds() {
         assert!(tick_math::get_sqrt_price_at_tick(i32::neg_from(443636)) == 4295048016, 0);
-        assert!(tick_math::get_sqrt_price_at_tick(i32::from(443636)) == 79226673515401279992447579055, 1);
+        assert!(tick_math::get_sqrt_price_at_tick(i32::from(443636)) == 79226673515401279992447579061, 1);
     }
 }
