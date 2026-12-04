@@ -16,7 +16,7 @@ use aptos_types::{
         CoinInfoResource, CoinStoreResource, ConcurrentFungibleBalanceResource,
         ConcurrentSupplyResource, FungibleStoreResource, ObjectGroupResource, TypeInfoResource,
     },
-    state_store::state_key::StateKey,
+    state_store::{state_key::StateKey, StateView},
 };
 use move_core_types::{account_address::AccountAddress, move_resource::MoveStructType};
 use ranvier_core::{
@@ -26,17 +26,17 @@ use ranvier_core::{
 
 const GENESIS_ROOT: &str = "0x16e2eb2733faf566a735bb0bb3be14b15cb749a24e9877008bde1919d44b9da2";
 const PRIVATE_INSTANCE: &str = "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb";
-fn read<'a>(parent: &'a Parent, key: &StateKey) -> Result<&'a [u8]> {
-    parent
-        .values
-        .get(key)
-        .map(|v| v.bytes().as_ref())
-        .context("missing deposit qualification state")
+fn read(state: &impl StateView, key: &StateKey) -> Result<Vec<u8>> {
+    Ok(state
+        .get_state_value(key)?
+        .context("missing deposit qualification state")?
+        .bytes()
+        .to_vec())
 }
 
 // Pinned to the concurrent supply layout in this genesis; do not treat untracked supply as zero.
-fn supply(state: &Parent) -> Result<u128> {
-    let info: CoinInfoResource<TaoCoinType> = bcs::from_bytes(read(
+pub fn supply(state: &impl StateView) -> Result<u128> {
+    let info: CoinInfoResource<TaoCoinType> = bcs::from_bytes(&read(
         state,
         &StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)?,
     )?)?;
@@ -46,11 +46,11 @@ fn supply(state: &Parent) -> Result<u128> {
     );
     let track = info.supply().as_ref().context("untracked Coin supply")?;
     let coin: u128 = match (&track.aggregator, &track.integer) {
-        (Some(a), None) => bcs::from_bytes(read(state, &a.state_key())?)?,
+        (Some(a), None) => bcs::from_bytes(&read(state, &a.state_key())?)?,
         (None, Some(i)) => i.value,
         _ => anyhow::bail!("unsupported Coin supply representation"),
     };
-    let group: ObjectGroupResource = bcs::from_bytes(read(
+    let group: ObjectGroupResource = bcs::from_bytes(&read(
         state,
         &StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag()),
     )?)?;
@@ -66,14 +66,14 @@ fn supply(state: &Parent) -> Result<u128> {
             && pair.struct_name == b"TaoCoin",
         "incorrect reverse pairing"
     );
-    let map_handle = bcs::from_bytes(read(
+    let map_handle = bcs::from_bytes(&read(
         state,
         &StateKey::resource(
             &AccountAddress::ONE,
             &"0x1::coin::CoinConversionMap".parse()?,
         )?,
     )?)?;
-    let mapped: AccountAddress = bcs::from_bytes(read(
+    let mapped: AccountAddress = bcs::from_bytes(&read(
         state,
         &StateKey::table_item(&map_handle, &bcs::to_bytes(&pair)?),
     )?)?;
@@ -87,11 +87,10 @@ fn supply(state: &Parent) -> Result<u128> {
     coin.checked_add(*cs.current.get())
         .context("supply overflow")
 }
-fn balance(state: &Parent, receiver: AccountAddress) -> Result<u64> {
+pub fn balance(state: &impl StateView, receiver: AccountAddress) -> Result<u64> {
     let key = StateKey::resource_typed::<CoinStoreResource<TaoCoinType>>(&receiver)?;
     let coin = state
-        .values
-        .get(&key)
+        .get_state_value(&key)?
         .map(|s| bcs::from_bytes::<CoinStoreResource<TaoCoinType>>(s.bytes()))
         .transpose()?
         .map_or(0, |c| c.coin());
@@ -99,7 +98,7 @@ fn balance(state: &Parent, receiver: AccountAddress) -> Result<u64> {
         &create_derived_object_address(receiver, AccountAddress::TEN),
         &ObjectGroupResource::struct_tag(),
     );
-    let Some(raw) = state.values.get(&key) else {
+    let Some(raw) = state.get_state_value(&key)? else {
         return Ok(coin);
     };
     let group: ObjectGroupResource = bcs::from_bytes(raw.bytes())?;
@@ -123,10 +122,10 @@ fn balance(state: &Parent, receiver: AccountAddress) -> Result<u64> {
     };
     coin.checked_add(fa).context("balance overflow")
 }
-fn move_prefix(state: &Parent, instance: &[u8; 32]) -> Result<DepositPrefix> {
+pub fn move_prefix(state: &impl StateView, instance: &[u8; 32]) -> Result<DepositPrefix> {
     let key = StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?;
     let (bound, count, cumulative_rao, hash): (Vec<u8>, u64, u128, Vec<u8>) =
-        bcs::from_bytes(read(state, &key)?)?;
+        bcs::from_bytes(&read(state, &key)?)?;
     ensure!(bound.as_slice() == instance, "cursor instance mismatch");
     Ok(DepositPrefix {
         count,

@@ -5,6 +5,7 @@
 //! This crate does not submit transactions on-chain.
 //! See this crate's README for the native build instructions.
 
+pub mod authenticated_state;
 pub mod profile;
 mod snapshot;
 pub mod storage_principal;
