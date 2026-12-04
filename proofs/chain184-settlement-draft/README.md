@@ -119,6 +119,20 @@ does not build or qualify the RV64 guest, prove execution, or authenticate L1
 finality. The actual publication context and ELF-derived vkey must be supplied
 and checked separately.
 
+## Allocator: SP1 bump allocator
+
+The guest enables the `bump` feature of `sp1-zkvm`, replacing the default
+embedded TLSF allocator with SP1's bump allocator (`sys_alloc_aligned`).
+The bump allocator never frees, so its memory use is the cumulative
+allocation total; on the pinned payment capture the final heap position is
+`0x798225c9` against a heap base of `_end = 0x78e4be58`, i.e. **10.44 MB
+cumulative allocated** for the whole two-payment window, against the
+2^48-byte zkVM memory budget of the bump allocator (and far below the
+~131 GB region the TLSF mode would reserve). Byte-identical public output
+confirms the allocator swap is behavior-neutral; guest programs that
+allocate proportionally to batch size should re-measure before relying on
+the bump budget.
+
 ## Skipping bytecode re-verification of authenticated modules
 
 The guest warms the Move VM's verified-module cache with the SHA-3 digests of
