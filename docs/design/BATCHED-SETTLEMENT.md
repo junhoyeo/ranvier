@@ -177,9 +177,8 @@ same root/absence authentication and `ensure_no_extra` closure:
   **~1 row and ~765 bytes per payment** (mostly the absence-opening preimage
   for that payment's `used_nonces` row), with the module bytecode dominating
   the fixed 52 present rows. 100 payments sit at 4% of the row cap and 3% of
-  the byte cap; ~2,500 payments would reach the row cap, so larger ranges need
-  the cap revisited as a witness-format constant, not a protocol change (see
-  open questions).
+  the byte cap. Larger ranges and other mixes have not been measured against
+  these caps (see open questions).
 
 ## One VM and module cache per batch
 
@@ -232,7 +231,7 @@ Profiled with the existing `ranvier-cycle-profile` binary (sp1-core-executor
 6.10.0 `profiling`, plain execute) on the batch-draft guest ELF, local
 fixtures, one mid-batch kept abort in the N=10 and N=100 batches:
 
-| Guest revision | Payments | Total RV64 steps | Steps per payment | Witness | Wall (executor) |
+| Guest revision | Transactions | Total RV64 steps | Steps per transaction | Witness | Wall (executor) |
 | --- | ---: | ---: | ---: | --- | ---: |
 | Reference (retained 2-tx window, ELF def686d0) | 2 | 733,886,426 | 366,943,213 | 61 rows / 191,026 B | 18.4 s |
 | View observation | 1 | 556,782,569 | 556,782,569 | 60 rows / 189,913 B | 6.4 s |
@@ -242,6 +241,34 @@ fixtures, one mid-batch kept abort in the N=10 and N=100 batches:
 | Direct reads + warm-up + withdrawal | 10 + 1 withdrawal | 211,466,291 | 19,224,208 | 71 rows / 198,607 B | 2.4 s |
 | Direct reads + warm-up | 100 | 1,325,818,627 | 13,258,186 | 156 rows / 266,534 B | 15.7 s |
 | Direct reads + warm-up + withdrawal | 1 + 1 withdrawal | 102,268,529 | 51,134,265 | 63 rows / 191,739 B | 1.2 s |
+| Keccak + bump (base b65cb5a) | 1 | 45,241,308 | 45,241,308 | 58 rows / 185,853 B | 1.597 s |
+| Keccak + bump (base b65cb5a) | 10 + 1 withdrawal | 142,519,096 | 12,956,281 | 71 rows / 198,607 B | 4.130 s |
+| Keccak + bump (base b65cb5a) | 100 | 1,021,566,207 | 10,215,662 | 156 rows / 266,534 B | 16.914 s |
+| Keccak + bump (base b65cb5a) | 1 + 1 withdrawal | 55,813,247 | 27,906,624 | 63 rows / 191,739 B | 0.691 s |
+
+The withdrawal rows divide by the total number of transactions, not just
+payments. The Keccak + bump rows use the existing profiler and ELF SHA-256
+`a9b875d881aacc59e4adf5c65a0fe4c9536835d6e680c783175a7d004a23b3e0`;
+wall time is a local executor observation, not proving time. Earlier rows are
+retained for the revisions shown. The 256-byte public values are the
+measurement guest's own draft format, **not** the frozen 873-byte
+publication-v2 public values and not a change to them.
+
+The SP1 6.10 bump allocator does not free. A separately instrumented ELF
+(SHA-256 `b4b74ed756aebd31ef5c02da50492835c238d12e3d3dbb9638303de1827e2fe9`)
+read its allocation cursor immediately after committing the public values.
+The distance from `_end` was 9,610,017 bytes at 1 payment, 17,503,536 at
+10 + withdrawal, 89,808,336 at 100 payments, and 10,463,776 at
+1 + withdrawal. These are cursor high-water marks through that point,
+including alignment and input allocations; any allocations after the read are
+not included. Fitting only the 1- and 100-payment samples gives about 8.80 MB
+fixed plus 0.810 MB/payment. Under an **illustrative 1 GiB heap budget**,
+that straight-line extrapolation crosses the budget around N=1,315; this is
+not a measured failure, a protocol cap, or a capacity guarantee. The allocator
+uses a 48-bit address bound, not a 1 GiB heap cap; the actual practical limit
+depends on prover memory, transaction mix, witness and execution limits and
+must be measured. No proving-memory or proof-time claim follows from the
+executor profile.
 
 Linear fits: view observation **total(N) ≈ 381.5M fixed + 175.9M × N** (the
 retained 2-tx reference sits on the same line: 381.5M + 2×175.9M ≈
@@ -268,16 +295,17 @@ marginal cost (the 10-payment + withdrawal row: 211.5M ≈ 72M + 11 ×
    1.8× the two-payment window's 734M, so a range of ~100 payments fits the
    same proof envelope as today's single window. At 12.5M marginal steps
    per payment, a prover budget that handles today's window plausibly
-   covers ranges in the hundreds of payments; the binding constraint moves
-   to witness size (rows cap at 4096 ≈ ~2,500 payments) and sequencer
-   interval policy, not cycles.
+   covers ranges in the hundreds of payments; the binding constraint has not been established: witness size, heap growth,
+   proving resources and sequencer interval policy all need qualification.
 
-All revisions assert byte-equal outputs and post roots against the
-independent full-state reference, including the recorded mid-batch abort;
-the direct-read witnesses are smaller (the view-only framework module rows
-prune away). Proving wall-clock time per range and L1 submission cadence
-remain to be measured with a real prover run; do not extrapolate them from
-the executor profile.
+The pre-rebase host replays asserted byte-equal outputs and post roots against
+the independent full-state reference, including the recorded mid-batch abort.
+The post-rebase host replay is pending: Rust 1.90 rejects the newer SP1
+dependencies, and the Rust 1.97.1 build failed with no space left on device.
+The profiler checks guest execution and public-value length, not public-value
+byte equality against a reference. Proving wall-clock time per range and L1
+submission cadence remain to be measured with a real prover run; do not
+extrapolate them from the executor profile.
 
 ## Batch interval trade-off
 
@@ -285,8 +313,8 @@ the executor profile.
 | --- | ---: | ---: | ---: | --- |
 | 1 block | 43,200 | ~interval + proving time | 100% each | smallest |
 | 10 blocks | 4,320 | ~10 blocks + proving | ~1/10 per tx | small |
-| 100 blocks | 432 | ~100 blocks + proving | ~1/100 per tx | near row cap |
-| 1,000 blocks | 43.2 | hours | ~1/1000 per tx | exceeds caps |
+| 100 blocks | 432 | ~100 blocks + proving | ~1/100 per tx | 156 measured rows |
+| 1,000 blocks | 43.2 | depends on block time + proving | ~1/1000 per tx | not measured |
 
 The interval is a product decision on one axis: **withdrawal payout latency
 versus prover invocations and per-transaction proof cost.** Deposits are
@@ -359,8 +387,7 @@ statement formats are pinned and every constant is local-only.
    as a never-hit invariant?
 3. **Witness caps.** 4096 rows / 8 MiB bound the range size. Measured
    per-payment rows decide whether the cap needs a format-bumped witness
-   (a new `WitnessRow` version, not a reinterpretation) for ranges beyond
-   ~100 payments.
+   (a new `WitnessRow` version, not a reinterpretation) for larger ranges.
 4. **Nonce observation.** The fixture `payment_state` view pins nonces 0/1
    (`is_nonce_used` with fixed arguments). Generalized per-transaction state
    rows need a nonce-general observation path — direct storage reads of the
