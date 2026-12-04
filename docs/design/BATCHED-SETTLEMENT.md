@@ -292,20 +292,21 @@ marginal cost (the 10-payment + withdrawal row: 211.5M ≈ 72M + 11 ×
 3. **The levers compose.** Batching + direct reads + warm-up lands at
    **13.25M steps per payment at N=100 — 27.7× below the retained
    per-window cost** — and a 100-payment range totals 1.33B steps, only
-   1.8× the two-payment window's 734M, so a range of ~100 payments fits the
-   same proof envelope as today's single window. At 12.5M marginal steps
-   per payment, a prover budget that handles today's window plausibly
-   covers ranges in the hundreds of payments; the binding constraint has not been established: witness size, heap growth,
-   proving resources and sequencer interval policy all need qualification.
+   1.8× the two-payment window's 734M. Step counts alone do not establish
+   that a batch fits a given prover budget. The binding constraint is not yet
+   known: witness size, heap growth, proving resources and sequencer interval
+   policy all need qualification.
 
-The pre-rebase host replays asserted byte-equal outputs and post roots against
-the independent full-state reference, including the recorded mid-batch abort.
-The post-rebase host replay is pending: Rust 1.90 rejects the newer SP1
-dependencies, and the Rust 1.97.1 build failed with no space left on device.
-The profiler checks guest execution and public-value length, not public-value
-byte equality against a reference. Proving wall-clock time per range and L1
-submission cadence remain to be measured with a real prover run; do not
-extrapolate them from the executor profile.
+Post-rebase host replays at all four sizes asserted byte-equal transaction
+outputs and post roots against the independent full-state reference, including
+the recorded mid-batch abort and withdrawal. For each original profiled
+witness, a separate profiler run checked that the guest's committed post root
+and SHA3 output digest match that reference. This does not compare the entire
+256-byte public value byte-for-byte. The host suite passed with Rust 1.97.1
+and the 10-payment + withdrawal fixture; tests requiring unavailable external
+corpora remained ignored. Proving wall-clock time per range and L1 submission
+cadence remain to be measured with a real prover run; do not extrapolate them
+from the executor profile.
 
 ## Batch interval trade-off
 
