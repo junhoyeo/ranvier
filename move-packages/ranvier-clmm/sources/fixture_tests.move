@@ -17,6 +17,7 @@ module flowx_clmm::fixture_tests {
     use aptos_framework::timestamp;
     use defi_local::assets;
     use flowx_clmm::pool;
+    use flowx_clmm::router;
     use flowx_clmm::i32;
     use flowx_clmm::i64;
     use flowx_clmm::tick_math;
@@ -455,6 +456,58 @@ module flowx_clmm::fixture_tests {
         assert!(pool::sqrt_price(p) == boundary && i32::eq(pool::current_tick(p), i32::neg_from(61)), 0);
         pool::swap(&user, p, false, true, 10, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 0);
         assert!(pool::sqrt_price(p) > boundary && i32::eq(pool::current_tick(p), i32::neg_from(60)), 1);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    fun router_swaps_both_modes(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        let start = pool::sqrt_price(p);
+        router::swap_exact_in(&user, p, true, 100, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 98, 0);
+        let after_in = pool::sqrt_price(p);
+        assert!(after_in == 18444918026824895952, 0);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), assets::usdc()) == 996904, 2);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), assets::btc()) == 997102, 3);
+        router::swap_exact_out(&user, p, false, 10, start, 11, 0);
+        assert!(pool::sqrt_price(p) == 18445102459590648050, 1);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), assets::usdc()) == 996914, 4);
+        assert!(primary_fungible_store::balance(signer::address_of(&user), assets::btc()) == 997091, 5);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 8, location = flowx_clmm::pool)]
+    fun router_exact_in_rejects_minimum_above_output(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        router::swap_exact_in(&user, p, true, 100, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 99, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 8, location = flowx_clmm::pool)]
+    fun router_exact_out_rejects_insufficient_maximum(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        let start = pool::sqrt_price(p);
+        router::swap_exact_in(&user, p, true, 100, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 98, 0);
+        router::swap_exact_out(&user, p, false, 10, start, 10, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 0, location = flowx_clmm::router)]
+    fun router_rejects_expired_exact_out(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        timestamp::update_global_time_for_test_secs(1);
+        router::swap_exact_out(&user, p, true, 10, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 100, 0);
+    }
+
+    #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 0, location = flowx_clmm::router)]
+    fun router_rejects_expired_swap(admin: signer, user: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        let p = setup_single_range(&admin, &user);
+        timestamp::update_global_time_for_test_secs(1);
+        router::swap_exact_in(&user, p, true, 100, tick_math::get_sqrt_price_at_tick(i32::neg_from(59)), 1, 0);
     }
 
     #[test(admin = @defi_local, user = @0x42, framework = @0x1)]
