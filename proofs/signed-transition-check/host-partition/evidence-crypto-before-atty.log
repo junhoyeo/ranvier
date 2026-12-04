@@ -1,0 +1,260 @@
+    Checking arrayvec v0.7.9
+   Compiling rayon-core v1.13.0
+   Compiling subtle v2.6.1
+   Compiling ff_derive v0.13.1
+    Checking ff v0.13.1
+   Compiling crunchy v0.2.4
+    Checking rayon v1.12.0
+   Compiling enum-ordinalize-derive v4.4.2
+   Compiling enum-ordinalize v4.4.2
+    Checking ark-std v0.5.0
+   Compiling radium v0.7.0
+   Compiling num-bigint v0.4.8
+    Checking rand_xorshift v0.3.0
+   Compiling ark-serialize-derive v0.5.0
+   Compiling tap v1.0.1
+   Compiling rand_core v0.6.4
+   Compiling wyz v0.5.1
+    Checking ark-serialize v0.5.0
+    Checking group v0.13.0
+   Compiling ark-ff-macros v0.5.0
+   Compiling educe v0.6.0
+   Compiling blst v0.3.17
+   Compiling generic-array v0.14.7
+   Compiling ark-ff-asm v0.5.0
+    Checking base64ct v1.8.3
+   Compiling serde_core v1.0.229
+   Compiling funty v2.0.0
+   Compiling bitvec v1.1.1
+    Checking pem-rfc7468 v0.7.0
+    Checking ark-ff v0.5.0
+   Compiling serde v1.0.229
+   Compiling typenum v1.20.1
+    Checking der v0.7.10
+   Compiling rand v0.8.8
+    Checking hashbrown v0.15.5
+    Checking spki v0.7.3
+   Compiling digest v0.9.0
+   Compiling num_cpus v1.17.0
+    Checking constant_time_eq v0.4.2
+   Compiling threadpool v1.8.1
+   Compiling libsecp256k1-core v0.3.0
+    Checking ark-poly v0.5.0
+    Checking pkcs8 v0.10.2
+   Compiling zeroize v1.9.2
+    Checking keccak v0.1.6
+    Checking base16ct v0.2.0
+   Compiling spin v0.9.9
+   Compiling lazy_static v1.5.1
+   Compiling blake2b_simd v1.0.5
+    Checking sec1 v0.7.3
+    Checking ark-ec v0.5.0
+    Checking tracing-subscriber v0.2.25
+   Compiling hex v0.4.3
+   Compiling pairing v0.23.0
+    Checking crypto-bigint v0.5.5
+    Checking inout v0.1.4
+   Compiling byte-slice-cast v1.2.3
+   Compiling static_assertions v1.1.0
+   Compiling pasta_curves v0.5.2
+   Compiling blstrs v0.7.1
+    Checking cipher v0.4.4
+    Checking elliptic-curve v0.13.8
+    Checking ark-relations v0.5.1
+    Checking merlin v3.0.0 (https://github.com/aptos-labs/merlin?rev=3454ccc85e37355c729ba40e6dac6e867ddf59f5#3454ccc8)
+   Compiling libsecp256k1-gen-genmult v0.3.0
+   Compiling libsecp256k1-gen-ecmult v0.3.0
+    Checking blake2s_simd v1.0.5
+   Compiling clear_on_drop v0.2.5
+    Checking hmac v0.12.1
+    Checking sha2 v0.10.9
+    Checking universal-hash v0.5.1
+    Checking crypto-mac v0.8.0
+    Checking textwrap v0.11.0
+    Checking hmac v0.8.1
+    Checking polyval v0.6.2
+    Checking rfc6979 v0.4.0
+    Checking bellpepper-core v0.4.0
+warning: unexpected `cfg` condition name: `features`
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/mod.rs:283:7
+    |
+283 | #[cfg(features = "nightly")]
+    |       ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: `#[warn(unexpected_cfgs)]` on by default
+help: there is a config with a similar name and value
+    |
+283 - #[cfg(features = "nightly")]
+283 + #[cfg(feature = "nightly")]
+    |
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:245:11
+    |
+245 | #[cfg(not(std))]
+    |           ^^^ help: found config with similar value: `feature = "std"`
+    |
+    = help: expected names are: `docsrs`, `feature`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:299:19
+    |
+299 |         #[cfg(not(std))]
+    |                   ^^^ help: found config with similar value: `feature = "std"`
+...
+367 | scalar_float_impl!(f32, u32);
+    | ---------------------------- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `scalar_float_impl` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition name: `std`
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:299:19
+    |
+299 |         #[cfg(not(std))]
+    |                   ^^^ help: found config with similar value: `feature = "std"`
+...
+368 | scalar_float_impl!(f64, u64);
+    | ---------------------------- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `scalar_float_impl` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unused import: `rand_chacha::ChaCha20Core as Core`
+  --> /private/tmp/host-partition/graph/rand-0.7.3/src/rngs/std.rs:14:16
+   |
+14 | pub(crate) use rand_chacha::ChaCha20Core as Core;
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: trait `Float` is never used
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:246:18
+    |
+246 | pub(crate) trait Float: Sized {
+    |                  ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `lanes`, `extract`, and `replace` are never used
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:255:8
+    |
+253 | pub(crate) trait FloatAsSIMD: Sized {
+    |                  ----------- associated items in this trait
+254 |     #[inline(always)]
+255 |     fn lanes() -> usize {
+    |        ^^^^^
+...
+263 |     fn extract(self, index: usize) -> Self {
+    |        ^^^^^^^
+...
+268 |     fn replace(self, index: usize, new_value: Self) -> Self {
+    |        ^^^^^^^
+
+warning: method `all` is never used
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/distributions/utils.rs:276:8
+    |
+274 | pub(crate) trait BoolAsSIMD: Sized {
+    |                  ---------- method in this trait
+275 |     fn any(self) -> bool;
+276 |     fn all(self) -> bool;
+    |        ^^^
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/seq/mod.rs:114:27
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+114 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/host-partition/graph/rand-0.7.3/src/seq/mod.rs:405:27
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<Self, Self::Item>
+    |                           ^^^^^ the lifetime is elided here     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+405 |     fn choose_multiple<R>(&self, rng: &mut R, amount: usize) -> SliceChooseIter<'_, Self, Self::Item>
+    |                                                                                 +++
+
+warning: `rand` (lib) generated 10 warnings (run `cargo fix --lib -p rand` to apply 3 suggestions)
+   Compiling libsecp256k1 v0.7.2
+    Checking ark-snark v0.5.1
+   Compiling neptune v13.0.0
+    Checking sha2 v0.9.9
+    Checking curve25519-dalek v3.2.0
+   Compiling ring v0.16.20
+   Compiling derivative v2.2.0
+    Checking signature v2.2.0
+    Checking blake2 v0.10.6
+    Checking crypto-mac v0.10.0
+   Compiling ark-crypto-primitives-macros v0.5.0
+    Checking bitflags v1.3.2
+    Checking ansi_term v0.12.1
+    Checking subtle-ng v2.5.0
+    Checking strsim v0.8.0
+   Compiling tiny-keccak v2.0.2
+    Checking atty v0.2.14
+error[E0425]: cannot find function `is` in this scope
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:98:6
+    |
+ 98 |     !is(stream)
+    |      ^^ not found in this scope
+    |
+note: found an item that was configured out
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:40:8
+    |
+ 39 | #[cfg(all(unix, not(target_arch = "wasm32")))]
+    |           ---- the item is gated here
+ 40 | pub fn is(stream: Stream) -> bool {
+    |        ^^
+note: found an item that was configured out
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:53:8
+    |
+ 52 | #[cfg(target_os = "hermit")]
+    |       -------------------- the item is gated behind the `hermit` feature
+ 53 | pub fn is(stream: Stream) -> bool {
+    |        ^^
+note: found an item that was configured out
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:66:8
+    |
+ 65 | #[cfg(windows)]
+    |       ------- the item is gated here
+ 66 | pub fn is(stream: Stream) -> bool {
+    |        ^^
+note: found an item that was configured out
+   --> ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/atty-0.2.14/src/lib.rs:158:8
+    |
+157 | #[cfg(target_arch = "wasm32")]
+    |       ---------------------- the item is gated behind the `wasm32` feature
+158 | pub fn is(_stream: Stream) -> bool {
+    |        ^^
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `atty` (lib) due to 1 previous error
+exit=101

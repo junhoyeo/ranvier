@@ -1,0 +1,32 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "container": "ranvier-grandpa-2736c167f3c4",
+  "outcome": "failed",
+  "sealing": "interval-ms=1000",
+  "grandpa_disabled": false,
+  "grandpa_rpc_probes": {},
+  "runtime_api_probes": {},
+  "timeline": [],
+  "spec_authorities": [
+    {
+      "id": "16f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e4",
+      "weight": 1
+    }
+  ],
+  "spec_set_id": 0,
+  "container_id": "67cd8140d0e036ee929e261cd483b8260a25c734b40ad731992481f0a8f896b7",
+  "docker_inspect_isolation": {
+    "network": "none",
+    "ports": {},
+    "image": "sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422"
+  },
+  "db_budget": {
+    "kind": "tmpfs-size-cap",
+    "quota_mb": 512,
+    "sampled_max_used_mb": 7,
+    "sampled_free_gib": 15.45,
+    "cap_probe": "enforced",
+    "cap_probe_stderr_tail": "dd: error writing '/db/.cap-probe': No space left on device\n513+0 records in\n512+0 records out\n536870912 bytes (537 MB, 512 MiB) copied, 0.131791 s, 4.1 GB/s"
+  }
+}

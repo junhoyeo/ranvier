@@ -1,0 +1,11 @@
+--- a/src/state_store/state_summary.rs
++++ b/src/state_store/state_summary.rs
+@@ -217 +217,5 @@
+-        if rand::random::<usize>() % 10000 == 0 {
++        #[cfg(not(target_os = "zkvm"))]
++        let verify_sample = rand::random::<usize>() % 10000 == 0;
++        #[cfg(target_os = "zkvm")]
++        let verify_sample = true;
++        if verify_sample {
+@@ -240,0 +245 @@
++            #[cfg(not(target_os = "zkvm"))]

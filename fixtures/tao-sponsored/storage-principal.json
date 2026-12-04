@@ -1,0 +1,193 @@
+{
+  "setup": {
+    "parent_root": "10af3344b3cc674e92a5e0a1d537c6b6774b2697bea1bd29b69d110eb3c87343",
+    "outputs_digest": "41b3f56382ffb28963edb9cf5031357f775b24712dad14ea68c2f5b91c18703d",
+    "final_root": "cf4ec37feeca9f67ce32c63ce7242215a7afc9fb934461d81aa451c9cd673b0a",
+    "charges": [
+      {
+        "gas_used": 5967,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 596700,
+        "storage_fee_rao": 594440,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 280000,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 314440,
+            "removed_rao": 0
+          }
+        }
+      },
+      {
+        "gas_used": 498,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 49800,
+        "storage_fee_rao": 49160,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 40000,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 9160,
+            "removed_rao": 0
+          }
+        }
+      },
+      {
+        "gas_used": 495,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 49500,
+        "storage_fee_rao": 49120,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 40000,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 9120,
+            "removed_rao": 0
+          }
+        }
+      },
+      {
+        "gas_used": 14,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 1400,
+        "storage_fee_rao": 0,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 0,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 0,
+            "removed_rao": 0
+          }
+        }
+      },
+      {
+        "gas_used": 503,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 50300,
+        "storage_fee_rao": 49680,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 40000,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 9680,
+            "removed_rao": 0
+          }
+        }
+      }
+    ]
+  },
+  "payment": {
+    "parent_root": "cf4ec37feeca9f67ce32c63ce7242215a7afc9fb934461d81aa451c9cd673b0a",
+    "outputs_digest": "dfb51a9f8ce06b695d2ae364ee78450fa15a47243063e1b034e0843a29d5c859",
+    "final_root": "d4c5034e8d85858145bac1103ced3a0eec1385156a4ab239145a680c7b7ae177",
+    "charges": [
+      {
+        "gas_used": 1461,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 146100,
+        "storage_fee_rao": 144320,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 120000,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 24320,
+            "removed_rao": 0
+          }
+        }
+      },
+      {
+        "gas_used": 7,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 700,
+        "storage_fee_rao": 0,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 0,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 0,
+            "removed_rao": 0
+          }
+        }
+      }
+    ]
+  },
+  "refund": {
+    "parent_root": "d4c5034e8d85858145bac1103ced3a0eec1385156a4ab239145a680c7b7ae177",
+    "outputs_digest": "c19986202bee266c87578ab3cdbf1e3661a77c7c177a7b790be176463cb68908",
+    "final_root": "578b9eb1138c5bcaaaefd601bcf4e2f6a363adeb4e5248784883cfcc184fb907",
+    "charges": [
+      {
+        "gas_used": 715,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 71500,
+        "storage_fee_rao": 70760,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 40000,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 30760,
+            "removed_rao": 0
+          }
+        }
+      },
+      {
+        "gas_used": 2081,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 208100,
+        "storage_fee_rao": 207240,
+        "storage_refund_rao": 0,
+        "principal": {
+          "slot": {
+            "added_rao": 40000,
+            "removed_rao": 0
+          },
+          "bytes": {
+            "added_rao": 167240,
+            "removed_rao": 0
+          }
+        }
+      },
+      {
+        "gas_used": 5,
+        "gas_price_rao": 100,
+        "gross_charge_rao": 500,
+        "storage_fee_rao": 0,
+        "storage_refund_rao": 207240,
+        "principal": {
+          "slot": {
+            "added_rao": 0,
+            "removed_rao": 40000
+          },
+          "bytes": {
+            "added_rao": 0,
+            "removed_rao": 167240
+          }
+        }
+      }
+    ]
+  }
+}

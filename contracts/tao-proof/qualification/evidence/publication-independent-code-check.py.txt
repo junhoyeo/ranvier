@@ -1,0 +1,8 @@
+import json,hashlib,xxhash
+from eth_utils import keccak
+from pathlib import Path
+b=Path("/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3"); r=json.loads((b/"subtensor498-publication-capture-dec3.json").read_text()); a=bytes.fromhex(r["fixture"][2:]);
+def h(s): return b"".join(xxhash.xxh64(s.encode(),seed=i).intdigest().to_bytes(8,"little") for i in range(2))
+k="0x"+(h("EVM")+h("AccountCodes")+hashlib.blake2b(a,digest_size=16).digest()+a).hex()
+for n in (0,1):
+ p=b/f"subtensor498-publication/contracts/tao-proof/qualification/evidence/code-proof-{n}.json"; d=json.loads(p.read_text()); assert d["calls"][0][1][0]==[k]; assert d["responses"][0]["result"]["at"]==d["frozen_block"]; x=bytes.fromhex(d["responses"][1]["result"][2:]); mode=x[0]&3; assert mode==1; length=int.from_bytes(x[:2],"little")>>2; assert 64<=length<16384 and len(x)==2+length; code=x[2:]; assert "0x"+code.hex()==d["eth_getCode"]==r["fixture_code"]; assert "0x"+keccak(code).hex()==r["fixture_code_hash"]; print(n,"key",k,"code bytes",len(code),"keccak",keccak(code).hex(),"block",d["frozen_block"])

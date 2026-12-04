@@ -1,0 +1,13 @@
+{
+  "deposit-outputs.bcs": "26f366ddb91bd36fb78ff6c18d30c92c6fd9f5978326ded5b9928fc8aab72f52",
+  "alpha-setup-transactions.bcs": "2a9f631ab0b7baa92fda55bce2f3b1454768514ac3b302ecaaed86f62864e57b",
+  "alpha-setup-outputs.bcs": "721d94f25ab1cd93f2688771573407d6c7c1d795b12a004a15793114f11b61b6",
+  "alpha-payment-transactions.bcs": "d6bfc435d6d4748cc989dcef6d6111aa6023c5ba7d272e1aacf27f9ce384abc7",
+  "alpha-payment-outputs.bcs": "573c8c364df82dbff2f873b0aab50c36cfd2e12928e9039dac9f1f804db13a35",
+  "alpha-readback.json": "ff8597442a83b6b6faeab95f850dd940d5baab1c9341fa101ba6f0558c33f97f",
+  "withdrawal-transactions.bcs": "2ba555af39b32228298d8d603533e18c0a9986dfa57ac5a8cef6437e1c6e0692",
+  "withdrawal-outputs.bcs": "09b2bc8949bcee0dabdf7e3b647ce5a4306f45226247815fb665fa1bf1fc8f2e",
+  "withdrawal-event.bcs": "51ebd4497c743dae7cbf5634f65a77404ef609598890246f55f8e4b4686a3df6",
+  "withdrawal-replay-transaction.bcs": "e10247f508c9aa4fc7487ee1d397ef6e1ecdf7e7f5593f11c69196205457c9ba",
+  "withdrawal-replay-output.bcs": "b0e649723addb008c1cde55dbd1cedaf4117b69a4a3244c50b14be987e9a9cd0"
+}

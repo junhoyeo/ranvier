@@ -1,0 +1,10 @@
+--- a/src/transaction/authenticator.rs
++++ b/src/transaction/authenticator.rs
+@@ -27,0 +28 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -944,0 +946 @@
++    #[cfg(not(target_os = "zkvm"))]
+--- a/src/keyless/mod.rs
++++ b/src/keyless/mod.rs
+@@ -31,0 +32 @@
++#[cfg(not(target_os = "zkvm"))]

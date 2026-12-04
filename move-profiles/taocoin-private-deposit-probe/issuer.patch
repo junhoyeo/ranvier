@@ -1,0 +1,143 @@
+--- a/aptos-framework/sources/genesis.move
++++ b/aptos-framework/sources/genesis.move
+@@ -146,3 +146,3 @@
+         transaction_fee::store_aptos_coin_burn_cap(aptos_framework, burn_cap);
+-        coin::destroy_mint_cap(mint_cap);
++        aptos_framework::tao_deposit::initialize(aptos_framework, mint_cap, x"888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb");
+     }
+--- /dev/null
++++ b/aptos-framework/sources/tao_deposit.move
+@@ -0,0 +1,133 @@
++// LOCAL PROVISIONAL PROBE ONLY. No L1 withdrawal authority.
++module aptos_framework::tao_deposit {
++    friend aptos_framework::genesis;
++    use std::bcs;
++    use std::hash;
++    use std::vector;
++    use aptos_framework::coin;
++    use aptos_framework::tao_coin::TaoCoin;
++
++    /// Persisted consumed-prefix state: cursor, cumulative principal and
++    /// the `ranvier/tao-deposit/v1` chain digest at the cursor. The genesis
++    /// values are index zero, zero rao and 32 zero bytes.
++    struct Consumed has key {
++        instance: vector<u8>,
++        next_index: u64,
++        cumulative_rao: u128,
++        prefix_digest: vector<u8>,
++    }
++
++    /// The only deposit mint authority. Installed by qualified setup code
++    /// that already holds the capability; no entry accepts or extracts it,
++    /// and only the module account may host it.
++    struct Mint has key { capability: coin::MintCapability<TaoCoin> }
++
++    /// No installed mint authority: this genesis cannot issue.
++    const E_UNBACKED: u64 = 1;
++    const E_ZERO_AMOUNT: u64 = 2;
++    /// Replays and gaps both fail: only the exact next index may proceed.
++    const E_NOT_CONTIGUOUS: u64 = 3;
++    const E_INSTANCE: u64 = 5;
++    const E_AUTHORITY: u64 = 6;
++
++    public(friend) fun initialize(framework: &signer, capability: coin::MintCapability<TaoCoin>, instance: vector<u8>) {
++        assert!(std::signer::address_of(framework) == @aptos_framework, E_AUTHORITY);
++        assert!(vector::length(&instance) == 32, E_INSTANCE);
++        move_to(framework, Consumed { instance, next_index: 0, cumulative_rao: 0,
++            prefix_digest: x"0000000000000000000000000000000000000000000000000000000000000000" });
++        move_to(framework, Mint { capability });
++    }
++
++    /// One raw TaoCoin per consumed rao to the deposit's recorded Move
++    /// receiver. The funded entry is bound to the accepted transition and
++    /// its operator by the proof path, not by this module.
++    /// Private: callable only by the fixed host dispatch that bypasses
++    /// visibility; ordinary BCS entry calls are rejected by the VM. The
++    /// host wrapper owns the transaction envelope and gas.
++    fun consume(
++        receiver: address,
++        refund: address,
++        index: u64,
++        rao: u64,
++    ) acquires Consumed, Mint {
++        assert!(rao > 0, E_ZERO_AMOUNT);
++        let state = borrow_global_mut<Consumed>(@aptos_framework);
++        assert!(index == state.next_index, E_NOT_CONTIGUOUS);
++        assert!(exists<Mint>(@aptos_framework), E_UNBACKED);
++        let next_digest = hash::sha2_256(step_preimage(
++            &state.instance, &state.prefix_digest, index, receiver, refund, rao,
++        ));
++        let mint = borrow_global<Mint>(@aptos_framework);
++        coin::deposit<TaoCoin>(receiver, coin::mint<TaoCoin>(rao, &mint.capability));
++        // Persist cursor, amount and hash only after the mint succeeded;
++        // any abort rolls both the mint and this state back.
++        state.next_index = index + 1;
++        state.cumulative_rao = state.cumulative_rao + (rao as u128);
++        state.prefix_digest = next_digest;
++    }
++
++    /// The exact `ranvier/tao-deposit/v1` chain-step preimage, shared with
++    /// the L1 record codec (see fixtures/tao-deposits/prefix-v1.json).
++    fun step_preimage(
++        instance: &vector<u8>,
++        previous: &vector<u8>,
++        index: u64,
++        receiver: address,
++        refund: address,
++        rao: u64,
++    ): vector<u8> {
++        let out = b"ranvier/tao-deposit/v1";
++        vector::push_back(&mut out, 0);
++        vector::append(&mut out, *instance);
++        vector::append(&mut out, *previous);
++        vector::append(&mut out, be_u64(index));
++        vector::append(&mut out, bcs::to_bytes(&receiver));
++        vector::append(&mut out, bcs::to_bytes(&refund));
++        vector::append(&mut out, be_u64(rao));
++        out
++    }
++
++    fun be_u64(value: u64): vector<u8> {
++        let out = vector::empty<u8>();
++        let i = 0;
++        while (i < 8) {
++            vector::push_back(&mut out, ((value >> ((7 - i) * 8)) & 0xff) as u8);
++            i = i + 1;
++        };
++        out
++    }
++
++    #[view]
++    public fun next_index(): u64 acquires Consumed {
++        borrow_global<Consumed>(@aptos_framework).next_index
++    }
++
++    #[view]
++    public fun cumulative_rao(): u128 acquires Consumed {
++        borrow_global<Consumed>(@aptos_framework).cumulative_rao
++    }
++
++    #[view]
++    public fun prefix_digest(): vector<u8> acquires Consumed {
++        borrow_global<Consumed>(@aptos_framework).prefix_digest
++    }
++
++    #[view]
++    public fun mint_installed(): bool {
++        exists<Mint>(@aptos_framework)
++    }
++
++    // Pure codec cross-check for the frozen prefix vector; recomputes one
++    // authenticated chain step without touching any state.
++    #[view]
++    public fun step_digest(
++        instance: vector<u8>,
++        previous: vector<u8>,
++        index: u64,
++        receiver: address,
++        refund: address,
++        rao: u64,
++    ): vector<u8> {
++        hash::sha2_256(step_preimage(&instance, &previous, index, receiver, refund, rao))
++    }
++}

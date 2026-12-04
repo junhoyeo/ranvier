@@ -1,0 +1,22 @@
+{
+  "case": "canonical-parent",
+  "qualification_control_passed": false,
+  "proof_eligible": false,
+  "pid": 17215,
+  "monitor_attached": true,
+  "sample_count": 65,
+  "peak_sampled_rss_bytes": 479526912,
+  "peak_sampled_footprint_bytes": 478005056,
+  "min_free_bytes": 14563758080,
+  "elapsed_seconds": 10.22612479199961,
+  "interpreter_exit": 1,
+  "guest_metrics": {
+    "guest_exit": 1,
+    "clocks": 84931713,
+    "elapsed_ms": 7250,
+    "public_bytes": 0
+  },
+  "public_file_exists": false,
+  "public_matches_reference": false,
+  "failure_reason": "proc_pidpath failure errno=3"
+}

@@ -247,3 +247,30 @@ pub(crate) fn check_unchanged(before: &Option<TestTaoSpec>, state: &StateSnapsho
 }
 
 pub use crate::wire::encode_test_tao_batch;
+
+#[cfg(test)]
+#[path = "../examples/support/tao_genesis.rs"]
+mod test_genesis;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires the pinned compiled test framework bundle"]
+    fn changed_reserved_module_is_rejected_at_post_state() -> Result<()> {
+        let path = std::env::var("RANVIER_TEST_TAO_BUNDLE")?;
+        let state = test_genesis::build(std::path::Path::new(&path))?.to_btree_map();
+        let before = classify(&state)?;
+        ensure!(before.is_some(), "expected the pinned test profile");
+        check_unchanged(&before, &state)?;
+        let mut changed = state;
+        let key = StateKey::module(&AccountAddress::ONE, ident_str!("coin"));
+        ensure!(changed.remove(&key).is_some(), "missing original module");
+        ensure!(
+            check_unchanged(&before, &changed).is_err(),
+            "changed module accepted"
+        );
+        Ok(())
+    }
+}

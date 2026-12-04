@@ -5,7 +5,7 @@ use move_core_types::{account_address::AccountAddress, language_storage::StructT
 use ranvier_authenticated_module_read::{verify_state_read, ReadKey, StateReadWitness};
 use serde::de::DeserializeOwned;
 
-fn config<T: DeserializeOwned>(
+pub(super) fn config<T: DeserializeOwned>(
     root: &[u8; 32],
     tag: &StructTag,
     bytes: &[u8],

@@ -1,0 +1,22 @@
+{
+  "source": "standalone diagnostic probe (uncommitted /tmp/probe_auth.py), same docker isolation flags as capture_grandpa.py",
+  "purpose": "Determine the correct authority node configuration for Bittensor 498 dev-chain GRANDPA finality: no --sealing flag (the subtensor node service gates the GRANDPA voter on sealing.is_none()) plus a keystore holding the dev chain's authority keys (sr25519 //One key-type aura, ed25519 //One key-type gran; localnet.rs pins authority_keys_from_seed(\"One\")).",
+  "configuration": {
+    "sealing": "none (real Aura authoring + GRANDPA voter)",
+    "validator": true,
+    "keystore": "//One aura+gran",
+    "network": "none",
+    "pull": "never",
+    "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+    "wasm_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+    "run_utc": "2026-12-04T02:22:07Z"
+  },
+  "observed": {
+    "aura_authoring": "blocks sealed and imported every ~12 s (Pre-sealed block for proposal at 1/2/3)",
+    "first_grandpa_finality_seconds": 29.2,
+    "finality_lag_blocks": 2,
+    "finalized_progression": "0 -> 1 (t=29s) -> 2 (t=39s) -> 3 (t=52s)",
+    "block_1_justification": "FRNK engine, round 20 (plain u64), target 0x613ae025... number 1 (plain u32) \u2014 chain_getBlock reports a real stored justification at the first finalized block",
+    "conclusion": "The GRANDPA voter runs and persists FRNK justifications in this configuration; the prior blocked-no-justification outcome was caused by --sealing disabling the voter (manual-seal finality, not GRANDPA)."
+  }
+}
