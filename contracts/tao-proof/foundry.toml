@@ -3,9 +3,15 @@ solc_version = "0.8.30"
 evm_version = "paris"
 # NativePublicationRedemption's constructor-deployed inbox pass-through exceeds
 # the legacy pipeline's stack budget; the IR pipeline compiles it unchanged.
+# The optimizer is required for the target chain: unoptimized via-ir creation
+# code for the pair is 55,304 bytes, over the 49,152-byte EIP-3860 initcode
+# limit the spec-498 runtime enforces (probed at the byte boundary on the
+# isolated chain); with 200 optimizer runs the pair deploys at 28,565 bytes.
 # via_ir build artifacts omit storageLayout, which the qualification capture
 # tooling reads, so it is requested explicitly.
 via_ir = true
+optimizer = true
+optimizer_runs = 200
 extra_output = ["storageLayout"]
 fs_permissions = [
     { access = "read", path = "./test/vectors" },

@@ -32,14 +32,20 @@ qualifying the target precompile mapping.
 
 The deployed runtime a codehash pin binds depends on the compiler pipeline,
 not just the pinned sources. This package's committed pipeline is solc 0.8.30,
-Paris, `via_ir = true` (the redemption constructor's born-pinned inbox
-pass-through exceeds the legacy stack budget), with `storageLayout` requested
-as extra output for the qualification capture tooling. Under it the v6.1
-wrapper compiles to the exact runtime this deployment pin binds:
+Paris, `via_ir = true` with the optimizer at 200 runs (the IR pipeline is
+required by the redemption constructor's born-pinned inbox pass-through, and
+the optimizer is required by the target chain: unoptimized via-ir creation
+code for the pair is 55,304 bytes, over the 49,152-byte EIP-3860 initcode
+limit the spec-498 runtime enforces; optimized it deploys at 28,565 bytes),
+with `storageLayout` requested as extra output for the qualification capture
+tooling. Under it the v6.1 wrapper compiles to the exact runtime this
+deployment pin binds, deployed and code-checked on the private 498 chain by
+`qualification/paired_history.py`:
 
 | Runtime | Keccak-256 | Bytes | Qualification |
 | --- | --- | ---: | --- |
-| v6.1 wrapper, committed via-ir pipeline | `0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5` | 13,175 | none |
+| v6.1 wrapper, committed via-ir + optimizer pipeline | `0x6479470b833ac335e2ea06600fd6734f01a8f14d9dd780cd3a8ecd716c45f703` | 5,851 | deployed, code-identity checked on the private 498 chain |
+| v6.1 wrapper, via-ir without optimizer | `0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5` | 13,175 | none |
 | v6.1 wrapper, legacy pipeline | `0xc9f81481555174516efd6ccdebed19296ec74c3c9b6f21b4e4989fe9fa9def0c` | 12,146 | none |
 | v6.0.0 wrapper, legacy pipeline (capture) | `0x67ef7021a6aa5a8f7b0e921c764641f7bfaf0799b875c287f087f6904e50355a` | 12,147 | private-chain capture only |
 | v6.0.0 standard port (498 input) | `0x495f7d79cc0579ec61c788490eb785d3c1a567c420f8053bad5fbd846763b8f4` | - | replayed control |
