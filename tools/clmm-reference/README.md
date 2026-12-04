@@ -1,0 +1,59 @@
+# CLMM independent integer reference
+
+This is a development oracle, not an audit or a proof of Move equivalence. It was
+written from the CLMM README, tick-math interface and Uniswap v3 whitepaper,
+without reading the Move pool, position or swap implementation. Its arithmetic
+uses Python integers only. Tick prices are the integer square root of the exact
+rational power, independently of the Q128 factor implementation.
+
+Run from this directory:
+
+```
+python3 -m unittest -v
+python3 generate.py --seeds 1 --steps 4 --output small.json
+python3 generate.py --seeds 1,2,3 --steps 18 --output vectors.json
+```
+
+The generator is deterministic for the Python random implementation. `small.json`
+is a small integration fixture; `vectors.json` contains seeded longer sequences.
+
+## Contract
+
+Top-level `version`, `seeds`, and `cases` are followed by fresh-pool cases.
+Each case has `id`, `fee_rate` in millionths, `spacing`, `initial_tick`,
+`accounts`, and ordered `operations`. X is the larger metadata address; price
+is Q64.64 sqrt(raw Y/X). Tick values and small integers are JSON numbers;
+integers outside the JavaScript safe range are decimal strings. Consumers must
+parse both as exact integers. A case with an abort contains its setup prefix and
+ends at that abort; successful operations have an expected snapshot each.
+
+- `mint` and `burn`: owner, lower, upper, amount (liquidity delta).
+- `collect`: owner, lower, upper, cap_x, cap_y.
+- `swap`: down (X in/Y out if true), exact_in, amount, limit (sqrt price).
+
+`expected` has status `success` or `abort`. An abort has a symbolic model
+`reason` and an unchanged snapshot; the labels are not Move numeric abort codes.
+Success returns amount_x/y for position operations or amount_in/out and fee
+for swaps. The remaining fields are the post-operation state: price, tick,
+active_liquidity, fee_growth_x/y, reserves [x,y], positions and initialized_ticks.
+Each position gives owner, bounds, liquidity, owed [x,y], and last inside fee
+growth [x,y]. Each initialized tick gives tick, gross, signed net, and outside
+fee growth [x,y]. Growth and outside subtraction wrap modulo 2^128. Pool
+reserves include owed but not yet collected principal and fees.
+
+## Scope and assumptions
+
+Input and mint deltas round up, output and burn deltas round down. The v3 swap
+step charges fee up on input; exact-in consumes the residual as fee when a step
+does not reach its target. No protocol fee is charged. A limit reached before
+filling causes rollback of the entire model operation. Asset approval, object
+identity, address ordering validation, balances outside the pool, oracle,
+slippage parameters, transfer failures and VM integer-width aborts are not
+modeled. Generated inputs avoid the last category. The deliberately oversized burn
+is within u64; its mapping to a specific Move abort must be established
+independently. Position accounting updates on collect;
+confirm this interface and abort mapping before treating fixtures as parity
+results. Empty boundary records are retained internally to allow a zero-liquidity
+position to collect after its last burn; they are omitted from initialized ticks.
+Independent tests cover round-trip prices, rounding, crossing, rollback, fee
+wrap and collect caps. Generated vectors alone cannot establish correctness.
