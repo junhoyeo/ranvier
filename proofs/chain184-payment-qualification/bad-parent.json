@@ -1,0 +1,22 @@
+{
+  "case": "bad-parent",
+  "qualification_control_passed": true,
+  "proof_eligible": false,
+  "pid": 11077,
+  "monitor_attached": true,
+  "sample_count": 27,
+  "peak_sampled_rss_bytes": 475070464,
+  "peak_sampled_footprint_bytes": 473548608,
+  "min_free_bytes": 15014666240,
+  "elapsed_seconds": 4.286812375001318,
+  "interpreter_exit": 1,
+  "guest_metrics": {
+    "guest_exit": 1,
+    "clocks": 11791967,
+    "elapsed_ms": 1074,
+    "public_bytes": 0
+  },
+  "public_file_exists": false,
+  "public_matches_reference": false,
+  "failure_reason": null
+}

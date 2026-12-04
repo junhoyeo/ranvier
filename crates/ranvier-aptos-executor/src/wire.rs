@@ -6,6 +6,7 @@ pub mod withdrawal_projection;
 pub mod chain83_alpha;
 pub mod chain184_alpha;
 pub mod chain184_envelope;
+pub mod chain184_qualification;
 pub mod chain83_alpha_envelope;
 pub mod sparse_deposit_transition;
 use crate::{
