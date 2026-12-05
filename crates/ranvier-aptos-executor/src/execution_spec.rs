@@ -166,7 +166,7 @@ mod tests {
                 publish_verification_function: Calibrated::Placeholder,
                 publish_verification_dependency: Calibrated::Placeholder,
                 publish_verification_imported_handle: Calibrated::Placeholder,
-                allocation_unit: Calibrated::Placeholder,
+                allocation_byte: Calibrated::Placeholder,
                 bytecodes: vec![],
                 natives: vec![],
                 precompiles: vec![],
@@ -283,7 +283,7 @@ mod tests {
             .publish_verification_imported_handle =
             Calibrated::Value(1));
         changes_hash!(
-            |s: &mut ExecutionSpecV1| s.proving_work.allocation_unit = Calibrated::Value(1)
+            |s: &mut ExecutionSpecV1| s.proving_work.allocation_byte = Calibrated::Value(1)
         );
         changes_hash!(
             |s: &mut ExecutionSpecV1| s.proving_work.transaction_limit = Calibrated::Value(1)
