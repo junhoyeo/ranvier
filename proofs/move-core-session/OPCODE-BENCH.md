@@ -79,8 +79,10 @@ if "$RUNNER" "$ELF" "$D/over-cap.public" "$D/over-cap.input"; then exit 1; fi
 test ! -e "$D/bad-mode.public" && test ! -e "$D/bad-length.public" && test ! -e "$D/over-cap.public"
 ```
 
-These controls are proposed commands; no guest test has been run yet. They
-check host-observed failure and absence of output, not the reason for failure.
+These were proposed controls when the harness was introduced. A later local
+run and its observed failure reasons are documented in
+[the 22d3c54 evidence](../../docs/evidence/proving-work-opcode-22d3c54.md).
+Absence of output alone does not establish the reason for failure.
 Inspect logs to distinguish input rejection from infrastructure failures.
 
 Use a network-denied environment and appropriate actual-process resource
