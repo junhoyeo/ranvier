@@ -42,7 +42,11 @@ successful execution. Each entry pays an L1 fee, and per-block admitted bytes an
 capped in the pinned spec. Per-block caps alone do not bound a backlog across
 blocks: a separate outstanding-work invariant must ensure the mature prefix
 fits the next batch, using conservative L1-checkable work bounds consistent
-with the pinned proving-gas limit. Exact admission rules remain to be specified.
+with the pinned proving-gas limit. Byte length alone cannot bound dynamic Move
+execution or witness work. An entry must reserve an L1-checked declared
+maximum, including fixed and bounded witness/DA overhead; exhaustion and fees
+must have deterministic execution semantics. Each admitted entry must fit a
+batch independently. Exact admission rules and limits remain to be specified.
 Absent a prover or L1 access, rejection
 of successors is a safety property, not a guarantee of execution by a deadline.
 The implementation must settle exact interactions with the deposit FIFO and
