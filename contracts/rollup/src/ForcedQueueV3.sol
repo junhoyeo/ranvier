@@ -46,6 +46,13 @@ contract ForcedQueueV3 {
         require(vault != address(0) && maxTxWork > 0 && workOverhead > 0 && byteOverhead > 0
             && workPerByte > 0 && batchWork >= 2 && batchBytes >= 2 && blockEntryCap > 0 && blockWorkCap > 0
             && blockByteCap > 0 && workPrice > 0, "invalid configuration");
+        // At least one byte of input must fit every immutable resource limit,
+        // and the corresponding fee must be representable.
+        uint256 minimumWork = maxTxWork + workOverhead + workPerByte;
+        uint256 minimumBytes = byteOverhead + 1;
+        require(minimumWork <= batchWork / 2 && minimumWork <= blockWorkCap
+            && minimumBytes <= batchBytes / 2 && minimumBytes <= blockByteCap, "unusable limits");
+        require(minimumWork <= type(uint256).max / workPrice, "unusable fee");
         VAULT = vault;
         MAX_TX_WORK = maxTxWork;
         WORK_OVERHEAD = workOverhead;
