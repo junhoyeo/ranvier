@@ -9,6 +9,68 @@ index 02fcbfe..1083bce 100644
 -testing = []
 +testing = ["move-vm-runtime/testing"]
  fuzzing = ["criterion", "proptest", "proptest-derive"]
+diff --git a/src/code_cache_global_manager.rs b/src/code_cache_global_manager.rs
+index dc13495..9f071a4 100644
+--- a/src/code_cache_global_manager.rs
++++ b/src/code_cache_global_manager.rs
+@@ -257,6 +257,7 @@ impl AptosModuleCacheManager {
+             }
+         }
+ 
++        let requires_scoped_guard = qualification.is_some();
+         Ok(match self.inner.try_lock() {
+             Some(mut guard) => {
+                 guard.check_ready(storage_environment, config, transaction_slice_metadata)?;
+@@ -273,11 +274,24 @@ impl AptosModuleCacheManager {
+                             Some("verifier configuration does not match execution spec".to_string()),
+                         ));
+                     }
+-                    runtime.install_assumed_verified_parent(qualification);
++                    let require_matching = qualification.rejects_config_mismatch();
++                    if !runtime.install_assumed_verified_parent(qualification) && require_matching {
++                        runtime.clear_assumed_verified_parent();
++                        return Err(VMStatus::error(
++                            move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                            Some("verified parent scope could not be installed".to_string()),
++                        ));
++                    }
+                 }
+                 AptosModuleCacheManagerGuard::Guard { guard }
+             },
+             None => {
++                if requires_scoped_guard {
++                    return Err(VMStatus::error(
++                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                        Some("verified parent scope requires the cache-manager lock".to_string()),
++                    ));
++                }
+                 alert_or_println!("Locking module cache manager failed, fallback to empty caches");
+ 
+                 // If this is true, we failed to acquire a lock, and so default storage environment
+@@ -687,6 +701,23 @@ mod test {
+         assert_struct_name_index_map_size_eq(&manager, 0);
+     }
+ 
++    #[test]
++    fn assumed_parent_scope_never_falls_back_when_manager_is_locked() {
++        let state_view = InMemoryStateStore::from_head_genesis();
++        let environment = AptosEnvironment::new(&state_view);
++        let vm_config = environment.vm_config();
++        let identity = move_vm_runtime::VerifierIdentity::new(
++            vm_config.verifier_config.clone(),
++            vm_config.deserializer_config.clone(),
++        );
++        let qualification = AssumedVerifiedParentModules::new(identity, []).require_matching_config();
++        let manager = AptosModuleCacheManager::new_assuming_verified_parent(qualification);
++        let _held = manager.inner.lock();
++        let config = BlockExecutorModuleCacheLocalConfig::default();
++        let result = manager.try_lock_inner(&state_view, &config, TransactionSliceMetadata::unknown());
++        assert!(result.is_err());
++    }
++
+     #[test]
+     fn test_try_lock_inner_single_thread() {
+         let manager = AptosModuleCacheManager::new();
 diff --git a/src/executor.rs b/src/executor.rs
 index 25fb792..50893d7 100644
 --- a/src/executor.rs
