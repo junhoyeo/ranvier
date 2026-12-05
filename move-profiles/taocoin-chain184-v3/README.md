@@ -1,0 +1,34 @@
+# Chain 184 v3 exit-recipient measurement (unfinished)
+
+This is a local experimental recipe, **not a qualified genesis or admission
+profile**. There are no accepted v3 bundle, parent, or state-root pins yet. Do
+not use its output for deployment, proof acceptance, or backed funds. The old
+chain-184 profile and its historical authority remain unchanged.
+
+The materializer applies the combined experiment, then creates a separate
+publisher account at `0xa11ce` with a zero authentication key. A separate
+package contains `0xa11ce::exit_recipient`, with immutable package metadata.
+The genesis host stages and verifies ordered packages; the measurement checks
+its expected module, zero supply, selected existing authority resources,
+features and gas, plus the publisher account fields. It does **not** prove
+that zero authentication is unsignable for every enabled authenticator, that
+no nested signer capability exists anywhere in state, or that every native,
+signer, object, publication and upgrade path is unreachable. An independent
+source and bytecode audit with negative controls is required. Package
+immutability alone does not make its framework dependencies immutable.
+
+Until that audit and separate reproducibility checks pass, the measurement
+example must not be used as a fail-closed verifier. It intentionally prints
+untrusted measured values rather than claiming fixed pins. Build and run only
+from a pushed, frozen source snapshot, with Rust 1.90.0 and the lockfile:
+
+```sh
+python3 tools/materialize_chain184_v3.py --upstream /path/to/pinned-aptos-core --out /path/to/new-source
+cd crates/ranvier-aptos-executor
+cargo +1.90.0 run --locked --offline --example chain184_v3_framework_build -- /path/to/new-source
+cargo +1.90.0 run --locked --offline --example chain184_v3_genesis_candidate -- /path/to/new-source/ranvier-chain184-v3.mrb /path/to/new-genesis
+```
+
+No resulting v3 values have been independently reproduced or approved. The
+release artifact and authority audit must bind the exact bytecode, metadata,
+source, full state, native implementation and verifier configuration.
