@@ -21,13 +21,17 @@ def check(receipt, fixtures, n):
     assert receipt["batch_digest"] == hashlib.sha3_256(batch.read_bytes()).hexdigest()
 
 
-def exercise(binary, fixtures, tmp):
+def exercise(binary, fixtures, tmp, require_upgrade):
     admin = binary.with_name("ranvier-native-ledger")
     anchor, parent = fixtures / "anchor.json", fixtures / "parent.bcs"
     steps = read(fixtures / "steps.json")
     publications = [s for s in steps if s["function"] == "stage_code_chunk_and_publish_to_account"]
     swaps = [s for s in steps if s["function"] == "swap"]
-    assert len(publications) == 1 and len(swaps) == 1
+    expected_count = 3 if require_upgrade else 1
+    assert len(publications) == expected_count
+    assert len(swaps) == (2 if require_upgrade else 1)
+    assert len({step["sender"] for step in publications}) == 1
+    assert len({step["sender"] for step in swaps}) == 1
     assert publications[0]["sender"] != swaps[0]["sender"]
     db = tmp / "direct.sqlite"
     run(admin, "init", db, anchor, parent)
@@ -67,9 +71,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("fixtures", type=Path)
+    parser.add_argument("--require-upgrade", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ranvier-defi-acceptance-") as directory:
-        exercise(args.binary.resolve(), args.fixtures.resolve(), Path(directory))
+        exercise(args.binary.resolve(), args.fixtures.resolve(), Path(directory), args.require_upgrade)
 
 
 if __name__ == "__main__":

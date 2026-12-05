@@ -28,12 +28,13 @@ use std::{
     fs,
     path::Path,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Mutex,
     },
 };
 
 static NEXT_METRIC_ID: AtomicUsize = AtomicUsize::new(1);
+static EXPECT_INCOMPATIBLE: AtomicBool = AtomicBool::new(false);
 
 // The exporter is used only by the local ledger/HTTP acceptance test. Each
 // batch contains exactly one signed transaction and starts at the prior head.
@@ -80,10 +81,18 @@ impl Export {
         module: &str,
         function: &str,
     ) -> Result<()> {
+        let expected = if EXPECT_INCOMPATIBLE.load(Ordering::Relaxed) {
+            TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(
+                move_core_types::vm_status::StatusCode::BACKWARD_INCOMPATIBLE_MODULE_UPDATE,
+            )))
+        } else {
+            TransactionStatus::Keep(ExecutionStatus::Success)
+        };
         ensure!(
-            output.status() == &TransactionStatus::Keep(ExecutionStatus::Success),
-            "export transaction {module}::{function}: {:?}",
-            output.status()
+            output.status() == &expected,
+            "export transaction {module}::{function}: {:?}, expected {:?}",
+            output.status(),
+            expected
         );
         let n = self.steps.len();
         let root = state_commitment(&state.to_btree_map())?;
@@ -264,6 +273,8 @@ fn publish_chunked(
     state: &InMemoryStateStore,
     owner: &Account,
     path: &Path,
+    first_seq: u64,
+    incompatible: bool,
 ) -> Result<u64> {
     let metadata = fs::read(path.join("package-metadata.bcs"))?;
     let mut paths = fs::read_dir(path.join("bytecode_modules"))?
@@ -283,7 +294,7 @@ fn publish_chunked(
             vm,
             state,
             owner,
-            0,
+            first_seq,
             "0xcafe::large_packages",
             "stage_code_chunk",
             vec![
@@ -302,24 +313,37 @@ fn publish_chunked(
         } else {
             "stage_code_chunk"
         };
-        ok(
-            &run(
-                vm,
-                state,
-                owner,
-                n as u64 + 1,
-                "0xcafe::large_packages",
-                f,
-                vec![
-                    bcs::to_bytes(&Vec::<u8>::new())?,
-                    bcs::to_bytes(&indices)?,
-                    bcs::to_bytes(group)?,
-                ],
-            )?,
+        let rejecting = incompatible && n + 1 == groups.len();
+        EXPECT_INCOMPATIBLE.store(rejecting, Ordering::Relaxed);
+        let out = run(
+            vm,
+            state,
+            owner,
+            first_seq + n as u64 + 1,
+            "0xcafe::large_packages",
             f,
-        )?;
+            vec![
+                bcs::to_bytes(&Vec::<u8>::new())?,
+                bcs::to_bytes(&indices)?,
+                bcs::to_bytes(group)?,
+            ],
+        );
+        EXPECT_INCOMPATIBLE.store(false, Ordering::Relaxed);
+        let out = out?;
+        if rejecting {
+            ensure!(
+                out.status()
+                    == &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(
+                        move_core_types::vm_status::StatusCode::BACKWARD_INCOMPATIBLE_MODULE_UPDATE,
+                    ))),
+                "wrong upgrade rejection: {:?}",
+                out.status()
+            );
+        } else {
+            ok(&out, f)?;
+        }
     }
-    Ok(groups.len() as u64 + 1)
+    Ok(first_seq + groups.len() as u64 + 1)
 }
 fn view(state: &InMemoryStateStore, function: &str, args: Vec<Vec<u8>>) -> Result<Vec<Vec<u8>>> {
     AptosVM::execute_view_function(
@@ -846,8 +870,8 @@ fn router_smoke(vm: &AptosExecutor, state: &InMemoryStateStore, user: &Account) 
 fn main() -> Result<()> {
     let paths: Vec<_> = std::env::args_os().skip(1).collect();
     ensure!(
-        paths.len() == 4,
-        "usage: clmm_rollback <asset-build> <clmm-build> <fixture-build> <staging-build>"
+        paths.len() == 4 || paths.len() == 6,
+        "usage: clmm_rollback <asset-build> <clmm-build> <fixture-build> <staging-build> [<compatible-build> <incompatible-build>]"
     );
     // Seed a nonzero local clock so deadline=0 is unambiguously expired.
     let genesis = InMemoryStateStore::from_head_genesis();
@@ -865,6 +889,10 @@ fn main() -> Result<()> {
     // keys differ from their addresses. The caller has a key-derived address.
     // Neither is a genesis-key signer or an on-chain account-creation test.
     let export_enabled = std::env::var_os("RANVIER_CLMM_EXPORT").is_some();
+    ensure!(
+        paths.len() == 4 || export_enabled,
+        "upgrade requires RANVIER_CLMM_EXPORT"
+    );
     let mut keys = aptos_keygen::KeyGen::from_seed([37; 32]);
     let mut account = |address: &str| -> Result<Account> {
         let address = AccountAddress::from_hex_literal(address)?;
@@ -899,7 +927,7 @@ fn main() -> Result<()> {
     }
     publish(&vm, &state, &assets, 0, Path::new(&paths[0]))?;
     publish(&vm, &state, &staging, 0, Path::new(&paths[3]))?;
-    let clmm_seq = publish_chunked(&vm, &state, &clmm, Path::new(&paths[1]))?;
+    let clmm_seq = publish_chunked(&vm, &state, &clmm, Path::new(&paths[1]), 0, false)?;
     publish(&vm, &state, &fixture, 0, Path::new(&paths[2]))?;
     ok(
         &run(
@@ -963,6 +991,44 @@ fn main() -> Result<()> {
             snapshot(&state, *user.address())? != before,
             "swap made no state change"
         );
+        if paths.len() == 6 {
+            let compatible = Path::new(&paths[4]);
+            let incompatible = Path::new(&paths[5]);
+            let expected_probe = fs::read(compatible.join("bytecode_modules/upgrade_probe.mv"))?;
+            let rejected_probe = fs::read(incompatible.join("bytecode_modules/upgrade_probe.mv"))?;
+            ensure!(
+                expected_probe != rejected_probe,
+                "upgrade probe bytecode must differ"
+            );
+            let next_seq = publish_chunked(&vm, &state, &clmm, compatible, clmm_seq + 1, false)?;
+            let probe_key = StateKey::module(clmm.address(), &Identifier::new("upgrade_probe")?);
+            let module_bytes = |state: &InMemoryStateStore| -> Result<Vec<u8>> {
+                Ok(state
+                    .to_btree_map()
+                    .get(&probe_key)
+                    .context("missing upgrade probe")?
+                    .bytes()
+                    .to_vec())
+            };
+            ensure!(
+                module_bytes(&state)? == expected_probe,
+                "compatible module not published exactly"
+            );
+            publish_chunked(&vm, &state, &clmm, incompatible, next_seq, true)?;
+            ensure!(
+                module_bytes(&state)? == expected_probe,
+                "rejected upgrade changed module"
+            );
+            let before = snapshot(&state, *user.address())?;
+            ok(
+                &run(&vm, &state, &user, 2, "0xf17::fixture", "swap", vec![])?,
+                "post-upgrade swap",
+            )?;
+            ensure!(
+                snapshot(&state, *user.address())? != before,
+                "post-upgrade swap made no change"
+            );
+        }
         EXPORT
             .lock()
             .map_err(|_| anyhow::anyhow!("export lock poisoned"))?

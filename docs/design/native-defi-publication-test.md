@@ -31,3 +31,24 @@ python3 tools/native_defi_acceptance.py target/debug/ranvier-native-http /absolu
 ```
 
 The acceptance script submits each step to a fresh durable ledger and separately to three HTTP roles, compares complete output BCS and expected heads, then compares the full final ledger snapshots with the native execution baseline. It requires both the staged CLMM publication and swap steps. A failed acceptance is not evidence that publication is supported.
+
+## Required separate upgrade gate
+
+The publication gate above does not test upgrades. Run this separate gate as well. Generate two fresh CLMM package revisions: the compatible revision adds a public probe module, and the incompatible revision removes that public API. The generator retains the same package name and address. Compile both with metadata, then pass both build directories as the fifth and sixth arguments to the exporter. Use a fresh export directory. Missing revisions are an error; `--require-upgrade` rejects a non-upgrade export.
+
+```sh
+python3 tools/generate_clmm_upgrade_fixtures.py /absolute/path/to/new-upgrade-sources
+aptos move compile --package-dir /absolute/path/to/new-upgrade-sources/compatible --skip-fetch-latest-git-deps --save-metadata
+aptos move compile --package-dir /absolute/path/to/new-upgrade-sources/incompatible --skip-fetch-latest-git-deps --save-metadata
+RANVIER_CLMM_EXPORT=/absolute/path/to/new-upgrade-export \
+  cargo run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --example clmm_rollback -- \
+  move-profiles/defi-local/build/RanvierDefiLocal \
+  move-packages/ranvier-clmm/build/RanvierCLMM \
+  move-profiles/clmm-rollback-fixture/build/CLMMRollbackFixture \
+  <staging-build-directory> \
+  /absolute/path/to/new-upgrade-sources/compatible/build/RanvierCLMM \
+  /absolute/path/to/new-upgrade-sources/incompatible/build/RanvierCLMM
+python3 tools/native_defi_acceptance.py target/debug/ranvier-native-http /absolute/path/to/new-upgrade-export --require-upgrade
+```
+
+The baseline requires a successful compatible upgrade, exact published probe bytecode, a kept `BACKWARD_INCOMPATIBLE_MODULE_UPDATE` for the incompatible revision, unchanged probe bytecode after rejection, and a successful subsequent swap by the distinct caller. Both ledger replays compare every output and the final full state to that baseline. This checks local VM compatibility enforcement, not production deployment or a proof of upgrade safety.
