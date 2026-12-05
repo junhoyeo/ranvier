@@ -287,7 +287,7 @@ impl AptosExecutor {
 mod assumed_parent_output_tests {
     use super::*;
     use aptos_types::{
-        on_chain_config::{Features, GasScheduleV2},
+        on_chain_config::{Features, GasSchedule, GasScheduleV2},
         state_store::state_key::StateKey,
         write_set::{WriteOp, WriteSetMut},
     };
@@ -305,8 +305,9 @@ mod assumed_parent_output_tests {
         let module_name = Identifier::new("example").unwrap();
         let module = StateKey::module(&AccountAddress::ONE, module_name.as_ident_str());
         let features = StateKey::on_chain_config::<Features>().unwrap();
+        let gas_v1 = StateKey::on_chain_config::<GasSchedule>().unwrap();
         let gas = StateKey::on_chain_config::<GasScheduleV2>().unwrap();
-        for key in [module, features, gas] {
+        for key in [module, features, gas_v1, gas] {
             let outputs = [write(key.clone(), 1), write(key, 0)];
             assert!(reject_module_and_verifier_config_writes(&outputs).is_err());
         }
