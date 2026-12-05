@@ -1,6 +1,8 @@
 # Third party notices
 
-Ranvier original code is licensed under the MIT License. See LICENSE.
+Original Ranvier code is licensed under AGPL-3.0-or-later. See LICENSE.
+Third-party components retain their own licenses. MIT and Apache-2.0 are
+compatible with AGPL-3.0.
 
 The execution backend links against upstream code from the Aptos project. Those
 components keep their own license, and the notices below are reproduced for every

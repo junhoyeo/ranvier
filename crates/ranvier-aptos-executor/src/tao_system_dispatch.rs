@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Deterministic private-system deposit dispatch for a separately authenticated prefix.
 //!
 //! This function does not authenticate records, select a chain, enforce a proof,

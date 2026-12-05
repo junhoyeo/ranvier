@@ -1,0 +1,57 @@
+{
+  "image": "ghcr.io/raofoundation/subtensor-localnet@sha256:fbe5ff50a1e9ced01aaa39f53d9e4661612c333469caad6fe12717df15d29422",
+  "release_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "started": "2026-12-06T00:59:05+0900",
+  "container": "ranvier-paired-ffce6cb553bd",
+  "container_id": "5ceef1b3197d95420cb8882d17a0078435832cbf466a439f1463cdc485cbd082",
+  "substrate_genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "spec_version": 498,
+  "chain_id": 42,
+  "peers": 0,
+  "verifier": "0xc01Ee7f10EA4aF4673cFff62710E1D7792aBa8f3",
+  "runtime_codehash": "0xaaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc",
+  "vkey": "0x00789e57b7f9f702bd2e25d97ba4be72d48023b08c2a03affd4fb1ccea8129a8",
+  "proof_sha256": "4a56705a67dfd0389be079ab815eab26c1f511d6ddade63a3e345f34204d50e9",
+  "public_sha256": "ead41f43550dfb40a795f8f382f69b1359db5041152329633a66e42b41f7558a",
+  "note": "verifier-only test with synthetic payment context; no settlement or payout",
+  "live_head": "0x90306ce1c65a68c29da90e38513858041057e809ea1c20e778233d0a39b98784",
+  "transactions": [
+    {
+      "label": "deploy adapted verifier",
+      "substrate_block": "0xdd3a2610b67ff56e6cc643e73986d97328cd618e08d02656f9b7e8b0c622e940",
+      "tx": "0xcf355f38de9bf589bc27996877b2f58ea3c8de01bae791449fa5246a32454841",
+      "status": "0x1",
+      "gas": 1317891,
+      "evm_block": "0xb520c7b57fcd82ff8836fc27d5f0c6fe079f0e11c8af53603fc2664ccbba4099",
+      "input_value": 0
+    },
+    {
+      "label": "valid proof",
+      "substrate_block": "0x3476eab1caafec115886d80dbc8a522994e9caf4c951c7122c3a4d9dca00047f",
+      "tx": "0x7b01af7445d5e656f7accee195aec5a23f7d1f99cecc2fe12b3362ab60a87753",
+      "status": "0x1",
+      "gas": 255117,
+      "evm_block": "0x74049b6b68920a2bb7adde90dc0940c66d1e7c335218940b023ae816e023f9b0",
+      "input_value": 0
+    },
+    {
+      "label": "altered public values",
+      "substrate_block": "0xc5076014c6c67a03bdb58fa2e4242f774b9cd6098ee3c1e49a60e25b8b8732cb",
+      "tx": "0xda1844e3fbffbadd0c21050e44f04a1d0218a03aac29345148c034cd00579a78",
+      "status": "0x0",
+      "gas": 255063,
+      "evm_block": "0xf1b6c65137e90828be9e2232eb574f6bed8d8fc295c30eade1efb6913dd18ffc",
+      "input_value": 0
+    },
+    {
+      "label": "altered proof",
+      "substrate_block": "0x90306ce1c65a68c29da90e38513858041057e809ea1c20e778233d0a39b98784",
+      "tx": "0x6912b8ea7c7f649ebdbb32912d5fd3ec7cd94c6327890b0c31a367511168927f",
+      "status": "0x0",
+      "gas": 9691826,
+      "evm_block": "0x006276e006613b5177662a4672c9a2899322399197da8dce075da141ca75ab03",
+      "input_value": 0
+    }
+  ],
+  "outcome": "pass"
+}

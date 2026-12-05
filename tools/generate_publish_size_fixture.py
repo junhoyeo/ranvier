@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Generate a synthetic multi-module package for the local publish probe."""
 import argparse
 from pathlib import Path

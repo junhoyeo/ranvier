@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUSTUP_TOOLCHAIN: '1.90.0'
+  RUSTUP_TOOLCHAIN: '1.97.1'
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
 jobs:
@@ -33,13 +33,13 @@ jobs:
           python -m venv "$RUNNER_TEMP/parity-venv"
           # Fetch only third-party wheels here. Never execute the checkout's build backend online.
           "$RUNNER_TEMP/parity-venv/bin/python" -m pip download --only-binary=:all: \
-            --dest "$RUNNER_TEMP/wheels" 'setuptools>=68' wheel 'pytest>=8' 'cryptography>=41' 'bittensor==11.3.7'
+            --dest "$RUNNER_TEMP/wheels" 'setuptools>=77' wheel 'pytest>=8' 'cryptography>=41' 'bittensor==11.3.7'
       - name: Check committed goldens, Rust tests and Python tests
         shell: bash .github/ci/loopback-only {0}
         run: |
           py="$RUNNER_TEMP/parity-venv/bin/python"
           export PIP_NO_INDEX=1 PIP_FIND_LINKS="$RUNNER_TEMP/wheels"
-          "$py" -m pip install 'setuptools>=68' wheel
+          "$py" -m pip install 'setuptools>=77' wheel
           "$py" -m pip install --no-build-isolation -e './python[dev,bittensor]'
           "$py" -m pip check
           "$py" -c 'import bittensor.sp_core'
@@ -78,6 +78,8 @@ jobs:
           aptos="$RUNNER_TEMP/aptos-bin/aptos"
           "$aptos" move test --package-dir move --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
+          "$aptos" move test --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps
+          "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
       - name: Test, compile, and publish the local Aave packages
         shell: bash .github/ci/loopback-only {0}
         run: |
@@ -100,6 +102,21 @@ jobs:
           python3 tools/generate_publish_size_fixture.py target/aave-profile-staging --staging-source "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16/aptos-move/framework/aptos-experimental/sources/large_packages.move"
           "$aptos" move compile --package-dir target/aave-profile-staging --skip-fetch-latest-git-deps --save-metadata
           cargo run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --example publish_size_profile -- --aave "$PWD"
+      - name: Compile and test the CLMM package
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          (cd tools/clmm-reference && python3 -m unittest -v)
+          python3 tools/clmm-reference/generate.py --seeds 1,2,3 --steps 18 --output "$RUNNER_TEMP/clmm-vectors.json"
+          cmp "$RUNNER_TEMP/clmm-vectors.json" tools/clmm-reference/vectors.json
+          python3 tools/clmm-fuzz/emit_move.py tools/clmm-reference/vectors.json "$RUNNER_TEMP/clmm-fuzz-vectors.move"
+          cmp "$RUNNER_TEMP/clmm-fuzz-vectors.move" move-packages/ranvier-clmm/sources/fuzz_vectors.move
+          "$aptos" move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-latest-git-deps
+          "$aptos" move compile --package-dir move-packages/ranvier-clmm --skip-fetch-latest-git-deps --save-metadata
+      - name: Test the standalone executor and integration suite
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --tests -j 2 -- --test-threads=1
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |

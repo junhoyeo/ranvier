@@ -33,7 +33,7 @@ is not a Bittensor settlement, a withdrawal claim, or proof of Move execution.
   custody otherwise only through that inbox, and pays one outbox leaf of an
   accepted head exactly once using the #140 claim checks and #145-style exact
   native transfer, nullifiers, delivery bounds, and rollback, so a fully
-  depleted principal pays in full and floors at the reserve. Source only,
+  depleted principal pays in full and floors at the reserve. Locally tested,
   unqualified; see `NATIVE-PUBLICATION-REDEMPTION.md`.
 - `src/ISP1Verifier.sol`, `src/ITaoDepositRecords.sol` — the required
   interfaces of the pinned verifier and the immutable historical deposit

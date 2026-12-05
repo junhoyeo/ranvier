@@ -57,7 +57,11 @@ The exact gas/feature/code/holding preimages are bound, not an invented or
 L1-authorized fee-policy ID. Before committing, the program also checks both
 pinned root and signed vector hash, validates signatures and direct entry,
 rechecks poststate feature/gas values and module digest, and rejects *each*
-intermediate output touching a module, gas schedule or features config.
+intermediate output touching a module, gas schedule, features config or exact
+`Consumed` deposit-cursor key. The consumed state must also be identical at
+both endpoints. The total/Coin/FA supply observations must each be present,
+consistent and identical at all three boundaries. Net equality does not prove
+that no mint and burn occurred within a transaction.
 
 The execution facts have exactly this order:
 
@@ -114,7 +118,11 @@ are local fixture comparisons, not proof verification or L1 acceptance.
 
 ## Local guest controls
 
-The exact guest source executed with only the pinned parent and signed vector
+The receipts below are for the **pre-cursor-guard** source/ELF from #183, not
+this changed source. This branch must be rebuilt and all controls repeated
+before its changed source is considered locally qualified.
+
+The earlier guest source executed with only the pinned parent and signed vector
 as guest inputs. Its 91 returned bytes matched `reference-public.bin` outside
 the guest. The sample output is a qualification commitment, not an SDK-verified
 proof. A changed signed vector and a malformed parent header both stopped with

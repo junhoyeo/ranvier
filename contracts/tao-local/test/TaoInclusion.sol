@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-or-later
 pragma solidity 0.8.30;
 
 /// Pure inclusion only. A matching root is not evidence of an accepted proof or payout authority.
