@@ -74,7 +74,7 @@ round up. Do not add rounded component totals and equate them with a separately
 rounded balance change or deduct refunds twice. Preserve gross internal units
 and the scaling factor; report any conversion and zero-denominator handling.
 
-## Preparation (not run)
+## Preparation
 
 Use an isolated checkout and populated offline cache. First review the existing
 preparation commands. They write ignored sources into sibling directories. The
@@ -83,26 +83,28 @@ and the same documented `prod_configs.rs` partition as
 `transaction-prologue/prepare.py`; it compares existing files before reusing
 them and prints hashes. The hash source is unchanged Apache-2.0; the config
 partition excludes node-only randomness configuration and rewrites only its
-imports, exactly as the existing guest partition. No source prep has run here.
+imports, exactly as the existing guest partition. Preparation was run in a
+detached `5225e53` snapshot for offline lock resolution; a fresh checkout still
+requires it before building.
 
 ```sh
 python3 proofs/legacy-production-meter/prepare.py /path/to/aptos-core
 python3 proofs/work-gas-bench/prepare.py /path/to/aptos-core
-cargo +1.97.1 generate-lockfile --offline --manifest-path proofs/work-gas-bench/Cargo.toml
 ```
 
-Review and freeze the resulting lockfile and extracted sources before any
-`--locked` build; there is no lockfile yet. The original full Aptos graph had
+The committed lockfile was resolved offline from the prepared sources at
+Ranvier revision `5225e53`; review it and the extracted sources before any
+`--locked` build. The original full Aptos graph had
 RV64 blockers, and the existing ports establish neither this guest's dependency
 closure nor full VM equivalence. Use the pinned compiler and runner from
 [`../hash-native-bench`](../hash-native-bench/README.md) and its documented
 flags, but use a new isolated target and output directory:
 
 ```sh
-export RUSTC="$SP1_RUSTC" CARGO_BUILD_JOBS=1
+export RUSTC="$SP1_RUSTC" CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
 export CARGO_TARGET_DIR=/absolute/path/to/isolated-rv64-target
 export RUSTFLAGS='-C passes=lower-atomic -C link-arg=--image-base=2013265920 -C panic=abort --cfg getrandom_backend="custom" -C llvm-args=-misched-prera-direction=bottomup -C llvm-args=-misched-postra-direction=bottomup'
-cargo +1.97.1 build --offline --locked --release --manifest-path proofs/work-gas-bench/Cargo.toml --target riscv64im-succinct-zkvm-elf
+nice -n 10 cargo +1.97.1 build --offline --locked --release --manifest-path proofs/work-gas-bench/Cargo.toml --target riscv64im-succinct-zkvm-elf
 D=$(mktemp -d)
 python3 proofs/work-gas-bench/make_input.py "$D/input" sha3 1 500000 --size 136
 ELF="$CARGO_TARGET_DIR/riscv64im-succinct-zkvm-elf/release/ranvier-work-gas-bench"
