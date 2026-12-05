@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{anyhow, ensure, Context, Result};
 use aptos_crypto::HashValue;
 use move_core_types::account_address::AccountAddress;
-use aptos_types::{account_config::CoinInfoResource, state_store::{state_key::StateKey, StateView}};
+use aptos_types::{account_config::CoinInfoResource, state_store::{state_key::StateKey, TStateView}};
 use crate::profile::TaoCoinType;
 use ranvier_core::tao_deposit_witness::{DepositWitness, SystemDepositPublicValues};
 use ranvier_core::tao_deposits::DepositPrefix;
