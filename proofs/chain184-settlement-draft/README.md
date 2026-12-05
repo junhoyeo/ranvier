@@ -119,6 +119,34 @@ does not build or qualify the RV64 guest, prove execution, or authenticate L1
 finality. The actual publication context and ELF-derived vkey must be supplied
 and checked separately.
 
+## Reusing checked payment signatures
+
+The fixed sparse payment path checks each transaction at its existing early
+validation point and retains a private Ranvier wrapper containing the checked
+transaction. The executor accepts that wrapper internally instead of verifying
+the same signed bytes again. The public executor entry point for unchecked
+transactions still performs its normal verification. The wrapper can only be
+created by checking the supplied transaction; an upstream checked token alone
+is not accepted because some upstream signing helpers accept an independently
+provided public key.
+
+On the pinned sponsored-payment fixture each transaction's upstream verifier
+checks sender/zero-payer, sender/actual-payer, then payer/actual-payer. Those
+are three distinct `(key, signature, message)` tuples; the zero and actual
+sender messages are different and upstream order remains unchanged. Previously
+both early validation and the executor repeated them (six checks per payment,
+12 for this two-transaction capture). Reusing the checked result leaves three
+checks per payment, six for this capture. Tests cover both sender message
+modes, invalid sender or payer signatures, a wrong signer, a tampered message,
+second-transaction failure, and rejection of a forged upstream checked token.
+Errors remain at the early `invalid signature` boundary.
+
+The local SP1 6.10 execution report measured 38,799,993 global clocks and
+45,655,685 PGU, versus 39,195,660 clocks and 46,152,859 PGU before this
+change. All 873 public bytes matched. These are local executor measurements,
+not proving benchmarks; the batch guest must separately adopt the checked
+entry point and be remeasured.
+
 ## BCS witness decoding on SP1
 
 The SP1 payment path decodes the hash-heavy proof and sidecar fields with a

@@ -697,6 +697,7 @@ pub fn execute(
     let parent_sequence = witness.get_state_value(&account_key)?
         .map(|value| bcs::from_bytes::<AccountResource>(value.bytes()).map(|account| account.sequence_number()))
         .transpose()?;
+    let mut checked_txns = Vec::with_capacity(txns.len());
     for (index, tx) in txns.iter().enumerate() {
         check_replay_sequence(parent_sequence, index, tx.replay_protector())?;
         ensure!(
@@ -743,7 +744,7 @@ pub fn execute(
                 "signed order mismatch"
             );
         }
-        tx.verify_signature().context("invalid signature")?;
+        checked_txns.push(crate::vm::CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
     // Warm the verified-module cache with the digests of every module byte
     // row in the witness. Those bytes are authenticated by the pinned state
@@ -764,7 +765,7 @@ pub fn execute(
         concurrency_level: 1,
         ..Default::default()
     })?;
-    let outputs = executor.execute(witness, txns.clone(), Mode::SequentialOnly)?;
+    let outputs = executor.execute_checked(witness, checked_txns, Mode::SequentialOnly)?;
     ensure!(outputs.len() == 2, "VM output count");
     ensure!(
         matches!(
@@ -1331,6 +1332,103 @@ mod direct_read_tests {
             HashValue::sha3_256_of(&public).to_hex(),
             "333e8267ac20fe9071878369dab3475ca62f55bba09d7c8b46aab58bba695ca3"
         );
+    }
+
+    #[test]
+    fn checked_reuse_preserves_signature_rejections_at_the_validation_point() {
+        use aptos_crypto::{ed25519::{Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature}, traits::SigningKey};
+        use aptos_types::transaction::{authenticator::TransactionAuthenticator, RawTransactionWithData, SignedTransaction};
+
+        fn corrupt_payer(tx: &SignedTransaction) -> SignedTransaction {
+            let TransactionAuthenticator::FeePayer {
+                sender, secondary_signer_addresses, secondary_signers,
+                fee_payer_address, fee_payer_signer,
+            } = tx.authenticator() else { panic!("expected sponsored fixture") };
+            let AccountAuthenticator::Ed25519 { public_key, signature } = fee_payer_signer else {
+                panic!("expected ed25519 payer")
+            };
+            let mut bytes = signature.to_bytes(); bytes[0] ^= 1;
+            SignedTransaction::new_fee_payer(
+                tx.raw_transaction_ref().clone(), sender, secondary_signer_addresses,
+                secondary_signers, fee_payer_address,
+                AccountAuthenticator::ed25519(public_key, Ed25519Signature::try_from(&bytes[..]).unwrap()),
+            )
+        }
+
+        let signed = signed_fixture();
+        let txns: Vec<SignedTransaction> = bcs::from_bytes(&signed).unwrap();
+        assert_eq!(txns.len(), 2);
+        for tx in &txns {
+            tx.verify_signature().expect("fixture signature");
+            assert_eq!(tx.clone().check_signature().unwrap().into_inner(), *tx);
+        }
+        let tx = &txns[0];
+        let sender_key = Ed25519PrivateKey::try_from(&[7u8; 32][..]).unwrap();
+        let payer_key = Ed25519PrivateKey::try_from(&[9u8; 32][..]).unwrap();
+        let payer_address = pins().payer;
+        let raw = tx.raw_transaction_ref().clone();
+        let payer_message = RawTransactionWithData::new_fee_payer(raw.clone(), vec![], payer_address);
+        for sender_address in [AccountAddress::ZERO, payer_address] {
+            let sender_message = RawTransactionWithData::new_fee_payer(raw.clone(), vec![], sender_address);
+            let transaction = SignedTransaction::new_fee_payer(
+                raw.clone(),
+                AccountAuthenticator::ed25519(Ed25519PublicKey::from(&sender_key), sender_key.sign(&sender_message).unwrap()),
+                vec![], vec![], payer_address,
+                AccountAuthenticator::ed25519(Ed25519PublicKey::from(&payer_key), payer_key.sign(&payer_message).unwrap()),
+            );
+            assert!(transaction.verify_signature().is_ok());
+            assert!(crate::vm::CheckedForExecution::check(transaction).is_ok());
+        }
+        let TransactionAuthenticator::FeePayer {
+            sender,
+            secondary_signer_addresses,
+            secondary_signers,
+            fee_payer_address,
+            fee_payer_signer,
+        } = tx.authenticator() else { panic!("expected sponsored fixture") };
+        let AccountAuthenticator::Ed25519 { public_key, signature } = sender else {
+            panic!("expected ed25519 sender")
+        };
+        let AccountAuthenticator::Ed25519 { public_key: payer_key, .. } = &fee_payer_signer else {
+            panic!("expected ed25519 payer")
+        };
+        let mut bad_bytes = signature.to_bytes();
+        bad_bytes[0] ^= 1;
+        let bad_signature = Ed25519Signature::try_from(&bad_bytes[..]).unwrap();
+        let make = |raw, key, signature| SignedTransaction::new_fee_payer(
+            raw, AccountAuthenticator::ed25519(key, signature),
+            secondary_signer_addresses.clone(), secondary_signers.clone(),
+            fee_payer_address, fee_payer_signer.clone(),
+        );
+        let invalid_signature = make(tx.raw_transaction_ref().clone(), public_key.clone(), bad_signature);
+        let wrong_signer = make(tx.raw_transaction_ref().clone(), payer_key.clone(), signature.clone());
+        let mut modified_raw = tx.raw_transaction_ref().clone();
+        modified_raw.set_gas_unit_price(tx.gas_unit_price() ^ 1);
+        let tampered_message = make(modified_raw, public_key, signature);
+        let invalid_payer = corrupt_payer(&txns[0]);
+        let invalid_second = corrupt_payer(&txns[1]);
+        let key1 = Ed25519PrivateKey::try_from(&[7u8; 32][..]).unwrap();
+        let key2 = Ed25519PrivateKey::try_from(&[9u8; 32][..]).unwrap();
+        let forged_checked = tx.raw_transaction_ref().clone()
+            .sign(&key1, Ed25519PublicKey::from(&key2)).unwrap();
+        assert!(crate::vm::CheckedForExecution::check(forged_checked.into_inner()).is_err());
+        let mut pins = pins();
+        pins.fixture_module_sha3 = HashValue::from_hex("5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f").unwrap();
+        pins.vault_module_sha3 = HashValue::from_hex("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb").unwrap();
+        for (index, bad) in [(0, invalid_signature), (0, wrong_signer), (0, tampered_message),
+            (0, invalid_payer), (1, invalid_second)] {
+            let expected = bad.verify_signature().unwrap_err();
+            let checked = match crate::vm::CheckedForExecution::check(bad.clone()) {
+                Ok(_) => panic!("invalid signature was accepted"),
+                Err(error) => error,
+            };
+            assert_eq!(format!("{expected:#}"), format!("{checked:#}"));
+            let mut altered = txns.clone();
+            altered[index] = bad;
+            let error = execute(&pinned_witness(), &bcs::to_bytes(&altered).unwrap(), &pins)
+                .err().expect("invalid signature must reject");
+            assert_eq!(format!("{error:#}"), format!("invalid signature: {expected:#}"));
+        }
     }
 
     fn signed_fixture() -> Vec<u8> {
