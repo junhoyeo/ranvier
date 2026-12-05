@@ -9,7 +9,6 @@ use aptos_types::{
         TStateView,
     },
     transaction::TransactionOutput,
-    write_set::TransactionWrite,
 };
 use move_core_types::account_address::AccountAddress;
 
