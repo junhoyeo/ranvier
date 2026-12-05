@@ -10,7 +10,7 @@
 //! parsing, derive counts by bounded, authenticated parsing, and record the
 //! charge before invoking the verifier. The caller must validate the pinned
 //! verifier configuration: limits must be finite and representable, and
-//! per-function limits must not exceed per-module limits. Full verification is
+//! max_per_fun_meter_units must equal max_per_mod_meter_units. Full verification is
 //! required. This module neither enforces these obligations nor validates the
 //! caller-supplied fixed cost. Once accepted, the full charge remains whether
 //! verification succeeds or fails. Governance-wide re-verification is a future
