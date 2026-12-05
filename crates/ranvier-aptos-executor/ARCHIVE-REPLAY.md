@@ -32,3 +32,7 @@ test state store, independently of this primitive. It also checks discarded
 transactions, tampering and omitted-prefix rejection. Replay checks only the
 records supplied; a valid prefix is not evidence of a complete L1 history.
 The test is not a live L1 reconstruction or a cryptographic finality test.
+
+From `crates/ranvier-aptos-executor`, run `cargo +1.91.1 test --locked
+--offline --test archive_replay`. Rust 1.90.0 cannot build the current locked
+SP1 6.10.0 dependencies, which require Rust 1.91.1.
