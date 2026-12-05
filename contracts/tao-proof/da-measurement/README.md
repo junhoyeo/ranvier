@@ -26,3 +26,15 @@ be measured from a receipt on that chain; this test does not establish them.
 Costs per transaction must be divided by two for this particular batch, with no
 claim about other workloads. There is no verified alternative DA mechanism or
 cost comparison in this experiment.
+
+## Isolated SHA3-256 precompile check
+
+`sha3-498-evidence.json` records the separate `sha3_498.py` run at pushed
+commit `7e031c0` against a disposable network-none local spec-498 development
+chain. `eth_call` at `0x0400` returned the SHA3-256 known answers for the empty
+message, `abc` and 200 bytes of `0xa3`. Separate direct transactions succeeded;
+their receipt gas was 21,060, 21,120 and 24,344 respectively. These are whole
+transaction receipts, including base and calldata, not precompile-only gas.
+The output bytes are from `eth_call`, not transaction receipts. This local Wasm
+run does not establish which runtime is deployed in production and does not
+measure guest proving cycles or batch publication gas.
