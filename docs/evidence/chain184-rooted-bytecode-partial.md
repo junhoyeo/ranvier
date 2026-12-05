@@ -224,6 +224,72 @@ mint/deposit call indexes swapped was rejected. These controls are limited to
 the listed calls and cannot authenticate mutable dump files. Both tools are
 diagnostics, not admission checks.
 
+## Concrete dispatch-hook boundary
+
+The frozen TEST guest admits `fixture_alpha::pay`. In rooted TEST bytecode its
+`pay` offset 7 calls `payment_vault::execute_payment<Alpha>`; that function
+extracts a Coin at 114 and calls `coin::deposit<Alpha>` at 118. Deposit reaches
+`primary_fungible_store::deposit`, then
+`dispatchable_fungible_asset::deposit`: it checks the metadata's deposit
+function at offsets 4–8. If present and enabled, it loads the target and
+requires `TransferRefStore` at the metadata address (existence check at 27;
+missing store aborts at 43) before native `dispatchable_deposit` at 37. If a
+hook is present but the feature is disabled, it aborts rather than falling
+back. If the hook is absent, it calls `fungible_asset::unchecked_deposit` at
+50. This is a concrete path needing hook-state and target analysis, not
+evidence that a cap escapes. Pinned
+`aptos-move/framework/src/natives/dispatchable_fungible_asset.rs:22–55,62–72`
+registers four names to `native_dispatch`; the implementation extracts the
+`FunctionInfo`, checks visitation and features, charges gas and signals
+`FunctionDispatch` to the VM. Registration or a call site alone does not prove
+that the target ran in an accepted transition.
+
+The TEST attributed inventory identifies the Alpha paired metadata object at
+`0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100`;
+TAO's is `0xa`. Across the three local inventories no
+`0x1::fungible_asset::DispatchFunctionStore` or
+`0x1::fungible_asset::DeriveSupply` path was decoded; Alpha is present only in
+TEST. Rooted `DispatchFunctionStore` fields are `withdraw_function`,
+`deposit_function`, and `derived_balance_function`; rooted `DeriveSupply`
+contains `dispatch_function`. The derived-balance function returns `u64`;
+the derived-supply function returns `Option<u128>`. The inventories also
+report no decoded `0x1::dispatchable_fungible_asset::TransferRefStore`.
+Thus the reported absence covers those typed stores as decoded, not an
+independent proof about every possible hook
+representation. This observation is subject to inventory completeness and
+does not prove later absence, nor rule out an untyped or privileged path.
+
+Rooted `object::ConstructorRef` has only `Drop`, not `Copy` or `Store`.
+Rooted `fungible_asset::register_dispatch_functions` is friend-only: it takes
+a constructor reference, resolves that reference's address, checks metadata
+exists and the dispatch store does not, generates the signer from that same
+reference and stores the dispatch configuration at offsets 60–86. At 63–69
+it also rejects the fixed `0xa` address and deletable objects; the separate
+`register_derive_supply_dispatch_function` performs the same checks at
+23–29. Rooted
+`object::create_object_internal` checks `ObjectCore` absence before creating
+it and returning a constructor reference; named and sticky creation call that
+function. Under the actual verifier/native rules, this supports a conditional
+argument that a constructor reference cannot be persisted as an ordinary
+stored value and the object cannot be recreated while its core exists. It does
+not establish that all accepted transitions preserve the core, or exclude
+privileged writes, deserialization/native forging, other constructors,
+upgrades or alternative registration routes. Derived-supply registration
+likewise needs a complete caller and state-preservation audit.
+
+For the allowed withdrawal, rooted `tao_withdraw::withdraw` calls
+`coin::withdraw<TaoCoin>` at 37, then borrows its burn capability and calls
+`coin::burn<TaoCoin>` at 39–41. The withdrawal path goes through the primary
+store and dispatchable withdrawal: without a hook,
+`dispatchable_fungible_asset::withdraw` calls `unchecked_withdraw` at 55 after
+sanity and permission checks. A present, enabled withdrawal hook additionally
+requires `TransferRefStore` at offset 32 before the native call at 42;
+a present hook with the feature disabled aborts. FA-to-Coin conversion burns FA supply and mints
+the corresponding Coin amount; the subsequent Coin burn decrements monitored
+Coin supply. This remains conditional on the relevant pairing, supply,
+native/VM semantics and accepted-state preservation. It is not a full audit
+of fee, hook, or native paths.
+
 ## Deserialization and `Any`: open construction paths
 
 In all three extracted profiles, the following rooted module hashes match:
