@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Measure one package publish against the default local executor policy.
 use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
