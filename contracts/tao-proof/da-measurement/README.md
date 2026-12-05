@@ -2,9 +2,11 @@
 
 This is a standalone experiment, **not** a production DA implementation. It does
 not modify or authorize either immutable publication contract. The controls emit
-only the calldata hash and length, comparing Keccak-256 and SHA-256. The batch itself is in the outer transaction
-input; a reader needs access to that input and a separately authenticated link
-from the accepted head to the batch. Neither long-term archival availability,
+only the calldata hash and length, comparing Keccak-256 and SHA-256. A hypothetical direct transaction to the control would carry the batch in its
+outer transaction input. The Foundry test instead reads the fixture and makes an
+internal call; its outer test transaction does not publish the batch. A reader of
+an actual publication needs access to its transaction input and a separately
+authenticated link from the accepted head to the batch. Neither long-term archival availability,
 finality nor that binding is established here.
 
 The input is the exact `fixtures/chain184-payment-envelope/signed.bcs`: two
