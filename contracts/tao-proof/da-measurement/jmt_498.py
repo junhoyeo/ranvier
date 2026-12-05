@@ -28,7 +28,7 @@ ADDRESS = "0x0000000000000000000000000000000000000400"
 
 def main():
     wasm, output, checkout = map(lambda p: Path(p).resolve(), sys.argv[1:])
-    expected = "d50e7d7"
+    expected = "bac60f1"
     revision = run.run(["git", "rev-parse", "HEAD"], cwd=checkout)
     run.check(revision.startswith(expected), "wrong harness commit")
     run.check(not run.run(["git", "status", "--porcelain", "--untracked-files=no", "--", "contracts/aptos-jmt", "proofs/pinned-state-row/fixture"], cwd=checkout), "dirty harness or fixture")
