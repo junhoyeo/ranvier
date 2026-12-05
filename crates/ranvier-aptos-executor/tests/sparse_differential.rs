@@ -8,14 +8,14 @@ use aptos_types::{
         definition::NodeInProof, SparseMerkleInternalNode, SparseMerkleLeafNode,
         SparseMerkleProofExt,
     },
-    state_store::{state_key::StateKey, state_value::StateValue},
+    state_store::{state_key::StateKey, state_value::StateValue, TStateView},
     transaction::TransactionOutput,
     write_set::{WriteOp, WriteSetMut},
 };
 use move_core_types::{account_address::AccountAddress, ident_str};
 use ranvier_aptos_executor::{
     apply_outputs,
-    authenticated_state::{WitnessRow, WitnessState},
+    authenticated_state::{CumulativeOverlay, WitnessRow, WitnessState},
     state_commitment, StateSnapshot,
 };
 
@@ -228,5 +228,51 @@ fn deletion_then_recreation_preserves_sequential_root() -> Result<()> {
     apply_outputs(&mut full, &[second]);
     assert_eq!(roots[1], state_commitment(&full)?);
     state.ensure_no_extra()?;
+    Ok(())
+}
+
+#[test]
+fn cumulative_overlay_reads_previous_outputs_and_rejects_unopened_keys() -> Result<()> {
+    let full: StateSnapshot = (0..4).map(|n| (key(n), value(n))).collect();
+    let root = state_commitment(&full)?;
+    let rows: Vec<_> = [key(0), key(1), key(4)]
+        .into_iter()
+        .map(|k| opening(&full, k))
+        .collect();
+    let witness = WitnessState::new(root, 7, &bcs::to_bytes(&rows)?)?;
+    let first = TransactionOutput::new_success_with_write_set(
+        WriteSetMut::new(vec![
+            (key(0), WriteOp::legacy_modification(bytes(100).into())),
+            (key(4), WriteOp::legacy_creation(bytes(101).into())),
+        ])
+        .freeze()?,
+    );
+    let second = TransactionOutput::new_success_with_write_set(
+        WriteSetMut::new(vec![
+            (key(0), WriteOp::legacy_modification(bytes(102).into())),
+            (key(1), WriteOp::legacy_deletion()),
+        ])
+        .freeze()?,
+    );
+    let mut overlay = CumulativeOverlay::new(&witness);
+    assert_eq!(overlay.next_version(), 8);
+    overlay.apply(&first)?;
+    assert_eq!(
+        overlay.get_state_value(&key(0))?.unwrap().bytes().as_ref(),
+        bytes(100)
+    );
+    assert_eq!(
+        overlay.get_state_value(&key(4))?.unwrap().bytes().as_ref(),
+        bytes(101)
+    );
+    overlay.apply(&second)?;
+    assert_eq!(
+        overlay.get_state_value(&key(0))?.unwrap().bytes().as_ref(),
+        bytes(102)
+    );
+    assert!(overlay.get_state_value(&key(1))?.is_none());
+    assert!(overlay.get_state_value(&key(2)).is_err());
+    assert!(witness.missing_keys()?.contains(&key(2)));
+    assert!(witness.ensure_no_extra().is_err());
     Ok(())
 }

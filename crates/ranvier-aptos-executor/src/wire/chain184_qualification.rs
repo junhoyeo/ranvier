@@ -199,7 +199,7 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
     );
     let feature_key = StateKey::on_chain_config::<Features>()?;
     let gas_key = StateKey::on_chain_config::<GasScheduleV2>()?;
-    for k in [&feature_key, &gas_key] {
+    for k in [&feature_key, &gas_key, &key] {
         ensure!(
             bcs::to_bytes(&parent.values.get(k))? == bcs::to_bytes(&post.values.get(k))?,
             "profile changed"
@@ -223,8 +223,8 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
     for output in &outputs {
         for (k, _) in output.write_set().write_op_iter() {
             ensure!(
-                k != &feature_key && k != &gas_key,
-                "config write unsupported"
+                k != &feature_key && k != &gas_key && k != &key,
+                "config or deposit cursor write unsupported"
             );
             if let StateKeyInner::AccessPath(path) = k.inner() {
                 ensure!(
@@ -234,6 +234,25 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
             }
         }
     }
+    let mut previous_supply = None;
+    for observation in &projection.transition.tao_supply {
+        let total = observation.total.context("untracked full TAO supply")?;
+        let coin = observation.coin.context("untracked TAO Coin supply")?;
+        let fungible = observation.fungible.context("untracked TAO FA supply")?;
+        ensure!(
+            coin.checked_add(fungible) == Some(total),
+            "inconsistent full TAO supply"
+        );
+        let current = (total, coin, fungible);
+        if let Some(previous) = previous_supply {
+            ensure!(current == previous, "TAO supply changed");
+        }
+        previous_supply = Some(current);
+    }
+    ensure!(
+        projection.transition.tao_supply.len() == 3,
+        "wrong supply observation count"
+    );
     let all_modules = HashValue::from_hex(&before_modules)?;
     let mut h = Sha256::new();
     h.update(DOMAIN);

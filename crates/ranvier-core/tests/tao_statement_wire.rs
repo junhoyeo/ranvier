@@ -4,6 +4,12 @@ use ranvier_core::tao_statement::{
     Obligation, Statement, TaoBoundary, EMPTY_OUTBOX_ROOT,
 };
 
+#[test]
+fn proof_system_v61_shared_vector() {
+    let expected = include_str!("../../../contracts/tao-proof/test/vectors/proof-system-v61.hex");
+    assert_eq!(format!("0x{}", hex(&ranvier_core::tao_statement::sp1_groth16_v61())), expected.trim());
+}
+
 fn d(n: u8) -> [u8; 32] {
     [n; 32]
 }

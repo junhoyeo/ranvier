@@ -71,6 +71,18 @@ impl AptosExecutor {
         Ok(Self { pool, config })
     }
 
+    /// Local sparse qualification only: use the same upstream on-demand module
+    /// loading as the zkVM candidate. Native production defaults are unchanged.
+    pub(crate) fn new_local_sparse_qualification(settings: ExecutionSettings) -> Result<Self> {
+        let mut executor = Self::new(settings)?;
+        executor
+            .config
+            .local
+            .module_cache_config
+            .prefetch_framework_code = false;
+        Ok(executor)
+    }
+
     /// Verify signatures and execute a slice of user transactions. The parent
     /// state must remain unchanged throughout this call (and both calls when
     /// comparing modes). Raw outputs preserve writes, events and VM statuses.
