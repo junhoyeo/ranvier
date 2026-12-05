@@ -15,31 +15,31 @@ aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c
 aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 [patch."crates-io"]
-"jsonwebtoken" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/jsonwebtoken-rs256" }
+"jsonwebtoken" = { path = "../../.chain184-guest/jsonwebtoken-rs256" }
 "keccak" = { path = "../../patches/keccak" }
 "tiny-keccak" = { path = "../../patches/tiny-keccak" }
 "ed25519-dalek" = { path = "../../patches/ed25519-dalek" }
-"ring_016_port" = { package = "ring", path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/ring-0.16.20" }
+"ring_016_port" = { package = "ring", path = "../../.chain184-guest/ring-0.16.20" }
 "merlin" = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
-"rand" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/rand-0.7.3" }
-"rand_core" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/rand_core-0.5.1" }
+"rand" = { path = "../../.chain184-guest/rand-0.7.3" }
+"rand_core" = { path = "../../.chain184-guest/rand_core-0.5.1" }
 [patch."https://github.com/aptos-labs/bcs.git"]
 bcs = { path = "../../patches/bcs" }
 
 [patch."https://github.com/aptos-labs/aptos-core"]
-"aptos-vm" = { path = "../../patches/aptos-vm-guest" }
-"aptos-block-executor" = { path = "../../patches/aptos-block-executor-verify-once" }
-"aptos-crypto" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-crypto" }
-"aptos-storage-interface" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-storage-interface" }
-"aptos-logger" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-logger" }
-"aptos-runtimes" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-runtimes" }
-"aptos-dkg" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-dkg" }
-"aptos-framework" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-framework" }
-"aptos-types" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-types" }
-"aptos-vm-types" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-vm-types" }
-"move-command-line-common" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/move-command-line-common" }
-"aptos-scratchpad" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-scratchpad" }
-"aptos-experimental-layered-map" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-experimental-layered-map" }
-"move-vm-metrics" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/move-vm-metrics" }
-"move-vm-types" = { path = "../../patches/move-vm-types-guest" }
+"aptos-vm" = { path = "../../.chain184-guest/aptos-vm" }
+"aptos-block-executor" = { path = "../../.chain184-guest/aptos-block-executor" }
+"aptos-crypto" = { path = "../../.chain184-guest/aptos-crypto" }
+"aptos-storage-interface" = { path = "../../.chain184-guest/aptos-storage-interface" }
+"aptos-logger" = { path = "../../.chain184-guest/aptos-logger" }
+"aptos-runtimes" = { path = "../../.chain184-guest/aptos-runtimes" }
+"aptos-dkg" = { path = "../../.chain184-guest/aptos-dkg" }
+"aptos-framework" = { path = "../../.chain184-guest/aptos-framework" }
+"aptos-types" = { path = "../../.chain184-guest/aptos-types" }
+"aptos-vm-types" = { path = "../../.chain184-guest/aptos-vm-types" }
+"move-command-line-common" = { path = "../../.chain184-guest/move-command-line-common" }
+"aptos-scratchpad" = { path = "../../.chain184-guest/aptos-scratchpad" }
+"aptos-experimental-layered-map" = { path = "../../.chain184-guest/aptos-experimental-layered-map" }
+"move-vm-metrics" = { path = "../../.chain184-guest/move-vm-metrics" }
+"move-vm-types" = { path = "../../.chain184-guest/move-vm-types" }
 "move-vm-runtime" = { path = "../../patches/move-vm-runtime" }
