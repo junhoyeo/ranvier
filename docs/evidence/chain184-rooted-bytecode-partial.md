@@ -274,8 +274,23 @@ argument that a constructor reference cannot be persisted as an ordinary
 stored value and the object cannot be recreated while its core exists. It does
 not establish that all accepted transitions preserve the core, or exclude
 privileged writes, deserialization/native forging, other constructors,
-upgrades or alternative registration routes. Derived-supply registration
-likewise needs a complete caller and state-preservation audit.
+upgrades or alternative registration routes. In particular, rooted public
+`object::delete` takes a `DeleteRef` and executes `MoveFrom<ObjectCore>` at
+offset 3; ObjectCore is not intrinsically undeletable. The same function
+also moves `Untransferable` if present; deleting ObjectCore alone does not
+establish deletion of FA Metadata or every resource-group member. Rooted
+`generate_delete_ref` checks the constructor's `can_delete` field. Named and
+sticky creation pass false; ordinary `create_object` and the GUID path pass
+true. The inventories decode the TAO ObjectCore in all three profiles, the
+Alpha ObjectCore in TEST, and no `object::DeleteRef` path. Those decoded
+snapshot values do not prove that a ref cannot be forged, obtained, or added
+later. The #205 four-key issuance check and non-supply metadata-member
+equality constrain the TAO group in that one transition, subject to proof and
+key assumptions. The signed batch does not blanket-prohibit ObjectCore or
+metadata writes. Derived-supply registration and all allowed nested payment,
+withdrawal, fee, native and system paths need a complete caller and
+state-preservation audit. No allowed metadata-deletion transition has been
+demonstrated here.
 
 For the allowed withdrawal, rooted `tao_withdraw::withdraw` calls
 `coin::withdraw<TaoCoin>` at 37, then borrows its burn capability and calls
