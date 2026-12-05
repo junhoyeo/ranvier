@@ -72,7 +72,7 @@ index dc13495..9f071a4 100644
      fn test_try_lock_inner_single_thread() {
          let manager = AptosModuleCacheManager::new();
 diff --git a/src/executor.rs b/src/executor.rs
-index 25fb792..569c8fb 100644
+index 25fb792..166659e 100644
 --- a/src/executor.rs
 +++ b/src/executor.rs
 @@ -80,6 +80,97 @@ use std::{
@@ -173,11 +173,31 @@ index 25fb792..569c8fb 100644
  struct SharedSyncParams<'a, T, E, S>
  where
      T: BlockExecutableTransaction,
-@@ -2281,6 +2372,21 @@ where
+@@ -2207,6 +2298,7 @@ where
+         drop(init_timer);
+ 
+         let runtime_environment = environment.runtime_environment();
++        let enforce_scoped_gate = runtime_environment.has_assumed_verified_parent();
+         #[cfg(target_os = "zkvm")]
+         assert!(!environment.features().is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS) && !environment.vm_config().delayed_field_optimization_enabled, "delayed-field optimization must be off");
+         #[cfg(not(target_os = "zkvm"))]
+@@ -2246,6 +2338,11 @@ where
+             );
+             let res =
+                 executor.execute_transaction(&latest_view, txn, &auxiliary_info, idx as TxnIndex);
++            if enforce_scoped_gate && (!runtime_environment.has_assumed_verified_parent()
++                || runtime_environment.has_scoped_provenance_violation())
++            {
++                return Err(code_invariant_error("verified parent scope lost or module unqualified").into());
++            }
+             let must_skip = matches!(res, ExecutionStatus::SkipRest(_));
+             match res {
+                 ExecutionStatus::Abort(err) => {
+@@ -2281,6 +2378,21 @@ where
                  },
                  ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
                      let output_before_guard = output.before_materialization()?;
-+                    if runtime_environment.has_assumed_verified_parent() {
++                    if enforce_scoped_gate {
 +                        let candidates = output.publish_candidates().ok_or_else(|| {
 +                            code_invariant_error("publish candidates unavailable or invalid")
 +                        })?;
@@ -195,11 +215,11 @@ index 25fb792..569c8fb 100644
                      #[cfg(target_os = "zkvm")]
                      assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
                      // Calculating the accumulated gas costs of the committed txns.
-@@ -2506,6 +2612,18 @@ where
+@@ -2506,6 +2618,18 @@ where
                          );
                      }
  
-+                    if runtime_environment.has_assumed_verified_parent() {
++                    if enforce_scoped_gate {
 +                        let candidates = output.publish_candidates().ok_or_else(|| {
 +                            code_invariant_error("publish candidates unavailable at commit")
 +                        })?;
@@ -214,7 +234,7 @@ index 25fb792..569c8fb 100644
                      if let Some(commit_hook) = &self.transaction_commit_hook {
                          commit_hook
                              .on_transaction_committed(idx as TxnIndex, output.committed_output());
-@@ -2573,6 +2691,12 @@ where
+@@ -2573,6 +2697,12 @@ where
  
          #[cfg(target_os = "zkvm")]
          assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");

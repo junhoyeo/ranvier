@@ -339,3 +339,28 @@ fn scoped_hidden_module_writes_have_no_candidate_authority() {
         assert!(AptosTransactionOutput::new(output).publish_candidates().is_none());
     }
 }
+
+#[test]
+fn scoped_strict_parent_rejects_missing_or_mismatched_provenance() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let env = fresh_environment(true);
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    let qualification = AssumedVerifiedParentModules::new(identity(&env), [])
+        .require_matching_config()
+        .reject_unqualified_modules();
+    assert!(env.install_assumed_verified_parent(qualification));
+    assert!(load(&env, &id, &bytes).is_err());
+    assert!(env.has_scoped_provenance_violation());
+    assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
+    env.clear_assumed_verified_parent();
+    assert!(!env.has_scoped_provenance_violation());
+    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(id.clone(), hash)])
+        .require_matching_config()
+        .reject_unqualified_modules();
+    assert!(env.install_assumed_verified_parent(qualification));
+    assert!(load(&env, &id, &bytes).unwrap().is_some());
+    assert!(!env.has_scoped_provenance_violation());
+    assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
+}

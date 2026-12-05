@@ -85,6 +85,7 @@ pub struct AssumedVerifiedParentModules {
     identity: VerifierIdentity,
     modules: HashSet<(ModuleId, [u8; 32])>,
     reject_config_mismatch: bool,
+    reject_unqualified_modules: bool,
     #[cfg(any(test, feature = "testing"))]
     observer: Option<Arc<ScopedModuleObserver>>,
 }
@@ -100,6 +101,7 @@ impl AssumedVerifiedParentModules {
             identity,
             modules: modules.into_iter().collect(),
             reject_config_mismatch: false,
+            reject_unqualified_modules: false,
             #[cfg(any(test, feature = "testing"))]
             observer: None,
         }
@@ -119,6 +121,13 @@ impl AssumedVerifiedParentModules {
         self
     }
 
+    /// Reject unqualified parent loads instead of performing cold verification.
+    /// The caller must still establish genesis and predecessor provenance.
+    pub fn reject_unqualified_modules(mut self) -> Self {
+        self.reject_unqualified_modules = true;
+        self
+    }
+
     /// Whether this execution spec requires the actual configuration to match.
     pub fn rejects_config_mismatch(&self) -> bool { self.reject_config_mismatch }
 
@@ -131,6 +140,7 @@ impl AssumedVerifiedParentModules {
 struct ScopedVerifiedParent {
     qualification: AssumedVerifiedParentModules,
     generation: Option<u64>,
+    provenance_violation: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -328,6 +338,7 @@ impl RuntimeEnvironment {
         *scope = Some(ScopedVerifiedParent {
             qualification,
             generation: if eligible { generation } else { None },
+            provenance_violation: false,
         });
         eligible
     }
@@ -365,6 +376,23 @@ impl RuntimeEnvironment {
                 observer.observations.lock().push((txn_index, authorized));
             }
         }
+    }
+
+    /// A rejected scoped load must invalidate the whole block, even if the VM
+    /// converts the underlying error into a transaction outcome.
+    pub fn has_scoped_provenance_violation(&self) -> bool {
+        self.assumed_verified_parent.lock().as_ref()
+            .is_some_and(|scope| scope.provenance_violation)
+    }
+
+    fn reject_and_record_unqualified_module(&self) -> bool {
+        let mut scope = self.assumed_verified_parent.lock();
+        let Some(scope) = scope.as_mut() else { return false; };
+        if scope.qualification.reject_unqualified_modules {
+            scope.provenance_violation = true;
+            return true;
+        }
+        false
     }
 
     /// Explicitly drops this environment's parent qualification.
@@ -456,13 +484,25 @@ impl RuntimeEnvironment {
         let config = &self.vm_config.verifier_config;
         let generation = VERIFIED_MODULES_CACHE.activate_config(config);
         if config.verify_nothing() {
+            if self.reject_and_record_unqualified_module() {
+                return Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+                    .with_message("verification disabled in strict parent scope".to_string())
+                    .finish(Location::Undefined));
+            }
             // Preserve config-change invalidation, but never cache a result
             // produced with the test-only no-verification scope.
             return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash);
         }
         match self.parent_decision(compiled_module.as_ref(), requested_id, module_hash, generation) {
             ParentDecision::Warm => return Ok(LocallyVerifiedModule(compiled_module, module_size)),
-            ParentDecision::Cold => return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash),
+            ParentDecision::Cold => {
+                if self.reject_and_record_unqualified_module() {
+                    return Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+                        .with_message("unqualified module in strict parent scope".to_string())
+                        .finish(Location::Undefined));
+                }
+                return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash);
+            },
             ParentDecision::NoScope => (),
         }
         if !VERIFIED_MODULES_CACHE.contains(config, module_hash) {

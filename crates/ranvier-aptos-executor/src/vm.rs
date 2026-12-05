@@ -201,12 +201,17 @@ impl AptosExecutor {
         verifier_identity: VerifierIdentity,
         assumed_parent_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
     ) -> Result<Vec<TransactionOutput>> {
+        ensure!(
+            !self.config.local.module_cache_config.prefetch_framework_code,
+            "strict parent execution requires on-demand module loading"
+        );
         let count = u32::try_from(transactions.len())?;
         let verified = transactions.into_iter()
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
             .collect();
         let assumption = AssumedVerifiedParentModules::new(verifier_identity, assumed_parent_modules)
-            .require_matching_config();
+            .require_matching_config()
+            .reject_unqualified_modules();
         let outputs = self.execute_verified(state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
         reject_module_and_verifier_config_writes(&outputs)?;
         Ok(outputs)

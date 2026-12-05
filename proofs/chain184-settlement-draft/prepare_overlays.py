@@ -57,7 +57,7 @@ def main():
             ("aptos-vm", "aptos-vm-publish-candidates.patch",
              "7a195c1f9b04cb9b7e27b1bbe252f988ae717ba848ec4f5823c574a3460c022f"),
             ("aptos-block-executor", "aptos-block-executor-publish-candidates.patch",
-             "9e7a65518d3a7af1babaef1b3428d61cfe62e318f9384dce9ca3a29225c0f314"),
+             "9bcaf9a117263a0b3db3533e33e2dc553139aa7a23d24c7fe15d64b8048dc136"),
         ):
             patch = HERE / "overlays" / patch_name
             run("patch", "-d", str(stage / crate), "-p1", "--batch", "--forward", "--fuzz=0", "-i", str(patch))

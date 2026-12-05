@@ -2298,6 +2298,7 @@ where
         drop(init_timer);
 
         let runtime_environment = environment.runtime_environment();
+        let enforce_scoped_gate = runtime_environment.has_assumed_verified_parent();
         #[cfg(target_os = "zkvm")]
         assert!(!environment.features().is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS) && !environment.vm_config().delayed_field_optimization_enabled, "delayed-field optimization must be off");
         #[cfg(not(target_os = "zkvm"))]
@@ -2337,6 +2338,11 @@ where
             );
             let res =
                 executor.execute_transaction(&latest_view, txn, &auxiliary_info, idx as TxnIndex);
+            if enforce_scoped_gate && (!runtime_environment.has_assumed_verified_parent()
+                || runtime_environment.has_scoped_provenance_violation())
+            {
+                return Err(code_invariant_error("verified parent scope lost or module unqualified").into());
+            }
             let must_skip = matches!(res, ExecutionStatus::SkipRest(_));
             match res {
                 ExecutionStatus::Abort(err) => {
@@ -2372,7 +2378,7 @@ where
                 },
                 ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
                     let output_before_guard = output.before_materialization()?;
-                    if runtime_environment.has_assumed_verified_parent() {
+                    if enforce_scoped_gate {
                         let candidates = output.publish_candidates().ok_or_else(|| {
                             code_invariant_error("publish candidates unavailable or invalid")
                         })?;
@@ -2612,7 +2618,7 @@ where
                         );
                     }
 
-                    if runtime_environment.has_assumed_verified_parent() {
+                    if enforce_scoped_gate {
                         let candidates = output.publish_candidates().ok_or_else(|| {
                             code_invariant_error("publish candidates unavailable at commit")
                         })?;
