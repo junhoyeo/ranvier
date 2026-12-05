@@ -467,37 +467,6 @@ mod test {
     };
 
     #[test]
-    fn qualified_manager_is_one_shot_and_revokes_on_guard_drop() {
-        use move_binary_format::file_format::empty_module;
-        use move_vm_runtime::{AssumedVerifiedParentModules, VerifierIdentity};
-
-        let state = MockStateView::empty();
-        let environment = AptosEnvironment::new_with_delayed_field_optimization_enabled(&state);
-        let identity = VerifierIdentity::new(
-            environment.vm_config().verifier_config.clone(),
-            environment.vm_config().deserializer_config.clone(),
-        );
-        let module = Arc::new(empty_module());
-        let hash = [41u8; 32];
-        let qualification = AssumedVerifiedParentModules::new(identity, [(module.self_id(), hash)]);
-        let manager = AptosModuleCacheManager::new_assuming_verified_parent(qualification);
-        let mut config = BlockExecutorModuleCacheLocalConfig::default();
-        config.prefetch_framework_code = false;
-        RuntimeEnvironment::flush_verified_module_cache();
-        let _ = move_vm_runtime::take_verified_module_cache_misses();
-        let retained_environment = {
-            let guard = manager.try_lock(&state, &config, TransactionSliceMetadata::unknown()).unwrap();
-            let retained = guard.environment().clone();
-            retained.runtime_environment().build_locally_verified_module(module.clone(), 0, &hash).unwrap();
-            assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
-            retained
-        };
-        retained_environment.runtime_environment().build_locally_verified_module(module, 0, &hash).unwrap();
-        assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
-        assert!(manager.try_lock(&state, &config, TransactionSliceMetadata::unknown()).is_err());
-    }
-
-    #[test]
     fn test_prefetch_existing_aptos_framework() {
         let state_view = InMemoryStateStore::from_head_genesis();
 

@@ -92,8 +92,9 @@ mechanism. The parent root alone does not establish prior verification.
 The candidate in this branch replaces that set with a diagnostic, one-shot
 parent assumption scoped to the actual runtime environment after the cache
 manager's readiness/flush step. A warm lookup requires the complete verifier
-and deserializer configs, matching module ID and byte hash, and the current
-cache generation. A flush or config switch invalidates it; a staging clone
+and deserializer configs, the requested storage ID matching both the module's
+self-ID and authenticated row, the exact byte hash, and the current cache
+generation. A flush or config switch invalidates it; a staging clone
 has no parent scope; manager-guard drop clears it. The ordinary LRU is also
 partitioned by verifier config. Unknown/mismatched entries take the full
 verifier path; a fixed-spec config mismatch rejects instead of reporting an
@@ -103,9 +104,9 @@ provenance certificate; the production genesis/spec binding is not yet present.
 
 Staged-module IDs and hashes bypass both caches on local verification. The
 existing eager-loader mem/option override may link built-in bytes rather than
-submitted bytes; the candidate additionally verifies submitted raw bytes, but
-that is not a proof of their linkage. This is a new-spec restriction, not a
-claim of exact upstream behavior for invalid override publishes. The assumed
+submitted bytes. In an explicitly assumed-parent execution, the candidate
+additionally verifies submitted raw bytes; this is not a proof of their
+linkage. The cold default retains upstream override behavior. The assumed
 parent execution API rejects module and verifier-config writes in all outputs;
 publish-in-proof acceptance stays blocked until those cases are qualified.
 Other independent zkVM composition roots must select the paired runtime and
