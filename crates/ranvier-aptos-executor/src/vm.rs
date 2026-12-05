@@ -27,7 +27,7 @@ enum ParentExecution {
     Assumed(AssumedVerifiedParentModules),
 }
 
-fn reject_module_and_verifier_config_writes(outputs: &[TransactionOutput]) -> Result<()> {
+pub(crate) fn reject_module_and_verifier_config_writes(outputs: &[TransactionOutput]) -> Result<()> {
     use aptos_types::{
         on_chain_config::{Features, GasSchedule, GasScheduleV2},
         state_store::state_key::{inner::StateKeyInner, StateKey},
