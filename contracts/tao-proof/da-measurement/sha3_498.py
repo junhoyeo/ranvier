@@ -71,6 +71,9 @@ def main():
                 receipt = node.tx(ADDRESS, payload, True, label)
                 report["vectors"].append({"label": label, "input": payload, "expected": expected,
                                           "output": result, "receipt": receipt})
+            block = node.rpc("eth_getBlockByNumber", "latest", False)
+            report["latest_evm_block"] = {"hash": block["hash"], "number": block["number"],
+                                          "gas_limit": int(block["gasLimit"], 16)}
             report["outcome"] = "pass"
     except Exception as exc:
         report.update(outcome="failed", error=str(exc))
