@@ -5,7 +5,7 @@ pub(crate) mod loader;
 pub(crate) mod ty_depth_checker;
 pub(crate) mod ty_tag_converter;
 mod verified_module_cache;
-pub use verified_module_cache::{mark_module_hashes_verified, take_verified_module_cache_misses};
+pub use verified_module_cache::take_verified_module_cache_misses;
 
 pub mod code_storage;
 pub mod dependencies_gas_charging;
