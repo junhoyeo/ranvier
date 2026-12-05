@@ -154,8 +154,89 @@ contract AptosSparseMerkleTest {
         } catch {}
     }
 
+    // This is derived from a real inclusion by grinding a distinct key with
+    // the same 14-bit path; it is not an independently exported native absence.
+    function testDerivedNeighborAbsence() public {
+        vm.mockCall(
+            address(0x400),
+            hex"14715f27d7ab9aad7041a4809fbb1dc5bcd80e0c5ee58c18469f1fde7bd347e4011b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca0619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935ad7e0000",
+            abi.encode(bytes32(hex"6e4bebd9524e61099fc151822c4c91d7a8a3d9d7c2769780cd349d1749174500"))
+        );
+        require(
+            h.verify(
+                hex"cdd3d5ced976e70e6a69d8a0a6523ea3f4e012f0bc306da954fb89868356288a",
+                hex"011b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca0619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935ad7e0000",
+                false,
+                hex"",
+                fixture()
+            )
+        );
+        J.Proof memory p = fixture();
+        p.leafKey = hex"6e4bebd9524e61099fc151822c4c91d7a8a3d9d7c2769780cd349d1749174500";
+        try h.verify(
+            hex"cdd3d5ced976e70e6a69d8a0a6523ea3f4e012f0bc306da954fb89868356288a",
+            hex"011b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca0619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935ad7e0000",
+            false,
+            hex"",
+            p
+        ) {
+            revert();
+        } catch {}
+    }
+
+    function testAbsentEmptyTreeAndPathLimit() public {
+        bytes memory key = hex"12";
+        vm.mockCall(
+            address(0x400),
+            abi.encodePacked(bytes32(hex"14715f27d7ab9aad7041a4809fbb1dc5bcd80e0c5ee58c18469f1fde7bd347e4"), key),
+            abi.encode(bytes32(uint256(1)))
+        );
+        J.Proof memory p;
+        p.siblings = new bytes32[](0);
+        require(h.verify(hex"5350415253455f4d45524b4c455f504c414345484f4c4445525f484153480000", key, false, hex"", p));
+        p.siblings = new bytes32[](257);
+        try h.verify(bytes32(0), key, false, hex"", p) {
+            revert();
+        } catch {}
+    }
+
+    function testShortHashResponseRejected() public {
+        bytes memory key = hex"99";
+        vm.mockCall(
+            address(0x400),
+            abi.encodePacked(bytes32(hex"14715f27d7ab9aad7041a4809fbb1dc5bcd80e0c5ee58c18469f1fde7bd347e4"), key),
+            hex"abcd"
+        );
+        J.Proof memory p;
+        p.siblings = new bytes32[](0);
+        try h.verify(bytes32(0), key, false, hex"", p) {
+            revert();
+        } catch {}
+    }
+
+    function testCanonicalWrongValueRejected() public {
+        vm.mockCall(
+            address(0x400),
+            hex"f23de2fd4cb9705bff983c28e48638d29707ad5e0fc73d5db94b50dfd36dbcfa0010a6e1f505000000000000000000000001",
+            abi.encode(bytes32(hex"76e85d8506f5f6c444b5d66b4d9c514844a4081c831643f7c68c096b44bb1eb1"))
+        );
+        try h.verify(
+            hex"cdd3d5ced976e70e6a69d8a0a6523ea3f4e012f0bc306da954fb89868356288a",
+            hex"011b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca0619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935",
+            true,
+            hex"0010a6e1f505000000000000000000000001",
+            fixture()
+        ) {
+            revert();
+        } catch {}
+    }
+
     function testCanonicalBounds() public view {
         (uint256 off, uint256 len) = h.bounds(hex"000101");
+        require(off == 2 && len == 1);
+        (off, len) = h.bounds(hex"0101010003000000000000002a00000000000000");
+        require(off == 2 && len == 1);
+        (off, len) = h.bounds(hex"01010101030000000000000007000000000000002a00000000000000");
         require(off == 2 && len == 1);
     }
 
