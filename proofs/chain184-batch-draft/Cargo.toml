@@ -28,7 +28,7 @@ bcs = { path = "../../patches/bcs" }
 
 [patch."https://github.com/aptos-labs/aptos-core"]
 "aptos-vm" = { path = "../../patches/aptos-vm-guest" }
-"aptos-block-executor" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/no-namespace-hardened-vq9yuj_w/stage/aptos-block-executor" }
+"aptos-block-executor" = { path = "../../patches/aptos-block-executor-verify-once" }
 "aptos-crypto" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-crypto" }
 "aptos-storage-interface" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-storage-interface" }
 "aptos-logger" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-logger" }

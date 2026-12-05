@@ -4,9 +4,12 @@
 Unbuilt and untested; **not proof eligible**. Cycle-measurement guest for the
 batched settlement design (`docs/design/BATCHED-SETTLEMENT.md`): it reads one
 sparse witness, one canonical N-transaction signed vector and one BCS pins
-input, executes the whole batch through
-`ranvier_aptos_executor::wire::chain184_batch::execute_batch` (one VM/module
-cache for the whole range), checks witness closure, and commits batch public
+input, derives the effective verifier identity from authenticated config rows,
+and executes via `chain184_batch::execute_batch_assuming_verified_parent`
+(one VM/module cache for the whole range). This is an explicit measurement
+assumption: the caller-supplied root does not prove previous verification.
+The ordinary `execute_batch` entrypoint is cold by default. The draft guest
+checks witness closure and commits batch public
 values (domain, parent root, post root, final version, count, kept count, fee
 totals, outputs SHA3). A failing transaction is recorded with its fee; the
 batch never aborts on a kept abort.
