@@ -28,9 +28,9 @@ ADDRESS = "0x0000000000000000000000000000000000000400"
 
 def main():
     wasm, output, checkout = map(lambda p: Path(p).resolve(), sys.argv[1:])
-    expected = "bac60f1"
+    expected = "bac60f1e51ca0c7b464a7f55055bcdba3e798ea5"
     revision = run.run(["git", "rev-parse", "HEAD"], cwd=checkout)
-    run.check(revision.startswith(expected), "wrong harness commit")
+    run.check(revision == expected, "wrong harness commit")
     run.check(not run.run(["git", "status", "--porcelain", "--untracked-files=no", "--", "contracts/aptos-jmt", "proofs/pinned-state-row/fixture"], cwd=checkout), "dirty harness or fixture")
     artifact = checkout / "contracts/aptos-jmt/out/JmtHarness.sol/JmtHarness.json"
     fixture = checkout / "proofs/pinned-state-row/fixture"
@@ -77,6 +77,8 @@ def main():
                 content = (checkout / "contracts/aptos-jmt" / source).read_bytes()
                 run.check("0x" + keccak(content).hex() == metadata["keccak256"], "stale artifact source")
             creation = artifact_json["bytecode"]["object"]
+            report["creation_code_sha256"] = hashlib.sha256(bytes.fromhex(creation.removeprefix("0x"))).hexdigest()
+            report["runtime_code_sha256"] = hashlib.sha256(bytes.fromhex(artifact_json["deployedBytecode"]["object"].removeprefix("0x"))).hexdigest()
             deployment = node.tx(None, creation, True, "deploy harness")
             contract = to_checksum_address(deployment["contractAddress"])
             code = node.rpc("eth_getCode", contract, "latest")
