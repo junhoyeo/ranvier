@@ -62,15 +62,12 @@ proving cost. Integration needs the following safeguards and decisions:
 
 1. Bind the coefficients and both limits to an externally approved, versioned
    spec and the actual runtime verifier configuration. Require finite,
-   representable function and module limits, with function limit no greater
-   than module limit, and require full verification rather than
-   `verify_nothing()`. Address the `u128::MAX` saturation boundary, for example
-   by excluding that sentinel from approved limits. **This inequality alone
-   does not prevent a constructor fix from raising the effective module cap:**
-   if the module limit is greater than the function limit, switching the
-   constructor to the module limit raises that cap. Preserving the present cap
-   across such a fix requires equality or separately qualifying and binding the
-   changed effective cap.
+   representable function and module limits that are equal, and require full
+   verification rather than `verify_nothing()`. Equal limits give the same
+   effective module cap under both the pinned constructor and a constructor
+   that uses the module limit. Exclude `u128::MAX` to avoid its saturation
+   boundary. A verifier change still requires compatibility analysis and
+   qualification; equal limits alone do not establish equivalent behavior.
 2. Compute the fixed and size-dependent terms with checked conversions,
    multiplication, and addition. Check transaction and batch caps before
    committing either total. If the precharge fails, do not start verification.
