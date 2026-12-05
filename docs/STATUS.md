@@ -21,7 +21,7 @@ Status as of December 4, 2026. Measurements refer to the linked draft PRs and th
 
 The last result is 5.34% of the rebuilt baseline for this capture, an 18.73x baseline-to-result ratio. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The full payment guest has not been proved. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
 
-[PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. The first column uses base `b65cb5a`, before Ed25519 and the later memory optimizations. The second uses base `79cb786`, with all nine optimizations above. Host gates for the later base were still running when the measurements were reported.
+[PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. The first column uses base `b65cb5a`, before Ed25519 and the later memory optimizations. The second uses base `79cb786`, with all nine optimizations above. On final batch tip `e2773b4`, the offline host tests and example builds passed; external-corpus tests remained ignored.
 
 | Batch | Earlier RV64 steps | Nine-optimization RV64 steps |
 | --- | ---: | ---: |
