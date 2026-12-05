@@ -17,7 +17,7 @@ execution does not establish public deployment, settlement, or proof support.
 
 ## Local acceptance
 
-First build the four CLMM artifacts as described in the [CLMM execution profile](../evidence/clmm-execution-profile/README.md#reproduction). The staging helper and test accounts are local fixtures, not production deployment tooling. With a fresh, nonexistent export directory, run the same example with `RANVIER_CLMM_EXPORT` set and the four build-directory arguments shown there. The export starts before the first publication and contains the signed transactions, the independently executed output for each transaction, and every expected head. The exporter rejects any failed transaction and checks that the swap changes the observed pool state and balances.
+First build the four CLMM artifacts as described in the [CLMM execution profile](../evidence/clmm-execution-profile/README.md#reproduction). The staging helper and test accounts are local fixtures, not production deployment tooling. The publisher is provisioned directly into the synthetic parent at the fixed compiled address with a deterministic non-genesis key; the swap caller has a distinct, key-derived address. This does not test on-chain account creation. With a fresh, nonexistent export directory, run the same example with `RANVIER_CLMM_EXPORT` set and the four build-directory arguments shown there. The export starts before the first publication and contains the signed transactions, the independently executed output for each transaction, and every expected head. The exporter rejects any failed transaction and checks that the swap changes the observed pool state and balances.
 
 ```sh
 RANVIER_CLMM_EXPORT=/absolute/path/to/new-export \

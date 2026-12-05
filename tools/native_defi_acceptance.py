@@ -25,8 +25,10 @@ def exercise(binary, fixtures, tmp):
     admin = binary.with_name("ranvier-native-ledger")
     anchor, parent = fixtures / "anchor.json", fixtures / "parent.bcs"
     steps = read(fixtures / "steps.json")
-    assert any(s["function"] == "stage_code_chunk_and_publish_to_account" for s in steps)
-    assert any(s["function"] == "swap" for s in steps)
+    publications = [s for s in steps if s["function"] == "stage_code_chunk_and_publish_to_account"]
+    swaps = [s for s in steps if s["function"] == "swap"]
+    assert len(publications) == 1 and len(swaps) == 1
+    assert publications[0]["sender"] != swaps[0]["sender"]
     db = tmp / "direct.sqlite"
     run(admin, "init", db, anchor, parent)
     for n in range(len(steps)):

@@ -96,7 +96,8 @@ impl Export {
             bcs::to_bytes(&vec![output])?,
         )?;
         self.steps
-            .push(serde_json::json!({"module":module, "function":function}));
+            .push(serde_json::json!({"module":module, "function":function,
+            "sender":tx.sender().to_hex_literal()}));
         Ok(())
     }
 
@@ -860,11 +861,32 @@ fn main() -> Result<()> {
         StateValue::new_with_metadata(bcs::to_bytes(&clock)?.into(), old.metadata().clone()),
     );
     let state = InMemoryStateStore::new_with_state_values(values);
-    let assets = Account::new_genesis_account(AccountAddress::from_hex_literal("0xd3f1")?);
-    let clmm = Account::new_genesis_account(AccountAddress::from_hex_literal("0xc1aa")?);
-    let fixture = Account::new_genesis_account(AccountAddress::from_hex_literal("0xf17")?);
-    let staging = Account::new_genesis_account(AccountAddress::from_hex_literal("0xcafe")?);
-    let user = Account::new_genesis_account(AccountAddress::from_hex_literal("0x42")?);
+    // Fixed module addresses require provisioned accounts whose authentication
+    // keys differ from their addresses. The caller has a key-derived address.
+    // Neither is a genesis-key signer or an on-chain account-creation test.
+    let export_enabled = std::env::var_os("RANVIER_CLMM_EXPORT").is_some();
+    let mut keys = aptos_keygen::KeyGen::from_seed([37; 32]);
+    let mut account = |address: &str| -> Result<Account> {
+        let address = AccountAddress::from_hex_literal(address)?;
+        Ok(if export_enabled {
+            Account::new_from_addr_with_new_keypair_from_seed(address, &mut keys)
+        } else {
+            Account::new_genesis_account(address)
+        })
+    };
+    let assets = account("0xd3f1")?;
+    let clmm = account("0xc1aa")?;
+    let fixture = account("0xf17")?;
+    let staging = account("0xcafe")?;
+    let user = if export_enabled {
+        Account::new_from_seed(&mut keys)
+    } else {
+        Account::new_genesis_account(AccountAddress::from_hex_literal("0x42")?)
+    };
+    ensure!(
+        clmm.address() != user.address(),
+        "publisher and caller must differ"
+    );
     for a in [&assets, &clmm, &fixture, &user, &staging] {
         state.store_and_fund_account(a.clone(), 1_000_000_000, 0)?;
     }
