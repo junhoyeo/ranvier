@@ -37,7 +37,7 @@ pub struct Context {
     pub publication: Publication,
 }
 fn digest32(s: &str) -> Result<[u8; 32]> { Ok(*HashValue::from_hex(s)?.as_ref()) }
-fn publication_id(p: &Publication, instance: &[u8; 32]) -> [u8; 32] {
+pub(crate) fn publication_id(p: &Publication, instance: &[u8; 32]) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(PUBLICATION); h.update(&p.chain_id); h.update(&p.inbox); h.update(instance);
     h.update(&p.ordered_inputs); h.update(&p.input_count.to_be_bytes()); h.update(&p.predecessor);
