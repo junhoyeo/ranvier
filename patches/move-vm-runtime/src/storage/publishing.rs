@@ -33,6 +33,19 @@ pub struct VerifiedModuleBundle<K: Ord, V: Clone> {
     bundle: BTreeMap<K, V>,
 }
 
+impl VerifiedModuleBundle<ModuleId, Bytes> {
+    /// Identify the exact submitted bytes retained by this staging result.
+    /// This is not a certificate: callers must also establish the applicable
+    /// verifier identity and successful transaction commit, including any
+    /// built-in module override behavior.
+    pub fn submitted_module_hashes(&self) -> Vec<(ModuleId, [u8; 32])> {
+        self.bundle
+            .iter()
+            .map(|(id, bytes)| (id.clone(), sha3_256(bytes)))
+            .collect()
+    }
+}
+
 impl<K: Ord, V: Clone> IntoIterator for VerifiedModuleBundle<K, V> {
     type IntoIter = btree_map::IntoIter<K, V>;
     type Item = (K, V);
@@ -372,8 +385,11 @@ mod verify_once_tests {
             RuntimeEnvironment::flush_verified_module_cache();
             let _ = crate::take_verified_module_cache_misses();
             VERIFIED_MODULES_CACHE.put(&config.verifier_config, hash);
-            StagingModuleStorage::create(module.self_addr(), &module_storage, vec![bytes.into()]).expect("publish valid module");
+            let staging = StagingModuleStorage::create(module.self_addr(), &module_storage, vec![bytes.into()]).expect("publish valid module");
             assert!(crate::take_verified_module_cache_misses().contains(&hash), "staged module skipped local verifier in lazy={lazy}");
+            let bundle = staging.release_verified_module_bundle();
+            assert_eq!(bundle.submitted_module_hashes(), vec![(module.self_id(), hash)]);
+            assert_eq!(bundle.into_iter().count(), 1);
         }
     }
 
