@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Local batch fixture only: the retained chain184 fixture_alpha minted 100
 // Alpha, which bounds a two-payment window. This variant mints 1,000,000 so
 // one batched range can carry up to ~58,000 unit payments. The payment path,

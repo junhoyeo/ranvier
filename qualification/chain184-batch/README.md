@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Chain-184 batched settlement prototype (local only)
 
 Host-side, value-free prototype for

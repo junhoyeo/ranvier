@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Chain-184 batched settlement draft guest — source only
 
 Unbuilt and untested; **not proof eligible**. Cycle-measurement guest for the

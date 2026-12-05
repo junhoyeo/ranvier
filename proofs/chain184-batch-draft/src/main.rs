@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE ONLY: not built, tested, sized, or proof eligible.
 //! Batched settlement cycle-measurement guest: N signed chain-184 payments
 //! over ONE sparse witness with ONE VM/module cache. Reads the witness, the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE-ONLY local batch fixture generator. Not an accepted head, a proof
 //! or L1 authority. Reconstructs the strict-zero chain184 lineage (two system
 //! deposits, five setup transactions) with a large-budget capability, then

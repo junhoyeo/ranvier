@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Batched settlement guest: local profile and gas study
 
 **Diagnostic, local execution only; no proof or proving benchmark.** Revision

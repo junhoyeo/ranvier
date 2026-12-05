@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE-ONLY local batch replay over an authenticated sparse witness.
 //! Captures the minimal witness for the N-payment batch, executes it through
 //! the one-VM batch path, and requires byte-equal outputs and post root with

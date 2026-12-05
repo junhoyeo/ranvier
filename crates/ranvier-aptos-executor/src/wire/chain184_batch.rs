@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE-ONLY EXPERIMENT: NOT BUILT, TESTED, PROOF-ELIGIBLE OR L1 AUTHORITY.
 //! Generalized batched settlement prototype: N signed chain-184 payments over
 //! ONE authenticated sparse witness, executed through ONE VM/module cache.

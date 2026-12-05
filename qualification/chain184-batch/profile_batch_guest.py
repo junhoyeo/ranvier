@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Batch guest cycle profiler (local only).
 
 Profiles the chain184 batch-draft guest ELF at batch sizes 1, 10 and 100 with

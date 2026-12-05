@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Batched settlement prototype supervisor (local only).
 
 Runs the host-side prototype end to end for batch sizes 1, 10 and 100:
