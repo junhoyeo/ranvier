@@ -23,18 +23,18 @@ Status as of December 5, 2026. Measurements refer to the linked draft PRs and th
 
 At #188 tip `1d71844`, the last result is 5.26% of the rebuilt baseline for this capture, a 19.02x baseline-to-result ratio. It measured 45,444,218 local SP1 proving gas units (PGU). PGU is not proof time or prover cost. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The full payment guest has not been proved. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
 
-[PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. These results use #188 base `1d71844` and batch tip `8fc61c0`.
+[PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. These results use #188 base `1d71844` and batch tip `dc51737`.
 
 | Batch | RV64 steps | Local SP1 PGU |
 | --- | ---: | ---: |
-| 1 payment | 33,443,816 | 40,087,685 |
-| 1 payment + withdrawal | 38,947,670 | 45,416,962 |
-| 10 payments + withdrawal | 82,548,156 | 87,001,382 |
-| 100 payments | 531,798,910 | 517,613,171 |
+| 1 payment | 33,443,404 | 40,087,490 |
+| 1 payment + withdrawal | 38,946,584 | 45,416,236 |
+| 10 payments + withdrawal | 82,543,390 | 86,998,315 |
+| 100 payments | 531,749,589 | 517,578,724 |
 
 The 100-payment fixture includes one kept abort. It averages 5.32 million steps and 5.18 million PGU per payment. The steps per payment are about 69 times lower than the 366,943,213 steps per payment of the historical two-payment reference window; the fixtures and guest revisions differ. A two-point fit using the 1- and 100-payment runs gives approximately 28.4 million fixed steps plus 5.03 million per payment. Witnesses contained 59 rows / 186,874 bytes at N=1 and 157 rows / 267,555 bytes at N=100.
 
-Host sparse replays matched full-state transaction outputs and post roots at all four sizes. The guest's committed post root and output digest also matched, and its complete 256 draft public bytes matched the prior guest. This measurement format is not the publication-v2 format. The host tests passed at `8fc61c0`; external-fixture tests remained ignored. No batch proof or prover memory was measured.
+Host sparse replays matched full-state transaction outputs and post roots at all four sizes. The guest's committed post roots, output digests, outbox counts and roots also matched. Payment-only public bytes matched the prior guest; withdrawal public bytes changed in the corrected outbox root. The prototype rejects two withdrawals. This measurement format is not the publication-v2 format. The host tests passed at `dc51737`; five external-fixture tests remained ignored. Historical withdrawal roots used the transaction ordinal instead of the outbox position and are not valid claim roots. No batch proof or prover memory was measured.
 
 ## DeFi proposals
 
