@@ -407,7 +407,20 @@ fn main() -> Result<()> {
     let parent = state.clone();
     let parent_rows = parent.to_btree_map();
     let parent_root = state_commitment(&parent_rows)?;
-    fs::write(dir.join("parent.bcs"), encode_parent(2, parent_rows)?)?;
+    let parent_bytes = encode_parent(2, parent_rows)?;
+    let verified_parent = ranvier_aptos_executor::wire::decode_snapshot(&parent_bytes)?;
+    ensure!(
+        verified_parent.version == 2
+            && verified_parent.root == format!("{parent_root:x}")
+            && verified_parent.chain_id == parent.get_chain_id()?.id(),
+        "parent snapshot mismatch"
+    );
+    let verified_rows: std::collections::BTreeMap<StateKey, StateValue> = verified_parent
+        .entries
+        .into_iter()
+        .map(|(k, v)| Ok((bcs::from_bytes(&k)?, bcs::from_bytes(&v)?)))
+        .collect::<Result<_>>()?;
+    fs::write(dir.join("parent.bcs"), &parent_bytes)?;
     let mut txns = vec![];
     let mut outputs = vec![];
     let mut roots = vec![];
@@ -747,14 +760,27 @@ fn main() -> Result<()> {
         dir.join("incompatible-roots.json"),
         serde_json::to_vec(&negative_roots)?,
     )?;
-    let parent_values = parent.to_btree_map();
+    let mut config_hashes = serde_json::Map::new();
     for (name, key) in [
         ("features.bcs", StateKey::on_chain_config::<Features>()?),
         ("gas-v1.bcs", StateKey::on_chain_config::<GasSchedule>()?),
         ("gas-v2.bcs", StateKey::on_chain_config::<GasScheduleV2>()?),
     ] {
-        if let Some(value) = parent_values.get(&key) {
+        if let Some(value) = verified_rows.get(&key) {
             fs::write(dir.join(name), value.bytes())?;
+            config_hashes.insert(
+                name.into(),
+                serde_json::json!({
+                    "present": true, "sha256": ranvier_core::sha256::sha256_hex(value.bytes()),
+                    "sha3_256": format!("{:x}", aptos_crypto::HashValue::sha3_256_of(value.bytes()))
+                }),
+            );
+        } else {
+            ensure!(
+                name == "gas-v1.bcs",
+                "required parent config {name} missing"
+            );
+            config_hashes.insert(name.into(), serde_json::json!({"present":false}));
         }
     }
     let info = serde_json::json!({"scope":"local-full-state-diagnostic", "aptos_pin":APTOS_PIN,
@@ -762,6 +788,7 @@ fn main() -> Result<()> {
         "chain_id":state.get_chain_id()?.id(), "parent_version":2, "parent_root":format!("{parent_root:x}"),
         "final_version":2 + txns.len(), "roots_after":roots, "setup_roots":setup_roots,
         "transaction_count":txns.len(), "block_gas_cap":BLOCK_GAS, "transaction_max_gas":TX_GAS,
+        "parent_config":config_hashes,
         "features_sha3":config_bytes(&parent, &StateKey::on_chain_config::<Features>()?),
         "gas_v1_sha3":config_bytes(&parent, &StateKey::on_chain_config::<GasSchedule>()?),
         "gas_v2_sha3":config_bytes(&parent, &StateKey::on_chain_config::<GasScheduleV2>()?)});
