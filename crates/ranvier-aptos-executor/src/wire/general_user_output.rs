@@ -43,6 +43,7 @@ pub fn check_user_output(
     output: &TransactionOutput,
     additional_reserved: &[AccountAddress],
 ) -> Result<()> {
+    let ranvier_address: AccountAddress = "0xa11ce".parse()?;
     ensure!(!output.has_new_epoch_event(), "epoch event forbidden");
     for event in output.events() {
         if let move_core_types::language_storage::TypeTag::Struct(tag) = event.type_tag() {
@@ -67,6 +68,7 @@ pub fn check_user_output(
                         ensure!(
                             !(access.address >= AccountAddress::ONE
                                 && access.address <= AccountAddress::TEN)
+                                && access.address != ranvier_address
                                 && !additional_reserved.contains(&access.address),
                             "reserved module write"
                         );
@@ -165,6 +167,8 @@ mod tests {
     #[test]
     fn reserved_modules_and_config_only() {
         let id = ModuleId::new(AccountAddress::ONE, Identifier::new("m").unwrap());
+        assert!(check_user_output(&output(StateKey::module_id(&id)), &[]).is_err());
+        let id = ModuleId::new("0xa11ce".parse().unwrap(), Identifier::new("m").unwrap());
         assert!(check_user_output(&output(StateKey::module_id(&id)), &[]).is_err());
         let id = ModuleId::new("0xb".parse().unwrap(), Identifier::new("m").unwrap());
         assert!(check_user_output(&output(StateKey::module_id(&id)), &[]).is_ok());
