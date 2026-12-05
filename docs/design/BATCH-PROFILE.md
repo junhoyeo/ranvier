@@ -365,6 +365,87 @@ To split the unresolved Move operations, a scratch-only guest needs Move-frame
 labels or a calibrated VM tracer with identical public outputs; instrumentation
 cost and any changed allocation/trace behavior must be measured separately.
 
+### Perturbative Move-frame call-chain diagnostic
+
+A separate scratch guest built from the 79cb786 source instruments
+`run_script_prologue` / `run_epilogue` phase boundaries and each interpreted
+Move `Frame::execute_code` segment. Each segment is labelled by its Move
+module/function call stack, including the current function; type instantiations
+and native dispatch frames are not represented. Paired, equal-label-length
+empty tracker spans are subtracted from measured segment spans. Inclusive
+function rows below add a function's own and descendant frame segments, so
+rows overlap. These counters exclude work done outside frame segments (including
+native dispatch that occurs after a frame yields), and are not complete Move
+function wall times. The raw logs and scratch source are at
+`batch-settlement-evidence/batch-profile-study-79cb786/move-frame-study/`;
+`diagnostic-summary.json` contains full unshortened paths and control counts.
+
+This instrumentation is **highly perturbative**: total guest cycles are
+46,312,481 / 212,911,255 / 1,708,222,746 versus the original
+33,782,791 / 86,122,682 / 564,511,888, for 1 / 10+w / 100. All 256 public
+bytes match, but that does not establish timing equivalence. At those sizes,
+all Move frame spans sum to 1,687,315 / 13,555,978 / 119,149,520 cycles and
+paired empty controls sum to 346,420 / 3,558,970 / 32,150,665. Matching span
+and control invocation counts were checked. Two individual path residuals are
+negative in every fixture after subtraction; they are retained, not clamped.
+For example, the replay → account-exists → default-account-feature path has
+adjusted cycles −652 / −7,172 / −65,200. This shows that individual paired
+subtractions can be negative and are not exact timings. Subtracting the controls does
+**not** undo changed allocation, cache and execution behavior. Therefore the
+following are diagnostic *estimates in the modified guest*, not exact original
+per-payment costs, numerical bounds, savings predictions, or PGU. Percentages
+are only ratios to the uninstrumented 5,360,900-step endpoint denominator.
+The same three-point fit and fixture-composition caveats above apply.
+
+| Phase → Move function (includes descendant frame segments) | Control-adjusted fitted steps/payment | Ratio to baseline | Class |
+| --- | ---: | ---: | --- |
+| Start → `transaction_validation::unified_prologue_fee_payer_v2` | 468,548 | 8.74% | A, C |
+| Start → `transaction_validation::prologue_common` | 347,392 | 6.48% | A, C |
+| Start → `account::get_authentication_key`, sender and payer paths combined | 218,920 | 4.08% | A, C |
+| Start → `transaction_validation::check_for_replay_protection_regular_txn` | 35,988 | 0.67% | A, C |
+| Start → `aptos_account::is_fungible_balance_at_least` | 81,315 | 1.52% | A, C |
+| Start → `features::is_enabled` | 113,684 | 2.12% | B, C |
+| Start → `timestamp::now_seconds` | 19,651 | 0.37% | A, B, C |
+| End → `transaction_validation::unified_epilogue_v2` | 392,183 | 7.32% | A, C |
+| End → `account::increment_sequence_number` | 123,929 | 2.31% | A, C |
+| End → `transaction_fee::burn_fee` | 131,919 | 2.46% | A, C |
+| End → `aptos_account::is_fungible_balance_at_least` | 81,040 | 1.51% | A, C |
+| End → `features::is_enabled` | 91,549 | 1.71% | B, C |
+| End → `transaction_fee::emit_fee_statement` | 586 | 0.01% | A, C; excludes native dispatch |
+| End → `event::emit` | 1,057 | 0.02% | A, C; all end-phase callers, excludes native dispatch |
+
+Selected control-adjusted *exclusive segment* Move module/function call chains are
+listed next. They are not subtree totals; for example the `get_authentication_key`
+rows below exclude the time of the child `features` calls. All are phase-specific
+and use `0x1` as an abbreviation of the full 32-byte address:
+
+| Full Move call chain, last frame's own segments | Control-adjusted fitted steps/payment | Ratio to baseline |
+| --- | ---: | ---: |
+| start: `transaction_validation::unified_prologue_fee_payer_v2 → transaction_validation::prologue_common → account::get_authentication_key` (sender) | 109,447 | 2.04% |
+| start: `transaction_validation::unified_prologue_fee_payer_v2 → account::get_authentication_key` (fee payer) | 95,907 | 1.79% |
+| start: `transaction_validation::unified_prologue_fee_payer_v2 → transaction_validation::prologue_common → aptos_account::is_fungible_balance_at_least → fungible_asset::is_address_balance_at_least` | 64,477 | 1.20% |
+| start: `transaction_validation::unified_prologue_fee_payer_v2 → transaction_validation::prologue_common → transaction_validation::check_for_replay_protection_regular_txn → account::get_sequence_number` | 4,543 | 0.08% |
+| end: `transaction_validation::unified_epilogue_v2 → account::increment_sequence_number → account::create_account_if_does_not_exist` | 105,648 | 1.97% |
+| end: `transaction_validation::unified_epilogue_v2 → aptos_account::is_fungible_balance_at_least → fungible_asset::is_address_balance_at_least` | 64,756 | 1.21% |
+| end: `transaction_validation::unified_epilogue_v2 → transaction_fee::burn_fee → aptos_account::transfer_for_gas → fungible_asset::store_exists` | 61,764 | 1.15% |
+| end: `transaction_validation::unified_epilogue_v2 → transaction_fee::burn_fee → aptos_account::transfer_for_gas → fungible_asset::unchecked_withdraw` | 13,708 | 0.26% |
+| end: `transaction_validation::unified_epilogue_v2 → transaction_fee::burn_fee → aptos_account::transfer_for_gas → fungible_asset::unchecked_deposit` | 12,738 | 0.24% |
+
+The fee-statement-specific `transaction_fee::emit_fee_statement → event::emit`
+path has adjusted totals 338 / 3,718 / 33,800, or a fitted 336
+steps/payment. The broader `event::emit` row includes other end-phase event
+callers such as transfers; neither value includes native dispatch.
+
+The diagnostic confirms the selected V2 fee-payer branches **for these local
+fixtures**, not every feature configuration. The source-level table above
+still marks individual native, storage-fee/refund, serialization and
+session-lifecycle costs unresolved: Move frame segments alone cannot isolate
+them. Account keys, sequence numbers, balances, permissions and fee/refund
+amounts must still be read and checked per transaction when they can change.
+An immutable-module/type-layout/feature-derived cache is a candidate, not a
+measured saving; it must preserve exact VM results and gas accounting. No
+production code or guest behavior was changed by this diagnostic.
+
 ## Ranked follow-ups (no savings or PGU asserted without an A/B run)
 
 1. Profile and reduce repeated module metadata cache-key work and `memcmp`:
