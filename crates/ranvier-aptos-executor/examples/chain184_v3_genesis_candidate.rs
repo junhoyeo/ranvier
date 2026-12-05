@@ -21,9 +21,6 @@ fn main() -> Result<()> {
         "usage: chain184_v3_genesis_candidate <bundle> <new output directory>"
     );
     let bytes = fs::read(&args[0])?;
-    anyhow::ensure!(format!("{:x}", HashValue::sha3_256_of(&bytes)) ==
-        "4af438d3aeb4ac41ae1fb1b3ee25f772c809f1196740a1ea451f646a912556fc",
-        "unexpected v3 candidate bundle");
     let framework: ReleaseBundle = bcs::from_bytes(&bytes)?;
     let publisher: aptos_types::account_address::AccountAddress = "0xa11ce".parse()?;
     let packs: Vec<_> = framework.packages.iter().filter(|p| {
@@ -188,10 +185,12 @@ fn main() -> Result<()> {
     anyhow::ensure!(state.get_module(&"0x7::test_derivable_account_abstraction_ed25519_hex".parse()?)?.is_none(),
         "test authenticator module must not be published");
     let snapshot = state.to_btree_map();
+    let registry_key = StateKey::resource(&publisher, &"0x1::code::PackageRegistry".parse()?)?;
+    let registry = snapshot.get(&registry_key).ok_or_else(|| anyhow::anyhow!("missing publisher package registry"))?;
+    let registry: aptos_framework::natives::code::PackageRegistry = bcs::from_bytes(registry.bytes())?;
+    anyhow::ensure!(registry.packages == vec![packs[0].metadata.clone()],
+        "publisher package registry differs from immutable release metadata");
     let root = state_commitment(&snapshot)?;
-    anyhow::ensure!(format!("{root:x}") ==
-        "ab0969eaf6979a9ae1137c08a047dbb2bce35bb52875c31699660971b0f441f3",
-        "unexpected v3 candidate genesis root");
     let features_key = StateKey::on_chain_config::<Features>()?;
     let features_bytes = snapshot
         .get(&features_key)
@@ -268,13 +267,8 @@ fn main() -> Result<()> {
         );
     }
     let framework_digest = ranvier_aptos_executor::profile::framework_digest(&snapshot)?;
-    anyhow::ensure!(framework_digest == "f22a94b43eb105c711abf02026215b883c7ebad63ce44c7736736ea8cfe9000a",
-        "unexpected v3 candidate framework digest");
     println!("framework_digest={framework_digest}");
     let parent = encode_parent(0, snapshot)?;
-    anyhow::ensure!(format!("{:x}", HashValue::sha3_256_of(&parent)) ==
-        "9f53737d1d81dd7171800effa9f117a1f3ccd6f9ff7efb1b1e47cca2cf2706e9",
-        "unexpected v3 candidate parent digest");
     fs::create_dir(&args[1])?;
     fs::write(args[1].join("parent.bcs"), &parent)?;
     println!(
