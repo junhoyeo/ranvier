@@ -53,4 +53,6 @@ RANVIER_CLMM_EXPORT=/absolute/path/to/new-upgrade-export \
 python3 tools/native_defi_acceptance.py target/debug/ranvier-native-http /absolute/path/to/new-upgrade-export --require-upgrade
 ```
 
+The native CI job runs the required upgrade gate without a skip. It generates the source revisions, Move artifacts, native baseline, and `steps.json` in fresh directories in the same job and from the same checked-out commit before running acceptance. The steps manifest is fixture metadata, not an independently authenticated proof. Do not reuse a manifest or baseline from another checkout or commit.
+
 The baseline requires a successful compatible upgrade, exact published probe bytecode, a kept `BACKWARD_INCOMPATIBLE_MODULE_UPDATE` for the incompatible revision, unchanged probe bytecode after rejection, and a successful subsequent swap by the distinct caller. Both ledger replays compare every output and the final full state to that baseline. This checks local VM compatibility enforcement, not production deployment or a proof of upgrade safety.
