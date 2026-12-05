@@ -280,6 +280,15 @@ standard `Any` payload paths: `jwks::PatchUpsertJWK`, `jwks::RSA_JWK`,
 is an annotated cap payload. This is a snapshot result, not a claim about
 future payloads or arbitrary bytes.
 
+In pinned native source, `aptos-move/framework/src/natives/mod.rs:71–72` binds
+`util` and `from_bcs` to `util::make_all`; `natives/util.rs:30–60` obtains the supplied
+type's runtime layout and deserializes the supplied bytes through
+`ValueSerDeContext`, with legacy signer and function-argument extensions.
+`natives/util.rs:68–73` registers the `from_bytes` name to that function. No
+ability or authority check is visible in the implementation. This source observation
+is not evidence of exact production native-registry parity or a demonstrated
+exploit; verify layout/deserialization behavior and all call paths.
+
 The local inventory attempts to decode standard typed `Any` payloads and fails
 on malformed or unresolved typed data, but it does not interpret arbitrary
 byte vectors as typed values. Arbitrary bytes must not be assumed inert:
@@ -314,7 +323,12 @@ vault deployment binding is established by this source inspection.
   `Mint`, `MintCapStore`, `CoinInfo`, or paired-ref resources. Host-side
   materialization helpers described below do not imply that an external host
   can inject arbitrary writes into this guest: the frozen source derives and
-  applies its own VM outputs. Verify that the actual proof and every accepted
+  applies its own VM outputs. `chain184_batch.rs:911–965,1000–1005` applies
+  each payment output and requires unchanged TAO total, Coin and FA supply
+  components for each payment; `chain184_unified.rs:144–146` additionally
+  checks the batch-end total against the withdrawn amount. These arithmetic
+  checks do not constrain capability resources or exclude transient
+  mint-and-burn behavior. Verify that the actual proof and every accepted
   transition use that exact guest path rather than a native-only helper.
 
 A possible deployment precondition is independent authentication of the
