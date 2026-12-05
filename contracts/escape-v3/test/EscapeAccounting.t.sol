@@ -6,7 +6,8 @@ interface Vm { function roll(uint256) external; function expectRevert(bytes4) ex
 contract UnsafeHarness is EscapeAccounting {
     function accept() external { _acceptedHead(); }
     function freeze() external { _freeze(bytes32(uint256(12)), 5, 2, 4, 30, 100, 20, 10); }
-    function escape(bytes32 a, uint64 n) external { _recordEscape(a, n); }
+    function escape(bytes32 a, uint64 n) external { _recordEscape(a, bytes32(uint256(1)), n, ""); }
+    function _authorizeEscape(bytes32, bytes32, uint64, bytes memory) internal pure override {}
     function refund(uint64 i, uint64 n) external { _recordUnconsumedRefund(i, n); }
     function outbox(uint64 h, uint64 i, bytes32 intent, uint8 k, uint64 n) external { _recordOutbox(h, i, intent, k, n); }
     function prepay(uint64 h, uint64 i, bytes32 intent) external { _markOutbox(h, i, intent); }
