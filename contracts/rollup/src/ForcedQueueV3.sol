@@ -10,6 +10,7 @@ contract ForcedQueueV3 {
     uint256 public immutable MAX_TX_WORK;
     uint256 public immutable WORK_OVERHEAD;
     uint256 public immutable BYTE_OVERHEAD;
+    uint256 public immutable WORK_PER_BYTE;
     uint256 public immutable WORK_CAP;
     uint256 public immutable BYTE_CAP;
     uint256 public immutable BLOCK_ENTRY_CAP;
@@ -34,21 +35,22 @@ contract ForcedQueueV3 {
     uint256 public blockWork;
     uint256 public blockBytes;
 
-    event Enqueued(uint256 indexed index, address indexed sender, bytes signedTransaction, uint256 declaredWork,
+    event Enqueued(uint256 indexed index, address indexed sender, bytes signedTransaction, uint256 reservedWork,
         uint256 deadline, bytes32 prefixHash);
     event Consumed(uint256 indexed start, uint256 indexed end, bytes32 prefixHash);
 
-    constructor(address vault, uint256 maxTxWork, uint256 workOverhead, uint256 byteOverhead,
+    constructor(address vault, uint256 maxTxWork, uint256 workOverhead, uint256 byteOverhead, uint256 workPerByte,
         uint256 batchWork, uint256 batchBytes, uint256 blockEntryCap, uint256 blockWorkCap,
         uint256 blockByteCap, uint256 workPrice)
     {
         require(vault != address(0) && maxTxWork > 0 && workOverhead > 0 && byteOverhead > 0
-            && batchWork >= 2 && batchBytes >= 2 && blockEntryCap > 0 && blockWorkCap > 0
+            && workPerByte > 0 && batchWork >= 2 && batchBytes >= 2 && blockEntryCap > 0 && blockWorkCap > 0
             && blockByteCap > 0 && workPrice > 0, "invalid configuration");
         VAULT = vault;
         MAX_TX_WORK = maxTxWork;
         WORK_OVERHEAD = workOverhead;
         BYTE_OVERHEAD = byteOverhead;
+        WORK_PER_BYTE = workPerByte;
         WORK_CAP = batchWork / 2;
         BYTE_CAP = batchBytes / 2;
         BLOCK_ENTRY_CAP = blockEntryCap;
@@ -58,10 +60,35 @@ contract ForcedQueueV3 {
         checkpoints[0].hash = keccak256(abi.encode("ranvier/forced-queue/v3", block.chainid, address(this)));
     }
 
-    /// Admission is disabled until canonical signed transaction parsing and the
-    /// pinned proving-work formula are implemented and matched by the guest.
-    function enqueue(bytes calldata) external payable {
-        revert("admission unavailable");
+    /// Every entry reserves the same maximum execution work, plus fixed and
+    /// byte-dependent overhead. The guest must enforce the same maximum.
+    function enqueue(bytes calldata signedTransaction) external payable {
+        require(signedTransaction.length > 0, "empty entry");
+        uint256 work = MAX_TX_WORK + WORK_OVERHEAD + signedTransaction.length * WORK_PER_BYTE;
+        uint256 size = signedTransaction.length + BYTE_OVERHEAD;
+        require(msg.value == work * WORK_PRICE, "incorrect fee");
+        require(outstandingWork + work <= WORK_CAP && outstandingBytes + size <= BYTE_CAP, "queue cap");
+        if (lastEnqueueBlock != block.number) {
+            lastEnqueueBlock = block.number;
+            blockEntries = 0;
+            blockWork = 0;
+            blockBytes = 0;
+        }
+        require(blockEntries + 1 <= BLOCK_ENTRY_CAP && blockWork + work <= BLOCK_WORK_CAP
+            && blockBytes + size <= BLOCK_BYTE_CAP, "block cap");
+        blockEntries++;
+        blockWork += work;
+        blockBytes += size;
+        outstandingWork += work;
+        outstandingBytes += size;
+        feeBalance += msg.value;
+        uint256 index = tail;
+        Checkpoint storage previous = checkpoints[index];
+        uint256 deadline = block.number + DEADLINE_BLOCKS;
+        bytes32 hash = keccak256(abi.encode(previous.hash, index, msg.sender, keccak256(signedTransaction), deadline));
+        checkpoints[index + 1] = Checkpoint(hash, previous.cumulativeWork + work, previous.cumulativeBytes + size, deadline);
+        tail = index + 1;
+        emit Enqueued(index, msg.sender, signedTransaction, work, deadline, hash);
     }
 
     /// `end` is exclusive. A verified proof must bind the queue's domain-bound

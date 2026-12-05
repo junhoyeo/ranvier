@@ -1,29 +1,30 @@
-# Forced queue v3: blocked component
+# Forced queue v3: prototype, not deployable
 
-This is not deployable. `enqueue` always reverts. The cursor and checkpoint
-code is not an integrated forced-inclusion mechanism and has no liveness
-property until admission, proof verification, and deadline enforcement exist.
-The current constructor parameters are placeholders, not calibrated values.
+This is an independent L1 component, not an integrated forced-inclusion path.
+The paired proof-verifying vault, guest integration, deadline enforcement and
+calibrated parameter values do not yet exist. Do not deploy or merge as a
+complete escape path. The 7200-block deadline is a proposal, not a liveness proof.
 
-## Required before enabling admission
+## Reservation
 
-- Specify and implement canonical Aptos BCS signed transaction decoding on L1.
-  Pin the accepted payload and authentication variants. Reject unsupported,
-  malformed, non-canonical and truncated inputs. Never take the gas maximum
-  from relayer metadata.
-- Define and calibrate a pinned conservative proving-work function of signed
-  `max_gas_amount` and the exact signed transaction size. Reserve that amount
-  plus fixed witness and DA overhead, enforce per-transaction, per-block and
-  outstanding half-batch caps, and charge a fee covering the maximum.
-- The guest must verify the exact signed bytes and signature, derive the same
-  reservation under the same specification, and enforce the signed budget.
-  Proving-budget exhaustion is `OUT_OF_GAS` (Keep). Tests must cover relaying,
-  tampering, signature/state preservation, caps, and canonical encoding.
+Every non-empty opaque signed byte string reserves the immutable maximum
+per-transaction execution work plus fixed overhead plus an immutable per-byte
+work term based on its exact length. The immutable fee per unit of reserved
+work covers this maximum. Outstanding work and bytes each have an immutable
+half-batch cap, with independent per-block caps. Fees and all resource limits
+require calibration against a pinned proving specification before deployment.
+The queue neither parses signed transactions nor accepts a relayer's work limit.
+
+## Required integration
+
+- The guest must verify the exact signed bytes and signature, enforce signed
+  `max_gas_amount` and the same pinned per-transaction proving maximum. Proving
+  budget exhaustion is `OUT_OF_GAS` (Keep). Test relaying, tampering, state
+  preservation, and the signed budget in the integrated guest.
 - The paired vault must verify a proof binding the exact FIFO start, end and
   domain-bound prefix commitment before calling `consume`; authorization by
-  address alone is not proof verification. Add independent prefix-fold vectors
-  and end-to-end negative tests. Deadline enforcement and liveness must be
-  implemented and tested; storing a deadline does not enforce it.
+  address alone is not proof verification. Deadline enforcement and liveness
+  must be implemented and tested; storing a deadline does not enforce it.
 - Guest execution must record and consume forced `Discard` entries with an
   unchanged state root. `Retry` is invalid. Ordinary sealed `Discard` is
   invalid. These semantics are not implemented here.
