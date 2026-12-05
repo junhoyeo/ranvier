@@ -272,9 +272,9 @@ verifies an inclusion proof after payments and rejects a second withdrawal.
 Earlier withdrawal roots from this prototype used the transaction index and
 were not redeemable; they are historical diagnostics, not valid claims.
 
-The final 1d71844-based guest's normalized SP1 6.10 `report.gas()` values
-are 40,087,685 / 87,001,382 / 517,613,171 / 45,416,962 PGU for the four
-rows above, respectively. It reuses early signature-checked tokens and the
+The earlier checked-signatures + metadata-cache run's normalized SP1 6.10
+`report.gas()` values are 40,087,685 / 87,001,382 / 517,613,171 / 45,416,962
+PGU for its four historical rows, respectively. It reuses early signature-checked tokens and the
 module metadata cache. Its ELF SHA-256 is
 `4488324115a86d464b6709ad24acae6aafc8e317e791e7b435f8b8f3ad2ea6a0`.
 All four 256-byte draft public values match the prior guest, and their post
