@@ -6,8 +6,10 @@ It does not authenticate any inputs, verify proofs, custody or transfer funds,
 or implement the exit claim codec. The test harness is deliberately unsafe and
 is never production code. Existing v2 contracts are unchanged.
 
-A safe integration must atomically source every frozen field from its own
-proof-admitted settlement and immutable custody inbox, prohibit admission and
+A safe integration must expose immutable public genesisRoot, genesisVersion,
+and executionSpecHash separately from the mutable acceptedRoot, and emit all
+three in its constructor event. It must atomically source every frozen field
+from its own proof-admitted settlement and immutable custody inbox, prohibit admission and
 deposits once frozen, and authenticate each deposit refund and each accepted
 outbox right. Exit verification must directly authenticate the actual Aptos JMT storage,
 full account balance, and registered native AccountId32 recipient against the
