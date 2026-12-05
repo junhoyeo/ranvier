@@ -24,7 +24,7 @@ No payout, no accepted head, no mint, no public chain, no network egress.
 
 Usage: uv run --offline paired_history.py <subtensor.wasm> <report.json>
 Run from this directory. Requires the pinned local Docker image and a
-from-scratch `forge build` of this package (the runner performs it).
+`forge build` of this package (the runner performs it, using the local cache).
 """
 
 import hashlib
@@ -192,15 +192,9 @@ def mapping_probes(node, report):
     run.check(result == expected_add, ("0x07 ECMUL mismatch", result))
     probes["ecmul_0x07"] = {"input": ecmul_input, "output": result}
     row08 = raw("0x" + "08".zfill(40), pairing_identity)
-    if "result" in row08:
-        result08 = row08["result"]
-        probes["pairing_0x08_identity_pair"] = {"input": pairing_identity, "output": result08}
-    else:
-        empty = raw("0x" + "08".zfill(40), "0x")
-        run.check("result" in empty and int(empty["result"], 16) == 1, ("0x08 empty pairing fallback", empty))
-        result08 = empty["result"]
-        probes["pairing_0x08_empty_input"] = {"output": result08}
-    run.check(int(result08, 16) == 1, ("0x08 pairing mismatch", result08))
+    expected_pairing = "0x" + (1).to_bytes(32, "big").hex()
+    run.check(row08.get("result") == expected_pairing, ("0x08 identity pairing mismatch", row08))
+    probes["pairing_0x08_identity_pair"] = {"input": pairing_identity, "output": row08["result"]}
     row = node.batch([("eth_call", [{"to": "0x" + "08".zfill(40), "data": "0x" + (g1 + bytes(96)).hex(), "from": run.ALITH.address}, "latest"])])[0]
     run.check("error" in row, ("0x08 accepted a truncated pair", row))
     probes["pairing_0x08_truncated_rejects"] = True

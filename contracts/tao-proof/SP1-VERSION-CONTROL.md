@@ -38,10 +38,10 @@ qualifying the target precompile mapping.
 The deployed runtime a codehash pin binds depends on the compiler pipeline,
 not just the pinned sources. This package's committed pipeline is solc 0.8.30,
 Paris, `via_ir = true` with the optimizer at 200 runs (the IR pipeline is
-required by the redemption constructor's born-pinned inbox pass-through, and
-the optimizer is required by the target chain: unoptimized via-ir creation
-code for the pair is 55,304 bytes, over the 49,152-byte EIP-3860 initcode
-limit the spec-498 runtime enforces; optimized it deploys at 28,565 bytes),
+required by the redemption constructor's born-pinned inbox pass-through). The historical stock-pin pair had 55,304
+bytes of unoptimized creation code, exceeding the 49,152-byte target limit,
+and deployed with 28,565 bytes under the optimizer. These sizes do not describe
+the current pair; remeasure its initcode including constructor arguments.
 with `storageLayout` requested as extra output for the qualification capture
 tooling. The 498 vault pins the adapted runtime below; the recorded paired
 run predates this pin and deployed the stock runtime. The two builds are not

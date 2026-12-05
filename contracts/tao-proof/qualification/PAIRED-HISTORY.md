@@ -60,9 +60,10 @@ conflated with them.
 
 1. EIP-3860 initcode limit 49,152 bytes, enforced exactly (49,152 succeeds,
    49,153 burns all gas), for both transaction-level and nested creates. The
-   unoptimized via-ir pair creation is 55,304 bytes and cannot deploy; with
-   the optimizer at 200 runs it is 28,565 and deploys. This is why the
-   package profile pins `optimizer = true`.
+   historical stock-pin pair had 55,304 bytes of unoptimized via-ir creation
+   code and could not deploy; with the optimizer at 200 runs it was 28,565
+   and deployed. The current pair has different creation code; remeasure it
+   including constructor arguments before deployment.
 2. Native existential deposit 500 RAO on whole-rao value transfers: any EVM
    transfer of >= 1 rao settles natively with keep-alive semantics, and the
    runtime's check requires the recipient's balance plus value to reach
