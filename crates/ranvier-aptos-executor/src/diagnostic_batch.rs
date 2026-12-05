@@ -4,7 +4,11 @@
 //! Parent identity, chain and limits are caller-supplied and untrusted here.
 //! Callers must independently pin and validate them and all settlement rules.
 //! This prototype rejects discard and retry outputs; it does not implement the
-//! origin-aware handling required for forced-inclusion transactions.
+//! origin-aware handling required for forced-inclusion transactions. Do not use
+//! with untrusted inputs: BCS decoding is not size-bounded before allocation,
+//! missing reads may panic upstream, and the VM block-gas setting is a stopping
+//! threshold, not a proven hard resource cap. Witness closure is the caller's
+//! responsibility after all observation reads.
 use crate::{
     authenticated_state::WitnessState,
     vm::{reject_module_and_verifier_config_writes, CheckedForExecution},
@@ -35,7 +39,8 @@ pub struct DiagnosticBatchOutput {
 }
 
 /// Execute canonical signed BCS with one worker and an authenticated borrowed
-/// witness. Both native and guest call the same entry. This checks signatures,
+/// witness. This source-only API is not wired into a qualified native node or
+/// guest. It checks signatures,
 /// chain ID, kept outputs and roots, but not application admission, all config
 /// writes, supply accounting, a proving-work budget, or publish verification.
 pub fn execute_signed_v1(
@@ -51,8 +56,6 @@ pub fn execute_signed_v1(
         spec.max_transactions > 0 && spec.max_gas_per_block > 0,
         "invalid diagnostic limits"
     );
-    let chain = ChainId::fetch_config(state).context("missing or invalid chain config")?;
-    ensure!(chain.id() == spec.chain_id, "chain config mismatch");
     let txns: Vec<SignedTransaction> =
         bcs::from_bytes(signed_bcs).context("invalid signed batch")?;
     ensure!(
@@ -63,15 +66,54 @@ pub fn execute_signed_v1(
     );
     let mut checked = Vec::with_capacity(txns.len());
     for tx in txns {
-        ensure!(tx.chain_id() == chain, "signed chain mismatch");
+        ensure!(tx.chain_id().id() == spec.chain_id, "signed chain mismatch");
         checked.push(CheckedForExecution::check(tx).context("invalid signature")?);
     }
+    execute_checked_v1(spec, state, checked, DiagnosticParent::Cold)
+}
+
+pub(crate) enum DiagnosticParent {
+    Cold,
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+    Assumed(move_vm_runtime::VerifierIdentity),
+}
+
+/// Shared execution for callers that already performed signature checking and
+/// their own admission checks. This is not a separate admission interface.
+pub(crate) fn execute_checked_v1(
+    spec: &DiagnosticBatchSpecV1,
+    state: &WitnessState,
+    checked: Vec<CheckedForExecution>,
+    parent: DiagnosticParent,
+) -> Result<DiagnosticBatchOutput> {
+    ensure!(
+        state.root() == spec.parent_root && state.version() == spec.parent_version,
+        "wrong authenticated parent"
+    );
+    ensure!(
+        spec.max_transactions > 0
+            && spec.max_gas_per_block > 0
+            && !checked.is_empty()
+            && checked.len() <= spec.max_transactions,
+        "invalid diagnostic limits or transaction count"
+    );
+    let chain = ChainId::fetch_config(state).context("missing or invalid chain config")?;
+    ensure!(chain.id() == spec.chain_id, "chain config mismatch");
     let count = checked.len();
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
         max_gas_per_block: spec.max_gas_per_block,
     })?;
-    let outputs = executor.execute_checked(state, checked, Mode::SequentialOnly)?;
+    let outputs = match parent {
+        DiagnosticParent::Cold => executor.execute_checked(state, checked, Mode::SequentialOnly)?,
+        #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+        DiagnosticParent::Assumed(identity) => executor.execute_checked_assuming_verified_parent(
+            state,
+            checked,
+            Mode::SequentialOnly,
+            identity,
+        )?,
+    };
     ensure!(outputs.len() == count, "VM output count");
     reject_module_and_verifier_config_writes(&outputs)?;
     let roots = state.roots_after(&outputs)?;

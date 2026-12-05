@@ -206,10 +206,6 @@ mod replay_sequence_tests {
             max_transactions: MAX_BATCH_TXNS,
             max_gas_per_block: u64::try_from(txns.len()).unwrap() * 2_000_000,
         };
-        let shared_state = make_state();
-        let shared = crate::diagnostic_batch::execute_signed_v1(&spec, &shared_state, signed).unwrap();
-        assert_eq!(bcs::to_bytes(&shared.outputs).unwrap(), cold.outputs_bcs);
-        assert_eq!(shared.roots, cold.tx_roots);
         let mut wrong_chain = spec;
         wrong_chain.chain_id = 1;
         assert!(crate::diagnostic_batch::execute_signed_v1(&wrong_chain, &make_state(), signed).is_err());
@@ -728,36 +724,31 @@ fn execute_batch_inner(
         }
         checked.push(CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
-    // One executor, one VM/module cache, one gas schedule for the whole batch.
+    // Both diagnostic parent modes share one checked execution and root trace.
     let max_gas_per_block = u64::try_from(txns.len())?
         .checked_mul(2_000_000)
         .context("block gas cap overflow")?;
-    let outputs = match assumption {
+    let parent = match assumption {
         #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-        Some(identity) => {
-            let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
-                concurrency_level: 1,
-                max_gas_per_block,
-            })?;
-            executor.execute_checked_assuming_verified_parent(
-                witness, checked, Mode::SequentialOnly, identity,
-            )?
-        }
+        Some(identity) => crate::diagnostic_batch::DiagnosticParent::Assumed(identity),
         #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
         Some(()) => unreachable!("diagnostic assumption is unavailable on this target"),
-        None => crate::diagnostic_batch::execute_signed_v1(
-            &crate::diagnostic_batch::DiagnosticBatchSpecV1 {
-                parent_root: pins.parent_root,
-                parent_version: pins.parent_version,
-                chain_id: chain.id(),
-                max_transactions: MAX_BATCH_TXNS,
-                max_gas_per_block,
-            },
-            witness,
-            signed_bcs,
-        )?.outputs,
+        None => crate::diagnostic_batch::DiagnosticParent::Cold,
     };
-    ensure!(outputs.len() == txns.len(), "VM output count");
+    let result = crate::diagnostic_batch::execute_checked_v1(
+        &crate::diagnostic_batch::DiagnosticBatchSpecV1 {
+            parent_root: pins.parent_root,
+            parent_version: pins.parent_version,
+            chain_id: chain.id(),
+            max_transactions: MAX_BATCH_TXNS,
+            max_gas_per_block,
+        },
+        witness,
+        checked,
+        parent,
+    )?;
+    let outputs = result.outputs;
+    let roots = result.roots;
     let statuses = outputs
         .iter()
         .map(|output| classify(output.status()))
@@ -766,7 +757,6 @@ fn execute_batch_inner(
     // deposit cursor, the clock or any module; a kept abort that touched them
     // is a protocol violation, not a payment failure.
     reject_profile_writes(&outputs)?;
-    let roots = witness.roots_after(&outputs)?;
     let mut state = CumulativeOverlay::new(witness);
     let mut fees = Vec::with_capacity(txns.len());
     let mut alpha_effects = Vec::with_capacity(txns.len());
