@@ -7,6 +7,7 @@ module ranvier::exit_recipient {
     use std::vector;
 
     const E_INVALID_L1_LENGTH: u64 = 1;
+    const E_ZERO_L1: u64 = 2;
 
     struct ExitRecipient has key {
         l1: vector<u8>,
@@ -15,6 +16,7 @@ module ranvier::exit_recipient {
     /// Register or replace the signer's 32-byte native L1 recipient.
     public entry fun set_exit_recipient(account: &signer, l1: vector<u8>) acquires ExitRecipient {
         assert!(vector::length(&l1) == 32, E_INVALID_L1_LENGTH);
+        assert!(l1 != x"0000000000000000000000000000000000000000000000000000000000000000", E_ZERO_L1);
         let address = signer::address_of(account);
         if (exists<ExitRecipient>(address)) {
             borrow_global_mut<ExitRecipient>(address).l1 = l1;
@@ -47,6 +49,13 @@ module ranvier::exit_recipient {
         set_exit_recipient(&other, x"0000000000000000000000000000000000000000000000000000000000000003");
         assert!(borrow_global<ExitRecipient>(@0x1000).l1 == x"0000000000000000000000000000000000000000000000000000000000000001", 1);
         assert!(borrow_global<ExitRecipient>(@0x2000).l1 == x"0000000000000000000000000000000000000000000000000000000000000003", 2);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = E_ZERO_L1, location = Self)]
+    fun rejects_zero_recipient() {
+        let owner = account::create_account_for_test(@0x1000);
+        set_exit_recipient(&owner, x"0000000000000000000000000000000000000000000000000000000000000000");
     }
 
     #[test]
