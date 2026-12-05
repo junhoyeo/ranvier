@@ -125,3 +125,53 @@ pub(crate) fn execute_checked_v1(
     );
     Ok(DiagnosticBatchOutput { outputs, roots })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aptos_types::transaction::{ExecutionStatus, TransactionStatus};
+
+    #[test]
+    fn generic_signed_batch_matches_recorded_full_state_output_and_root() {
+        let _guard = crate::VERIFIER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root =
+            HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc")
+                .unwrap();
+        let state = WitnessState::new(
+            root,
+            7,
+            include_bytes!("../fixtures/chain184-batch-warm/witness.bcs"),
+        )
+        .unwrap();
+        let spec = DiagnosticBatchSpecV1 {
+            parent_root: root,
+            parent_version: 7,
+            chain_id: 184,
+            max_transactions: 1,
+            max_gas_per_block: 2_000_000,
+        };
+        let actual = execute_signed_v1(
+            &spec,
+            &state,
+            include_bytes!("../fixtures/chain184-batch-warm/transactions.bcs"),
+        )
+        .unwrap();
+        assert_eq!(
+            bcs::to_bytes(&actual.outputs).unwrap().as_slice(),
+            include_bytes!("../fixtures/chain184-batch-warm/outputs.bcs").as_slice()
+        );
+        assert!(matches!(
+            actual.outputs[0].status(),
+            TransactionStatus::Keep(ExecutionStatus::Success)
+        ));
+        assert_eq!(
+            actual.roots,
+            vec![HashValue::from_hex(
+                "a160f32c073480cf59701d42b19d8fba39ca9f0e9ed02e6fa941cf215fdde480"
+            )
+            .unwrap()]
+        );
+    }
+}
