@@ -30,6 +30,10 @@ const CONFIGS: &[(&str, &str)] = &[
     ("staking_config", "StakingConfig"),
     ("staking_config", "StakingRewardsConfig"),
     ("jwk_consensus_config", "JWKConsensusConfig"),
+    ("jwks", "SupportedOIDCProviders"),
+    ("jwks", "ObservedJWKs"),
+    ("jwks", "Patches"),
+    ("jwks", "PatchedJWKs"),
     ("randomness_config", "RandomnessConfig"),
     ("randomness_config_seqnum", "RandomnessConfigSeqNum"),
     ("randomness_api_v0_config", "RequiredGasDeposit"),
@@ -274,6 +278,13 @@ mod tests {
             )
             .is_err());
         }
+        let tag = "0x1::jwks::FederatedJWKs".parse().unwrap();
+        assert!(check_user_output(
+            &empty_state(),
+            &output(StateKey::resource(&"0x10".parse().unwrap(), &tag).unwrap()),
+            &[]
+        )
+        .is_ok());
         let tag = "0x1::account::Account".parse().unwrap();
         assert!(check_user_output(
             &empty_state(),
