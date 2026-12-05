@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Generate local CLMM packages relocated to a key-derived publisher."""
 import argparse
+import hashlib
 import re
 import shutil
 from pathlib import Path
@@ -38,6 +39,25 @@ p.write_text(p.read_text().split("\n[dev-dependencies]", 1)[0] + "\n")
 p = fixture / "Move.toml"
 data = p.read_text().replace('../../move-packages/ranvier-clmm', '../clmm').replace('../defi-local', '../assets')
 p.write_text(data)
+# Pool's comparator labels lexicographically smaller X as "greater". Relocating
+# the publisher changes both named-object addresses, so select a deterministic
+# local Y seed satisfying that comparator rather than relying on fixed addresses.
+address = int(args.publisher, 16).to_bytes(32, "big")
+def object_address(seed):
+    return hashlib.sha3_256(address + seed + b"\xfe").digest()
+x_address = object_address(b"tUSDC")
+for i in range(1024):
+    y_seed = f"rollback-output-{i}".encode()
+    if x_address < object_address(y_seed):
+        break
+else:
+    raise RuntimeError("could not find ordered fixture asset seed")
+p = fixture / "sources/fixture.move"
+data = p.read_text()
+old_seed = 'b"rollback-output"'
+if data.count(old_seed) != 1:
+    raise ValueError("unexpected fixture output object seed")
+p.write_text(data.replace(old_seed, f'b"{y_seed.decode()}"'))
 for name, function in (("upgrade", "version"), ("incompatible", "different_version")):
     dest = args.destination / name
     shutil.copytree(clmm, dest)
@@ -54,4 +74,4 @@ manifest = manifest.replace('name = "Ranvier"', 'name = "Staging"')
 manifest = manifest.replace('ranvier = "0xa11ce"', f'aptos_experimental = "{args.publisher}"')
 (staging / "Move.toml").write_text(manifest)
 (staging / "sources/large_packages.move").write_text(args.staging_source.read_text())
-print(f"publisher={args.publisher} packages={args.destination}")
+print(f"publisher={args.publisher} asset_y_seed={y_seed.decode()} packages={args.destination}")
