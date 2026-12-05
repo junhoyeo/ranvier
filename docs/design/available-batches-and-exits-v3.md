@@ -112,8 +112,14 @@ The successor vault, inbox, verifier, verification key, and execution spec are
 born pinned and have no upgrade authority or proxy path. The vault exposes its
 immutable genesis root, genesis version, and execution-spec hash separately
 from the advancing accepted root, and emits all three in its constructor event.
-A new deployment is a
-new instance; it cannot alter the old vault or spend its reserves. If an
+Immediately after deployment and before funding, deployment qualification must
+check that the 0x80c mapping of the vault address equals the chain's default
+Blake2b-256 derivation of `evm:` followed by the 20-byte vault address. If it
+differs, the deployment is invalid and must receive no funds; deploy at a fresh
+address instead. Claims must also read back the mapping. This relies on the
+pinned runtime rejecting new aliases once an address has code; source and runtime
+qualification are required before deployment. A new deployment is a new
+instance; it cannot alter the old vault or spend its reserves. If an
 upgrade path is ever introduced, its enforceable delay must exceed both the
 escape activation threshold and an explicit sufficient claim period; users
 must be able to trigger and complete exits during the delay. No upgrade path is
