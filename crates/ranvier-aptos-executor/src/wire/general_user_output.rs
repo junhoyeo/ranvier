@@ -276,6 +276,7 @@ mod tests {
         }
         let tag = "0x1::account::Account".parse().unwrap();
         assert!(check_user_output(
+            &empty_state(),
             &output(StateKey::resource(&AccountAddress::ONE, &tag).unwrap()),
             &[]
         )
