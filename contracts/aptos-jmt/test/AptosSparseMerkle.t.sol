@@ -142,8 +142,7 @@ contract AptosSparseMerkleTest {
             fixture()
         ) {
             revert();
-        }
-            catch {}
+        } catch {}
         try h.verify(
             hex"cdd3d5ced976e70e6a69d8a0a6523ea3f4e012f0bc306da954fb89868356288a",
             hex"011b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca0619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935",
@@ -152,8 +151,7 @@ contract AptosSparseMerkleTest {
             fixture()
         ) {
             revert();
-        }
-            catch {}
+        } catch {}
     }
 
     function testCanonicalBounds() public view {
@@ -164,11 +162,9 @@ contract AptosSparseMerkleTest {
     function testNoncanonicalRejected() public {
         try h.bounds(hex"00810001") {
             revert();
-        }
-            catch {}
+        } catch {}
         try h.bounds(hex"01010101030000000000000000000000000000002a00000000000000") {
             revert();
-        }
-            catch {}
+        } catch {}
     }
 }
