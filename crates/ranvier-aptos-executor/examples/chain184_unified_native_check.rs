@@ -69,6 +69,25 @@ fn main() -> Result<()> {
         && payment.statement.post_state_root == *state_commitment(&payment_post.values)?.as_ref()
         && payment.statement.outputs == *HashValue::sha3_256_of(&payment_outputs).as_ref(),
         "payment-only outbox or native parity mismatch");
+    let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
+    wrong.publication.ordered_inputs[0] ^= 1;
+    ensure!(chain184_unified::execute_signed(&batch_witness,&signed,wrong).is_err(), "wrong ordered input accepted");
+    let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
+    wrong.pre_root[0] ^= 1;
+    ensure!(chain184_unified::execute_signed(&batch_witness,&signed,wrong).is_err(), "wrong parent root accepted");
+    let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
+    wrong.old.deposits_digest[0] ^= 1;
+    ensure!(chain184_unified::execute_signed(&batch_witness,&signed,wrong).is_err(), "wrong prefix accepted");
+    let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
+    wrong.vkey[0] ^= 1;
+    let changed = chain184_unified::execute_signed(&batch_witness,&signed,wrong)?;
+    ensure!(changed.public != b.public, "vkey did not bind public values");
+    let mut rows: Vec<ranvier_aptos_executor::authenticated_state::WitnessRow> = bcs::from_bytes(&batch_witness)?;
+    let owner: move_core_types::account_address::AccountAddress = "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse()?;
+    let module = aptos_types::state_store::state_key::StateKey::module(&owner, move_core_types::ident_str!("fixture_alpha"));
+    rows.iter_mut().find(|row| row.key == module).context("module witness missing")?.value = None;
+    ensure!(chain184_unified::execute_signed(&bcs::to_bytes(&rows)?,&signed,
+        context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2)).is_err(), "altered module opening accepted");
     for name in ["upgrade-transaction.bcs", "type-swapped-withdrawal.bcs"] {
         let tx: SignedTransaction = bcs::from_bytes(&fs::read(dir.join(name))?)?;
         tx.clone().verify_signature()?;
