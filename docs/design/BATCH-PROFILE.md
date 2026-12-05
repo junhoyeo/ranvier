@@ -525,6 +525,146 @@ B adapted ELF SHA-256
 Raw logs and sources are under
 `batch-settlement-evidence/signature-reuse-c1a37c4/`.
 
+## Success-transaction cleanup: call-chain breakdown (79cb786)
+
+This is a deeper analysis of the original 1-in-100 RV64 traces, not a new
+un-instrumented profile of the later B guest. `success_transaction_cleanup`
+has an inclusive fit of
+**920,100 steps/payment (17.16%)** and self fit of 136. The 1 / 10+w / 100
+sample counts are 14,298 / 97,993 / 925,577. As above, each sample represents
+100 steps and OLS uses payment counts 1, 10, 100; the 10 case also has a
+withdrawal and the latter two have a kept abort. Fits are estimates and all
+percentages use the earlier 5,360,900 endpoint slope, not the newer B slope.
+The direct-child rows below are disjoint at that call-stack level; the nested
+rows are **not** additive to their parents or to each other. A/B/C classifications
+mean required transaction semantics, possible batch-constant recomputation,
+and copying/serialization overhead, respectively; a mixed row is not wholly
+removable. Exact raw traces remain in `batch-profile-study-79cb786/`.
+
+| Cleanup call chain / component | Inclusive steps/payment | % of 5,360,900 | Classification and scope |
+| --- | ---: | ---: | --- |
+| `success_transaction_cleanup → run_epilogue` | 753,075 | 14.05% | A/C: successful fee/refund, sequence and event path; excludes kept-abort cleanup |
+| `success_transaction_cleanup → EpilogueSession::finish` | 165,857 | 3.09% | A/C: session finish and final output construction |
+| `success_transaction_cleanup → apply_ratio_round_up` | 370 | 0.01% | A: fee/meter arithmetic |
+| `success_transaction_cleanup → apply_ratio_round_down` | 315 | 0.01% | A: fee/meter arithmetic |
+| `success_transaction_cleanup → memcpy` (self) | 307 | 0.01% | C: direct child only; copies elsewhere are excluded |
+| `success_transaction_cleanup → gas-algebra consistency` | 42 | <0.01% | A: consistency check |
+| `run_epilogue → SessionExt::execute_function_bypass_visibility` | 749,993 | 13.99% | A/B/C: nested Move interpreter, reads, fees/refunds and event dispatch; cannot split all Move logic from Rust stacks |
+| `run_epilogue → event native` | 40,833 | 0.76% | A/C: native subset only; not all event cost |
+| `run_epilogue → fee-statement serialization` | 670 | 0.01% | A/C: this named serializer only; not all event/statement handling |
+| `EpilogueSession::finish → finish_with_squashed_change_set` | 164,180 | 3.06% | A/C: session finish and squash wrapper, not squash alone |
+| `finish_with_squashed_change_set → resource-group metadata lookup` | 86,378 | 1.61% | A/B/C: lookup within finish; changing values and read/gas semantics still matter |
+| `finish_with_squashed_change_set → convert_resource_group_v1` | 21,661 | 0.40% | A/C: one conversion subtree, not all resource-group serialization |
+| `finish_with_squashed_change_set → into_custom_effects` | 16,794 | 0.31% | A/C: effect and resource-value conversion subset |
+| `finish_with_squashed_change_set → squash_additional_change_set` | 5,146 | 0.10% | A/C: squash-specific subtree; distinct from conversion branch |
+| `EpilogueSession::finish → UserSessionChangeSet::new` (outside respawn finish) | 1,215 | 0.02% | A/C: output validation subset |
+
+`run_epilogue` executes the conditional fee statement dispatch documented at
+`transaction_validation.rs:590-614`; event native work is a subset, not a
+full fee/event total. The current source map for cleanup is `aptos_vm.rs:832-885`; its finish path
+goes through `move_vm_ext/session/mod.rs:161-218,334-377,435-475`,
+`write_op_converter.rs:154-222`, `session/respawned_session.rs:72-108` and
+`user_transaction_sessions/epilogue.rs:102-126`. These are current source-map
+references in `patches/aptos-vm-guest`, added after the 79cb786 trace; the
+historical source is the local `single-start-fresh/aptos-vm` overlay. At N=100
+`get_resource_group_member_from_metadata` has 86,425 samples; inside it,
+`module_metadata::get_metadata` has 76,544; inside that, `LruCache::get` has
+76,202, including 41,410 `memcmp` and 34,391 `foldhash::hash_bytes_long`
+samples. Another 146 `memcmp` samples occur directly under `get_metadata`.
+These are nested observations, not separate costs to add. The Rust stacks cannot isolate all storage, fee/refund or native-event
+work. The separate Move-frame diagnostic above is perturbative and does not
+turn these fits into exact cost or expected savings. Any optimization still
+requires identical per-transaction status, fee/gas, read behavior, writes,
+events and roots, including abort and refund branches.
+
+## Scratch type-layout cache: parked
+
+**Decision: do not enable this cache in production.** The owner parked this
+experiment pending per-transaction read/error equivalence and native parallel
+safety. This section reports a local prototype, not a proposed runtime toggle
+or a proof result.
+
+Aptos already has a global root-struct layout cache used by `LazyLoader` and
+`LatestView`; `prod_configs::get_layout_caches()` defaults to false. The
+scratch prototype explicitly sets `enable_layout_caches` false or true before
+VM environment creation in separate processes. It uses the existing cache's
+`StructKey` (interned struct name and ordered type arguments), its environment
+and module-cache lifecycle, and upstream replay of defining-module charging.
+The scratch converter **bypasses lookup and insertion for all
+`check_option_type=true` calls**: upstream's key does not include this argument.
+The on/off guests otherwise have the same diagnostic counters and source.
+No environment-variable switch, production guest, or native node was changed.
+If this ever advances beyond scratch, the cache setting must be a pinned
+execution-config value covered by the settlement execution-spec identity,
+and native execution and the guest must agree on execution semantics and the
+pinned witness/config contract. They use the same setting unless a distinct
+guest-only optimization is independently qualified.
+
+| Fixture | Cache off cycles / PGU | Cache on cycles / PGU | On hits / misses | Cycle reduction | PGU reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 payment | 33,377,961 / 40,043,243 | 33,163,396 / 39,840,713 | 13 / 26 | 0.64% | 0.51% |
+| 10 payments + withdrawal | 82,494,844 / 86,967,118 | 76,980,311 / 81,664,966 | 317 / 32 | 6.68% | 6.10% |
+| 100 payments | 531,874,561 / 517,670,952 | 476,054,051 / 463,940,654 | 3,170 / 26 | 10.50% | 10.38% |
+
+At N=100 the difference is 55,820,510 RV64 cycles and 53,730,298 normalized
+SP1 6.10 PGU. Both variants exit zero and produce identical 256-byte draft
+public values for all three positive fixtures; their committed SHA3 digest
+covers the full BCS transaction outputs, including each transaction's
+`gas_used`, status, write set, events and fee statements, subject to hash
+security. Both guest variants enforce sparse witness closure. These are
+instrumented scratch executables, not prover runs; they do not establish
+universal equivalence, actual proving resource savings, or parallel safety.
+The 10-payment case includes an extra withdrawal and a kept abort; the 100
+case includes one kept abort. Cache-off and cache-on ELF SHA-256:
+`eb9e27a7715b7e95e14aaf1532c29a3272d20ed80a94b2830afbc2364207b97e` and
+`d16b73d0a581fdb12e10ff3ab8e5996080028ac3df0dcc3bd1d200011f6db790`.
+Raw outputs and prototype source are in
+`batch-settlement-evidence/layout-cache-study-1d71844/`.
+
+Native **synthetic mock-loader** option controls passed for nested Option in
+both unchecked→checked and checked→unchecked order, warm cache hits and
+distinct generic type arguments. They do not exercise the real loader's
+module-read tracking, gas/error ordering or invalidation. The three positive
+guest fixtures report `option_bypass=0`; they do not exercise a checked
+capture. Raw structural inspection of the fixture parent and witness feature
+resource suggests `ENABLE_FUNCTION_VALUES` (bit 89) and
+`ENABLE_CAPTURE_OPTION` (bit 99) are set. This is **provisional**, not a
+native authenticated feature decode; if confirmed, the function-value capture
+path is potentially reachable and must not be dismissed. The scratch guard
+stays in place as defense in depth. Proposed real closure/resource-group/
+missing-layout/two-module fixtures are uncompiled and unrun, not evidence.
+
+The independent read-only review identified blockers:
+
+1. **Per-transaction read sets and error ordering are unproven.** Upstream
+   `LazyLoader::load_layout_from_cache` replays `charge_module`, but for
+   special-address or already-visited modules that can skip an actual module
+   storage access. `WitnessState::ensure_no_extra` checks a batch-wide union,
+   not the per-transaction read set. Identical public values do not prove the
+   same read set or the same first error under invalid inputs and gas limits.
+2. **Parallel Block-STM safety is unproven.** `StructKey` has no module
+   version, invalidation/clear does not itself prevent a stale concurrent
+   insert, and parallel validation checks captured module keys. A cache hit
+   that skips a module read may not capture the version needed for validation.
+   No incorrect accepted result has been demonstrated by the positive cases;
+   the missing safety argument is the blocker.
+3. **Module writes and environment scope matter.** The sequential block
+   executor flushes layout entries after a module publish; the batch guest
+   scans outputs and rejects module writes only after block execution returns.
+   An accepted batch therefore contains no module write, but that alone does
+   not prove identical error ordering or parallel read-set behavior. Cache
+   entries must not escape their environment/interner/config identity or a
+   module-version boundary.
+
+Two possible later paths are: (a) guest-only enablement with the native cache
+left off, after proving byte-equal sequential guest/native outputs for batches
+without module writes and proving the same minimal witness or specifying and
+validating a bounded authenticated witness rule for rows the cache-enabled
+guest no longer reads; this is not permission to accept arbitrary extra rows.
+Or (b) pursue an upstream fix binding cached
+layouts to module versions with captured-version validation and safe concurrent
+insertion/invalidation. Neither path is implemented or approved here.
+
 ## Ranked follow-ups (no savings or PGU asserted without an A/B run)
 
 1. Profile and reduce repeated module metadata cache-key work and `memcmp`:
