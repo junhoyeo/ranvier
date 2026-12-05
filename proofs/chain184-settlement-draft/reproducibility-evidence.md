@@ -33,8 +33,8 @@ with the remapped flags. The resulting ELFs were byte-identical, SHA-256
 `36931a23d71db65c09d56342d59c465dc99910ad3c4cb79cc0099e8fa24f26f7`.
 The shared target reused some dependency artifacts; this does not establish
 cold-build reproducibility. The interpreter returned the same 873 public
-bytes and 38,584,977 cycles. This is a different ELF and verification key
-from the historical build, and is not the payment proof's ELF.
+bytes and 38,584,977 cycles. This ELF differs from the historical build and is not the ELF
+authenticated by the payment proof.
 
 The official fixed-path script at commit `362c9c1` then archived each of two
 independent clones into `/private/tmp/ranvier-chain184-guest-build`, prepared
@@ -44,6 +44,13 @@ The shared target reused dependencies, so this does not prove a cold build is
 identical. With the same capture, the interpreter returned exit 0, 873 bytes
 with the expected SHA-256 above and 38,583,142 clocks. It is not byte-identical
 to the historical ELF; the historical proof does not authenticate this ELF.
+
+At wrapper revision `91416d8`, the fixed-stage build succeeded and produced
+the same `5f3fa526...` ELF. A local freshness negative control committed a
+compile error before a subsequent successful A build, then built that older
+B commit using the same warm target. B failed with the expected compile error
+rather than reusing A; the temporary stage was removed. This is one control,
+not a proof for every possible build input or timestamp configuration.
 
 The baseline framework tree generated from the pinned git archive excludes
 2,002 gitignored historical package `build/` artifacts; all common files and
