@@ -178,6 +178,7 @@ pub fn execute_chain184_genesis_deposits_sparse(
         let tracked = coin_info.supply().as_ref().context("untracked Coin supply")?;
         let supply_key = tracked.aggregator.as_ref().context("unsupported Coin supply layout")?.state_key();
         super::chain184_issuance_effects::check_issuance_output(&output, receiver, record.amount_rao, &supply_key)?;
+        super::chain184_issuance_effects::check_issuance_groups(&state, &output, receiver)?;
         let (post, next_root) = OutputOverlay::new(&state, &output)?;
         ensure!(
             move_prefix(&post, &instance)? == next && supply(&post)? == next.cumulative_rao,
@@ -206,4 +207,24 @@ pub fn execute_chain184_genesis_deposits_sparse(
         pre_total_supply: 0,
         post_total_supply: prefix.cumulative_rao,
     })
+}
+
+#[cfg(test)]
+mod chain184_issuance_tests {
+    use super::*;
+    #[test]
+    fn retained_sparse_deposits_and_mutated_input() {
+        let input = include_bytes!("../../../../fixtures/chain184-fresh-issuance-sparse/deposit-input.bcs");
+        let witness = include_bytes!("../../../../fixtures/chain184-fresh-issuance-sparse/sparse-openings.bcs");
+        let public = execute_chain184_genesis_deposits_sparse(input, witness).unwrap();
+        assert_eq!(public.post_version, 2);
+        assert_eq!(public.end.cumulative_rao, 1_000_100_000);
+        assert_eq!(public.post_state_root,
+            "0x379e2974eec8598b6686a24d6e10ead75c32ea63971222cfc1eac892daa26d3e"
+                .parse::<AccountAddress>().unwrap().into_bytes());
+        let mut changed = input.to_vec();
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        assert!(execute_chain184_genesis_deposits_sparse(&changed, witness).is_err());
+    }
 }

@@ -3,8 +3,8 @@
 use anyhow::{ensure, Result};
 use aptos_types::{
     account_address::create_derived_object_address,
-    account_config::ObjectGroupResource,
-    state_store::state_key::StateKey,
+    account_config::{ConcurrentSupplyResource, FungibleStoreResource, ObjectCoreResource, ObjectGroupResource},
+    state_store::{state_key::StateKey, StateView},
     transaction::{ExecutionStatus, TransactionOutput, TransactionStatus},
     write_set::TransactionWrite,
 };
@@ -46,6 +46,41 @@ pub fn check_issuance_output(
         seen[index] = true;
     }
     ensure!(seen.iter().all(|present| *present), "missing issuance write");
+    Ok(())
+}
+
+/// A resource-group write can otherwise conceal changes to unrelated members.
+/// Restrict the metadata group to its supply member and a new recipient group
+/// to exactly ObjectCore and FungibleStore. The enclosing execution additionally
+/// checks the exact supply and balance deltas.
+pub fn check_issuance_groups(
+    state: &impl StateView,
+    output: &TransactionOutput,
+    receiver: AccountAddress,
+) -> Result<()> {
+    let store = create_derived_object_address(receiver, AccountAddress::TEN);
+    let metadata = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
+    let recipient = StateKey::resource_group(&store, &ObjectGroupResource::struct_tag());
+    let before = state.get_state_value(&metadata)?.ok_or_else(|| anyhow::anyhow!("missing metadata group"))?;
+    let mut old: ObjectGroupResource = bcs::from_bytes(before.bytes())?;
+    ensure!(state.get_state_value(&recipient)?.is_none(), "recipient store must be new");
+    let mut after_meta = None;
+    let mut after_recipient = None;
+    for (key, op) in output.write_set().write_op_iter() {
+        if key == &metadata { after_meta = op.bytes(); }
+        if key == &recipient { after_recipient = op.bytes(); }
+    }
+    let mut new: ObjectGroupResource = bcs::from_bytes(after_meta.ok_or_else(|| anyhow::anyhow!("missing metadata write"))?)?;
+    let supply = ConcurrentSupplyResource::struct_tag();
+    ensure!(old.group.remove(&supply).is_some() && new.group.remove(&supply).is_some()
+        && old == new, "unrelated metadata member changed");
+    let group: ObjectGroupResource = bcs::from_bytes(after_recipient.ok_or_else(|| anyhow::anyhow!("missing recipient write"))?)?;
+    ensure!(group.group.len() == 2, "unexpected recipient group members");
+    let core: ObjectCoreResource = bcs::from_bytes(group.group.get(&ObjectCoreResource::struct_tag())
+        .ok_or_else(|| anyhow::anyhow!("missing object core"))?)?;
+    let coin: FungibleStoreResource = bcs::from_bytes(group.group.get(&FungibleStoreResource::struct_tag())
+        .ok_or_else(|| anyhow::anyhow!("missing fungible store"))?)?;
+    ensure!(core.owner == receiver && coin.metadata == AccountAddress::TEN, "wrong recipient object");
     Ok(())
 }
 
