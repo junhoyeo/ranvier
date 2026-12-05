@@ -60,6 +60,26 @@ analysis. Candidate functions and recursive calls remain unreviewed.
 | L2: existing issuer cap | Rooted `initialize` stores the passed cap; rooted `consume` borrows `Mint.capability`, passes a reference to `coin::mint<TaoCoin>`, and `coin::mint` drops that reference. The public issuer views do not have a Mint resource acquire; all nine issuer definitions are listed above. | A complete instruction and transitive call review, return/closure/native/serialization analysis, verifier rules and preserved code/state are still required. The observed sequence is not a proof of invariant. |
 | L3: other cap stores | The three attributed inventory outputs contain the issuer cap path and no decoded `stake::AptosCoinCapabilities`, `tao_coin::MintCapStore`, or `managed_coin::Capabilities<TaoCoin>` resource path. The local inventory's decoding and completeness limitations apply. `tao_coin::configure_accounts_for_test` is friend non-entry and requires a cap **value**; if L1/L2 and all other cap routes were proven, that requirement would conditionally constrain it. | An absent resource at three snapshots does not rule out later creation, a hidden or untyped capability, signer or host access, or unknown admitted transitions. The candidate direct paths below must all be traced, including every actual caller of test setup and all genesis/system/bypass roots. A literal search of pinned `aptos-move/vm-genesis/src`, `aptos-move/aptos-vm/src`, and `move-profiles/taocoin-combined-experiment/combined.patch` found no `configure_accounts_for_test` text. `move-profiles/taocoin-local-test/local-test.patch:86` contains a removed upstream `aptos_coin::configure_accounts_for_test` line, not a live call in that patch. Neither observation is a whole-program call-graph or non-reachability proof. |
 
+For the three attributed snapshot outputs, the following scoped checks have
+the same result in each profile. They depend on that diagnostic's decoding and
+coverage; they are not independent state proofs:
+
+| Value at the snapshot | Historical | v3 | TEST |
+|---|---|---|---|
+| `0x1::coin::CoinInfo<TaoCoin>` | Observed | Observed | Observed |
+| `0x1::tao_deposit::Mint.capability` | Observed | Observed | Observed |
+| `0xa550c18` account resource / authentication-key field | Not decoded / none reported | Not decoded / none reported | Not decoded / none reported |
+| `tao_coin::Delegations` / `MintCapStore` | Not decoded | Not decoded | Not decoded |
+| `stake::AptosCoinCapabilities` | Not decoded | Not decoded | Not decoded |
+| `managed_coin::Capabilities<TaoCoin>` | Not decoded | Not decoded | Not decoded |
+
+Rooted `tao_coin` constant-pool index 3 resolves to `0xa550c18`, and its
+friend declaration resolves only to `0x1::genesis`. Even a usable core signer
+and a delegation would not by themselves let the current claim function copy
+the cap if its source `MintCapStore` is absent. This is conditional on the
+observed code/state; an absent account resource does not prove that a signer
+cannot be created or authenticated, and no later-state invariant follows.
+
 The three local inventory evidence files were
 `/tmp/chain184-historical-attributed.txt`,
 `/tmp/chain184-v3-68c1c76-attributed.txt`, and
@@ -79,9 +99,16 @@ future code. In particular, issuer-only code reachability is not established.
 | `stake::update_stake_pool` | Private; offsets 128 and 138 call `coin::mint<TaoCoin>` using that same resource and field. These follow a transaction-fee distribution feature branch. Reward distribution also invokes the preceding function. |
 | `tao_coin::mint` | Public entry; derives the signer address, checks for and borrows its `0x1::tao_coin::MintCapStore` resource and its cap field, then calls `coin::mint<TaoCoin>` at offset 12. |
 | `tao_coin::configure_accounts_for_test` | Friend; borrows a passed cap value to call `coin::mint<TaoCoin>`, then stores that cap. Trace actual friend callers and genesis construction. |
-| `managed_coin::initialize<T>` and `managed_coin::mint<T>` | Public entry functions. Initialization calls `coin::initialize<T>` and stores its returned cap; mint borrows a stored cap and calls `coin::mint<T>`. Generic T may be `TaoCoin`, subject to actual initialization and resource availability. |
+| `tao_coin::claim_mint_capability` | Public entry; offsets 0–16 find and remove the claimant's delegation; 18–21 borrow `MintCapStore.mint_cap` at the core-resource address and use `ReadRef` to copy the cap value; 23–26 pack and store a new `MintCapStore` for the claimant. `delegate_mint_capability` is public entry, requires the core-resource signer, and appends a delegation; the delegation enables this conditional cap-copy path. The claimant must not already have a `MintCapStore` for `MoveTo` to succeed. |
+| `tao_coin::initialize` | Friend; calls `coin::initialize_with_parallelizable_supply<TaoCoin>`, copies the returned cap local into `MintCapStore`, and returns the cap value. Its actual genesis and later friend callers require review. |
+| `stake::store_aptos_coin_mint_cap` | Friend; receives a cap value and stores it in `AptosCoinCapabilities` after a framework signer check. Its actual callers require review. |
+| `managed_coin::initialize<T>`, `managed_coin::mint<T>`, `managed_coin::remove_caps<T>` | Initialization and mint are public entry; initialization calls `coin::initialize<T>` and stores its returned cap, while mint borrows a stored cap. Public non-entry `remove_caps` moves out and unpacks the caller's `Capabilities<T>`, returning caps. Generic T may be `TaoCoin`, subject to actual initialization and resource availability. |
 
-The inventory draft did not observe a stake-held `MintCapability<TaoCoin>` at
+The three local attributed outputs also contain no decoded
+`tao_coin::Delegations` resource path and no decoded `MintCapStore` path.
+That is a snapshot observation subject to the inventory's decoding and coverage
+limits, not proof that a delegation or cap store cannot later be created. The
+inventory draft did not observe a stake-held `MintCapability<TaoCoin>` at
 the candidate genesis. This does not prove that no accepted path can create,
 copy, retain or restore one later, or that all relevant representations were
 found. Reachability and all caller/state/upgrade conditions remain open.
