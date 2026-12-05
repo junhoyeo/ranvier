@@ -23,7 +23,9 @@ contract EscapeAccountingTest {
     function ready() internal { vm.roll(block.number + 21600); h.freeze(); }
     function testFreezeAndHeartbeat() public {
         vm.roll(block.number + 21599); vm.expectRevert(EscapeAccounting.TooEarly.selector); h.freeze();
-        h.accept(); vm.roll(block.number + 21600); h.freeze();
+        h.accept(); vm.roll(block.number + 1);
+        vm.expectRevert(EscapeAccounting.TooEarly.selector); h.freeze();
+        vm.roll(block.number + 21599); h.freeze();
         require(h.frozen() && h.frozenVersion() == 5 && h.frozenConsumedCount() == 2);
         vm.expectRevert(EscapeAccounting.Frozen.selector); h.accept();
         vm.expectRevert(EscapeAccounting.Frozen.selector); h.freeze();
