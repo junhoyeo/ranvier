@@ -198,6 +198,24 @@ mod replay_sequence_tests {
         assert_eq!(cold.final_root, warm.final_root);
         assert_eq!(cold.final_version, warm.final_version);
         assert_eq!(cold.outbox_root, warm.outbox_root);
+        let txns: Vec<SignedTransaction> = bcs::from_bytes(signed).unwrap();
+        let spec = crate::diagnostic_batch::DiagnosticBatchSpecV1 {
+            parent_root: root,
+            parent_version: 7,
+            chain_id: 184,
+            max_transactions: MAX_BATCH_TXNS,
+            max_gas_per_block: u64::try_from(txns.len()).unwrap() * 2_000_000,
+        };
+        let shared_state = make_state();
+        let shared = crate::diagnostic_batch::execute_signed_v1(&spec, &shared_state, signed).unwrap();
+        assert_eq!(bcs::to_bytes(&shared.outputs).unwrap(), cold.outputs_bcs);
+        assert_eq!(shared.roots, cold.tx_roots);
+        let mut wrong_chain = spec;
+        wrong_chain.chain_id = 1;
+        assert!(crate::diagnostic_batch::execute_signed_v1(&wrong_chain, &make_state(), signed).is_err());
+        let mut too_few = spec;
+        too_few.max_transactions = txns.len() - 1;
+        assert!(crate::diagnostic_batch::execute_signed_v1(&too_few, &make_state(), signed).is_err());
         cold_state.ensure_no_extra().expect("cold witness closure");
         warm_state.ensure_no_extra().expect("warm witness closure");
     }
@@ -711,20 +729,33 @@ fn execute_batch_inner(
         checked.push(CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
     // One executor, one VM/module cache, one gas schedule for the whole batch.
-    let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
-        concurrency_level: 1,
-        max_gas_per_block: u64::try_from(txns.len())?
-            .checked_mul(2_000_000)
-            .context("block gas cap overflow")?,
-    })?;
+    let max_gas_per_block = u64::try_from(txns.len())?
+        .checked_mul(2_000_000)
+        .context("block gas cap overflow")?;
     let outputs = match assumption {
         #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-        Some(identity) => executor.execute_checked_assuming_verified_parent(
-            witness, checked, Mode::SequentialOnly, identity,
-        )?,
+        Some(identity) => {
+            let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+                concurrency_level: 1,
+                max_gas_per_block,
+            })?;
+            executor.execute_checked_assuming_verified_parent(
+                witness, checked, Mode::SequentialOnly, identity,
+            )?
+        }
         #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
         Some(()) => unreachable!("diagnostic assumption is unavailable on this target"),
-        None => executor.execute_checked(witness, checked, Mode::SequentialOnly)?,
+        None => crate::diagnostic_batch::execute_signed_v1(
+            &crate::diagnostic_batch::DiagnosticBatchSpecV1 {
+                parent_root: pins.parent_root,
+                parent_version: pins.parent_version,
+                chain_id: chain.id(),
+                max_transactions: MAX_BATCH_TXNS,
+                max_gas_per_block,
+            },
+            witness,
+            signed_bcs,
+        )?.outputs,
     };
     ensure!(outputs.len() == txns.len(), "VM output count");
     let statuses = outputs
