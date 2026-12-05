@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-or-later
 pragma solidity 0.8.30;
 import {InboxMapping498, InboxBalance498} from "./OrderedTaoInbox.sol";
 

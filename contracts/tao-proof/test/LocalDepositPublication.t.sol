@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-or-later
 pragma solidity 0.8.30;
 import {LocalDepositPublication as L} from "../src/LocalDepositPublication.sol";
 import {TaoProofStatement as S} from "../src/TaoProofStatement.sol";
