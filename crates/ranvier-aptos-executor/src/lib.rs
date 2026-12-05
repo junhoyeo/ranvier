@@ -9,7 +9,6 @@ pub mod authenticated_state;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 mod fast_witness;
 pub mod profile;
-pub mod tao_system_dispatch;
 mod snapshot;
 pub mod storage_principal;
 pub mod tao_system_dispatch;
