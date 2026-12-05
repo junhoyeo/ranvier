@@ -13,7 +13,7 @@ use move_core_types::{account_address::AccountAddress, ident_str};
 use ranvier_aptos_executor::{
     apply_outputs,
     authenticated_state::WitnessState,
-    sparse_openings::{export, RecordingView},
+    sparse_openings::{export, CaptureLimits, RecordingView},
     state_commitment, StateSnapshot,
 };
 
@@ -51,7 +51,40 @@ fn captures_present_absent_and_unread_write_keys() -> Result<()> {
     let output = TransactionOutput::new_success_with_write_set(
         WriteSetMut::new(vec![(key(21), WriteOp::legacy_creation(vec![42].into()))]).freeze()?,
     );
-    let bytes = export(&view.0, root, trace.accessed_keys()?, &[output.clone()])?;
+    let limits = CaptureLimits {
+        max_rows: 4096,
+        max_bytes: 8 * 1024 * 1024,
+    };
+    let bytes = export(
+        &view.0,
+        root,
+        trace.accessed_keys()?,
+        &[output.clone()],
+        limits,
+    )?;
+    assert!(export(&view.0, root, Default::default(), &[], limits).is_err());
+    assert!(export(
+        &view.0,
+        root,
+        trace.accessed_keys()?,
+        &[output.clone()],
+        CaptureLimits {
+            max_rows: 2,
+            ..limits
+        }
+    )
+    .is_err());
+    assert!(export(
+        &view.0,
+        root,
+        trace.accessed_keys()?,
+        &[output.clone()],
+        CaptureLimits {
+            max_bytes: bytes.len() - 1,
+            ..limits
+        }
+    )
+    .is_err());
     let sparse = WitnessState::new(root, 0, &bytes)?;
     assert!(sparse.get_state_value(&key(0))?.is_some());
     assert!(sparse.get_state_value(&key(20))?.is_none());
@@ -60,7 +93,14 @@ fn captures_present_absent_and_unread_write_keys() -> Result<()> {
     let mut post = view.0.clone();
     apply_outputs(&mut post, &[output]);
     assert_eq!(result, state_commitment(&post)?);
-    assert!(export(&view.0, HashValue::zero(), trace.accessed_keys()?, &[]).is_err());
+    assert!(export(
+        &view.0,
+        HashValue::zero(),
+        trace.accessed_keys()?,
+        &[],
+        limits
+    )
+    .is_err());
     assert!(WitnessState::new(HashValue::zero(), 0, &bytes).is_err());
     Ok(())
 }
