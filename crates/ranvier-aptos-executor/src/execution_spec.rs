@@ -3,14 +3,17 @@
 
 use crate::proving_work_spec::{Calibrated, ProvingWorkSpecV1};
 use aptos_crypto::HashValue;
-use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use serde::Deserialize;
+use serde::Serialize;
 
 /// Separate from all legacy profile identity domains.
 pub const EXECUTION_SPEC_V1_DOMAIN: &[u8] = b"ranvier/canonical-execution-spec/v1\0";
 
 /// Draft wire representation. This type does not authorize finalization.
 /// No deployment address is included: those are pinned by the instance domain.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct ExecutionSpecV1 {
     pub version: u32,
     pub chain_id: Calibrated<u8>,
@@ -33,13 +36,15 @@ pub struct ExecutionSpecV1 {
 
 /// Fee semantics must be explicitly selected; unresolved semantics cannot be
 /// treated as a deployed fee policy.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub enum FeePolicyV1 {
     Burn,
     TransferToHolder,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct WitnessLimitsV1 {
     pub max_bytes: Calibrated<u64>,
     pub max_rows: Calibrated<u64>,
@@ -96,7 +101,8 @@ fn hash_canonical_bytes(bytes: &[u8]) -> [u8; 32] {
 /// explicitly calibrated; proposals do not qualify as approved values.
 /// Fee units are L1 native smallest units per proving-work unit. The encoded
 /// transaction length is the exact signed transaction byte length.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct DataAvailabilitySpecV1 {
     pub envelope_codec: Calibrated<u16>,
     pub commitment_algorithm: Calibrated<u16>,
@@ -374,6 +380,42 @@ mod tests {
         changes_hash!(
             |s: &mut ExecutionSpecV1| s.data_availability.forced_fee_per_work =
                 Calibrated::Value(1)
+        );
+    }
+
+    #[test]
+    fn representative_wire_and_digest_vector() {
+        let mut spec = draft();
+        spec.chain_id = Calibrated::Value(7);
+        spec.genesis_profile_id = Calibrated::Value([0x11; 32]);
+        spec.genesis_state_root = Calibrated::Value([0x22; 32]);
+        spec.verifier_config_bcs = Calibrated::Value(vec![0xaa, 0xbb]);
+        spec.gas_schedule_hash = Calibrated::Value([0x33; 32]);
+        spec.fee_policy = Calibrated::Value(FeePolicyV1::TransferToHolder);
+        spec.reserved_addresses = vec![[0x44; 32]];
+        spec.proving_work.batch_fixed = Calibrated::Value(5);
+        spec.data_availability.envelope_codec = Calibrated::Value(3);
+        spec.data_availability.forced_fee_per_work = Calibrated::Value(9);
+        // Independently assembled from BCS primitives in field order.
+        let expected: &[u8] = &[
+            1, 0, 0, 0, 1, 7, 1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+            17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 1, 34, 34, 34, 34, 34,
+            34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34,
+            34, 34, 34, 34, 34, 0, 0, 0, 0, 1, 2, 170, 187, 1, 51, 51, 51, 51, 51, 51, 51, 51, 51,
+            51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
+            51, 1, 1, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
+            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1,
+            0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 9, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(spec.canonical_bytes().unwrap(), expected);
+        assert_eq!(
+            spec.draft_hash().unwrap(),
+            [
+                39, 115, 182, 82, 38, 167, 56, 16, 186, 147, 153, 60, 188, 163, 140, 223, 244, 142,
+                246, 241, 50, 91, 74, 7, 52, 173, 107, 90, 199, 53, 101, 40
+            ]
         );
     }
 
