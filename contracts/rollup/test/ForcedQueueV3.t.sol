@@ -24,11 +24,19 @@ contract ForcedQueueV3Test {
         add(hex"0102"); add(hex"0304");
         require(q.outstandingWork() == 28 && q.outstandingBytes() == 6, "accounting");
         vm.roll(block.number + 1);
-        require(!tryAdd(hex"01", 13), "byte cap");
+        require(!tryAdd(hex"01", 13), "queue cap");
         q.consume(0, 1, hashAt(1));
         add(hex"0506");
         require(q.outstandingWork() == 28 && q.outstandingBytes() == 6, "refill");
         q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 28, 100, 10, 100, 100, 1);
+        add(hex"0102");
+        require(!tryAdd(hex"01", 13), "work cap");
+    }
+    function testByteAndWorkCapsIndependently() public {
+        q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 200, 12, 10, 100, 100, 1);
+        add(hex"0102"); add(hex"0304");
+        require(!tryAdd(hex"01", 13), "byte cap");
+        q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 28, 200, 10, 100, 100, 1);
         add(hex"0102");
         require(!tryAdd(hex"01", 13), "work cap");
     }
@@ -44,11 +52,39 @@ contract ForcedQueueV3Test {
         add(hex"0102");
         require(!tryAdd(hex"01", 13), "block byte cap");
     }
+    function testRejectsUnusableConfigurations() public {
+        try new ForcedQueueV3(address(this), 10, 2, 1, 1, 25, 100, 10, 100, 100, 1) {
+            revert("accepted insufficient batch work");
+        } catch {}
+        try new ForcedQueueV3(address(this), 10, 2, 1, 1, 100, 3, 10, 100, 100, 1) {
+            revert("accepted insufficient batch bytes");
+        } catch {}
+        try new ForcedQueueV3(address(this), 10, 2, 1, 1, 100, 100, 10, 12, 100, 1) {
+            revert("accepted insufficient block work");
+        } catch {}
+        try new ForcedQueueV3(address(this), 10, 2, 1, 1, 100, 100, 10, 100, 1, 1) {
+            revert("accepted insufficient block bytes");
+        } catch {}
+        try new ForcedQueueV3(address(this), 10, 2, 1, 1, 100, 100, 10, 100, 100, type(uint256).max) {
+            revert("accepted unrepresentable fee");
+        } catch {}
+    }
     function testFeesAndOpaqueBytes() public {
         require(!tryAdd(hex"", 12), "empty");
         require(!tryAdd(hex"ff", 12) && !tryAdd(hex"ff", 14), "fee");
         add(hex"ff"); // Guest decides whether this opaque entry is valid.
         require(q.feeBalance() == 13 && q.tail() == 1, "fee accounting");
+    }
+    receive() external payable {}
+    function testFeesWithdrawableBeforeConsumption() public {
+        add(hex"01");
+        uint256 beforeBalance = address(this).balance;
+        vm.prank(address(0x1234));
+        (bool ok,) = address(q).call(abi.encodeCall(q.withdrawFees, ()));
+        require(!ok, "unauthorized withdrawal");
+        q.withdrawFees();
+        require(address(this).balance == beforeBalance + 13 && q.feeBalance() == 0, "fee payout");
+        require(q.cursor() == 0 && q.outstandingWork() == 13, "payout consumed entry");
     }
     function testDeadlineAndIndependentPrefix() public {
         vm.roll(100);

@@ -10,7 +10,9 @@ complete escape path. The 7200-block deadline is a proposal, not a liveness proo
 Every non-empty opaque signed byte string reserves the immutable maximum
 per-transaction execution work plus fixed overhead plus an immutable per-byte
 work term based on its exact length. The immutable fee per unit of reserved
-work covers this maximum. Outstanding work and bytes each have an immutable
+work covers this maximum. Fees are prepaid and withdrawable by the paired vault
+before consumption; they are not escrowed pending execution or refunded.
+Outstanding work and bytes each have an immutable
 half-batch cap, with independent per-block caps. Fees and all resource limits
 require calibration against a pinned proving specification before deployment.
 The queue neither parses signed transactions nor accepts a relayer's work limit.
