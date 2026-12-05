@@ -50,12 +50,12 @@ fn main() { if let Err(e) = run() { eprintln!("{e}"); process::exit(1); } }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sp_trie::{MemoryDB, Recorder, TrieDBBuilder, TrieDBMutBuilder};
+    use sp_trie::{Recorder, TrieDBBuilder, TrieDBMutBuilder};
     use trie_db::{Trie, TrieMut};
     type Layout = LayoutV1<Blake2Hasher>;
 
     fn proof_for(vault: &[u8; 20], include: bool) -> (H256, Vec<Vec<u8>>) {
-        let mut db = MemoryDB::<Blake2Hasher>::default();
+        let mut db = StorageProof::new(Vec::<Vec<u8>>::new()).into_memory_db::<Blake2Hasher>();
         let mut root = H256::default();
         let key = alias_key(vault);
         {
