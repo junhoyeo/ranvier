@@ -7,10 +7,7 @@ use aptos_types::{
     transaction::{EntryFunction, ExecutionStatus, TransactionStatus},
 };
 use move_binary_format::file_format::{basic_test_module, Bytecode, CompiledModule};
-use move_core_types::{
-    identifier::Identifier,
-    vm_status::{StatusCode, StatusType},
-};
+use move_core_types::{identifier::Identifier, vm_status::StatusCode};
 use ranvier_aptos_executor::{AptosExecutor, ExecutionSettings};
 use ranvier_core::Mode;
 
@@ -85,25 +82,43 @@ fn assert_invalid_publish(
     assert!(state.get_state_value(&module_key).unwrap().is_none());
 }
 
+fn module_bytes(sender: &Account, code: Vec<Bytecode>) -> Vec<u8> {
+    let mut module = basic_test_module();
+    module.address_identifiers[0] = *sender.address();
+    module.identifiers[0] = Identifier::new("invalid_module").unwrap();
+    module.function_defs[0].code.as_mut().unwrap().code = code;
+    let mut bytes = vec![];
+    module.serialize_for_version(Some(6), &mut bytes).unwrap();
+    CompiledModule::deserialize(&bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn valid_module_publish_succeeds() {
+    let state = InMemoryStateStore::from_head_genesis();
+    let sender = Account::new();
+    state
+        .store_and_fund_account(sender.clone(), 1_000_000_000, 0)
+        .unwrap();
+    let name = Identifier::new("invalid_module").unwrap();
+    let module_key = StateKey::module(sender.address(), name.as_ident_str());
+    assert!(state.get_state_value(&module_key).unwrap().is_none());
+    let output = publish(module_bytes(&sender, vec![Bytecode::Ret]), &sender, &state);
+    assert_eq!(
+        output.status(),
+        &TransactionStatus::Keep(ExecutionStatus::Success)
+    );
+    assert!(output.gas_used() > 0);
+    state.apply_write_set(output.write_set()).unwrap();
+    assert!(state.get_state_value(&module_key).unwrap().is_some());
+}
+
 #[test]
 fn invalid_module_verification_is_kept_and_charged() {
     assert_invalid_publish(
-        |sender| {
-            let mut module = basic_test_module();
-            module.version = 6;
-            module.address_identifiers[0] = *sender.address();
-            module.identifiers[0] = Identifier::new("invalid_module").unwrap();
-            // Leave a value on the stack in a function with no return values.
-            module.function_defs[0].code.as_mut().unwrap().code =
-                vec![Bytecode::LdU64(1), Bytecode::Ret];
-            let mut bytes = vec![];
-            module.serialize(&mut bytes).unwrap();
-            CompiledModule::deserialize(&bytes).unwrap();
-            bytes
-        },
-        |code| {
-            assert_eq!(code.status_type(), StatusType::Verification);
-        },
+        // Leave a value on the stack in a function with no return values.
+        |sender| module_bytes(sender, vec![Bytecode::LdU64(1), Bytecode::Ret]),
+        |code| assert_eq!(code, StatusCode::POSITIVE_STACK_SIZE_AT_BLOCK_END),
     );
 }
 
