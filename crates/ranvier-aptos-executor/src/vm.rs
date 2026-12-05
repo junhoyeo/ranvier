@@ -339,7 +339,7 @@ mod assumed_parent_output_tests {
         );
         let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
             concurrency_level: 1,
-            max_gas_per_block: 6_000_000,
+            max_gas_per_block: 8_000_000,
         }).unwrap();
 
         let module = |name: &str, abort_init: bool, upgraded: bool| {
@@ -397,7 +397,7 @@ mod assumed_parent_output_tests {
         let upgrade = module("scoped_fixture", false, true);
         let original_hash = move_vm_types::sha3_256(&original);
         let upgrade_hash = move_vm_types::sha3_256(&upgrade);
-        let txns = vec![publish(0, "scoped_fixture", original), call(1, "scoped_fixture"), publish(2, "scoped_fixture", upgrade)];
+        let txns = vec![publish(0, "scoped_fixture", original), call(1, "scoped_fixture"), publish(2, "scoped_fixture", upgrade), call(3, "scoped_fixture")];
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let _ = move_vm_runtime::take_verified_module_cache_misses();
         let cold = executor.execute(&state, txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
@@ -405,23 +405,36 @@ mod assumed_parent_output_tests {
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let verified = txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
         let assumed = AssumedVerifiedParentModules::new(identity.clone(), []);
-        let warm = executor.execute_verified(&state, verified, 3, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
+        let warm = executor.execute_verified(&state, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
         let warm_misses = move_vm_runtime::take_verified_module_cache_misses();
         assert_eq!(warm, cold);
         assert!(warm.iter().all(|output| output.status() == &TransactionStatus::Keep(ExecutionStatus::Success)), "{warm:?}");
         assert!(warm_misses.contains(&original_hash) && warm_misses.contains(&upgrade_hash));
-        assert!(warm_misses.iter().filter(|hash| **hash == original_hash).count()
-            < cold_misses.iter().filter(|hash| **hash == original_hash).count(), "warm={warm_misses:?}, cold={cold_misses:?}");
+        for hash in [original_hash, upgrade_hash] {
+            assert!(warm_misses.iter().filter(|miss| **miss == hash).count()
+                < cold_misses.iter().filter(|miss| **miss == hash).count(), "hash={hash:?}, warm={warm_misses:?}, cold={cold_misses:?}");
+        }
         // The diagnostic wrapper remains closed to module writes until production induction is proven.
         assert!(reject_module_and_verifier_config_writes(&warm).is_err());
 
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
-        let abort_txns = vec![publish(0, "aborted_fixture", module("aborted_fixture", true, false)), call(1, "aborted_fixture")];
+        let abort_txns = vec![
+            publish(0, "aborted_fixture", module("aborted_fixture", true, false)),
+            call(1, "aborted_fixture"),
+            publish(2, "aborted_fixture", module("aborted_fixture", false, false)),
+            call(3, "aborted_fixture"),
+        ];
+        let cold_aborted = executor.execute(&state, abort_txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let verified = abort_txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
         let assumed = AssumedVerifiedParentModules::new(identity, []);
-        let aborted = executor.execute_verified(&state, verified, 2, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
-        assert!(matches!(aborted[0].status(), TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 73, .. })), "{:?}", aborted[0].status());
+        let aborted = executor.execute_verified(&state, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
+        assert_eq!(aborted, cold_aborted);
+        let aborted_id = ModuleId::new(*sender.address(), Identifier::new("aborted_fixture").unwrap());
+        assert!(matches!(aborted[0].status(), TransactionStatus::Keep(ExecutionStatus::MoveAbort { location: move_core_types::vm_status::AbortLocation::Module(id), code: 73, .. }) if id == &aborted_id), "{:?}", aborted[0].status());
         assert!(!aborted[0].write_set().write_op_iter().any(|(key, _)| matches!(key.inner(), aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some())));
-        assert_ne!(aborted[1].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        assert_eq!(aborted[1].status(), &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(None)));
+        assert_eq!(aborted[2].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        assert_eq!(aborted[3].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
     }
 }
