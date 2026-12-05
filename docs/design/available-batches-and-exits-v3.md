@@ -71,7 +71,10 @@ including metadata, against the accepted sparse Merkle root. Account balances
 may span the legacy coin store and the primary fungible store, including
 concurrent balance state; proving the sum requires the appropriate authenticated
 inclusion and absence witnesses. The exact layouts, domains, and trusted token
-metadata must be pinned and checked against upstream implementations. A
+metadata must be pinned and checked against upstream implementations. Aptos
+sparse Merkle nodes use FIPS SHA3-256, not EVM Keccak-256; a correct audited
+implementation or qualified chain precompile is required. Its worst-case gas
+for all required proofs on the target chain remains unmeasured. A
 per-account nullifier and an aggregate cap against frozen supply prevent replay
 and overpayment. Native payout must retain the separately funded existential
 reserve and preserve backing for unconsumed deposits, unpaid accepted outbox
