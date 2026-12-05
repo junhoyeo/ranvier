@@ -11,6 +11,17 @@ proof of the achievable gain. Interpreter-inclusive shares of 83.18%/84.32%
 overlap verification/loading; they are not math shares. The sample has no
 Move function attribution. Reprofile *after* warm-up, using identical inputs.
 
+The same pre-warm-up 0/2-tick profiles have these partial, mutually exclusive
+symbol leaves, as percentages of total samples: `U256::checked_mul`
+0.0368%/0.0379%; `Frame::execute_code` 1.197%/1.787%; runtime type-check
+owners 1.215%/1.890%; gas-charge owners 0.799%/1.171%;
+`RandomState::hash_one<&u16>` 15.545%/14.790%; and `memcpy` 6.158%/5.963%.
+Hashing is likely associated with verification, not proven to be exclusively
+so. These are symbol leaves, not complete category costs: inlined and generic
+work is unassigned and Move functions are not identified. In these samples,
+arithmetic natives look low-value compared with the warm-up investigation;
+re-rank after measuring the warmed guest rather than extrapolating from them.
+
 ## Ranked plan and estimates
 
 This ordering is an investigation priority, not a measured speedup ranking.
