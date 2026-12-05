@@ -1333,7 +1333,13 @@ mod tao_authority_guard_tests {
                 StateValue::new_legacy(bcs::to_bytes(&address).unwrap().into()));
         }
         let check = |values: StateSnapshot| checked_conversion_keys(&InMemoryStateStore::new_with_state_values(values),owner);
-        assert!(check(values.clone()).is_ok());
+        let actual_keys = check(values.clone()).unwrap();
+        let state = InMemoryStateStore::new_with_state_values(values.clone());
+        for key in &actual_keys {
+            for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()), WriteOp::legacy_deletion()] {
+                assert!(reject_tao_authority_writes(&state,&output(key.clone(),op),0,0,&actual_keys).is_err());
+            }
+        }
         for info in &infos {
             let mut changed = values.clone();
             changed.insert(StateKey::table_item(&handle,&bcs::to_bytes(info).unwrap()),
@@ -1341,12 +1347,23 @@ mod tao_authority_guard_tests {
             assert!(check(changed).is_err());
         }
         for address in [AccountAddress::TEN,alpha] {
-            let mut changed = values.clone();
             let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
+            // Well-formed but wrong reverse pairing, not malformed bytes.
+            let mut changed = values.clone();
             let mut g: ObjectGroupResource = bcs::from_bytes(changed.get(&key).unwrap().bytes()).unwrap();
-            g.group.insert(tag("0x1::fungible_asset::DispatchFunctionStore"), vec![1]);
-            changed.insert(key,StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()));
+            let wrong = TypeInfoResource { account_address:AccountAddress::new([9;32]),
+                module_name:b"other".to_vec(), struct_name:b"Other".to_vec() };
+            g.group.insert(tag("0x1::coin::PairedCoinType"), bcs::to_bytes(&wrong).unwrap());
+            changed.insert(key.clone(),StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()));
             assert!(check(changed).is_err());
+            for hook in ["0x1::fungible_asset::DispatchFunctionStore", "0x1::fungible_asset::DeriveSupply",
+                "0x1::dispatchable_fungible_asset::TransferRefStore"] {
+                let mut changed = values.clone();
+                let mut g: ObjectGroupResource = bcs::from_bytes(changed.get(&key).unwrap().bytes()).unwrap();
+                g.group.insert(tag(hook), vec![1]);
+                changed.insert(key.clone(),StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()));
+                assert!(check(changed).is_err(), "{hook}");
+            }
         }
     }
 
