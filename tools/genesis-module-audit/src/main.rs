@@ -108,7 +108,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     ensure!(
         args.len() == 2 || args.len() == 3,
-        "usage: ranvier-genesis-module-audit <parent.bcs> <release.mrb> [--v3]"
+        "usage: ranvier-genesis-module-audit <parent.bcs> <release.mrb> [--v3|--v3-f2c30c9]"
     );
     let (profile, parent_hash, bundle_hash, expected_root) =
         match args.get(2).and_then(|v| v.to_str()) {
@@ -118,11 +118,17 @@ fn main() -> Result<()> {
                 "6d3af271ca05f3b04ac7d0ce924d5e55b85fbc8d10e3db8abce377c75ebf8384",
                 "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
             ),
-            Some("--v3") => (
+            Some("--v3-f2c30c9") => (
                 "chain184-v3-f2c30c9",
                 "9f53737d1d81dd7171800effa9f117a1f3ccd6f9ff7efb1b1e47cca2cf2706e9",
                 "4af438d3aeb4ac41ae1fb1b3ee25f772c809f1196740a1ea451f646a912556fc",
                 "ab0969eaf6979a9ae1137c08a047dbb2bce35bb52875c31699660971b0f441f3",
+            ),
+            Some("--v3") => (
+                "chain184-v3-68c1c76",
+                "de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de",
+                "60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1",
+                "11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
             ),
             _ => bail!("unknown audit profile"),
         };

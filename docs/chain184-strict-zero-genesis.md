@@ -71,10 +71,16 @@ that diagnostic; it is not a certificate or admission gate. The historical
 report records the earlier source revision of this tool; its source hash is
 preserved in that report. A distinct run for the `f2c30c9` v3 candidate is
 recorded in `evidence/chain184-v3-production-module-audit-draft.json` and
-requires the explicit `--v3` argument. The `f2c30c9` candidate was superseded
+requires the explicit `--v3-f2c30c9` argument in the current tool. The
+`f2c30c9` candidate was superseded
 by #222 source `68c1c76`; its results do not authenticate the new profile.
-It is equally noncertifying. Run from the
-repository root with the exact candidate inputs:
+It is equally noncertifying. The later `68c1c76` v3 run is in
+`evidence/chain184-v3-68c1c76-module-audit-draft.json`, selected with `--v3`.
+The diagnostic used the MRB from `ranvier-chain184-v3-f58c78c`; a separate
+`68c1c76-repro` MRB had the same SHA3. This establishes byte equality, not
+source-to-bundle provenance. Both parent runs were reported to use the
+`68c1c76` builder; independently review that provenance. The result remains
+noncertifying. Run from the repository root with the exact candidate inputs:
 
 ```sh
 cd tools/genesis-module-audit
