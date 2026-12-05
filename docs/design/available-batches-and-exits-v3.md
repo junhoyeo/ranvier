@@ -39,14 +39,16 @@ current L1 state. An accepted successor cannot skip an overdue entry. Invalid,
 expired, or already-consumed requests must have deterministic discard semantics
 so they cannot permanently poison the FIFO. Such a discard does not promise a
 successful execution. Each entry pays an L1 fee, and per-block admitted bytes and proving work are
-capped in the pinned spec. Per-block caps alone do not bound a backlog across
-blocks: a separate outstanding-work invariant must ensure the mature prefix
-fits the next batch, using conservative L1-checkable work bounds consistent
-with the pinned proving-gas limit. Byte length alone cannot bound dynamic Move
-execution or witness work. An entry must reserve an L1-checked declared
-maximum, including fixed and bounded witness/DA overhead; exhaustion and fees
-must have deterministic execution semantics. Each admitted entry must fit a
-batch independently. Exact admission rules and limits remain to be specified.
+capped in the pinned spec. In addition, all outstanding forced entries together
+are capped at a fixed fraction of one batch's proving-work and byte limits;
+the initial proposed fraction is one half. Admission fails at the cap. This
+bounds backlog even across skipped proofs, so every mature entry can fit in a
+single next batch, provided the pinned accounting includes fixed overhead and
+the other mandatory work fits in the remaining budget. Byte length alone
+cannot bound dynamic Move execution or witness work. An entry must reserve an
+L1-checked declared maximum, including bounded witness/DA overhead; exhaustion
+and fees must have deterministic execution semantics. Test the admission cap
+boundary. Exact accounting and limits remain to be specified with proving-gas.
 Absent a prover or L1 access, rejection
 of successors is a safety property, not a guarantee of execution by a deadline.
 The implementation must settle exact interactions with the deposit FIFO and
