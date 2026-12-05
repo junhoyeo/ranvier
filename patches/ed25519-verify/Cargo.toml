@@ -1,0 +1,8 @@
+[package]
+license = "AGPL-3.0-or-later"
+name="ranvier-ed25519-core"
+version="0.1.0"
+edition="2021"
+[dependencies]
+curve25519-dalek = { git = "https://github.com/sp1-patches/curve25519-dalek", rev = "9fad7289094280e236796f1743a008dc081a09ba", features = ["digest"] }
+sha2="0.10"

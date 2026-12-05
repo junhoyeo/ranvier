@@ -1,0 +1,67 @@
+[package]
+name = "aptos-vm"
+description = "Aptos VM runtime"
+version = "0.1.0"
+authors = ["Aptos Labs <opensource@aptoslabs.com>"]
+edition = "2024"
+homepage = "https://aptoslabs.com"
+license = "Apache-2.0"
+publish = false
+repository = "https://github.com/aptos-labs/aptos-core"
+rust-version = "1.85"
+
+[dependencies]
+anyhow = { version = "1.0.98" }
+aptos-aggregator = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-block-executor = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-crypto-derive = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-experimental-runtimes = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-framework = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-gas-algebra = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-gas-meter = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-gas-schedule = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-logger = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-memory-usage-tracker = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-metrics-core = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-mvhashmap = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-native-interface = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-table-natives = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-vm-environment = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-vm-logging = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+ark-bn254 = { version = "0.5.0" }
+ark-groth16 = { version = "0.5.0" }
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
+bytes = { version = "1.4.0", features = ["serde"] }
+claims = { version = "0.7" }
+crossbeam-channel = { version = "0.5.4" }
+derive_more = { version = "0.99.11" }
+fail = { version = "0.5.0" }
+futures = { version = "0.3.29" }
+hex = { version = "0.4.3", features = ["serde"] }
+itertools = { version = "0.13" }
+move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-unit-test = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16", optional = true }
+move-vm-metrics = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-runtime = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+num_cpus = { version = "1.13.1" }
+once_cell = { version = "1.10.0" }
+ouroboros = { version = "0.15.6" }
+rand = { version = "0.7.3" }
+rayon = { version = "1.5.2" }
+serde = { version = "1.0.193", features = ["derive", "rc"] }
+triomphe = { version = "0.1.14" }
+
+[features]
+default = []
+fuzzing = ["move-core-types/fuzzing", "move-binary-format/fuzzing", "move-vm-types/fuzzing", "aptos-framework/fuzzing", "aptos-types/fuzzing"]
+failpoints = ["fail/failpoints", "move-vm-runtime/failpoints"]
+profiling = ["move-vm-runtime/profiling"]
+testing = ["move-unit-test", "aptos-framework/testing"]
+
+[target.'cfg(all(target_os = "zkvm", target_arch = "riscv64"))'.dependencies]
+ranvier-module-metadata-cache = { path = "../../crates/ranvier-module-metadata-cache" }

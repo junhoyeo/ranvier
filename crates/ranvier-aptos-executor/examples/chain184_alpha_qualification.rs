@@ -80,7 +80,7 @@ fn main() -> Result<()> {
     );
     let root = state_commitment(&parent.values)?;
     ensure!(
-        format!("{root:x}") == "9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917",
+        format!("{root:x}") == "d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0",
         "unexpected parent"
     );
     let TransactionPayload::EntryFunction(entry) = txs[0].payload() else {

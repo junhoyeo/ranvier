@@ -48,9 +48,17 @@ fn publication_id(p: &Publication, instance: &[u8; 32]) -> [u8; 32] {
 /// The verifier contract authenticates context and publication; this function
 /// binds them to the authenticated sparse execution, not to caller output bytes.
 pub fn execute(witness_bytes: &[u8], envelope: &[u8], c: Context) -> Result<Vec<u8>> {
-    let instance = digest32(INSTANCE)?;
     let root = HashValue::from_slice(&c.pre_root)?;
     let witness = WitnessState::new(root, c.pre_version, witness_bytes)?;
+    execute_on_witness(&witness, envelope, c)
+}
+
+/// Derive the same statement using a tracked witness for local capture.
+/// This does not authenticate the context or turn the local root into an accepted head.
+pub fn execute_on_witness(witness: &WitnessState, envelope: &[u8], c: Context) -> Result<Vec<u8>> {
+    let instance = digest32(INSTANCE)?;
+    let root = HashValue::from_slice(&c.pre_root)?;
+    ensure!(witness.root() == root && witness.version() == c.pre_version, "witness context mismatch");
     let ordered = HashValue::sha3_256_of(envelope);
     let signed = super::chain184_envelope::open_payment_sparse(&witness, envelope, ordered)?;
     // Solidity publication timestamp is uint256 seconds; signed Aptos expiry

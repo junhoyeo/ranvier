@@ -1,5 +1,10 @@
 //! SOURCE ONLY: not built, tested, sized, or proof eligible.
 #![no_main]
+
+// SP1 6.10 links a byte-at-a-time compiler-builtins memcmp. The guest-only
+// replacement compares aligned complete words and never reads beyond n.
+#[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
+core::arch::global_asm!(include_str!("memcmp.s"));
 sp1_zkvm::entrypoint!(main);
 pub fn main() {
     let witness = sp1_zkvm::io::read_vec();
