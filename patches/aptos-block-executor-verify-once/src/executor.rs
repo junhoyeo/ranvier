@@ -80,9 +80,23 @@ use std::{
 };
 use triomphe::Arc as TriompheArc;
 
+// Scoped publish authority must not survive a speculative execution or a
+// sequential retry with a mutated scope.
+pub fn validate_scoped_execution_mode(
+    scoped: bool,
+    concurrency_level: usize,
+    allow_fallback: bool,
+    discard_failed_blocks: bool,
+) -> Result<(), PanicError> {
+    if scoped && (concurrency_level != 1 || allow_fallback || discard_failed_blocks) {
+        return Err(code_invariant_error("scoped execution requires sequential mode without fallback or failed-block discard"));
+    }
+    Ok(())
+}
+
 // Candidate evidence is attempt-local. This check does not establish the
 // trusted genesis or fixed verifier identity required for production use.
-fn validate_publish_bijection(
+pub fn validate_publish_bijection(
     candidates: Option<&[(ModuleId, [u8; 32])]>,
     writes: impl IntoIterator<Item = (ModuleId, Option<[u8; 32]>)>,
 ) -> Result<(), PanicError> {
@@ -107,6 +121,15 @@ fn validate_publish_bijection(
 #[cfg(test)]
 mod publish_bijection_tests {
     use super::*;
+
+    #[test]
+    fn scoped_execution_rejects_parallel_and_fallback_modes() {
+        assert!(validate_scoped_execution_mode(true, 1, false, false).is_ok());
+        assert!(validate_scoped_execution_mode(true, 2, false, false).is_err());
+        assert!(validate_scoped_execution_mode(true, 1, true, false).is_err());
+        assert!(validate_scoped_execution_mode(true, 1, false, true).is_err());
+        assert!(validate_scoped_execution_mode(false, 2, true, true).is_ok());
+    }
 
     #[test]
     fn requires_exact_unique_candidates_for_every_write() {
@@ -2638,6 +2661,12 @@ where
 
         #[cfg(target_os = "zkvm")]
         assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");
+        validate_scoped_execution_mode(
+            module_cache_manager_guard.environment().runtime_environment().has_assumed_verified_parent(),
+            self.config.local.concurrency_level,
+            self.config.local.allow_fallback,
+            self.config.local.discard_failed_blocks,
+        )?;
         if self.config.local.concurrency_level > 1 {
             let parallel_result = if self.config.local.blockstm_v2 {
                 BLOCKSTM_VERSION_NUMBER.set(2);

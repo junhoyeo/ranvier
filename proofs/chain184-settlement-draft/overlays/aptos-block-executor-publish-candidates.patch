@@ -1,14 +1,28 @@
 diff --git a/src/executor.rs b/src/executor.rs
-index 25fb792..4671a26 100644
+index 25fb792..95ee7ae 100644
 --- a/src/executor.rs
 +++ b/src/executor.rs
-@@ -80,6 +80,50 @@ use std::{
+@@ -80,6 +80,73 @@ use std::{
  };
  use triomphe::Arc as TriompheArc;
  
++// Scoped publish authority must not survive a speculative execution or a
++// sequential retry with a mutated scope.
++pub fn validate_scoped_execution_mode(
++    scoped: bool,
++    concurrency_level: usize,
++    allow_fallback: bool,
++    discard_failed_blocks: bool,
++) -> Result<(), PanicError> {
++    if scoped && (concurrency_level != 1 || allow_fallback || discard_failed_blocks) {
++        return Err(code_invariant_error("scoped execution requires sequential mode without fallback or failed-block discard"));
++    }
++    Ok(())
++}
++
 +// Candidate evidence is attempt-local. This check does not establish the
 +// trusted genesis or fixed verifier identity required for production use.
-+fn validate_publish_bijection(
++pub fn validate_publish_bijection(
 +    candidates: Option<&[(ModuleId, [u8; 32])]>,
 +    writes: impl IntoIterator<Item = (ModuleId, Option<[u8; 32]>)>,
 +) -> Result<(), PanicError> {
@@ -35,6 +49,15 @@ index 25fb792..4671a26 100644
 +    use super::*;
 +
 +    #[test]
++    fn scoped_execution_rejects_parallel_and_fallback_modes() {
++        assert!(validate_scoped_execution_mode(true, 1, false, false).is_ok());
++        assert!(validate_scoped_execution_mode(true, 2, false, false).is_err());
++        assert!(validate_scoped_execution_mode(true, 1, true, false).is_err());
++        assert!(validate_scoped_execution_mode(true, 1, false, true).is_err());
++        assert!(validate_scoped_execution_mode(false, 2, true, true).is_ok());
++    }
++
++    #[test]
 +    fn requires_exact_unique_candidates_for_every_write() {
 +        let first: ModuleId = "0x1::first".parse().unwrap();
 +        let second: ModuleId = "0x1::second".parse().unwrap();
@@ -53,7 +76,7 @@ index 25fb792..4671a26 100644
  struct SharedSyncParams<'a, T, E, S>
  where
      T: BlockExecutableTransaction,
-@@ -2281,6 +2325,17 @@ where
+@@ -2281,6 +2348,17 @@ where
                  },
                  ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
                      let output_before_guard = output.before_materialization()?;
@@ -71,7 +94,7 @@ index 25fb792..4671a26 100644
                      #[cfg(target_os = "zkvm")]
                      assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
                      // Calculating the accumulated gas costs of the committed txns.
-@@ -2506,6 +2561,16 @@ where
+@@ -2506,6 +2584,16 @@ where
                          );
                      }
  
@@ -88,6 +111,19 @@ index 25fb792..4671a26 100644
                      if let Some(commit_hook) = &self.transaction_commit_hook {
                          commit_hook
                              .on_transaction_committed(idx as TxnIndex, output.committed_output());
+@@ -2573,6 +2661,12 @@ where
+ 
+         #[cfg(target_os = "zkvm")]
+         assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");
++        validate_scoped_execution_mode(
++            module_cache_manager_guard.environment().runtime_environment().has_assumed_verified_parent(),
++            self.config.local.concurrency_level,
++            self.config.local.allow_fallback,
++            self.config.local.discard_failed_blocks,
++        )?;
+         if self.config.local.concurrency_level > 1 {
+             let parallel_result = if self.config.local.blockstm_v2 {
+                 BLOCKSTM_VERSION_NUMBER.set(2);
 diff --git a/src/task.rs b/src/task.rs
 index f9cdf67..5148f47 100644
 --- a/src/task.rs

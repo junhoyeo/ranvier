@@ -267,3 +267,46 @@ fn manager_guard_revokes_assumption_and_reuse_is_rejected() {
     assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
     assert!(manager.try_lock(&state, &config, TransactionSliceMetadata::unknown()).is_err());
 }
+
+#[test]
+fn scoped_publish_bijection_and_fallback_controls() {
+    use aptos_block_executor::executor::{validate_publish_bijection, validate_scoped_execution_mode};
+    let first: ModuleId = "0x1::first".parse().unwrap();
+    let second: ModuleId = "0x1::second".parse().unwrap();
+    let candidates = vec![(first.clone(), [1; 32]), (second.clone(), [2; 32])];
+    let writes = vec![(first.clone(), Some([1; 32])), (second.clone(), Some([2; 32]))];
+    assert!(validate_publish_bijection(Some(&candidates), writes.clone()).is_ok());
+    assert!(validate_publish_bijection(None, writes.clone()).is_err());
+    assert!(validate_publish_bijection(Some(&candidates), vec![(first.clone(), Some([1; 32]))]).is_err());
+    assert!(validate_publish_bijection(Some(&candidates), vec![(first.clone(), Some([7; 32]))]).is_err());
+    assert!(validate_publish_bijection(Some(&candidates), vec![(first.clone(), None)]).is_err());
+    let duplicates = vec![(first.clone(), [1; 32]), (first, [1; 32])];
+    assert!(validate_publish_bijection(Some(&duplicates), writes).is_err());
+    assert!(validate_scoped_execution_mode(true, 1, false, false).is_ok());
+    assert!(validate_scoped_execution_mode(true, 2, false, false).is_err());
+    assert!(validate_scoped_execution_mode(true, 1, true, false).is_err());
+    assert!(validate_scoped_execution_mode(true, 1, false, true).is_err());
+}
+
+#[test]
+fn scoped_committed_candidate_warms_and_uncommitted_remains_cold() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let env = fresh_environment(true);
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    assert!(env.install_assumed_verified_parent(AssumedVerifiedParentModules::new(identity(&env), [])));
+    // An uncommitted candidate was never recorded and must take the cold path.
+    assert!(load(&env, &id, &bytes).unwrap().is_some());
+    assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
+    // A validated sequential commit can register these exact bytes for N+1.
+    assert!(env.record_assumed_verified_publish(&[(id.clone(), hash)]));
+    assert!(load(&env, &id, &bytes).unwrap().is_some());
+    assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
+    // Replacing a module invalidates the former identity in the local scope.
+    assert!(env.record_assumed_verified_publish(&[(id.clone(), [17; 32])]));
+    assert!(load(&env, &id, &bytes).unwrap().is_some());
+    assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
+    clear();
+    assert!(!env.record_assumed_verified_publish(&[(id, hash)]));
+}
