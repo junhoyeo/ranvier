@@ -6,7 +6,7 @@ import {NativePublicationSettlement} from "../src/NativePublicationSettlement.so
 import {TaoProofSettlement} from "../src/TaoProofSettlement.sol";
 import {TaoProofStatement as S} from "../src/TaoProofStatement.sol";
 import {NativePublicationInbox} from "../src/NativePublicationInbox.sol";
-import {SP1Verifier} from "../upstream/src/v6.1.0/SP1VerifierGroth16.sol";
+import {SP1Verifier} from "../upstream/src/v6.1.0-498/SP1VerifierGroth16.sol";
 import {SP1Verifier as V60} from "../upstream/src/v6.0.0/SP1VerifierGroth16.sol";
 
 interface VmRedemption {

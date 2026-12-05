@@ -1,0 +1,39 @@
+== paired-498-history branch gates (true exit codes) ==
+date (local machine): 2026-12-04T17:14:37+0900
+forge: forge Version: 1.5.1-stable
+branch: feat/paired-498-history  commit: dd5cb03 (plus uncommitted runner work)
+solc: 0.8.30, via_ir = true, optimizer 200 runs (EIP-3860 requirement; see PAIRED-HISTORY.md)
+
+$ forge build --force
+exit: 0
+
+$ forge fmt --check
+exit: 0
+
+$ forge test --offline
+exit: 0
+Ran 8 test suites in 11.17ms (39.66ms CPU time): 46 tests passed, 0 failed, 0 skipped (46 total tests)
+
+$ offline qualification test (3/3)
+exit: 0
+
+OK
+
+$ ruff (runner + generator)
+exit: 0
+
+$ paired_history.py private 498 run (evidence: qualification/evidence/paired-498-history.json)
+outcome: pass
+  deploy v6.1 0x09 port verifier 0x1 gas 1545072
+  deploy pinned via-ir v6.1 verifier 0x1 gas 1317891
+  deploy born-pinned redemption pair (exact ed funding) 0x1 gas 4608877
+  overfunded ed deployment rejected 0x0 gas 1517506
+  driver deposit 500 rao 0x1 gas 114794
+  driver deposit 600 rao 0x1 gas 114794
+  publish with wrong predecessor rejected 0x0 gas 27786
+  publish against live genesis head 0x1 gas 171753
+  same-history submission fails at the real verifier 0x0 gas 125702
+  mismatched-history submission rejected before the verifier 0x0 gas 101710
+ reserve: [1600, 500, 1100, 0, 0, 0, 1600]
+ same-history revert: 0xd58aec58 (InvalidVkRoot — real verifier stage)
+ mismatched-history revert: 0xcea8cc5c (DepositRecordMismatch — before the verifier)

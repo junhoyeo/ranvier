@@ -3,9 +3,14 @@ solc_version = "0.8.30"
 evm_version = "paris"
 # NativePublicationRedemption's constructor-deployed inbox pass-through exceeds
 # the legacy pipeline's stack budget; the IR pipeline compiles it unchanged.
+# The historical stock-pin pair exceeded the target chain EIP-3860 initcode
+# limit without the optimizer and deployed with 200 runs. The current port
+# has different creation code; remeasure it before any deployment.
 # via_ir build artifacts omit storageLayout, which the qualification capture
 # tooling reads, so it is requested explicitly.
 via_ir = true
+optimizer = true
+optimizer_runs = 200
 extra_output = ["storageLayout"]
 fs_permissions = [
     { access = "read", path = "./test/vectors" },

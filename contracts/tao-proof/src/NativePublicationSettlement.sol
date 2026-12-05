@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {TaoProofSettlement} from "./TaoProofSettlement.sol";
 import {TaoProofStatement as S} from "./TaoProofStatement.sol";
-import {SP1Verifier as SP1V61} from "../upstream/src/v6.1.0/SP1VerifierGroth16.sol";
 
 /// Interface to the exact, code-pinned private-chain publication fixture.
 /// This is not a vault and its deposits are not production custody.
@@ -34,6 +33,8 @@ interface INativePublicationRecords {
 /// limits it to genesis successors; it is not a reusable production inbox.
 /// No v2 guest proof is currently available. This contract has no payout.
 contract NativePublicationSettlement is TaoProofSettlement {
+    // solc 0.8.30, Paris, via-IR, optimizer 200; see VersionControl.t.sol.
+    bytes32 public constant VERIFIER_CODEHASH_498 = 0xaaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc;
     INativePublicationRecords public immutable publications;
     error PublicationInvalid();
     error LegacySubmissionDisabled();
@@ -68,9 +69,8 @@ contract NativePublicationSettlement is TaoProofSettlement {
         if (proofSystem_ != sha256(abi.encodePacked("ranvier/proof-system/sp1-groth16/v6.1.0", bytes1(0)))) {
             revert WrongProofSystem();
         }
-        // Pin the runtime generated from the vendored upstream source, not a
-        // caller-selected (address, codehash) pair or a proxy's identity.
-        if (verifier_.codehash != keccak256(type(SP1V61).runtimeCode)) revert UnpinnedVerifier();
+        // Fixed target-specific verifier, never a caller-selected codehash.
+        if (verifier_.codehash != VERIFIER_CODEHASH_498) revert UnpinnedVerifier();
         publications = INativePublicationRecords(records_);
         if (publications.vkey() != vkey_ || publications.verifier() != verifier_) revert PublicationInvalid();
     }
