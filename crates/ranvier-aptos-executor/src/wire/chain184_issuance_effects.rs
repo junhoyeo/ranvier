@@ -49,6 +49,16 @@ pub fn check_issuance_output(
     Ok(())
 }
 
+fn check_slot_metadata(old: Option<&aptos_types::state_store::state_value::StateValueMetadata>,
+    new: &aptos_types::state_store::state_value::StateValueMetadata) -> Result<()> {
+    match old {
+        Some(old) => ensure!(old == new, "storage metadata changed"),
+        None => ensure!(new.slot_deposit() == 0 && new.bytes_deposit() == 0,
+            "unexpected new storage liability"),
+    }
+    Ok(())
+}
+
 fn check_coin_counter(before: &[u8], after: &[u8]) -> Result<()> {
     let before: u128 = bcs::from_bytes(before)?;
     let after: u128 = bcs::from_bytes(after)?;
@@ -88,11 +98,10 @@ pub fn check_issuance_groups(
     let mut after_recipient = None;
     for (key, op) in output.write_set().write_op_iter() {
         if op.is_creation() {
-            ensure!(op.metadata().slot_deposit() == 0 && op.metadata().bytes_deposit() == 0,
-                "unexpected new storage liability");
+            check_slot_metadata(None, op.metadata())?;
         } else {
             let prior = state.get_state_value(key)?.ok_or_else(|| anyhow::anyhow!("missing old slot"))?;
-            ensure!(prior.metadata() == op.metadata(), "storage metadata changed");
+            check_slot_metadata(Some(prior.metadata()), op.metadata())?;
         }
         if key == coin_supply_key {
             let prior = state.get_state_value(key)?.ok_or_else(|| anyhow::anyhow!("missing Coin counter"))?;
@@ -129,6 +138,18 @@ mod tests {
     use super::*;
     use aptos_types::state_store::state_key::inner::StateKeyInner;
     use ranvier_core::tao_deposit_witness::DepositWitness;
+
+    #[test]
+    fn slot_metadata_preserved_and_new_deposit_zero() {
+        use aptos_types::{on_chain_config::CurrentTimeMicroseconds, state_store::state_value::StateValueMetadata};
+        let time = CurrentTimeMicroseconds { microseconds: 1 };
+        let old = StateValueMetadata::new(5, 2, &time);
+        let zero = StateValueMetadata::new(0, 0, &time);
+        assert!(check_slot_metadata(Some(&old), &old).is_ok());
+        assert!(check_slot_metadata(Some(&old), &zero).is_err());
+        assert!(check_slot_metadata(None, &zero).is_ok());
+        assert!(check_slot_metadata(None, &old).is_err());
+    }
 
     #[test]
     fn coin_counter_must_not_change() {
@@ -211,7 +232,11 @@ mod tests {
             assert!(check_recipient_group(&group, receiver, store).is_err());
             core.guid_creation_num -= 1;
             core.transfer_events = aptos_types::event::EventHandle::new(
-                aptos_types::event::EventKey::new(0, store), 1);
+                aptos_types::event::EventKey::new(0x4000000000000, store), 1);
+            group.group.insert(tag.clone(), bcs::to_bytes(&core).unwrap());
+            assert!(check_recipient_group(&group, receiver, store).is_err());
+            core.transfer_events = aptos_types::event::EventHandle::new(
+                aptos_types::event::EventKey::new(0, store), 0);
             group.group.insert(tag, bcs::to_bytes(&core).unwrap());
             assert!(check_recipient_group(&group, receiver, store).is_err());
             let mut group: ObjectGroupResource = bcs::from_bytes(bytes).unwrap();
