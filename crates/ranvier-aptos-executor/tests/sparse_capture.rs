@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+use anyhow::Result;
+use aptos_crypto::HashValue;
+use aptos_types::{
+    state_store::{
+        state_key::StateKey, state_slot::StateSlot, state_storage_usage::StateStorageUsage,
+        state_value::StateValue, StateViewResult, TStateView,
+    },
+    transaction::TransactionOutput,
+    write_set::{WriteOp, WriteSetMut},
+};
+use move_core_types::{account_address::AccountAddress, ident_str};
+use ranvier_aptos_executor::{
+    apply_outputs,
+    authenticated_state::WitnessState,
+    sparse_openings::{export, RecordingView},
+    state_commitment, StateSnapshot,
+};
+
+struct View(StateSnapshot);
+impl TStateView for View {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 {
+        1
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        Ok(StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        Ok(StateSlot::from_db_get(
+            self.0.get(key).cloned().map(|v| (0, v)),
+        ))
+    }
+}
+fn key(n: u8) -> StateKey {
+    let mut address = [0; 32];
+    address[31] = n;
+    StateKey::module(&AccountAddress::new(address), ident_str!("capture"))
+}
+#[test]
+fn captures_present_absent_and_unread_write_keys() -> Result<()> {
+    let view = View(
+        (0..12)
+            .map(|n| (key(n), StateValue::new_legacy(vec![n].into())))
+            .collect(),
+    );
+    let root = state_commitment(&view.0)?;
+    let trace = RecordingView::new(&view);
+    assert!(trace.get_state_value(&key(0))?.is_some());
+    assert!(trace.get_state_value(&key(20))?.is_none());
+    let output = TransactionOutput::new_success_with_write_set(
+        WriteSetMut::new(vec![(key(21), WriteOp::legacy_creation(vec![42].into()))]).freeze()?,
+    );
+    let bytes = export(&view.0, root, trace.accessed_keys()?, &[output.clone()])?;
+    let sparse = WitnessState::new(root, 0, &bytes)?;
+    assert!(sparse.get_state_value(&key(0))?.is_some());
+    assert!(sparse.get_state_value(&key(20))?.is_none());
+    let result = sparse.root_after(&output)?;
+    sparse.ensure_no_extra()?;
+    let mut post = view.0.clone();
+    apply_outputs(&mut post, &[output]);
+    assert_eq!(result, state_commitment(&post)?);
+    assert!(export(&view.0, HashValue::zero(), trace.accessed_keys()?, &[]).is_err());
+    assert!(WitnessState::new(HashValue::zero(), 0, &bytes).is_err());
+    Ok(())
+}
