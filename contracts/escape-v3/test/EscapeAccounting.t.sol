@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+pragma solidity 0.8.30;
+import {EscapeAccounting} from "../src/EscapeAccounting.sol";
+interface Vm { function roll(uint256) external; function expectRevert(bytes4) external; }
+/// Test-only: all inputs are unauthenticated. Never use as a vault.
+contract UnsafeHarness is EscapeAccounting {
+    function accept() external { _acceptedHead(); }
+    function freeze() external { _freeze(bytes32(uint256(12)), 5, 2, 4, 30, 100, 20, 10); }
+    function escape(bytes32 a, uint64 n) external { _recordEscape(a, n); }
+    function refund(uint64 i, uint64 n) external { _recordUnconsumedRefund(i, n); }
+    function outbox(uint64 h, uint64 i, bytes32 intent, uint8 k, uint64 n) external { _recordOutbox(h, i, intent, k, n); }
+    function prepay(uint64 h, uint64 i, bytes32 intent) external { _markOutbox(h, i, intent); }
+    function required() external view returns (uint256) { return _requiredPrincipal(); }
+}
+contract EscapeAccountingTest {
+    Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    UnsafeHarness h;
+    function setUp() public { h = new UnsafeHarness(); }
+    function ready() internal { vm.roll(block.number + 21600); h.freeze(); }
+    function testFreezeAndHeartbeat() public {
+        vm.roll(block.number + 21599); vm.expectRevert(EscapeAccounting.TooEarly.selector); h.freeze();
+        h.accept(); vm.roll(block.number + 21600); h.freeze();
+        require(h.frozen() && h.frozenVersion() == 5 && h.frozenConsumedCount() == 2);
+        vm.expectRevert(EscapeAccounting.Frozen.selector); h.accept();
+        vm.expectRevert(EscapeAccounting.Frozen.selector); h.freeze();
+    }
+    function testReplayAndDisjointReserve() public {
+        h.prepay(1, 0, bytes32(uint256(1))); ready(); require(h.required() == 160);
+        h.escape(bytes32(uint256(7)), 60); require(h.required() == 100);
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.escape(bytes32(uint256(7)), 1);
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.escape(bytes32(uint256(8)), 41);
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.refund(1, 1);
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.refund(4, 1);
+        h.refund(2, 20); vm.expectRevert(EscapeAccounting.Invalid.selector); h.refund(2, 1);
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.outbox(1, 0, bytes32(uint256(2)), 0, 1);
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.outbox(2, 0, bytes32(uint256(1)), 0, 1);
+        h.outbox(2, 0, bytes32(uint256(2)), 0, 20);
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.outbox(3, 0, bytes32(uint256(3)), 0, 1);
+        h.outbox(3, 0, bytes32(uint256(3)), 1, 10);
+        require(h.required() == 50);
+        h.escape(bytes32(uint256(8)), 40); h.refund(3, 10); require(h.required() == 0);
+    }
+    function testNotFrozen() public {
+        vm.expectRevert(EscapeAccounting.NotFrozen.selector); h.escape(bytes32(uint256(1)), 1);
+        vm.expectRevert(EscapeAccounting.NotFrozen.selector); h.refund(2, 1);
+    }
+}
