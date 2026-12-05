@@ -39,16 +39,16 @@ p.write_text(p.read_text().split("\n[dev-dependencies]", 1)[0] + "\n")
 p = fixture / "Move.toml"
 data = p.read_text().replace('../../move-packages/ranvier-clmm', '../clmm').replace('../defi-local', '../assets')
 p.write_text(data)
-# Pool's comparator labels lexicographically smaller X as "greater". Relocating
-# the publisher changes both named-object addresses, so select a deterministic
-# local Y seed satisfying that comparator rather than relying on fixed addresses.
+# Pool requires the lexicographic address of X to exceed Y. Relocating the
+# publisher changes both named-object addresses, so select a deterministic local
+# Y seed satisfying that comparator rather than relying on fixed addresses.
 address = int(args.publisher, 16).to_bytes(32, "big")
 def object_address(seed):
     return hashlib.sha3_256(address + seed + b"\xfe").digest()
 x_address = object_address(b"tUSDC")
 for i in range(1024):
     y_seed = f"rollback-output-{i}".encode()
-    if x_address < object_address(y_seed):
+    if x_address > object_address(y_seed):
         break
 else:
     raise RuntimeError("could not find ordered fixture asset seed")
