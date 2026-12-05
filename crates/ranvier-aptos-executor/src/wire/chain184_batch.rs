@@ -564,6 +564,47 @@ fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
     Ok(())
 }
 
+/// Reject direct authority-resource writes and mutation of the paired FA
+/// authority member. This guards every intermediate output, not just the end.
+fn reject_tao_authority_writes(
+    state: &impl TStateView<Key = StateKey>,
+    output: &TransactionOutput,
+) -> Result<()> {
+    use aptos_types::{account_config::ObjectGroupResource, state_store::state_key::inner::StateKeyInner,
+        write_set::TransactionWrite};
+    use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
+    let denied: Vec<StructTag> = [
+        "0x1::tao_deposit::Mint",
+        "0x1::tao_coin::MintCapStore",
+        "0x1::tao_coin::Delegations",
+        "0x1::stake::AptosCoinCapabilities",
+        "0x1::transaction_fee::AptosCoinCapabilities",
+        "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
+        "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>",
+        "0x1::coin::PairedFungibleAssetRefs",
+    ].iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
+    let metadata_key = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
+    let refs: StructTag = "0x1::coin::PairedFungibleAssetRefs".parse()?;
+    for (key, op) in output.write_set().write_op_iter() {
+        if let StateKeyInner::AccessPath(path) = key.inner() {
+            if let Some(tag) = path.get_struct_tag() {
+                ensure!(!denied.contains(&tag), "TAO authority or CoinInfo write");
+            }
+        }
+        if key == &metadata_key {
+            ensure!(op.is_modification(), "TAO metadata group creation or deletion");
+            let before = state.get_state_value(key)?.context("missing TAO metadata group")?;
+            ensure!(before.metadata() == op.metadata(), "TAO metadata slot metadata changed");
+            let old: ObjectGroupResource = bcs::from_bytes(before.bytes())?;
+            let new: ObjectGroupResource = bcs::from_bytes(op.bytes().context("missing TAO metadata write")?)?;
+            let old_refs = old.group.get(&refs).context("old paired refs absent")?;
+            let new_refs = new.group.get(&refs).context("new paired refs absent")?;
+            ensure!(old_refs == new_refs, "TAO paired authority member changed");
+        }
+    }
+    Ok(())
+}
+
 /// Execute the batch without assuming prior verification of parent modules.
 pub fn execute_batch(
     witness: &WitnessState,
@@ -756,6 +797,7 @@ fn execute_batch_inner(
         alpha_metadata(&state, pins.owner)?.context("Alpha metadata absent")?;
     let mut withdrawal = None;
     for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
+        reject_tao_authority_writes(&state, output)?;
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
         capability_expirations.push(before.expiry);
@@ -1098,5 +1140,55 @@ mod fee_totals_tests {
         assert_eq!(inflow, 307);
         assert_eq!(principal, 33);
         assert_eq!(inflow - principal, 274);
+    }
+}
+
+#[cfg(test)]
+mod tao_authority_guard_tests {
+    use super::*;
+    use aptos_transaction_simulation::InMemoryStateStore;
+    use aptos_types::{account_config::ObjectGroupResource, state_store::state_value::StateValue,
+        write_set::{WriteOp, WriteSet}};
+    use move_core_types::move_resource::MoveStructType;
+
+    fn output(key: StateKey, op: WriteOp) -> TransactionOutput {
+        TransactionOutput::new_success_with_write_set(WriteSet::new(vec![(key, op)]).unwrap())
+    }
+
+    #[test]
+    fn every_authority_resource_rejects_create_modify_delete_at_any_address() {
+        let state = InMemoryStateStore::new_with_state_values(StateSnapshot::new());
+        for tag in ["0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
+            "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
+            "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
+            "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs"] {
+            let key = StateKey::resource(&AccountAddress::new([9;32]), &tag.parse().unwrap()).unwrap();
+            for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()),
+                WriteOp::legacy_deletion()] {
+                assert!(reject_tao_authority_writes(&state, &output(key.clone(), op)).is_err(), "{tag}");
+            }
+        }
+    }
+
+    #[test]
+    fn paired_refs_in_metadata_group_must_be_preserved() {
+        let refs: move_core_types::language_storage::StructTag = "0x1::coin::PairedFungibleAssetRefs".parse().unwrap();
+        let other: move_core_types::language_storage::StructTag = "0x1::fungible_asset::ConcurrentSupply".parse().unwrap();
+        let key = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
+        let mut old = ObjectGroupResource::default();
+        old.group.insert(refs.clone(), vec![1]); old.group.insert(other.clone(), vec![2]);
+        let mut values = StateSnapshot::new();
+        values.insert(key.clone(), StateValue::new_legacy(bcs::to_bytes(&old).unwrap().into()));
+        let state = InMemoryStateStore::new_with_state_values(values);
+        let mut new = ObjectGroupResource::default();
+        new.group.insert(refs.clone(), vec![1]); new.group.insert(other, vec![3]);
+        let encode = |g: &ObjectGroupResource| WriteOp::legacy_modification(bcs::to_bytes(g).unwrap().into());
+        assert!(reject_tao_authority_writes(&state, &output(key.clone(), encode(&new))).is_ok());
+        new.group.insert(refs.clone(), vec![4]);
+        assert!(reject_tao_authority_writes(&state, &output(key.clone(), encode(&new))).is_err());
+        new.group.remove(&refs);
+        assert!(reject_tao_authority_writes(&state, &output(key.clone(), encode(&new))).is_err());
+        assert!(reject_tao_authority_writes(&state, &output(key.clone(), WriteOp::legacy_deletion())).is_err());
+        assert!(reject_tao_authority_writes(&state, &output(key, WriteOp::legacy_creation(vec![1].into()))).is_err());
     }
 }
