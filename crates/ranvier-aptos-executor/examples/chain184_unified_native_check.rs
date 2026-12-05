@@ -65,8 +65,11 @@ fn main() -> Result<()> {
         let error = chain184_unified::execute_signed(&batch_witness,&bad,
             context(&w,&bad,false,root,parent.version,predecessor,2,timestamp,1))
             .err().context("invalid control accepted")?;
-        ensure!(format!("{error:#}").contains("sender or chain mismatch"),
-            "control did not reach transaction admission: {error:#}");
+        let expected = if name == "upgrade-transaction.bcs" {
+            "unsupported replay protector or wrong sender sequence"
+        } else { "unsupported withdrawal entry" };
+        ensure!(format!("{error:#}").contains(expected),
+            "control did not reach expected transaction guard: {error:#}");
     }
     println!("native parity and signed upgrade/type-swap rejection passed; A={} B={} withdrawal={}",
         ranvier_core::sha256::hex(&sha256(&a)),ranvier_core::sha256::hex(&sha256(&b.public)),leaf.amount);
