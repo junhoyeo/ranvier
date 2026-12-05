@@ -1,0 +1,104 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Version 3: available batches and permissionless exits
+
+Status: design in progress. The existing version 2 private qualification pair
+is immutable and is not changed by this proposal. Version 3 requires a fresh
+private-chain deployment and a new guest, verifier key, and execution spec.
+Nothing here establishes that version 3 has been implemented or proved.
+
+## Published data and replay
+
+Each accepted batch must be accompanied by the exact canonical replay data in
+L1 transaction calldata. The guest computes a domain-separated digest of the
+same bytes it consumes; the version 3 vault computes it from calldata and
+requires equality with the proof public values. The hash is not yet selected:
+compare Keccak-256 and SHA-256 guest cycles and L1 gas first. This digest is
+separate from the existing SHA3-256 `orderedInputs`: EVM Keccak is not SHA3-256.
+The replay encoding must include the execution and fee spec identities, parent
+root and version, ordered signed transaction bytes, all required L1 deposit and
+forced-inclusion records, and deterministic block context. The precise codec
+and hash preimage remain to be frozen with cross-language vectors.
+
+A replay tool starts from the pinned, independently available genesis and
+processes finalized L1 data in canonical order. It checks every accepted proof
+statement and reconstructed state root, including versions and the spec used
+for that transition. A hash by itself cannot reconstruct data. Calldata is
+historical L1 data: anyone, including users, can archive it, but ordinary L1
+nodes need not retain it forever. Replay must accept data from any archive,
+verify it against the commitments, and authenticate finalized-chain history. No per-transaction cost or
+alternative DA method is claimed until measured on the target private chain.
+
+## Forced queue
+
+The proposed inclusion deadline is 7,200 L1 blocks from the original queue
+entry, not from a republished batch. This is a proposal, not a measured value.
+The immutable queue records the canonical transaction and its original L1
+height, and the guest binds the queue cursor and exact processed prefix to its
+proof. The vault checks both the prefix commitment and the deadline against
+current L1 state. An accepted successor cannot skip an overdue entry. Invalid,
+expired, or already-consumed requests must have deterministic discard semantics
+so they cannot permanently poison the FIFO. Such a discard does not promise a
+successful execution. Each entry pays an L1 fee, and per-block admitted bytes and proving work are
+capped in the pinned spec. Per-block caps alone do not bound a backlog across
+blocks: a separate outstanding-work invariant must ensure the mature prefix
+fits the next batch, using conservative L1-checkable work bounds consistent
+with the pinned proving-gas limit. Exact admission rules remain to be specified.
+Absent a prover or L1 access, rejection
+of successors is a safety property, not a guarantee of execution by a deadline.
+The implementation must settle exact interactions with the deposit FIFO and
+publication staleness without allowing a deadline to reset.
+
+## Escape
+
+The proposed inactivity threshold is 21,600 L1 blocks after the last accepted
+proof. This is a proposal, not a measured value. Once escape is activated, the
+accepted state root is frozen permanently and no later proof may advance it.
+Each payment is permissionless to relay but can pay only the L1 recipient
+recorded in the frozen L2 state. Account owners register that recipient by an
+ordinary authorized L2 transaction before freeze. The separately specified
+Ethereum-derived account path may provide its derived default; an account with
+neither a stored recipient nor that default cannot establish one after freeze.
+No human ownership is inferred from authentication keys.
+
+The proof must authenticate actual Aptos state keys and persisted state values,
+including metadata, against the accepted sparse Merkle root. Account balances
+may span the legacy coin store and the primary fungible store, including
+concurrent balance state; proving the sum requires the appropriate authenticated
+inclusion and absence witnesses. The exact layouts, domains, and trusted token
+metadata must be pinned and checked against upstream implementations. A
+per-account nullifier and an aggregate cap against frozen supply prevent replay
+and overpayment. Native payout must retain the separately funded existential
+reserve and preserve backing for unconsumed deposits, unpaid accepted outbox
+claims, and refunds. Escape payments reduce remaining supply backing and enter
+all reserve coverage checks; they must never also consume an outbox right.
+After freeze, each deposit at or after the frozen consumed-deposit cursor is
+refunded directly to its L1-recorded depositor exactly once. The prefix is
+disjoint from deposits consumed into the frozen state; the deposit mint rule
+must bind that same cursor so no refunded deposit also funds an escape. Pending
+outbox claims remain independently payable. Invariant tests must cover the sum
+of escape payments, outbox payments, and refunds against available reserves,
+including refund replay and refund-plus-escape attempts. No deposit, claim, or
+payout path may bypass conservation or admission.
+
+Direct escape does not cover contract-held balances, including pool and lending
+reserves, secondary stores, or protocol-internal user claims. Such funds remain
+backed but may be stranded. A future protocol may maintain separately
+provable, non-overlapping per-user claims; this proposal does not create or
+assume such rights. The fee account can escape to its recorded recipient under the same rules as
+other accounts. Escrow balances remain stranded unless explicitly supported by
+future protocol rights.
+
+## Authority and migration
+
+The successor vault, inbox, verifier, verification key, and execution spec are
+born pinned and have no upgrade authority or proxy path. A new deployment is a
+new instance; it cannot alter the old vault or spend its reserves. If an
+upgrade path is ever introduced, its enforceable delay must exceed both the
+escape activation threshold and an explicit sufficient claim period; users
+must be able to trigger and complete exits during the delay. No upgrade path is
+proposed here.
+
+No migration from the private version 2 fixture is implemented. A possible
+future operational move is to withdraw through version 2's normal proven
+withdrawal path, then deposit the recovered funds into version 3. This is not
+an atomic migration and depends on version 2 remaining operational.
