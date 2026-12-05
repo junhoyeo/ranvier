@@ -508,6 +508,9 @@ fn observe_withdrawal(
     );
     tao_supply.push(supply(state)?);
     alpha_total_supply.push(alpha_supply(state, pins.owner)?);
+    let alpha_count = alpha_total_supply.len();
+    ensure!(alpha_count >= 2 && alpha_total_supply[alpha_count - 2] == alpha_total_supply[alpha_count - 1],
+        "withdrawal changed tracked Alpha supply");
     payer_balances.push(balance(state, pins.payer)?);
     holding_balances.push(balance(state, pins.fee_holding)?);
     let net_fee = i128::from(fee.gas_used()) * i128::from(tx.gas_unit_price())
