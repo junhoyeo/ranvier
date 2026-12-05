@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["eth-account==0.13.7"]
+# ///
+"""Measure one native JMT witness with a frozen harness on disposable v498.
+
+No external endpoint or private key is accepted. This primitive does not
+establish exit authorization or resolve balances.
+"""
+import hashlib
+import json
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from eth_abi import encode
+from eth_utils import keccak
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "qualification"))
+import run
+
+GENESIS = "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650"
+ADDRESS = "0x0000000000000000000000000000000000000400"
+
+
+def main():
+    wasm, output, checkout = map(lambda p: Path(p).resolve(), sys.argv[1:])
+    expected = "d50e7d7"
+    revision = run.run(["git", "rev-parse", "HEAD"], cwd=checkout)
+    run.check(revision.startswith(expected), "wrong harness commit")
+    run.check(not run.run(["git", "status", "--porcelain", "--", "contracts/aptos-jmt", "proofs/pinned-state-row/fixture"], cwd=checkout), "dirty harness or fixture")
+    artifact = checkout / "contracts/aptos-jmt/out/JmtHarness.sol/JmtHarness.json"
+    fixture = checkout / "proofs/pinned-state-row/fixture"
+    run.check(not output.exists(), "report already exists")
+    run.check(hashlib.sha256(wasm.read_bytes()).hexdigest() == run.SHA256, "wrong runtime Wasm")
+    report = {"image": run.IMAGE, "release_sha256": run.SHA256, "address": ADDRESS}
+    node = run.Node("ranvier-sha3-" + secrets.token_hex(6))
+    docker = [*run.DOCKER, "run", "--rm", "--pull=never", "--network", "none",
+              "--no-healthcheck", "--read-only", "--tmpfs", "/tmp:size=512m",
+              "--memory=3g", "--cpus=2", "--pids-limit=256", "--entrypoint", run.BINARY]
+    started = False
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = json.loads(run.run(docker + ["-v", f"{wasm}:/qual/runtime.wasm:ro",
+                "-e", "SUBTENSOR_LOCALNET_RUNTIME_WASM=/qual/runtime.wasm", run.IMAGE,
+                "build-spec", "--chain", "dev", "--raw", "--disable-default-bootnode"]))
+            code = bytes.fromhex(spec["genesis"]["raw"]["top"]["0x3a636f6465"][2:])
+            run.check(hashlib.sha256(code).hexdigest() == run.SHA256, "genesis code mismatch")
+            run.check(not spec["bootNodes"] and not spec["codeSubstitutes"], "unexpected spec overrides")
+            path = Path(tmp) / "spec.json"
+            path.write_text(json.dumps(spec))
+            cid = run.run(docker + ["-d", "--name", node.name, "-v", f"{path}:/qual.json:ro", run.IMAGE,
+                "--chain", "/qual.json", "--alice", "--base-path", "/tmp/chain",
+                "--unsafe-force-node-key-generation", "--rpc-methods", "unsafe", "--sealing", "manual",
+                "--no-mdns", "--no-telemetry", "--no-prometheus"])
+            started = True
+            info = json.loads(run.run([*run.DOCKER, "inspect", cid]))[0]
+            run.check(info["HostConfig"]["NetworkMode"] == "none" and not info["HostConfig"].get("PortBindings"), "isolation")
+            for _ in range(90):
+                try:
+                    if node.rpc("eth_chainId") == "0x2a":
+                        break
+                except subprocess.CalledProcessError:
+                    pass
+                time.sleep(0.5)
+            genesis = node.rpc("chain_getBlockHash", 0)
+            run.check(genesis == GENESIS and node.rpc("state_getRuntimeVersion", genesis)["specVersion"] == 498
+                      and node.rpc("eth_chainId") == "0x2a" and node.rpc("system_health")["peers"] == 0, "identity")
+            node.ready = True
+            report.update(genesis=genesis, spec_version=498, chain_id=42,
+                          harness_commit=revision, artifact_sha256=hashlib.sha256(artifact.read_bytes()).hexdigest())
+            artifact_json = json.loads(artifact.read_text())
+            for source, metadata in artifact_json["metadata"]["sources"].items():
+                content = (checkout / "contracts/aptos-jmt" / source).read_bytes()
+                run.check("0x" + keccak(content).hex() == metadata["keccak256"], "stale artifact source")
+            creation = artifact_json["bytecode"]["object"]
+            deployment = node.tx(None, creation, True, "deploy harness")
+            contract = deployment["contractAddress"]
+            code = node.rpc("eth_getCode", contract, "latest")
+            run.check(code.lower() == artifact_json["deployedBytecode"]["object"].lower(), "runtime code mismatch")
+            witness = (fixture / "before.witness").read_bytes()
+            run.check(len(witness) == 85 + 14 * 32 and witness[0] == 18 and witness[19] == 1 and witness[84] == 14, "unexpected fixture layout")
+            root = (fixture / "before.root").read_bytes()
+            physical_key = b"\x01" + (fixture / "handle.bcs").read_bytes() + (fixture / "key.bin").read_bytes()
+            siblings = [witness[i:i + 32] for i in range(85, len(witness), 32)]
+            signature = "verify(bytes32,bytes,bool,bytes,(bool,bytes32,bytes32,bytes32[]))"
+            args = [root, physical_key, True, witness[1:19], (True, witness[20:52], witness[52:84], siblings)]
+            data = "0x" + (keccak(text=signature)[:4] + encode(["bytes32", "bytes", "bool", "bytes", "(bool,bytes32,bytes32,bytes32[])"], args)).hex()
+            result = node.rpc("eth_call", {"from": run.ALITH.address, "to": contract, "data": data}, "latest")
+            run.check(int(result, 16) == 1, "fixture failed")
+            receipt = node.tx(contract, data, True, "native 14-sibling membership")
+            report.update(fixture_sha256=hashlib.sha256(witness).hexdigest(), sibling_count=14,
+                          calldata=data, call_result=result, receipt=receipt, contract=contract)
+            block = node.rpc("eth_getBlockByNumber", "latest", False)
+            report["latest_evm_block"] = {"hash": block["hash"], "number": block["number"],
+                                          "gas_limit": int(block["gasLimit"], 16)}
+            report["outcome"] = "pass"
+    except Exception as exc:
+        report.update(outcome="failed", error=str(exc))
+        raise
+    finally:
+        try:
+            report["transactions"] = node.rows
+            output.write_text(json.dumps(report, indent=2) + "\n")
+        finally:
+            if started:
+                run.run([*run.DOCKER, "stop", node.name], timeout=60)
+
+
+if __name__ == "__main__":
+    main()
