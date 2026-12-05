@@ -16,8 +16,17 @@ pub fn main() {
     match input[0] {
         0 | 1 => ranvier_sp1_move_core_session::opcode_bench::run(repetitions, input[0] == 1)
             .map_err(|err| err.to_string()),
-        2 | 3 => {
-            ranvier_sp1_move_core_session::opcode_bench::matched::run(repetitions, input[0] == 3)
+        2..=6 => {
+            use ranvier_sp1_move_core_session::opcode_bench::matched::{run, Operation};
+            let operation = match input[0] {
+                2 => Operation::Baseline,
+                3 => Operation::Add,
+                4 => Operation::Mul,
+                5 => Operation::Xor,
+                6 => Operation::MulBaseline,
+                _ => unreachable!(),
+            };
+            run(repetitions, operation)
         }
         _ => panic!("unsupported diagnostic mode"),
     }

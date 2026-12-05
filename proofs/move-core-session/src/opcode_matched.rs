@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Matched baseline and u64 Add loops, constructed and verified inside the guest.
+//! Matched baseline and u64 operation loops, constructed and verified inside the guest.
 
 use move_binary_format::{
     errors::Location,
@@ -18,8 +18,17 @@ use move_vm_test_utils::{
     InMemoryStorage,
 };
 
+#[derive(Clone, Copy, Debug)]
+pub enum Operation {
+    Baseline,
+    Add,
+    Mul,
+    Xor,
+    MulBaseline,
+}
+
 /// One script is loaded and verified, then executes `iterations` loop bodies.
-pub fn run(iterations: u32, add: bool) -> Result<(), String> {
+pub fn run(iterations: u32, operation: Operation) -> Result<(), String> {
     if iterations > super::MAX_REPETITIONS {
         return Err("diagnostic iteration limit exceeded".into());
     }
@@ -38,16 +47,26 @@ pub fn run(iterations: u32, add: bool) -> Result<(), String> {
     script.parameters = SignatureIndex(parameters);
     script.code.locals = locals;
     use Bytecode::*;
+    let initial = match operation {
+        Operation::Mul | Operation::MulBaseline => 1,
+        _ => 0,
+    };
+    let body = match operation {
+        Operation::Baseline | Operation::MulBaseline => Pop,
+        Operation::Add => Add,
+        Operation::Mul => Mul,
+        Operation::Xor => Xor,
+    };
     script.code.code = vec![
-        LdU64(0),
-        StLoc(2), // accumulator = 0
+        LdU64(initial),
+        StLoc(2), // accumulator = initial
         CopyLoc(0),
         LdU64(0),
         Eq,
         BrTrue(15), // remaining == 0
         CopyLoc(2),
         LdU64(1),
-        if add { Add } else { Pop },
+        body,
         StLoc(2),
         CopyLoc(0),
         LdU64(1),
@@ -81,7 +100,12 @@ pub fn run(iterations: u32, add: bool) -> Result<(), String> {
         charge_for_dependencies: true,
         charge_for_ty_tag_dependencies: true,
     };
-    let expected = if add { u64::from(iterations) } else { 0 };
+    let expected = match operation {
+        Operation::Baseline => 0,
+        Operation::Add => u64::from(iterations),
+        Operation::Mul | Operation::MulBaseline => 1,
+        Operation::Xor => u64::from(iterations % 2),
+    };
     let output = dispatch_loader!(&code, loader, {
         let function = loader
             .load_script(&config, &mut meter, &mut context, &bytes, &[])
@@ -112,13 +136,20 @@ pub fn run(iterations: u32, add: bool) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::{run, Operation};
 
     #[test]
     fn matched_scripts_execute_at_several_counts() {
-        for count in [0, 1, 7] {
-            assert_eq!(run(count, false), Ok(()));
-            assert_eq!(run(count, true), Ok(()));
+        for count in [0, 1, 7, 1_000] {
+            for operation in [
+                Operation::Baseline,
+                Operation::Add,
+                Operation::Mul,
+                Operation::Xor,
+                Operation::MulBaseline,
+            ] {
+                assert_eq!(run(count, operation), Ok(()), "{operation:?} count={count}");
+            }
         }
     }
 }
