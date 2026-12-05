@@ -610,6 +610,14 @@ mod witness_storage_tests {
             ledger.lookup_witness("old", &parent, batch)?,
             WitnessLookup::Unavailable
         );
+        // Reopening an already migrated WAL ledger is read-only even while a
+        // different connection owns the writer lock.
+        {
+            let writer = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let reopened = Ledger::open(&path, &anchor)?;
+            assert_eq!(reopened.head()?, head);
+            writer.rollback()?;
+        }
         // Old binaries' positional inserts retain the original five-column schema.
         c.execute(
             "INSERT INTO windows VALUES (?,?,?,?,?)",
