@@ -53,8 +53,19 @@ the projection restores the fee-holder balance to zero. The owner directed a
 source-level correction: reconstruct every candidate value with genesis-style
 no metadata, compare non-excluded value bytes exactly, list all normalized keys,
 and assert zero storage deposits on every candidate key. The `c899f4e`
-candidate above predates that correction and must not be promoted. A corrected
-candidate still needs a fresh run and independent review.
+candidate above predates that correction and must not be promoted.
+
+The corrected builder at frozen `6f3ec52` produced
+`~/ranvier-worktrees/ranvier-priced-setup-ac4e6e6/prepared-genesis-6f3ec52.bcs`
+(SHA-256 `6ca090a8e12959d531f23068aac3017b57564d3fcc74be45799d7ee546f4e1b0`,
+SHA3 `0a471cf349af5907d95a600769ec7a1ab6b4c03dae5bc50fadedced353bf5647`,
+root `ae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7`).
+It asserted 248 V0 no-metadata slots and compared every non-excluded value
+byte against the priced replay. The adjacent `.report.json` lists the five
+TAO data-key exclusions and 11 metadata-only normalized keys. The former
+metadata summed to 440,000 slot plus 354,480 byte rao. An independent reviewer
+predicted the same output hash and root before this run. This is a private
+TEST candidate; independent code/authority review remains open.
 
 ## Scope of the proposed private TEST profile
 
