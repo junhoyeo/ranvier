@@ -61,10 +61,12 @@ proof. This is a proposal, not a measured value. Once escape is activated, the
 accepted state root is frozen permanently and no later proof may advance it.
 Each payment is permissionless to relay but can pay only the L1 recipient
 recorded in the frozen L2 state. Account owners register that recipient by an
-ordinary authorized L2 transaction before freeze. The separately specified
-Ethereum-derived account path may provide its derived default; an account with
-neither a stored recipient nor that default cannot establish one after freeze.
-No human ownership is inferred from authentication keys.
+ordinary authorized L2 transaction before freeze. There is no default recipient,
+including for Ethereum-derived accounts. Accounts that did not register cannot
+establish a recipient after freeze and cannot use this exit. The pinned genesis
+must include a Move resource storing the 20-byte recipient and an entry function
+that requires the account's own signer to set it. No human ownership is inferred
+from authentication keys.
 
 A separately pinned SP1 exit-claim program must authenticate actual Aptos
 state keys and persisted state values, including metadata, against the frozen
@@ -94,11 +96,12 @@ of escape payments, outbox payments, and refunds against available reserves,
 including refund replay and refund-plus-escape attempts. No deposit, claim, or
 payout path may bypass conservation or admission.
 
-Direct escape does not cover contract-held balances, including pool and lending
-reserves, secondary stores, or protocol-internal user claims. Such funds remain
-backed but may be stranded. A future protocol may maintain separately
-provable, non-overlapping per-user claims; this proposal does not create or
-assume such rights. The fee account can escape to its recorded recipient under the same rules as
+Direct escape does not resolve protocol-internal user claims or secondary
+stores. Contract and object accounts may register a recipient if their code can
+act with that account's signer; absent registration their balances remain
+backed but may be stranded. A protocol may maintain separately provable,
+non-overlapping per-user claims; this proposal does not create or assume such
+rights. The fee account can escape to its recorded recipient under the same rules as
 other accounts. Escrow balances remain stranded unless explicitly supported by
 future protocol rights.
 
