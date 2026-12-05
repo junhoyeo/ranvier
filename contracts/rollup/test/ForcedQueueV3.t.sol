@@ -82,6 +82,20 @@ contract ForcedQueueV3Test {
         require(q.cursor() == 0, "deadline does not consume");
     }
 
+    function testPrefixMatchesIndependentAbiFold() public {
+        vm.roll(100);
+        bytes memory first = hex"abcd";
+        bytes memory second = hex"123456";
+        bytes32 seed = keccak256(abi.encode("ranvier/forced-queue/v3", block.chainid, address(q)));
+        add(first, 3);
+        bytes32 expected = keccak256(abi.encode(seed, uint256(0), address(this), keccak256(first), uint256(3), uint256(7300)));
+        require(hashAt(1) == expected, "first fold");
+        vm.roll(105);
+        add(second, 4);
+        expected = keccak256(abi.encode(expected, uint256(1), address(this), keccak256(second), uint256(4), uint256(7305)));
+        require(hashAt(2) == expected, "second fold");
+    }
+
     function testAuthorizationPrefixAndReplay() public {
         add(hex"01", 1);
         add(hex"02", 1);
