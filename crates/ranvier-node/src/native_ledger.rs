@@ -50,7 +50,7 @@ pub struct Prepared {
     witness: Option<CapturedWitness>,
 }
 
-/// Capture metadata binds witness bytes to the exact native input and spec.
+/// Stored capture metadata. The spec ID is not verified against a pinned spec here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedWitness {
     pub parent_version: u64,
@@ -63,7 +63,7 @@ pub struct CapturedWitness {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WitnessLookup {
     NotFound,
-    LegacyUnavailable,
+    Unavailable,
     Captured(CapturedWitness),
 }
 
@@ -209,32 +209,29 @@ impl Ledger {
         Ok(ledger)
     }
 
-    /// Record the migration boundary with the table creation in one writer
-    /// transaction. Earlier windows cannot be reconstructed from the head.
+    /// Add capture storage without changing the status of uncaptured windows.
     fn migrate_witness_storage(&self) -> Result<()> {
         let mut c = connection(&self.path, false)?;
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let head = self.read_head(&tx)?;
+        self.read_head(&tx)?;
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS witness_migration (id INTEGER PRIMARY KEY CHECK(id=1), legacy_through INTEGER NOT NULL) STRICT;
-             CREATE TABLE IF NOT EXISTS window_witnesses (sequence INTEGER PRIMARY KEY, parent_version INTEGER NOT NULL, parent_root TEXT NOT NULL, batch_digest TEXT NOT NULL, spec_id TEXT NOT NULL, witness BLOB NOT NULL, witness_digest TEXT NOT NULL, FOREIGN KEY(sequence) REFERENCES windows(sequence)) STRICT;",
+            "CREATE TABLE IF NOT EXISTS window_witnesses (sequence INTEGER PRIMARY KEY, parent_version INTEGER NOT NULL, parent_root TEXT NOT NULL, batch_digest TEXT NOT NULL, spec_id TEXT NOT NULL, witness BLOB NOT NULL, witness_digest TEXT NOT NULL, FOREIGN KEY(sequence) REFERENCES windows(sequence)) STRICT;",
         )?;
-        tx.execute(
-            "INSERT OR IGNORE INTO witness_migration VALUES (1,?)",
-            [head.sequence],
-        )?;
-        let boundary: u64 = tx.query_row(
-            "SELECT legacy_through FROM witness_migration WHERE id=1",
-            [],
-            |row| row.get(0),
-        )?;
-        ensure!(
-            boundary <= head.sequence,
-            "invalid witness migration boundary"
-        );
+        let has_marker = {
+            let mut stmt = tx.prepare("PRAGMA table_info(windows)")?;
+            let names = stmt.query_map([], |row| row.get::<_, String>(1))?;
+            names
+                .collect::<rusqlite::Result<Vec<_>>>()?
+                .iter()
+                .any(|name| name == "has_witness")
+        };
+        if !has_marker {
+            tx.execute_batch("ALTER TABLE windows ADD COLUMN has_witness INTEGER NOT NULL DEFAULT 0 CHECK(has_witness IN (0,1));")?;
+        }
         tx.commit()?;
         Ok(())
     }
+
     fn read_head(&self, c: &Connection) -> Result<Head> {
         let (a, p, h): (Vec<u8>, String, Vec<u8>) =
             c.query_row("SELECT anchor,pin,head FROM ledger WHERE id=1", [], |r| {
@@ -294,7 +291,7 @@ impl Ledger {
     }
 
     /// Fetch a committed capture only for the exact request and parent.
-    /// Legacy windows have no witness; a missing post-migration row is an error.
+    /// Uncaptured windows return unavailable; missing captured rows are errors.
     pub fn lookup_witness(
         &self,
         key: &str,
@@ -307,9 +304,9 @@ impl Ledger {
         let Some(receipt) = history(&tx, key, expected, batch, &wire::batch_digest(batch))? else {
             return Ok(WitnessLookup::NotFound);
         };
-        let boundary: u64 = tx.query_row(
-            "SELECT legacy_through FROM witness_migration WHERE id=1",
-            [],
+        let has_witness: bool = tx.query_row(
+            "SELECT has_witness FROM windows WHERE sequence=?",
+            [receipt.head.sequence],
             |row| row.get(0),
         )?;
         let row: Option<(u64, String, String, String, Vec<u8>, String)> = tx.query_row(
@@ -320,12 +317,10 @@ impl Ledger {
         let Some((parent_version, parent_root, batch_digest, execution_spec_id, bytes, digest)) =
             row
         else {
-            ensure!(
-                receipt.head.sequence <= boundary,
-                "committed witness missing"
-            );
-            return Ok(WitnessLookup::LegacyUnavailable);
+            ensure!(!has_witness, "committed witness missing");
+            return Ok(WitnessLookup::Unavailable);
         };
+        ensure!(has_witness, "unexpected witness row");
         ensure!(
             parent_version == receipt.parent.version
                 && parent_root == receipt.parent.state_root
@@ -453,7 +448,7 @@ impl Ledger {
             }
         }
         tx.execute(
-            "INSERT INTO windows VALUES (?,?,?,?,?)",
+            "INSERT INTO windows(sequence,request_key,batch_digest,batch,receipt) VALUES (?,?,?,?,?)",
             params![
                 receipt.head.sequence,
                 receipt.key,
@@ -482,6 +477,10 @@ impl Ledger {
                     witness.bytes,
                     wire::batch_digest(&witness.bytes)
                 ],
+            )?;
+            tx.execute(
+                "UPDATE windows SET has_witness=1 WHERE sequence=?",
+                [receipt.head.sequence],
             )?;
         }
         let changed = tx.execute(
@@ -608,6 +607,32 @@ mod witness_storage_tests {
             ledger.lookup_witness("one", &parent, &batch)?,
             WitnessLookup::Captured(witness)
         );
+        let next_parent = receipt.head.clone();
+        let next_batch = b"uncaptured".to_vec();
+        let next_receipt = Receipt {
+            key: "two".into(),
+            parent: next_parent.clone(),
+            head: Head {
+                sequence: 2,
+                ..next_parent.clone()
+            },
+            batch_digest: wire::batch_digest(&next_batch),
+            outputs_digest: wire::batch_digest(b"output"),
+            outputs_bcs: b"output".to_vec(),
+        };
+        ledger.commit(Prepared {
+            anchor: anchor.clone(),
+            receipt: next_receipt,
+            batch: next_batch.clone(),
+            changes: BTreeMap::new(),
+            execution_us: 0,
+            witness: None,
+        })?;
+        let reopened = Ledger::open(&path, &anchor)?;
+        assert_eq!(
+            reopened.lookup_witness("two", &next_parent, &next_batch)?,
+            WitnessLookup::Unavailable
+        );
         c.execute(
             "UPDATE window_witnesses SET witness=? WHERE sequence=1",
             [b"bad".as_slice()],
@@ -615,13 +640,10 @@ mod witness_storage_tests {
         assert!(ledger.lookup_witness("one", &parent, &batch).is_err());
         c.execute("DELETE FROM window_witnesses WHERE sequence=1", [])?;
         assert!(ledger.lookup_witness("one", &parent, &batch).is_err());
-        c.execute(
-            "UPDATE witness_migration SET legacy_through=1 WHERE id=1",
-            [],
-        )?;
+        c.execute("UPDATE windows SET has_witness=0 WHERE sequence=1", [])?;
         assert_eq!(
             ledger.lookup_witness("one", &parent, &batch)?,
-            WitnessLookup::LegacyUnavailable
+            WitnessLookup::Unavailable
         );
         assert!(ledger.lookup_witness("one", &parent, b"other").is_err());
         Ok(())
