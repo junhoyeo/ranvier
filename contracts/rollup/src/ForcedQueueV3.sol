@@ -58,34 +58,10 @@ contract ForcedQueueV3 {
         checkpoints[0].hash = keccak256(abi.encode("ranvier/forced-queue/v3", block.chainid, address(this)));
     }
 
-    function enqueue(bytes calldata signedTransaction, uint256 declaredWork) external payable {
-        require(signedTransaction.length > 0 && declaredWork > 0 && declaredWork <= MAX_TX_WORK, "invalid entry");
-        uint256 work = declaredWork + WORK_OVERHEAD;
-        uint256 size = signedTransaction.length + BYTE_OVERHEAD;
-        require(msg.value == work * WORK_PRICE, "incorrect fee");
-        require(outstandingWork + work <= WORK_CAP && outstandingBytes + size <= BYTE_CAP, "queue cap");
-        if (lastEnqueueBlock != block.number) {
-            lastEnqueueBlock = block.number;
-            blockEntries = 0;
-            blockWork = 0;
-            blockBytes = 0;
-        }
-        require(blockEntries + 1 <= BLOCK_ENTRY_CAP && blockWork + work <= BLOCK_WORK_CAP
-            && blockBytes + size <= BLOCK_BYTE_CAP, "block cap");
-        blockEntries++;
-        blockWork += work;
-        blockBytes += size;
-        outstandingWork += work;
-        outstandingBytes += size;
-        feeBalance += msg.value;
-        uint256 index = tail;
-        Checkpoint storage previous = checkpoints[index];
-        uint256 deadline = block.number + DEADLINE_BLOCKS;
-        bytes32 hash = keccak256(abi.encode(previous.hash, index, msg.sender, keccak256(signedTransaction),
-            declaredWork, deadline));
-        checkpoints[index + 1] = Checkpoint(hash, previous.cumulativeWork + work, previous.cumulativeBytes + size, deadline);
-        tail = index + 1;
-        emit Enqueued(index, msg.sender, signedTransaction, declaredWork, deadline, hash);
+    /// Admission is disabled until canonical signed transaction parsing and the
+    /// pinned proving-work formula are implemented and matched by the guest.
+    function enqueue(bytes calldata) external payable {
+        revert("admission unavailable");
     }
 
     /// `end` is exclusive. A verified proof must bind the queue's domain-bound
