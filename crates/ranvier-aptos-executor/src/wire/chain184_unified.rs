@@ -67,6 +67,7 @@ pub fn execute_issuance(input: &[u8], witness: &[u8], c: Context) -> Result<Vec<
 /// returned for construction of a claim after L1 proof acceptance.
 pub struct SignedResult {
     pub public: Vec<u8>,
+    pub statement: Statement,
     pub withdrawal: Option<ranvier_core::tao_statement::Obligation>,
 }
 
@@ -149,7 +150,7 @@ pub fn execute_signed(witness_bytes: &[u8], signed: &[u8], c: Context) -> Result
     public.extend_from_slice(&publication_id(p, &instance));
     public.extend_from_slice(&statement.bytes());
     witness.ensure_no_extra()?;
-    Ok(SignedResult { public, withdrawal: observation.withdrawal.map(|w| w.obligation) })
+    Ok(SignedResult { public, statement, withdrawal: observation.withdrawal.map(|w| w.obligation) })
 }
 
 #[cfg(test)]

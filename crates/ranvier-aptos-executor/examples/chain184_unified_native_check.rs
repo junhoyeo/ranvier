@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Compare draft unified output against a native TEST-profile fixture.
+//! Synthetic publications and provisional deposits; not L1 authority or a proof.
+use anyhow::{ensure, Context as _, Result};
+use aptos_crypto::HashValue;
+use aptos_transaction_simulation::InMemoryStateStore;
+use aptos_types::{on_chain_config::{CurrentTimeMicroseconds, OnChainConfig}, transaction::SignedTransaction};
+use ranvier_aptos_executor::{state_commitment, StateSnapshot, wire::{chain184_settlement::{BoundaryInput, Context, Publication}, chain184_unified}};
+use ranvier_core::{sha256::sha256, tao_deposit_witness::DepositWitness, tao_statement::{verify_inclusion, Inclusion}};
+use serde::{Deserialize, Serialize};
+use std::{env, fs, path::Path};
+
+#[derive(Serialize, Deserialize)]
+struct Parent { tag: [u8;8], version: u64, values: StateSnapshot }
+fn fixed(n: u64) -> [u8;32] { let mut b = [0u8;32]; b[24..].copy_from_slice(&n.to_be_bytes()); b }
+fn boundary(w: &DepositWitness, old: bool) -> BoundaryInput {
+    let p = if old { w.old } else { w.end };
+    BoundaryInput { deposits_count:p.count, deposits_digest:p.digest, deposits_cumulative:p.cumulative_rao,
+        supply:if old { 0 } else { p.cumulative_rao }, issued_withdrawals:0,
+        issued_deposit_refunds:0, fee_account_transferred:0, escrow_deposited:0, escrow_refunded:0 }
+}
+fn context(w: &DepositWitness, input: &[u8], old: bool, root:[u8;32], version:u64,
+    predecessor:[u8;32], height:u64, timestamp:u64, count:u64) -> Context {
+    Context { vkey:[7;32], predecessor, height, epoch:7, mode:0, pre_root:root, pre_version:version,
+        old:boundary(w,old), publication:Publication { chain_id:fixed(42), inbox:[5;20],
+        ordered_inputs:*HashValue::sha3_256_of(input).as_ref(), input_count:count, predecessor,
+        epoch:7, mode:0, visible_count:2, eligible_count:2,
+        height:fixed(20), timestamp:fixed(timestamp), cutoff:fixed(18) } }
+}
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let [deposit_path, issuance_witness_path, batch_dir, batch_witness_path] = args.as_slice() else {
+        anyhow::bail!("usage: chain184_unified_native_check DEPOSIT_INPUT ISSUANCE_WITNESS BATCH_DIR BATCH_WITNESS")
+    };
+    let input = fs::read(deposit_path)?; let issuance_witness = fs::read(issuance_witness_path)?;
+    let w = DepositWitness::decode(&input).map_err(|e| anyhow::anyhow!("invalid deposit witness: {e:?}"))?;
+    let dir = Path::new(batch_dir); let signed = fs::read(dir.join("transactions.bcs"))?;
+    let batch_witness = fs::read(batch_witness_path)?;
+    let parent: Parent = bcs::from_bytes(&fs::read(dir.join("parent.bcs"))?)?;
+    let post: Parent = bcs::from_bytes(&fs::read(dir.join("poststate.bcs"))?)?;
+    let outputs = fs::read(dir.join("outputs.bcs"))?;
+    let issuance = ranvier_aptos_executor::wire::sparse_deposit_transition::execute_chain184_prepared_deposits_sparse(&input,&issuance_witness)?;
+    let root = *state_commitment(&parent.values)?.as_ref();
+    ensure!(root == issuance.post_state_root && parent.version == issuance.post_version, "lineage mismatch");
+    let state = InMemoryStateStore::new_with_state_values(parent.values.clone());
+    let clock = CurrentTimeMicroseconds::fetch_config(&state).context("no clock")?;
+    let timestamp = clock.microseconds.checked_add(999_999).context("clock overflow")? / 1_000_000;
+    let a = chain184_unified::execute_issuance(&input,&issuance_witness,
+        context(&w,&input,true,w.pre_state_root,0,[0;32],1,timestamp,2))?;
+    let predecessor = sha256(&a);
+    let b = chain184_unified::execute_signed(&batch_witness,&signed,
+        context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2))?;
+    ensure!(a.len() == 873 && b.public.len() == 873, "wrong public size");
+    ensure!(b.statement.post_state_root == *state_commitment(&post.values)?.as_ref()
+        && b.statement.post_version == post.version
+        && b.statement.outputs == *HashValue::sha3_256_of(&outputs).as_ref(), "native parity mismatch");
+    let leaf = b.withdrawal.context("missing withdrawal")?;
+    ensure!(leaf.index == 0 && leaf.amount == 40_000 && b.statement.outbox_count == 1
+        && verify_inclusion(&b.statement.outbox_root,1,&leaf,&Inclusion {count:1,index:0,siblings:vec![]}),
+        "invalid withdrawal inclusion");
+    for name in ["upgrade-transaction.bcs", "type-swapped-withdrawal.bcs"] {
+        let tx: SignedTransaction = bcs::from_bytes(&fs::read(dir.join(name))?)?;
+        tx.clone().verify_signature()?;
+        let bad = bcs::to_bytes(&vec![tx])?;
+        let error = chain184_unified::execute_signed(&batch_witness,&bad,
+            context(&w,&bad,false,root,parent.version,predecessor,2,timestamp,1))
+            .err().context("invalid control accepted")?;
+        ensure!(format!("{error:#}").contains("sender or chain mismatch"),
+            "control did not reach transaction admission: {error:#}");
+    }
+    println!("native parity and signed upgrade/type-swap rejection passed; A={} B={} withdrawal={}",
+        ranvier_core::sha256::hex(&sha256(&a)),ranvier_core::sha256::hex(&sha256(&b.public)),leaf.amount);
+    Ok(())
+}
