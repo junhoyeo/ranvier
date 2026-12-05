@@ -137,6 +137,13 @@ impl<V: TStateView<Key = StateKey>> TStateView for RecordingView<'_, V> {
     }
 }
 
+/// Limits supplied by the execution policy, bounded by the current decoder.
+#[derive(Clone, Copy)]
+pub struct CaptureLimits {
+    pub max_rows: usize,
+    pub max_bytes: usize,
+}
+
 /// Export canonical openings for all traced reads and old values of all writes.
 /// The caller must ensure `reads` came from executing against this exact snapshot.
 pub fn export(
@@ -144,7 +151,15 @@ pub fn export(
     root: HashValue,
     mut reads: BTreeSet<StateKey>,
     outputs: &[TransactionOutput],
+    limits: CaptureLimits,
 ) -> Result<Vec<u8>> {
+    ensure!(
+        limits.max_rows > 0
+            && limits.max_rows <= crate::authenticated_state::MAX_WITNESS_ROWS
+            && limits.max_bytes > 0
+            && limits.max_bytes <= crate::authenticated_state::MAX_WITNESS_BYTES,
+        "invalid capture limits"
+    );
     ensure!(
         crate::state_commitment(snapshot)? == root,
         "snapshot root mismatch"
@@ -157,10 +172,16 @@ pub fn export(
                 .map(|(key, _)| key.clone()),
         );
     }
+    ensure!(
+        !reads.is_empty() && reads.len() <= limits.max_rows,
+        "invalid capture row count"
+    );
     let sorted = leaves(snapshot)?;
     let rows = reads
         .into_iter()
         .map(|key| opening(snapshot, &sorted, root, key))
         .collect::<Result<Vec<_>>>()?;
-    Ok(bcs::to_bytes(&rows)?)
+    let bytes = bcs::to_bytes(&rows)?;
+    ensure!(bytes.len() <= limits.max_bytes, "oversized capture");
+    Ok(bytes)
 }
