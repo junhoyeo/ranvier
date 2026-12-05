@@ -63,6 +63,54 @@ resource-account derivation, signer provenance, or impossibility of
 authentication at that address. Its absent account resource in the local
 snapshot does not close those questions.
 
+## Feasibility of a rooted bytecode analysis
+
+The draft `tools/genesis-module-audit/src/main.rs` checks module, dependency and
+native-registry properties; it does not implement a capability-flow analysis.
+A useful next tool would use its rooted canonical-key `CompiledModule` map,
+report module hashes, definitions, abilities, visibility and friends, and
+resolve direct and generic calls with type substitutions. It would track global
+resource access and cap/ref construction, copies, moves, borrows, return values
+and escapes across functions, starting from all externally callable, genesis,
+system and host entry points. It must also conservatively model function
+values and `PackClosure`, `PackClosureGeneric` and `CallClosure` (pinned
+`third_party/move/move-binary-format/src/file_format.rs:2736–2810`), dynamic
+dispatch, serializers, natives and newly admitted scripts or modules. A
+partial call graph or a disassembly text search is **not sufficient** to prove
+non-reachability. The analysis must bind the rooted code and verifier/loader
+to the production implementation and cover all permitted future state, code
+and configuration transitions. No such complete analysis has been run here.
+
+A literal search for `execute_function_bypass_visibility` covered project
+`crates/ranvier-aptos-executor/src` and `crates/ranvier-aptos-executor/examples`,
+and pinned aptos-core `aptos-move` and `third_party/move`. The matching sites
+below are source text, not a complete production-host inventory or a conclusion
+that any particular site is reachable in deployment:
+
+- Project: `crates/ranvier-aptos-executor/src/tao_system_dispatch.rs:60`;
+  examples `native_prologue.rs:137`, `fee_candidate_sponsored.rs:231`, and
+  `reserved_signer_boot.rs:118,140,159` under the same crate's `examples/`.
+- Pinned `aptos-move/aptos-vm/src/aptos_vm.rs:1245,1337,1431,2441,2524,2589,3361,3389`;
+  `transaction_validation.rs:234,378,432,494,541,577,606`;
+  `validator_txns/dkg.rs:120`; and `validator_txns/jwk.rs:150`.
+- Genesis: `aptos-move/vm-genesis/src/lib.rs:453`; this must be included
+  in genesis reachability and not dismissed as a test path.
+- The bypass wrapper is defined in
+  `aptos-move/aptos-vm/src/move_vm_ext/session/mod.rs:109`.
+- Separately, simulation and test sites excluded from the production-path list
+  are `aptos-move/aptos-release-builder/src/simulate.rs:342`,
+  `aptos-move/e2e-tests/src/executor.rs:1390,1399,1485,1546,1590`, and
+  `third_party/move/move-vm/integration-tests/src/tests/mutated_accounts_tests.rs:54,70,83,99`.
+  Their classification is based on their source roles, not a deployment audit.
+
+Classify each site's targets, inputs, guards and actual deployment reachability;
+search the full production dependency graph for other APIs, indirect calls,
+native dispatch and privileged write paths. The installed `aptos move disassemble` command can display bytecode, but its
+version/loader parity and
+safe extraction of the exact authenticated modules must first be established.
+No rooted-bytecode reachability proof or exclusivity conclusion follows from
+this source inventory.
+
 ## Remaining evidence needed
 
 Independently decode the rooted modules and match their bytecode, function
