@@ -1,0 +1,119 @@
+{
+  "diagnostic_only": true,
+  "chain": 184,
+  "pre_root": "9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917",
+  "post_root": "a36f4934f8ab5cd6b7b6a95949bfef05fe5d65e0fa5be331d1b63f1730d5dab1",
+  "post_version": 9,
+  "signed_sha3": "6991b647291b5f9ea6718eb83dc2c71ba6ab9a761d4cb544afead8cfa82fb872",
+  "outputs_sha3": "573c8c364df82dbff2f873b0aab50c36cfd2e12928e9039dac9f1f804db13a35",
+  "features_sha3": "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316",
+  "gas_sha3": "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc",
+  "fixture_sha3": "5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f",
+  "vault_sha3": "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+  "alpha_effect_rows": [
+    "ccf3399625dc6464b71dea1df604e5b03ab83169448fea1c65a641c486ed3663d504c69f771b9dabd72d67795ce77e60837729d44889fe339c4609adbf03a9e5c91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd501005b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b839c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c639d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb680000000000000000000000000000000000000000000000110000000000000011000000000000000100000000000000640000000000000000000000000000000064000000000000006400000000000000000000000000000000000000000000000000530000000000000053000000000000000101000000000000000011",
+    "916e7d73cca9d7e1cd0d098d755d188e52ac71c659be6fa78bd9ad54b52dc055d504c69f771b9dabd72d67795ce77e60837729d44889fe339c4609adbf03a9e5c91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd501005b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b839c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c639d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb680000000000000001000000000000000100000000000000540000000000000000000000000000000100000000000000640100000000000000cc0000000000000053000000000000005300000000000000010100000000000000001100000000000000530000000000000053000000000000000101000000000000000011"
+  ],
+  "fees": [
+    {
+      "gas_used": 1461,
+      "gas_unit_price": 100,
+      "storage_fee": 144320,
+      "storage_refund": 0,
+      "fee_transfer": 146100,
+      "non_storage_fee": 1780,
+      "principal": {
+        "slot": {
+          "added_rao": 120000,
+          "removed_rao": 0
+        },
+        "bytes": {
+          "added_rao": 24320,
+          "removed_rao": 0
+        }
+      }
+    },
+    {
+      "gas_used": 7,
+      "gas_unit_price": 100,
+      "storage_fee": 0,
+      "storage_refund": 0,
+      "fee_transfer": 700,
+      "non_storage_fee": 700,
+      "principal": {
+        "slot": {
+          "added_rao": 0,
+          "removed_rao": 0
+        },
+        "bytes": {
+          "added_rao": 0,
+          "removed_rao": 0
+        }
+      }
+    }
+  ],
+  "payment_states": [
+    {
+      "vault": 100,
+      "grant_remaining": 100,
+      "receipts": 0,
+      "nonce0_used": false,
+      "nonce1_used": false,
+      "provider_balance": 0
+    },
+    {
+      "vault": 83,
+      "grant_remaining": 83,
+      "receipts": 1,
+      "nonce0_used": true,
+      "nonce1_used": false,
+      "provider_balance": 17
+    },
+    {
+      "vault": 83,
+      "grant_remaining": 83,
+      "receipts": 1,
+      "nonce0_used": true,
+      "nonce1_used": false,
+      "provider_balance": 17
+    }
+  ],
+  "tao_supply": [
+    {
+      "total": 1000100000,
+      "coin": 0,
+      "fungible": 1000100000
+    },
+    {
+      "total": 1000100000,
+      "coin": 0,
+      "fungible": 1000100000
+    },
+    {
+      "total": 1000100000,
+      "coin": 0,
+      "fungible": 1000100000
+    }
+  ],
+  "alpha_total_supply": [
+    null,
+    null,
+    null
+  ],
+  "payer_balances": [
+    999201200,
+    999055100,
+    999054400
+  ],
+  "holding_balances": [
+    798800,
+    944900,
+    945600
+  ],
+  "direct_outbox_root": "0000000000000000000000000000000000000000000000000000000000000000",
+  "new_withdrawal_obligations": 0,
+  "new_withdrawal_rao": 0,
+  "new_refundable_principal_rao": 144320,
+  "holding_inflow_rao": 146800,
+  "non_storage_remainder_rao": 2480
+}
