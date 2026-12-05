@@ -7,6 +7,8 @@ use crate::{
 use anyhow::{anyhow, ensure, Context, Result};
 use aptos_crypto::HashValue;
 use move_core_types::account_address::AccountAddress;
+use aptos_types::{account_config::CoinInfoResource, state_store::{state_key::StateKey, StateView}};
+use crate::profile::TaoCoinType;
 use ranvier_core::tao_deposit_witness::{DepositWitness, SystemDepositPublicValues};
 use ranvier_core::tao_deposits::DepositPrefix;
 
@@ -74,6 +76,108 @@ pub fn execute_chain83_genesis_deposits_sparse(
                 rao: record.amount_rao,
             },
         )?;
+        let (post, next_root) = OutputOverlay::new(&state, &output)?;
+        ensure!(
+            move_prefix(&post, &instance)? == next && supply(&post)? == next.cumulative_rao,
+            "poststate supply or cursor mismatch"
+        );
+        ensure!(
+            old_balance.checked_add(record.amount_rao) == Some(balance(&post, receiver)?),
+            "wrong receiver credit"
+        );
+        state.ensure_no_extra()?;
+        root = next_root;
+        version = version.checked_add(1).context("version overflow")?;
+        prefix = next;
+        outputs.push(output);
+    }
+    ensure!(prefix == w.end, "wrong end prefix");
+    Ok(SystemDepositPublicValues {
+        instance,
+        pre_version: w.pre_version,
+        pre_state_root: w.pre_state_root,
+        old: w.old,
+        end: prefix,
+        post_version: version,
+        post_state_root: *root.as_ref(),
+        outputs_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(&outputs)?).as_ref(),
+        pre_total_supply: 0,
+        post_total_supply: prefix.cumulative_rao,
+    })
+}
+
+/// Narrow chain-184 genesis issuance diagnostic. The caller must separately
+/// establish the code-authority audit, publication and L1 record eligibility.
+pub fn execute_chain184_genesis_deposits_sparse(
+    input: &[u8],
+    witness_bytes: &[u8],
+) -> Result<SystemDepositPublicValues> {
+    ensure!(
+        input.len() <= 329 && witness_bytes.len() <= 8 * 1024 * 1024,
+        "oversized input"
+    );
+    let w = DepositWitness::decode(input).map_err(|e| anyhow!("invalid deposit witness: {e:?}"))?;
+    ensure!(w.encode() == input, "noncanonical deposit witness");
+    let instance = "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb"
+        .parse::<AccountAddress>()?
+        .into_bytes();
+    let genesis = "0x6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26"
+        .parse::<AccountAddress>()?
+        .into_bytes();
+    ensure!(
+        w.instance == instance
+            && w.pre_state_root == genesis
+            && w.pre_version == 0
+            && w.old == DepositPrefix::default(),
+        "wrong deposit anchor"
+    );
+    ensure!(
+        !w.records.is_empty() && w.records.len() <= 2 && w.verifies_fold(),
+        "invalid deposit suffix"
+    );
+    let openings: Vec<Vec<WitnessRow>> = bcs::from_bytes(witness_bytes)?;
+    ensure!(
+        bcs::to_bytes(&openings)? == witness_bytes && openings.len() == w.records.len(),
+        "noncanonical or incomplete sparse witness"
+    );
+    let mut root = HashValue::new(genesis);
+    let mut version = w.pre_version;
+    let mut prefix = w.old;
+    let mut outputs = Vec::with_capacity(w.records.len());
+    for (record, rows) in w.records.iter().zip(openings.iter()) {
+        ensure!(
+            record.move_receiver != [0; 32] && record.native_refund_account != [0; 32],
+            "missing deposit identity"
+        );
+        let state = WitnessState::new(root, version, &bcs::to_bytes(rows)?)?;
+        ensure!(
+            supply(&state)? == prefix.cumulative_rao && move_prefix(&state, &instance)? == prefix,
+            "prestate supply or cursor mismatch"
+        );
+        let receiver = AccountAddress::new(record.move_receiver);
+        let old_balance = balance(&state, receiver)?;
+        let next = prefix
+            .append(&instance, record)
+            .context("invalid deposit record")?;
+        let output = dispatch(
+            &state,
+            &Deposit {
+                instance,
+                receiver,
+                refund: AccountAddress::new(record.native_refund_account),
+                index: prefix.count,
+                rao: record.amount_rao,
+            },
+        )?;
+        // The CoinInfo resource is part of the authenticated witness; never
+        // infer the permitted table key from the transaction's own writes.
+        let coin_info_key = StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)?;
+        let coin_info: CoinInfoResource<TaoCoinType> = bcs::from_bytes(
+            state.get_state_value(&coin_info_key)?.context("missing CoinInfo")?.bytes(),
+        )?;
+        let tracked = coin_info.supply().as_ref().context("untracked Coin supply")?;
+        let supply_key = tracked.aggregator.as_ref().context("unsupported Coin supply layout")?.state_key();
+        super::chain184_issuance_effects::check_issuance_output(&output, receiver, record.amount_rao, &supply_key)?;
         let (post, next_root) = OutputOverlay::new(&state, &output)?;
         ensure!(
             move_prefix(&post, &instance)? == next && supply(&post)? == next.cumulative_rao,

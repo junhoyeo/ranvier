@@ -15,6 +15,7 @@ pub mod chain184_qualification;
 pub mod chain184_batch;
 pub mod chain83_alpha_envelope;
 pub mod sparse_deposit_transition;
+pub mod chain184_issuance_effects;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };
