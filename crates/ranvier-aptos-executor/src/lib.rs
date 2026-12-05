@@ -10,6 +10,7 @@ pub mod profile;
 mod snapshot;
 pub mod storage_principal;
 pub mod tao_system_dispatch;
+pub mod fee_allocation;
 mod vm;
 pub mod wire;
 pub mod withdrawal_effects;
