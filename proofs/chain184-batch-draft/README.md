@@ -21,11 +21,17 @@ authorization.
 
 ## Build and profile (local only)
 
+First prepare the generated `.chain184-guest` overlays from the pinned Aptos
+checkout and registry archives using
+`proofs/chain184-settlement-draft/prepare_overlays.py`. The preparer verifies
+its inputs and output tree digests and refuses to overwrite an existing stage.
+The batch root pairs those generated VM and block-executor overlays with the
+tracked `patches/aptos-vm-types-guest` overlay. Use the RV64 toolchain and build
+settings from the guarded settlement recipe; the command below is schematic.
+
 ```sh
 cd proofs/chain184-batch-draft
-# Build with the shared RV64 guest toolchain and target dir (see the guarded
-# recipe used for the settlement-draft ELF).
-cargo +1.97.1 build --release --offline --target riscv64im-succinct-zkvm-elf
+cargo +1.97.1 build --release --offline --locked --target riscv64im-succinct-zkvm-elf
 
 # Profile one batch (witness, signed vector, pins as consecutive stdin inputs):
 /Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/cycle-profile-ci8i1r27/target/release/ranvier-cycle-profile \
