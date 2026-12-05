@@ -57,7 +57,7 @@ analysis. Candidate functions and recursive calls remain unreviewed.
 | Layer | Rooted observation | Missing proof |
 |---|---|---|
 | L1: new caps | In the inspected `coin` debug table, the only `PackGeneric` for its `MintCapability<T>` instantiation is in `initialize_internal`; the same table's `CoinInfo<T>` instantiation is checked for existence before this pack. The three local attributed inventory outputs show `CoinInfo<TaoCoin>` at `0x1` and a populated supply option. No `MoveFromGeneric` of that CoinInfo instantiation was observed in the parsed `coin` function definitions. | Validate the parser and all relevant struct/variant opcodes, code verification and module ownership. The snapshot observation does not prove that `CoinInfo<TaoCoin>` cannot be removed or replaced through any admitted future state/code/host/native transition. A fresh initialization is not ruled out without that preservation proof. |
-| L2: existing issuer cap | Rooted `initialize` stores the passed cap; rooted `consume` borrows `Mint.capability`, passes a reference to `coin::mint<TaoCoin>`, and `coin::mint` drops that reference. The public issuer views do not have a Mint resource acquire; all nine issuer definitions are listed above. | A complete instruction and transitive call review, return/closure/native/serialization analysis, verifier rules and preserved code/state are still required. The observed sequence is not a proof of invariant. |
+| L2: existing issuer cap | Rooted `initialize` stores the passed cap; `consume` borrows `Mint` at offset 27 and its capability field at 32, passes a reference to `coin::mint<TaoCoin>` at 33, and `coin::mint` drops that reference. The other issuer functions are getters, `Exists<Mint>`, or codec helpers; all nine definitions are listed above. No cap-value copy was observed in issuer instructions. | A complete instruction and transitive call review, return/closure/native/serialization analysis, verifier rules and preserved code/state are still required. The observed sequence is not a proof of invariant. |
 | L3: other cap stores | The three attributed inventory outputs contain the issuer cap path and no decoded `stake::AptosCoinCapabilities`, `tao_coin::MintCapStore`, or `managed_coin::Capabilities<TaoCoin>` resource path. The local inventory's decoding and completeness limitations apply. `tao_coin::configure_accounts_for_test` is friend non-entry and requires a cap **value**; if L1/L2 and all other cap routes were proven, that requirement would conditionally constrain it. | An absent resource at three snapshots does not rule out later creation, a hidden or untyped capability, signer or host access, or unknown admitted transitions. The candidate direct paths below must all be traced, including every actual caller of test setup and all genesis/system/bypass roots. A literal search of pinned `aptos-move/vm-genesis/src`, `aptos-move/aptos-vm/src`, and `move-profiles/taocoin-combined-experiment/combined.patch` found no `configure_accounts_for_test` text. `move-profiles/taocoin-local-test/local-test.patch:86` contains a removed upstream `aptos_coin::configure_accounts_for_test` line, not a live call in that patch. Neither observation is a whole-program call-graph or non-reachability proof. |
 
 For the three attributed snapshot outputs, the following scoped checks have
@@ -80,12 +80,49 @@ the cap if its source `MintCapStore` is absent. This is conditional on the
 observed code/state; an absent account resource does not prove that a signer
 cannot be created or authenticated, and no later-state invariant follows.
 
+For the local opcode inspection, all 60 `coin` function definitions in each
+identical rooted module parsed in the debug representation. The only
+`MoveFromGeneric` found was in `maybe_convert_to_fungible_store`, using
+instantiation 2 (`CoinStore<T>`), not instantiation 1 (`CoinInfo<T>`); no
+non-generic `MoveFrom` was found. The cap pack is `PackGeneric(5)` in
+`initialize_internal`. These are scoped text/table observations, not an
+independently validated exhaustive bytecode or host-write analysis. In
+particular, treating access by other modules as impossible requires the actual
+production verifier and Move ownership rules, and does not constrain native or
+privileged writes and upgrades.
+
+Each attributed output contains one annotated
+`MintCapability<0x1::tao_coin::TaoCoin>` path, the issuer field shown above.
+That count describes annotated values in the local diagnostic, not all
+possible opaque serialized bytes or a future-state claim.
+
 The three local inventory evidence files were
 `/tmp/chain184-historical-attributed.txt`,
 `/tmp/chain184-v3-68c1c76-attributed.txt`, and
 `/tmp/chain184-test-setup-attributed-v2.txt`. Temporary outputs are not
 independent production attestations. None of L1–L3 establishes the proposed
 invariant yet.
+
+## Genesis host calls and temporary cap store
+
+Pinned `aptos-move/vm-genesis/src/lib.rs:604,872` uses its bypass helper for
+`genesis::initialize_aptos_coin` and the separate
+`genesis::initialize_core_resources_and_aptos_coin` path. Which functions run
+and in what order depends on the selected genesis construction. The rooted
+`genesis::initialize_aptos_coin` calls `tao_coin::initialize` at offset 1,
+sets up the conversion and burn paths, then passes the returned mint cap to
+`tao_deposit::initialize` at offset 17. `tao_coin::initialize` also copies that
+cap into the framework `MintCapStore`. Rooted
+`genesis::create_initialize_validators_with_commission` calls
+`tao_coin::destroy_mint_cap` at offset 27, then `stake::on_new_epoch` at 28.
+
+The other rooted initializer calls `tao_coin::initialize` at offset 1 and
+`coin::destroy_mint_cap` on the returned cap at offset 12. Destroying that
+returned value alone does not demonstrate deletion of the separate copied
+`MintCapStore`. These instruction observations do not establish which genesis
+sequence each parent executed, its exact ordering or successful completion.
+The temporary authority and all host invocation/transition boundaries remain
+part of the proof obligation.
 
 ## Additional direct Coin mint call sites
 
@@ -186,6 +223,145 @@ check passed on all three extracted profiles under `-O`; a copy with the issuer
 mint/deposit call indexes swapped was rejected. These controls are limited to
 the listed calls and cannot authenticate mutable dump files. Both tools are
 diagnostics, not admission checks.
+
+## Deserialization and `Any`: open construction paths
+
+In all three extracted profiles, the following rooted module hashes match:
+
+| Module | SHA3-256 |
+|---|---|
+| `0x1::from_bcs` | `22cb004c162f08e191a1c089c66c0ecc72ce10106ac9994eb0e8d4ce9e5c543b` |
+| `0x1::util` | `f134776935f269f485c2da16b261614753d108080e2e34ad2f49a2bff998a355` |
+| `0x1::any` | `cc34849dba33b758011e26ad842d934bd8988f996906ad73c917d7fc4fc1b247` |
+| `0x1::copyable_any` | `8fde124d692d99dcbcabed1159d2c815d611fc26c7d5a6fc1ff11c1e18ee1f92` |
+
+Rooted `from_bcs::from_bytes<T>` is a native friend function with no ability
+constraint on T; its declared friends are `0x1::any` and `0x1::copyable_any`.
+Rooted `util::from_bytes<T>` is also a native friend function with no ability
+constraint; its declared friends are `0x1::gas_schedule` and `0x1::code`.
+Rooted public `any::pack<T>` requires `Drop + Store`, and public
+`copyable_any::pack<T>` requires `Copy + Drop + Store`. Their public
+`unpack<T>` functions have no generic ability constraint: each compares the
+stored type name and then calls `from_bcs::from_bytes<T>` at offset 9.
+`MintCapability<T>` has `Copy + Store`, not `Drop`. The ordinary pack bounds
+therefore do not by themselves permit packing that type, but unpack's bound
+alone does not exclude it. No exploit is established.
+
+A scoped scan of the rooted `any` and `copyable_any` definitions found three
+functions in each: `type_name`, `pack`, and `unpack`. Their only `Pack(0)` is
+in `pack` at offset 3, after `type_info::type_name<T>` and
+`bcs::to_bytes(&x)`. This scan saw no mutable field borrow, `WriteRef` or
+global write in these modules. It is conditional on correct debug-table parsing,
+private-struct verification and type-name/serialization semantics; it does
+not rule out privileged writes, different code or other construction routes.
+
+The rooted `util::address_from_bytes` also calls its own `from_bytes` at
+offset 1. The rooted `from_bcs` wrappers `to_bytes`, `to_address`, `to_bool`,
+`to_string`, `to_u8`, `to_u16`, `to_u32`, `to_u64`, `to_u128`, and `to_u256`
+also call their own `from_bytes` at offset 1. The friend-only table below is
+not an inventory of all direct calls.
+
+A direct-call scan of the two rooted `util` friends found the following
+instantiations. It does not prove completeness for indirect calls, function
+values, native implementations or a different verifier:
+
+| Caller | Offset(s) | `util::from_bytes` type argument |
+|---|---:|---|
+| `code::publish_package_txn` | 2 | `code::PackageMetadata` |
+| `gas_schedule::initialize` | 6 | `gas_schedule::GasScheduleV2` |
+| `gas_schedule::set_for_next_epoch` | 6 | `gas_schedule::GasScheduleV2` |
+| `gas_schedule::set_for_next_epoch_check_hash` | 6 | `gas_schedule::GasScheduleV2` |
+| `gas_schedule::set_gas_schedule` | 15, 43 | `gas_schedule::GasScheduleV2` |
+
+Each of the three local attributed inventory outputs reports six decoded
+standard `Any` payload paths: `jwks::PatchUpsertJWK`, `jwks::RSA_JWK`,
+`randomness_config::ConfigV2`, `jwk_consensus_config::ConfigV1`,
+`reconfiguration_state::StateInactive`, and a nested `jwks::RSA_JWK`. None
+is an annotated cap payload. This is a snapshot result, not a claim about
+future payloads or arbitrary bytes.
+
+The local inventory attempts to decode standard typed `Any` payloads and fails
+on malformed or unresolved typed data, but it does not interpret arbitrary
+byte vectors as typed values. Arbitrary bytes must not be assumed inert:
+establish the provenance and construction rules for each `Any` and its type
+name, all accepted byte-to-value constructors, util's friends, native
+implementations and other serialization, storage or host write paths. Their
+behavior under the actual verifier and across accepted transitions remains an
+open authority premise.
+
+## Frozen unified TEST guest: conditional continuity boundary
+
+At source revision `5d7451855a99c7af02bc83a0907b7184082aecd5`,
+`proofs/chain184-settlement-draft/src/main.rs:1,9–25` is marked source-only.
+It reads witness, envelope and context, dispatches by height, and commits
+public values derived by the guest; it does not accept a host-supplied
+expected output as a guest input. No qualifying ELF, verification key or
+vault deployment binding is established by this source inspection.
+
+- `wire/chain184_unified.rs:12,39–52` selects the prepared **TEST** root
+  `ae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7`,
+  height 1, genesis boundary and exactly two deposits.
+  `wire/sparse_deposit_transition.rs:119–147,167–207` pins that root/version,
+  authenticates each opening against the previous computed root, calls the
+  fixed system dispatch and applies its exact issuance output guard. This
+  TEST root is not the historical or v3 root.
+- `wire/chain184_unified.rs:97–108,139–146` uses the supplied signed
+  continuation's pre-root/version and requires height 2 and predecessor;
+  `wire/chain184_batch.rs:650–716,719–743` checks the narrow signed entry,
+  actor and authenticator profile, reexecutes transactions in the VM, and
+  rejects writes to profile/cursor/clock keys or any recognized module key
+  across the resulting outputs. This is not a blanket rejection of writes to
+  `Mint`, `MintCapStore`, `CoinInfo`, or paired-ref resources. Host-side
+  materialization helpers described below do not imply that an external host
+  can inject arbitrary writes into this guest: the frozen source derives and
+  applies its own VM outputs. Verify that the actual proof and every accepted
+  transition use that exact guest path rather than a native-only helper.
+
+A possible deployment precondition is independent authentication of the
+actual vault runtime and verifier, verification that its immutable vkey and
+execution spec match the reviewed ELF and intended profile, and authentication
+of the genesis root/version supplied at construction. In
+`TaoProofSettlement.sol:33–39,96–105,129–156`, vkey and execution spec are
+constructor-selected immutables; the genesis root/version initialize mutable
+`acceptedRoot` and `acceptedVersion`, which advance. Current getters alone
+cannot establish their initial values: authenticate creation arguments or
+historical deployment-block state. The source at `:190–202` checks statement
+identity and continuity of both pre-root and pre-version. Check the actual
+derived contract, verifier, all accepted successor and alternate paths, and
+independently verify the deployment values.
+Even with these preconditions, source-only code is not an RV64 execution or
+proof, and continuity plus all relevant VM/native/signer/state-write
+preservation premises must be established. No conditional theorem is claimed
+while those premises remain unverified.
+
+## Per-transition and host-write conditions
+
+The source-only #223 head `0858e6ec6ed7c2d2e52b5bdc4e909f5c177b301a`,
+`crates/ranvier-aptos-executor/src/wire/general_user_output.rs:45–104`,
+examines a user output's writes. For `Path::Code`, it checks address
+consistency and rejects special addresses, `0xa11ce`, and the caller-supplied
+`additional_reserved` list, which is expected to be authenticated. Its resource checks cover a named configuration
+list and specific keyless group members, not a blanket guard for `Mint`,
+`MintCapStore`, `CoinInfo`, or paired refs. It is explicitly source-only, not
+an activated admission path, and says nothing by itself about every system,
+setup, configuration or other admitted transition. No universal module-write
+protection is established here.
+
+The separately reviewed #205 `de7cfe308496b83ffbd074d47377b08789b08664`
+`wire/chain184_issuance_effects.rs:23–48` restricts **one system issuance
+output** to four named keys, including a caller-supplied coin supply key
+derived from authenticated `CoinInfo`. It is not a guard for unrelated transitions.
+In this checkout, `crates/ranvier-aptos-executor/src/snapshot.rs:12–27`
+materializes every supplied output write by inserting or removing a state
+value, without a semantic key guard. `authenticated_state.rs:127–145`
+folds supplied output writes into a computed root; `wire.rs:288` and
+`wire/ledger.rs:179,316` call the materializer. These are scoped implementation
+observations, not proof that their callers accept arbitrary outputs. Trace
+all actual host/bootstrap/database writes, output provenance, system signer
+creation and transition admission, including ways to alter the four
+capability-related resources or their code. A future induction must prove that
+**each** admitted transition preserves the required code and state properties;
+no such induction is established here.
 
 ## Open boundaries
 
