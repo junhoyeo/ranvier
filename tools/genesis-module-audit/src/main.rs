@@ -107,23 +107,36 @@ fn validate_parent(bytes: &[u8], expected_root: &str) -> Result<(SnapshotView, u
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     ensure!(
-        args.len() == 2,
-        "usage: draft_genesis_module_audit <parent.bcs> <release.mrb>"
+        args.len() == 2 || args.len() == 3,
+        "usage: ranvier-genesis-module-audit <parent.bcs> <release.mrb> [--v3]"
     );
+    let (profile, parent_hash, bundle_hash, expected_root) =
+        match args.get(2).and_then(|v| v.to_str()) {
+            None if args.len() == 2 => (
+                "chain184-historical",
+                "927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923",
+                "6d3af271ca05f3b04ac7d0ce924d5e55b85fbc8d10e3db8abce377c75ebf8384",
+                "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
+            ),
+            Some("--v3") => (
+                "chain184-v3-f2c30c9",
+                "9f53737d1d81dd7171800effa9f117a1f3ccd6f9ff7efb1b1e47cca2cf2706e9",
+                "4af438d3aeb4ac41ae1fb1b3ee25f772c809f1196740a1ea451f646a912556fc",
+                "ab0969eaf6979a9ae1137c08a047dbb2bce35bb52875c31699660971b0f441f3",
+            ),
+            _ => bail!("unknown audit profile"),
+        };
     let parent_bytes = fs::read(&args[0])?;
     let bundle_bytes = fs::read(&args[1])?;
     ensure!(
-        sha3(&parent_bytes) == "927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923",
-        "unexpected candidate parent bytes"
+        sha3(&parent_bytes) == parent_hash,
+        "unexpected candidate parent bytes for {profile}"
     );
     ensure!(
-        sha3(&bundle_bytes) == "6d3af271ca05f3b04ac7d0ce924d5e55b85fbc8d10e3db8abce377c75ebf8384",
-        "unexpected candidate bundle bytes"
+        sha3(&bundle_bytes) == bundle_hash,
+        "unexpected candidate bundle bytes for {profile}"
     );
-    let (view, chain_id, parent_root) = validate_parent(
-        &parent_bytes,
-        "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
-    )?;
+    let (view, chain_id, parent_root) = validate_parent(&parent_bytes, expected_root)?;
     ensure!(
         aptos_types::on_chain_config::Features::fetch_config(&view).is_some(),
         "missing features"
@@ -413,6 +426,7 @@ fn main() -> Result<()> {
         .collect();
     let report = serde_json::json!({
         "status": "UNQUALIFIED_DRAFT_NOT_A_CERTIFICATE",
+        "profile": profile,
         "aptos_source_revision_claim": APTOS_PIN,
         "parent_bcs_sha3_256": sha3(&parent_bytes),
         "parent_state_root": format!("{parent_root:x}"),

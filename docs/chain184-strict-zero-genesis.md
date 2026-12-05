@@ -67,7 +67,11 @@ bytes. It checks the hash of each verifier config and runs three narrow
 negative controls. `evidence/chain184-production-module-audit-draft.json`
 records a local run over 162 modules, including the exact configuration bytes
 and module hashes. The process intentionally exits nonzero after producing
-that diagnostic; it is not a certificate or admission gate. Run from the
+that diagnostic; it is not a certificate or admission gate. The historical
+report records the earlier source revision of this tool; its source hash is
+preserved in that report. A distinct run for the `f2c30c9` v3 candidate is
+recorded in `evidence/chain184-v3-production-module-audit-draft.json` and
+requires the explicit `--v3` argument. It is equally noncertifying. Run from the
 repository root with the exact candidate inputs:
 
 ```sh
