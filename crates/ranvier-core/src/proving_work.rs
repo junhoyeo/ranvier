@@ -108,12 +108,22 @@ pub struct Meter {
 
 impl Meter {
     pub fn new(spec: Spec) -> Self {
-        Self { spec, batch_used: 0, transaction_used: None,
-            precompile_calls: BTreeMap::new(), batch_precompile_calls: BTreeMap::new(), finished: false }
+        Self {
+            spec,
+            batch_used: 0,
+            transaction_used: None,
+            precompile_calls: BTreeMap::new(),
+            batch_precompile_calls: BTreeMap::new(),
+            finished: false,
+        }
     }
 
-    pub fn batch_used(&self) -> u64 { self.batch_used }
-    pub fn transaction_used(&self) -> Option<u64> { self.transaction_used }
+    pub fn batch_used(&self) -> u64 {
+        self.batch_used
+    }
+    pub fn transaction_used(&self) -> Option<u64> {
+        self.transaction_used
+    }
 
     pub fn begin_transaction(&mut self) -> Result<(), MeterError> {
         if self.finished || self.transaction_used.is_some() {
@@ -125,7 +135,9 @@ impl Meter {
     }
 
     pub fn finish_transaction(&mut self) -> Result<u64, MeterError> {
-        if self.finished { return Err(MeterError::InvalidState); }
+        if self.finished {
+            return Err(MeterError::InvalidState);
+        }
         self.transaction_used.take().ok_or(MeterError::InvalidState)
     }
 
@@ -149,28 +161,45 @@ impl Meter {
             BatchEvent::WitnessNodes(n) => (n, w.witness_node),
         };
         let batch = add(self.batch_used, mul(count, weight)?)?;
-        if batch > self.spec.limits.batch { return Err(MeterError::BatchLimitExceeded); }
+        if batch > self.spec.limits.batch {
+            return Err(MeterError::BatchLimitExceeded);
+        }
         self.batch_used = batch;
         Ok(())
     }
 
     pub fn record_transaction(&mut self, event: TransactionEvent) -> Result<(), MeterError> {
-        let used = self.transaction_used.filter(|_| !self.finished).ok_or(MeterError::InvalidState)?;
+        let used = self
+            .transaction_used
+            .filter(|_| !self.finished)
+            .ok_or(MeterError::InvalidState)?;
         let w = &self.spec.weights;
         let mut pending_calls = None;
         let cost = match event {
             TransactionEvent::Intrinsic => w.transaction_intrinsic,
             TransactionEvent::Read { bytes } => add(w.read_base, mul(bytes, w.read_byte)?)?,
             TransactionEvent::Write { bytes } => add(w.write_base, mul(bytes, w.write_byte)?)?,
-            TransactionEvent::ModuleLoad { bytes } => add(w.module_load_base, mul(bytes, w.module_load_byte)?)?,
-            TransactionEvent::Bytecode { kind, count } => mul(count, *w.bytecodes.get(&kind).ok_or(MeterError::UnknownKind)?)?,
-            TransactionEvent::Native { kind, count } => mul(count, *w.natives.get(&kind).ok_or(MeterError::UnknownKind)?)?,
+            TransactionEvent::ModuleLoad { bytes } => {
+                add(w.module_load_base, mul(bytes, w.module_load_byte)?)?
+            }
+            TransactionEvent::Bytecode { kind, count } => mul(
+                count,
+                *w.bytecodes.get(&kind).ok_or(MeterError::UnknownKind)?,
+            )?,
+            TransactionEvent::Native { kind, count } => {
+                mul(count, *w.natives.get(&kind).ok_or(MeterError::UnknownKind)?)?
+            }
             TransactionEvent::Precompile { kind, calls } => {
                 let config = w.precompiles.get(&kind).ok_or(MeterError::UnknownKind)?;
                 let total = add(*self.precompile_calls.get(&kind).unwrap_or(&0), calls)?;
-                let batch_total = add(*self.batch_precompile_calls.get(&kind).unwrap_or(&0), calls)?;
-                if total > config.max_calls_per_transaction { return Err(MeterError::TransactionPrecompileCapExceeded); }
-                if batch_total > config.max_calls_per_batch { return Err(MeterError::BatchPrecompileCapExceeded); }
+                let batch_total =
+                    add(*self.batch_precompile_calls.get(&kind).unwrap_or(&0), calls)?;
+                if total > config.max_calls_per_transaction {
+                    return Err(MeterError::TransactionPrecompileCapExceeded);
+                }
+                if batch_total > config.max_calls_per_batch {
+                    return Err(MeterError::BatchPrecompileCapExceeded);
+                }
                 pending_calls = Some((kind, total, batch_total));
                 mul(calls, config.cost_per_call)?
             }
@@ -178,8 +207,12 @@ impl Meter {
         };
         let transaction = add(used, cost)?;
         let batch = add(self.batch_used, cost)?;
-        if transaction > self.spec.limits.transaction { return Err(MeterError::TransactionLimitExceeded); }
-        if batch > self.spec.limits.batch { return Err(MeterError::BatchLimitExceeded); }
+        if transaction > self.spec.limits.transaction {
+            return Err(MeterError::TransactionLimitExceeded);
+        }
+        if batch > self.spec.limits.batch {
+            return Err(MeterError::BatchLimitExceeded);
+        }
         if let Some((kind, calls, batch_calls)) = pending_calls {
             self.precompile_calls.insert(kind, calls);
             self.batch_precompile_calls.insert(kind, batch_calls);
@@ -204,31 +237,72 @@ mod tests {
     fn spec() -> Spec {
         Spec {
             weights: Weights {
-                batch_fixed: 1, witness_byte: 2, witness_row: 3, witness_node: 4,
-                transaction_intrinsic: 5, read_base: 1, read_byte: 2,
-                write_base: 2, write_byte: 3, module_load_base: 3, module_load_byte: 4,
+                batch_fixed: 1,
+                witness_byte: 2,
+                witness_row: 3,
+                witness_node: 4,
+                transaction_intrinsic: 5,
+                read_base: 1,
+                read_byte: 2,
+                write_base: 2,
+                write_byte: 3,
+                module_load_base: 3,
+                module_load_byte: 4,
                 bytecodes: [(K, 5)].into_iter().collect(),
                 natives: [(K, 6)].into_iter().collect(),
-                precompiles: [(K, PrecompileSpec { cost_per_call: 7, max_calls_per_transaction: 2, max_calls_per_batch: 4 })].into_iter().collect(),
+                precompiles: [(
+                    K,
+                    PrecompileSpec {
+                        cost_per_call: 7,
+                        max_calls_per_transaction: 2,
+                        max_calls_per_batch: 4,
+                    },
+                )]
+                .into_iter()
+                .collect(),
                 allocation_unit: 8,
             },
-            limits: Limits { batch: 1000, transaction: 500 },
+            limits: Limits {
+                batch: 1000,
+                transaction: 500,
+            },
         }
     }
 
     #[test]
     fn lifecycle_and_weighted_totals() {
         let mut m = Meter::new(spec());
-        assert_eq!(m.record_transaction(TransactionEvent::Intrinsic), Err(MeterError::InvalidState));
-        for e in [BatchEvent::Fixed, BatchEvent::WitnessBytes(2), BatchEvent::WitnessRows(1), BatchEvent::WitnessNodes(1)] { m.record_batch(e).unwrap(); }
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Intrinsic),
+            Err(MeterError::InvalidState)
+        );
+        for e in [
+            BatchEvent::Fixed,
+            BatchEvent::WitnessBytes(2),
+            BatchEvent::WitnessRows(1),
+            BatchEvent::WitnessNodes(1),
+        ] {
+            m.record_batch(e).unwrap();
+        }
         m.begin_transaction().unwrap();
         assert_eq!(m.begin_transaction(), Err(MeterError::InvalidState));
         assert_eq!(m.finish_batch(), Err(MeterError::InvalidState));
-        assert_eq!(m.record_batch(BatchEvent::Fixed), Err(MeterError::InvalidState));
-        for e in [TransactionEvent::Intrinsic, TransactionEvent::Read { bytes: 1 },
-            TransactionEvent::Write { bytes: 1 }, TransactionEvent::ModuleLoad { bytes: 1 },
-            TransactionEvent::Bytecode { kind: K, count: 1 }, TransactionEvent::Native { kind: K, count: 1 },
-            TransactionEvent::Precompile { kind: K, calls: 1 }, TransactionEvent::AllocationUnits(1)] { m.record_transaction(e).unwrap(); }
+        assert_eq!(
+            m.record_batch(BatchEvent::Fixed),
+            Err(MeterError::InvalidState)
+        );
+        for e in [
+            TransactionEvent::Intrinsic,
+            TransactionEvent::Read { bytes: 1 },
+            TransactionEvent::Write { bytes: 1 },
+            TransactionEvent::ModuleLoad { bytes: 1 },
+            TransactionEvent::Bytecode { kind: K, count: 1 },
+            TransactionEvent::Native { kind: K, count: 1 },
+            TransactionEvent::Precompile { kind: K, calls: 1 },
+            TransactionEvent::AllocationUnits(1),
+        ] {
+            m.record_transaction(e).unwrap();
+        }
         assert_eq!(m.finish_transaction(), Ok(46));
         assert_eq!(m.finish_batch(), Ok(58));
         assert_eq!(m.finish_batch(), Err(MeterError::InvalidState));
@@ -239,17 +313,31 @@ mod tests {
     fn kinds_and_caps_fail_closed_and_reset_each_transaction() {
         let mut m = Meter::new(spec());
         m.begin_transaction().unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Bytecode { kind: KindId(8), count: 0 }), Err(MeterError::UnknownKind));
-        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 }).unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }), Err(MeterError::TransactionPrecompileCapExceeded));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Bytecode {
+                kind: KindId(8),
+                count: 0
+            }),
+            Err(MeterError::UnknownKind)
+        );
+        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 })
+            .unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }),
+            Err(MeterError::TransactionPrecompileCapExceeded)
+        );
         assert_eq!(m.transaction_used(), Some(14));
         m.finish_transaction().unwrap();
         m.begin_transaction().unwrap();
-        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 }).unwrap();
+        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 })
+            .unwrap();
         assert_eq!(m.batch_used(), 28);
         m.finish_transaction().unwrap();
         m.begin_transaction().unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }), Err(MeterError::BatchPrecompileCapExceeded));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }),
+            Err(MeterError::BatchPrecompileCapExceeded)
+        );
         assert_eq!(m.batch_precompile_calls.get(&K), Some(&4));
         assert!(m.precompile_calls.is_empty());
         assert_eq!((m.batch_used(), m.transaction_used()), (28, Some(0)));
@@ -258,19 +346,31 @@ mod tests {
     #[test]
     fn failures_leave_totals_and_precompile_counts_unchanged() {
         let mut s = spec();
-        s.limits = Limits { batch: 12, transaction: 10 };
+        s.limits = Limits {
+            batch: 12,
+            transaction: 10,
+        };
         let mut m = Meter::new(s);
         m.record_batch(BatchEvent::Fixed).unwrap();
         m.begin_transaction().unwrap();
         m.record_transaction(TransactionEvent::Intrinsic).unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }), Err(MeterError::TransactionLimitExceeded));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }),
+            Err(MeterError::TransactionLimitExceeded)
+        );
         assert!(m.precompile_calls.is_empty());
         assert!(m.batch_precompile_calls.is_empty());
-        assert_eq!(m.record_transaction(TransactionEvent::Read { bytes: u64::MAX }), Err(MeterError::ArithmeticOverflow));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Read { bytes: u64::MAX }),
+            Err(MeterError::ArithmeticOverflow)
+        );
         assert_eq!((m.batch_used(), m.transaction_used()), (6, Some(5)));
         m.finish_transaction().unwrap();
         m.begin_transaction().unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }), Err(MeterError::BatchLimitExceeded));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }),
+            Err(MeterError::BatchLimitExceeded)
+        );
         assert!(m.precompile_calls.is_empty());
         assert!(m.batch_precompile_calls.is_empty());
         assert_eq!((m.batch_used(), m.transaction_used()), (6, Some(0)));
@@ -279,11 +379,15 @@ mod tests {
     #[test]
     fn exact_aggregate_limits_succeed() {
         let mut s = spec();
-        s.limits = Limits { batch: 15, transaction: 14 };
+        s.limits = Limits {
+            batch: 15,
+            transaction: 14,
+        };
         let mut m = Meter::new(s);
         m.record_batch(BatchEvent::Fixed).unwrap();
         m.begin_transaction().unwrap();
-        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 }).unwrap();
+        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 })
+            .unwrap();
         assert_eq!((m.batch_used(), m.transaction_used()), (15, Some(14)));
         assert_eq!(m.finish_transaction(), Ok(14));
         assert_eq!(m.finish_batch(), Ok(15));
@@ -292,19 +396,34 @@ mod tests {
     #[test]
     fn zero_cost_calls_still_check_cumulative_count_overflow() {
         let mut s = spec();
-        s.weights.precompiles.insert(K, PrecompileSpec {
-            cost_per_call: 0, max_calls_per_transaction: u64::MAX, max_calls_per_batch: u64::MAX,
-        });
+        s.weights.precompiles.insert(
+            K,
+            PrecompileSpec {
+                cost_per_call: 0,
+                max_calls_per_transaction: u64::MAX,
+                max_calls_per_batch: u64::MAX,
+            },
+        );
         let mut m = Meter::new(s);
         m.begin_transaction().unwrap();
-        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: u64::MAX }).unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }), Err(MeterError::ArithmeticOverflow));
+        m.record_transaction(TransactionEvent::Precompile {
+            kind: K,
+            calls: u64::MAX,
+        })
+        .unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }),
+            Err(MeterError::ArithmeticOverflow)
+        );
         assert_eq!(m.precompile_calls.get(&K), Some(&u64::MAX));
         assert_eq!(m.batch_precompile_calls.get(&K), Some(&u64::MAX));
         assert_eq!((m.batch_used(), m.transaction_used()), (0, Some(0)));
         m.finish_transaction().unwrap();
         m.begin_transaction().unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }), Err(MeterError::ArithmeticOverflow));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 1 }),
+            Err(MeterError::ArithmeticOverflow)
+        );
         assert!(m.precompile_calls.is_empty());
         assert_eq!(m.batch_precompile_calls.get(&K), Some(&u64::MAX));
     }
@@ -313,24 +432,46 @@ mod tests {
     fn precompile_caps_are_isolated_by_kind() {
         let other = KindId(8);
         let mut s = spec();
-        s.weights.precompiles.insert(other, PrecompileSpec {
-            cost_per_call: 1, max_calls_per_transaction: 1, max_calls_per_batch: 1,
-        });
+        s.weights.precompiles.insert(
+            other,
+            PrecompileSpec {
+                cost_per_call: 1,
+                max_calls_per_transaction: 1,
+                max_calls_per_batch: 1,
+            },
+        );
         let mut m = Meter::new(s);
         m.begin_transaction().unwrap();
-        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 }).unwrap();
-        m.record_transaction(TransactionEvent::Precompile { kind: other, calls: 1 }).unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Precompile { kind: other, calls: 1 }), Err(MeterError::TransactionPrecompileCapExceeded));
+        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 })
+            .unwrap();
+        m.record_transaction(TransactionEvent::Precompile {
+            kind: other,
+            calls: 1,
+        })
+        .unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Precompile {
+                kind: other,
+                calls: 1
+            }),
+            Err(MeterError::TransactionPrecompileCapExceeded)
+        );
         assert_eq!(m.precompile_calls.get(&K), Some(&2));
         assert_eq!(m.precompile_calls.get(&other), Some(&1));
         m.finish_transaction().unwrap();
         m.begin_transaction().unwrap();
-        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 }).unwrap();
-        assert_eq!(m.record_transaction(TransactionEvent::Precompile { kind: other, calls: 1 }), Err(MeterError::BatchPrecompileCapExceeded));
+        m.record_transaction(TransactionEvent::Precompile { kind: K, calls: 2 })
+            .unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Precompile {
+                kind: other,
+                calls: 1
+            }),
+            Err(MeterError::BatchPrecompileCapExceeded)
+        );
         assert_eq!(m.batch_precompile_calls.get(&K), Some(&4));
         assert_eq!(m.batch_precompile_calls.get(&other), Some(&1));
         assert_eq!(m.precompile_calls.get(&K), Some(&2));
         assert_eq!(m.precompile_calls.get(&other), None);
     }
-
 }
