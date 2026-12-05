@@ -1,6 +1,6 @@
-# Scoped verify-once diagnostic (source only; unbuilt)
+# Scoped verify-once diagnostic (source-only handoff)
 
-This uses the in-review, uncommitted `/Users/junhoyeo/ranvier-worktrees/verify-once-general` executor and patches. Do not build until that source is committed and its exact SHA independently pinned. The absolute path is a temporary local research dependency; it is not a deployable provenance boundary.
+Measured against a live `/Users/junhoyeo/ranvier-worktrees/verify-once-general` tree whose initial HEAD was `34409c4a2c73c04fb40a96ac622bbc0a4c9d57f3`. The tree changed during the build, so the compiled source cannot be reliably attributed to that commit. An independent reviewer also reported a requested-storage-ID gap at the initial revision. All corresponding results are exploratory only, not qualified; rerun from an isolated fixed commit. This is not production provenance. The absolute path is a temporary local research dependency; it is not a deployable provenance boundary.
 
 The guest takes four SP1 input records: witness, signed transaction, 40-byte root/version context, and one-byte mode (0 cold, 1 assumption-only warm). Both modes read the same authenticated verifier identity; warm calls `execute_assuming_verified_parent`. Both reject module and verifier configuration writes and commit the same 171-byte public layout as the original measurement guest. Compare those exact bytes to the native expected output and each other; hashes alone do not establish full VM output parity against native, so separately compare the committed output BCS hash and replay artifacts.
 

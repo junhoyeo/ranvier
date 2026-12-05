@@ -83,5 +83,79 @@
       "supply-output.bcs": "221d491dbaf25387110b9607e34ab7b34dd16f79e955d5cd7389556e68b6e185",
       "expected-public.bin": "cd0911b28411dea9090e737d0570e2daf96f06681f7a83afa441f3d465e61c6a"
     }
+  },
+  "scoped_diagnostic": {
+    "elf_sha256": "def1570c7875c032af66c9abbada539acdd240fa1c9e310c94705ec8ee9b24e7",
+    "manifest_sha256": "bb020cdf6588a88aba6405c5c8d4d1a0ef8f97c16e71ff366115fa9179eb477e",
+    "lock_sha256": "cd1cfe58d676eeaf2cdeaf9a99ad167060066166d3f7be2c3c3d4c1bce1d13a0",
+    "supply": {
+      "cold_cycles": 151936501,
+      "cold_pgu": 152487894,
+      "assumed_warm_cycles": 44070708,
+      "assumed_warm_pgu": 52791062
+    },
+    "borrow": {
+      "cold_cycles": 173748837,
+      "cold_pgu": 173963625,
+      "assumed_warm_cycles": 52759784,
+      "assumed_warm_pgu": 62234966
+    },
+    "initial_worktree_head_before_build": "34409c4a2c73c04fb40a96ac622bbc0a4c9d57f3",
+    "source_provenance": "unattributed: live dependency tree changed during build; not reliably the initial HEAD"
+  },
+  "scoped_fixed_diagnostic": {
+    "snapshot_commit": "40b48b34ba9ea12f4f40f6d2b31b3547fd4a6294",
+    "snapshot_git_archive_tar_sha256": "9d289309badd2043b649ce5b5373b0752a19f0b101e528ace407d8c3aa8d950e",
+    "guest_main_sha256": "03a3253ac7d4ea6bd827d5a59063fcccffb7d176e7819411db68afca71dcea24",
+    "overlay_manifest_sha256": "c64dcdf07a4e9d965bd2fffec1e510601e8bc8a485a6d7f66fbd3e95bd0d29bf",
+    "elf_sha256": "0fb65fdf99324b09978454376e7cceed4a6087e165bd81eea44dd00370b81bb0",
+    "cargo_lock_sha256": "cd1cfe58d676eeaf2cdeaf9a99ad167060066166d3f7be2c3c3d4c1bce1d13a0",
+    "cargo_manifest_sha256": "f22d02ce527fbe8fbf5c859b73b7a0346d6643e3563b220291cf68d6753a8191",
+    "cases": {
+      "supply": {
+        "cold": {
+          "pgu": 152482778,
+          "cycles": 151929894,
+          "exit": 0,
+          "matches_native": true
+        },
+        "warm": {
+          "pgu": 52793971,
+          "cycles": 44075014,
+          "exit": 0,
+          "matches_native": true
+        }
+      },
+      "borrow": {
+        "cold": {
+          "pgu": 173959488,
+          "cycles": 173743420,
+          "exit": 0,
+          "matches_native": true
+        },
+        "warm": {
+          "pgu": 62235419,
+          "cycles": 52762014,
+          "exit": 0,
+          "matches_native": true
+        }
+      }
+    },
+    "snapshot_tracked_tree_clean_before_and_after": true,
+    "copied_overlay_hashes_unchanged_after": true
+  },
+  "scoped_strong_gate": {
+    "snapshot_commit": "40b48b34ba9ea12f4f40f6d2b31b3547fd4a6294",
+    "elf_sha256": "6fe880c03d334f8476c2aae2b1e4c16581aacd7bcc0b24f98078ad7141797834",
+    "guest_main_sha256": "d8dc5c10123b7af24fc88c14e636b7ce1d5ae8db8bb6c239911f92a72f5518e0",
+    "cargo_manifest_sha256": "5bd0ee184e184dff72987d09f499471ff3b4b3dd01e67e9cfd706cb03daed430",
+    "cargo_lock_sha256": "439dc4f1e1bb02704f26c9d8f71a438d040e9f19e46b8af958e633d8d0d51d90",
+    "guest_public_log_sha256": {
+      "supply-cold": "7720807bc8c3e8f0d5bc26fbee6f6d28515b2e60130d7d189285f9103c268cde",
+      "supply-warm": "c2b9361a226cc502e2a8ad8db32e9a25b4e0ef3e1302b3b34b153003ef6f6d2c",
+      "borrow-cold": "1aad7c3e3d227738caf662aa8032b8f5301c72911e99b4642075374821b9dbcd",
+      "borrow-warm": "babef0e2c02df87e7c951fdc0b269758515a342ff5e1ec0902b3070997957fe5"
+    },
+    "summary_file": "scoped-strong-summary.json"
   }
 }

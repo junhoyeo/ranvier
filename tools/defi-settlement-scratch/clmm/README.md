@@ -31,6 +31,12 @@ No changes were made to the PR worktree.
   `clmm_batch_sparse_capture.rs`, plus `proofs/clmm-signed-warm-batch/` —
   assumption-only 1/10/100 signed sequential swap batch diagnostic. See its
   README and `evidence/batch-manifest.json`; not a settlement batch guest.
+* `proofs/clmm-verify-once-miss-diagnostic/` — the strongest same-ELF cold
+  vs scoped verifier-call diagnostic, source/lock/readme and result decoder.
+  It requires the #212 fixed snapshot and separately frozen external overlays,
+  not just #188; see its README and `evidence/same-elf-miss-manifest.json`.
+  The manifest retains full verifier hash lists, exact output and input hashes;
+  raw transaction outputs, witnesses and binaries are intentionally not bundled.
 * `proofs/clmm-signed-warm/` — assumption-only warm guest and experiment note;
   not #208's planned generic secure implementation. Never use its hash-only
   premarking or output-write rejection as publication verification policy.
@@ -65,7 +71,14 @@ External source for staging was Aptos pinned revision's
 
 ## Evidence and limits
 
-`evidence/warm-comparison.json` gives seven cold/warm mock execute results;
+`evidence/same-elf-miss-manifest.json` gives the later fixed #212 same-ELF
+0/1/2-tick diagnostic, full native output byte parity and cold/scoped local
+verifier-call counts. Its source snapshot is commit
+`40b48b34ba9ea12f4f40f6d2b31b3547fd4a6294`; the manifest identifies separately
+archived diagnostic overlays. Parent-root validity and publish induction remain
+assumptions; the recorder covers local verifier calls, not dependency linking.
+
+`evidence/warm-comparison.json` gives seven earlier separate-ELF mock results;
 `operations-manifest.json` and `swap-manifest.json` name hashes of retained raw
 artifacts, not included here. `published-bytecode-sha256sums.txt` and
 `source-sha256sums.txt` describe original scratch paths. Cold and warm output
