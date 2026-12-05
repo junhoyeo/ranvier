@@ -746,21 +746,19 @@ pub fn execute(
         }
         checked_txns.push(crate::vm::CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
-    // Warm the verified-module cache with the digests of every module byte
-    // row in the witness. Those bytes are authenticated by the pinned state
-    // root, and on-chain publication already ran the full bytecode verifier
-    // before the bytes entered state, so re-verifying identical bytes inside
-    // this guest is redundant. Modules published inside the proven
-    // transaction are not covered by these digests (their bytes are not in
-    // the parent state), so any genuinely new module still verifies; only
-    // bytes identical to an already-verified, root-authenticated module can
-    // skip verification, which is the same deterministic result.
-    move_vm_runtime::mark_module_hashes_verified(
-        witness
-            .module_row_hashes()?
-            .into_iter()
-            .map(|digest| *digest.as_ref()),
-    );
+    // The overlay-only warm-up is available in the SP1 guest and this crate's
+    // unit tests. Ordinary native consumers use the upstream cold path. Parent
+    // module validity remains an explicit trust assumption; the authenticated
+    // root alone does not establish prior verifier validity (see guest README).
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+    {
+        move_vm_runtime::mark_module_hashes_verified(
+            witness
+                .module_row_hashes()?
+                .into_iter()
+                .map(|digest| *digest.as_ref()),
+        );
+    }
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
         ..Default::default()
