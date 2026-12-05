@@ -76,10 +76,12 @@ def main():
         report.update(outcome="failed", error=str(exc))
         raise
     finally:
-        report["transactions"] = node.rows
-        output.write_text(json.dumps(report, indent=2) + "\n")
-        if started:
-            run.run([*run.DOCKER, "stop", node.name], timeout=60)
+        try:
+            report["transactions"] = node.rows
+            output.write_text(json.dumps(report, indent=2) + "\n")
+        finally:
+            if started:
+                run.run([*run.DOCKER, "stop", node.name], timeout=60)
 
 
 if __name__ == "__main__":
