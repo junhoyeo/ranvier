@@ -312,10 +312,11 @@ where
             module_id.address(),
             module_id.name(),
         )?;
-        let locally_verified_code = runtime_environment.build_locally_verified_module(
+        let locally_verified_code = runtime_environment.build_locally_verified_module_for_id(
             module.code().deserialized().clone(),
             module.extension().size_in_bytes(),
             module.extension().hash(),
+            module_id,
         )?;
         let verified_code =
             runtime_environment.build_verified_module_skip_linking_checks(locally_verified_code)?;
@@ -374,10 +375,11 @@ where
         module_id.address(),
         module_id.name(),
     )?;
-    let locally_verified_code = runtime_environment.build_locally_verified_module(
+    let locally_verified_code = runtime_environment.build_locally_verified_module_for_id(
         module.code().deserialized().clone(),
         module.extension().size_in_bytes(),
         module.extension().hash(),
+        &module_id,
     )?;
 
     // Step 2: Traverse and collect all verified immediate dependencies so that we can verify

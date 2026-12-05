@@ -125,6 +125,10 @@ impl<'a, M: ModuleStorage> StagingModuleStorage<'a, M> {
         // Note: cloning the environment is relatively cheap because it only stores global caches
         // that cannot be invalidated by module upgrades using a shared pointer, so it is not a
         // deep copy. See implementation of Clone for this struct for more details.
+        // Snapshot the caller's diagnostic policy without sharing mutable
+        // parent-cache authority with the isolated staging environment.
+        let strict_override_publish = existing_module_storage.runtime_environment()
+            .requires_strict_override_publish_check();
         let staged_runtime_environment = existing_module_storage.runtime_environment().clone();
         let is_lazy_loading_enabled = existing_module_storage
             .runtime_environment()
@@ -286,7 +290,9 @@ impl<'a, M: ModuleStorage> StagingModuleStorage<'a, M> {
                 // The eager loader may replace staged mem/option bytes with
                 // built-ins. Verify the submitted bytes too, at this module's
                 // original verification point, before resolving the override.
-                if staged_runtime_environment.get_module_bytes_override(addr, name).is_some() {
+                if strict_override_publish
+                    && staged_runtime_environment.get_module_bytes_override(addr, name).is_some()
+                {
                     staged_runtime_environment.build_locally_verified_module_for_publish(
                         compiled_module.clone(), bytes.len(), &sha3_256(bytes),
                     )?;
@@ -384,9 +390,13 @@ mod verify_once_tests {
         let mut bytes = Vec::new();
         module.serialize(&mut bytes).expect("serialize test module");
         let hash = sha3_256(&bytes);
-        let storage = EmptyStorage { environment: RuntimeEnvironment::new_with_config(Vec::new(), config) };
+        let identity = crate::VerifierIdentity::new(config.verifier_config.clone(), config.deserializer_config.clone());
+        let environment = RuntimeEnvironment::new_with_config(Vec::new(), config);
+        let storage = EmptyStorage { environment };
         let module_storage = storage.as_unsync_module_storage();
         RuntimeEnvironment::flush_verified_module_cache();
+        let _ = storage.environment.install_assumed_verified_parent(crate::AssumedVerifiedParentModules::new(identity, []));
+        assert!(storage.environment.requires_strict_override_publish_check());
         let _ = crate::take_verified_module_cache_misses();
         // Other required built-in dependencies need not be present here; the
         // submitted raw bytes must be locally checked before that resolution.
