@@ -1,5 +1,6 @@
 //! Source-only payment-window publication-v2 adapter. Not built or qualified.
 use super::*;
+use anyhow::Context as _;
 use crate::authenticated_state::WitnessState;
 use ranvier_core::{alpha_effects, sha256::Sha256, tao_statement::{Statement, TaoBoundary}};
 
