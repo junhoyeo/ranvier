@@ -51,5 +51,5 @@ rayon = { version = "1.5.2" }
 triomphe = { version = "0.1.14" }
 
 [features]
-testing = []
+testing = ["move-vm-runtime/testing"]
 fuzzing = ["criterion", "proptest", "proptest-derive"]

@@ -404,10 +404,13 @@ mod assumed_parent_output_tests {
         let cold_misses = move_vm_runtime::take_verified_module_cache_misses();
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let verified = txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
-        let assumed = AssumedVerifiedParentModules::new(identity.clone(), []);
+        let original_id = ModuleId::new(*sender.address(), Identifier::new("scoped_fixture").unwrap());
+        let positive_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(original_id, original_hash));
+        let assumed = AssumedVerifiedParentModules::new(identity.clone(), []).with_test_observer(Arc::clone(&positive_observer));
         let warm = executor.execute_verified(&state, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
         let warm_misses = move_vm_runtime::take_verified_module_cache_misses();
         assert_eq!(warm, cold);
+        assert_eq!(positive_observer.observations(), vec![(0, true), (1, true), (2, false), (3, false)]);
         assert!(warm.iter().all(|output| output.status() == &TransactionStatus::Keep(ExecutionStatus::Success)), "{warm:?}");
         assert!(warm_misses.contains(&original_hash) && warm_misses.contains(&upgrade_hash));
         for hash in [original_hash, upgrade_hash] {
