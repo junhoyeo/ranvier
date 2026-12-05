@@ -545,6 +545,10 @@ mod tests {
             sparse_observations.0.len() == 2,
             "missing swap observations"
         );
+        ensure!(
+            sparse_observations.0[0].1 .0[0] == sparse_observations.0[1].0 .0[0],
+            "pool identity changed across upgrade"
+        );
         for (before, after) in &sparse_observations.0 {
             check_swap(before, after)?;
         }
