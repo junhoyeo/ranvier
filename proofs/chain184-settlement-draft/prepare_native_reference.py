@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Build diagnostic public bytes from a separate native VM reference, never guest output.
 
 Context and clock observations are caller-supplied. Nothing here authenticates a

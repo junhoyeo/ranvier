@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #![cfg_attr(all(target_os = "zkvm", target_arch = "riscv64"), no_main)]
 
 #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]

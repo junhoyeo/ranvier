@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE-ONLY local reference: run the full sparse payment derivation on the
 //! pinned witness and print every observation the direct-read replacement must
 //! reproduce, plus the qualification digest.

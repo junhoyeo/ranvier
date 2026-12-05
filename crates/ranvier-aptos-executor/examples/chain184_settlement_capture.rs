@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE-ONLY local payment statement witness capture; not proof or acceptance.
 //! The guest's fixed profile remains authoritative; caller-supplied context is not an accepted head.
 #[path = "support/sparse_openings.rs"]

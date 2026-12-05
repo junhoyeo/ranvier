@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Pinned Aptos Ed25519 verification parity
 
 The native reference uses Aptos `aptos-crypto` at commit

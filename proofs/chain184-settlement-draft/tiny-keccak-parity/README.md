@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # SP1 tiny-keccak parity
 
 This guest links `../../../patches/tiny-keccak` directly. It generates 1,920

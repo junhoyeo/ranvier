@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # SP1 resource metadata memo
 
 This is a guest-only performance change, not proof qualification. The existing

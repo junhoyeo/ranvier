@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE-ONLY local measurement helper: which state keys do the replaced Move
 //! view functions read on the pinned witness? Runs each old view helper on a
 //! fresh WitnessState and prints the recorded access set.

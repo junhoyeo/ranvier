@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #[path = "../../../shared/wrapper_cases.rs"]
 mod wrapper_cases;
 fn main() {

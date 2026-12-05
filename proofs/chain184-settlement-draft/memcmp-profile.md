@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Memory-operation profile before the RV64 memcmp change
 
 Pinned payment capture, SP1 6.10 executor at `b0f0b5b`, 47,664,843

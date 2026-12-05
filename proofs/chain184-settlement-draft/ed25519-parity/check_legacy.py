@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Verify that the SP1 legacy-feature build failed for the intended reason."""
 import pathlib
 import sys

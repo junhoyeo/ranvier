@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Compare the real witness mirror with upstream BCS on supplied witness files.
 use ranvier_aptos_executor::authenticated_state::{self, WitnessRow};
 #[path = "../src/fast_witness.rs"]

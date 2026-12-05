@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Local codec for the fresh payment fixture. Not an acceptance assertion.
 use anyhow::{ensure, Result};
 use ranvier_aptos_executor::wire::chain184_envelope;

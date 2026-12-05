@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Compare SP1 SHA3/SHAKE stream against the standard Python hashlib."""
 import hashlib
 import pathlib

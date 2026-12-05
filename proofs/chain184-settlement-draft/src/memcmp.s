@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
     # SP1 6.10 RV64 guest: memcmp with an aligned 8-byte equality fast path.
     # a0/a1 are pointers, a2 is the byte length; only caller-saved a-registers
     # are clobbered. All word loads are aligned and contained in the range.

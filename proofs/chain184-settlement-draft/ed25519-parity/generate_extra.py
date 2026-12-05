@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Generate named Ed25519 boundary records from pinned speccheck/Wycheproof fixtures."""
 from pathlib import Path
 

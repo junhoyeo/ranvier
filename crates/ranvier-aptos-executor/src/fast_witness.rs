@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! BCS-equivalent witness decoder for SP1's fixed-size hash-heavy proof rows.
 use aptos_crypto::HashValue;
 use aptos_types::{

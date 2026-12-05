@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fail if an SP1 public stream differs from the native Aptos reference."""
 import pathlib
 import sys

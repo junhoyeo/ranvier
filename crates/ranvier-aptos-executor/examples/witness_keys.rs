@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE-ONLY local measurement helper: dump the keys of a sparse witness.
 //! Reads the canonical BCS witness and prints every row with presence and size.
 use anyhow::Result;

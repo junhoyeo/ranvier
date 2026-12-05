@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! SOURCE-ONLY local measurement helper: which state keys does the transaction
 //! execution itself read on the pinned witness (no view functions)?
 use anyhow::{ensure, Result};
