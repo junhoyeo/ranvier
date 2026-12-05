@@ -14,7 +14,7 @@
       "receipt": {
         "transactionHash": "0x2096efcd2c71f24480a18234475625d56bf3c678d1f69de8253636e28e4b0039",
         "transactionIndex": "0x0",
-        "blockHash": "0x035f08218dd07751ef6a9ee2646ba62605d2c7c641a9759e6cf05cfa896f7362",
+        "blockHash": "0xae183eafefc941a359796fb911d6dc863bd7567826d25d96fdff36c3ccc563ec",
         "from": "0xf24ff3a9cf04c71dbc94d0b566f7a27b94566cac",
         "to": "0x0000000000000000000000000000000000000400",
         "blockNumber": "0x1",
@@ -36,7 +36,7 @@
       "receipt": {
         "transactionHash": "0x7d9693630d70abeb8890f762e1e817d27ca151dd18c4590ec28b4e85becb108d",
         "transactionIndex": "0x0",
-        "blockHash": "0xfc09f799c5779726f45f9fe875d57694fad8febd234550e4206f077569aafdd6",
+        "blockHash": "0xef99cbf31d70c7b3fd3279487725c32ae350e6823c200e4bb75a0898d890fad1",
         "from": "0xf24ff3a9cf04c71dbc94d0b566f7a27b94566cac",
         "to": "0x0000000000000000000000000000000000000400",
         "blockNumber": "0x2",
@@ -58,7 +58,7 @@
       "receipt": {
         "transactionHash": "0x6ecc9fca3b34fd4e7d36077e07cdc8b9e04ddbd4f1edb2b7d57ad27f297c687c",
         "transactionIndex": "0x0",
-        "blockHash": "0x0ab44b9e91a7c1dc5dfdc935c6bf47bf702cc8c749a637aebe9b322572c61dcd",
+        "blockHash": "0x7f8b6acde8bf2c08069fbba0d9514ae0b23035864f41f0803a9b66243d9830c2",
         "from": "0xf24ff3a9cf04c71dbc94d0b566f7a27b94566cac",
         "to": "0x0000000000000000000000000000000000000400",
         "blockNumber": "0x3",
@@ -73,33 +73,38 @@
       }
     }
   ],
+  "latest_evm_block": {
+    "hash": "0x7f8b6acde8bf2c08069fbba0d9514ae0b23035864f41f0803a9b66243d9830c2",
+    "number": "0x3",
+    "gas_limit": 75000000
+  },
   "outcome": "pass",
   "transactions": [
     {
       "label": "empty",
-      "substrate_block": "0x6baf0f1f23744a6d4eb1b1009b8a1addc8279bf571b2242b945ea8205f0bf937",
+      "substrate_block": "0xe70f135b4cadfa494e17909eb2f8c5fde716feac73b23d32ad52aafeb644c29e",
       "tx": "0x2096efcd2c71f24480a18234475625d56bf3c678d1f69de8253636e28e4b0039",
       "status": "0x1",
       "gas": 21060,
-      "evm_block": "0x035f08218dd07751ef6a9ee2646ba62605d2c7c641a9759e6cf05cfa896f7362",
+      "evm_block": "0xae183eafefc941a359796fb911d6dc863bd7567826d25d96fdff36c3ccc563ec",
       "input_value": 0
     },
     {
       "label": "abc",
-      "substrate_block": "0x19092593efaa5c3e3977b9dc0533eb01b891ef467b8385b0e9e15e7378edbb4e",
+      "substrate_block": "0x67f21367a5927f39e40f92d3231f339a042fa816672130526e3d544e7506f15e",
       "tx": "0x7d9693630d70abeb8890f762e1e817d27ca151dd18c4590ec28b4e85becb108d",
       "status": "0x1",
       "gas": 21120,
-      "evm_block": "0xfc09f799c5779726f45f9fe875d57694fad8febd234550e4206f077569aafdd6",
+      "evm_block": "0xef99cbf31d70c7b3fd3279487725c32ae350e6823c200e4bb75a0898d890fad1",
       "input_value": 0
     },
     {
       "label": "a3-200",
-      "substrate_block": "0x4170b6d3217d678093b2232286631a06efc80cced10f26d4e6b08ea498182891",
+      "substrate_block": "0xedb6bf379aef25d5bba7a06e96548891290bd27d16dbde01419bc45e766546f2",
       "tx": "0x6ecc9fca3b34fd4e7d36077e07cdc8b9e04ddbd4f1edb2b7d57ad27f297c687c",
       "status": "0x1",
       "gas": 24344,
-      "evm_block": "0x0ab44b9e91a7c1dc5dfdc935c6bf47bf702cc8c749a637aebe9b322572c61dcd",
+      "evm_block": "0x7f8b6acde8bf2c08069fbba0d9514ae0b23035864f41f0803a9b66243d9830c2",
       "input_value": 0
     }
   ]
