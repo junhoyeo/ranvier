@@ -147,6 +147,10 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --tests -j 2 -- --test-threads=1
+      - name: Test scoped publish evidence controls
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --lib verify_once_tests::scoped_ -j 2 -- --test-threads=1
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |
