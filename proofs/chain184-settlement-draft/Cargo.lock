@@ -300,7 +300,7 @@ dependencies = [
  "blstrs",
  "bulletproofs",
  "bytes",
- "curve25519-dalek",
+ "curve25519-dalek 3.2.0",
  "curve25519-dalek-ng",
  "digest 0.9.0",
  "dudect-bencher",
@@ -308,7 +308,7 @@ dependencies = [
  "ff",
  "group",
  "hex",
- "hkdf",
+ "hkdf 0.10.0",
  "itertools 0.13.0",
  "libsecp256k1",
  "merlin",
@@ -885,6 +885,7 @@ dependencies = [
  "once_cell",
  "ouroboros",
  "rand 0.7.3",
+ "ranvier-module-metadata-cache",
  "rayon",
  "serde",
  "triomphe",
@@ -1398,7 +1399,6 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 [[package]]
 name = "bcs"
 version = "0.1.4"
-source = "git+https://github.com/aptos-labs/bcs.git?rev=d31fab9d81748e2594be5cd5cdf845786a30562d#d31fab9d81748e2594be5cd5cdf845786a30562d"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -2242,6 +2242,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "curve25519-dalek"
+version = "4.1.3"
+source = "git+https://github.com/sp1-patches/curve25519-dalek?rev=9fad7289094280e236796f1743a008dc081a09ba#9fad7289094280e236796f1743a008dc081a09ba"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "curve25519-dalek-derive",
+ "digest 0.10.7",
+ "fiat-crypto",
+ "rustc_version",
+ "sp1-lib",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "curve25519-dalek-derive"
+version = "0.1.1"
+source = "git+https://github.com/sp1-patches/curve25519-dalek?rev=9fad7289094280e236796f1743a008dc081a09ba#9fad7289094280e236796f1743a008dc081a09ba"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "curve25519-dalek-ng"
 version = "4.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2546,12 +2572,11 @@ dependencies = [
 [[package]]
 name = "ed25519-dalek"
 version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c762bae6dcaf24c4c84667b8579785430908723d5c889f469d76a41d59cc7a9d"
 dependencies = [
- "curve25519-dalek",
+ "curve25519-dalek 3.2.0",
  "ed25519",
  "rand 0.7.3",
+ "ranvier-ed25519-core",
  "serde",
  "serde_bytes",
  "sha2 0.9.9",
@@ -2594,6 +2619,7 @@ dependencies = [
  "ff",
  "generic-array",
  "group",
+ "hkdf 0.12.4",
  "pem-rfc7468",
  "pkcs8",
  "rand_core 0.6.4",
@@ -2726,6 +2752,12 @@ dependencies = [
  "quote",
  "syn 1.0.109",
 ]
+
+[[package]]
+name = "fiat-crypto"
+version = "0.2.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
 name = "find-msvc-tools"
@@ -3184,6 +3216,15 @@ checksum = "51ab2f639c231793c5f6114bdb9bbe50a7dbbfcd7c7c6bd8475dec2d991e964f"
 dependencies = [
  "digest 0.9.0",
  "hmac 0.10.1",
+]
+
+[[package]]
+name = "hkdf"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
+dependencies = [
+ "hmac 0.12.1",
 ]
 
 [[package]]
@@ -3779,10 +3820,9 @@ dependencies = [
 [[package]]
 name = "keccak"
 version = "0.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb26cec98cce3a3d96cbb7bced3c4b16e3d13f27ec56dbd62cbc8f39cfb9d653"
 dependencies = [
  "cpufeatures 0.2.17",
+ "sp1-zkvm",
 ]
 
 [[package]]
@@ -4450,7 +4490,6 @@ dependencies = [
 [[package]]
 name = "move-vm-runtime"
 version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 dependencies = [
  "ambassador",
  "better_any",
@@ -5842,10 +5881,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ranvier-core"
-version = "0.1.0"
-
-[[package]]
 name = "ranvier-chain184-settlement-draft"
 version = "0.1.0"
 dependencies = [
@@ -5856,6 +5891,26 @@ dependencies = [
  "ranvier-core",
  "serde",
  "sp1-zkvm",
+]
+
+[[package]]
+name = "ranvier-core"
+version = "0.1.0"
+
+[[package]]
+name = "ranvier-ed25519-core"
+version = "0.1.0"
+dependencies = [
+ "curve25519-dalek 4.1.3",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "ranvier-module-metadata-cache"
+version = "0.1.0"
+dependencies = [
+ "aptos-types",
+ "move-binary-format",
 ]
 
 [[package]]
@@ -6714,6 +6769,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8a36aae1b35d6eae35b479d23c818bb32c22e7c0e34cc1e1bc7c68319c94368"
 dependencies = [
  "bincode",
+ "elliptic-curve",
  "serde",
  "sp1-primitives",
 ]
@@ -7129,10 +7185,9 @@ dependencies = [
 [[package]]
 name = "tiny-keccak"
 version = "2.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c9d3793400a45f954c52e73d068316d76b6f4e36977e3fcebb13a2721e80237"
 dependencies = [
  "crunchy",
+ "sp1-zkvm",
 ]
 
 [[package]]
@@ -8106,7 +8161,7 @@ name = "x25519-dalek"
 version = "1.2.0"
 source = "git+https://github.com/aptos-labs/x25519-dalek?rev=b9cdbaf36bf2a83438d9f660e5a708c82ed60d8e#b9cdbaf36bf2a83438d9f660e5a708c82ed60d8e"
 dependencies = [
- "curve25519-dalek",
+ "curve25519-dalek 3.2.0",
  "rand_core 0.5.1",
  "zeroize",
 ]

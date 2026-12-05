@@ -1,0 +1,33 @@
+[package]
+edition = "2018"
+name = "tiny-keccak"
+version = "2.0.2"
+authors = ["debris <marek.kotewicz@gmail.com>"]
+description = "An implementation of Keccak derived functions."
+homepage = "https://github.com/debris/tiny-keccak"
+keywords = ["hash", "sha3", "keccak", "crypto", "kangarootwelve"]
+categories = ["cryptography", "no-std"]
+license = "CC0-1.0"
+
+# Local copy of tiny-keccak 2.0.2 routing the keccak-f[1600] permutation
+# through the SP1 precompile syscall on zkvm (see src/keccakf.rs).
+
+[dependencies.crunchy]
+version = "0.2.2"
+
+# SP1 zkVM keccak-f[1600] precompile routing.
+[dependencies]
+sp1-zkvm = "=6.10.0"
+
+[features]
+cshake = []
+default = []
+fips202 = ["keccak", "shake", "sha3"]
+k12 = []
+keccak = []
+kmac = ["cshake"]
+parallel_hash = ["cshake"]
+sha3 = []
+shake = []
+sp800 = ["cshake", "kmac", "tuple_hash"]
+tuple_hash = ["cshake"]

@@ -35,7 +35,7 @@ pub struct PaymentState {
     pub provider_balance: u64,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Supply {
     pub total: Option<u128>,
     pub coin: Option<u128>,
