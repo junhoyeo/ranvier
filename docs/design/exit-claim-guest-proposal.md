@@ -17,10 +17,10 @@ Only a recipient recorded in the frozen root may receive funds. Anyone may relay
 The guest and vault workstreams agree on the following draft v1 codec, subject to review and exact cross-language test vectors:
 
 - Public values: ASCII `ranvier/escape-batch/v1`, zero byte, instance (32 bytes), frozen root (32 bytes), frozen version (u64 big endian), claim root (32 bytes), count (u64 big endian), total (u128 big endian). The instance must uniquely bind the vault and chain.
-- Leaf: SHA-256 of ASCII `ranvier/escape-leaf/v1`, zero byte, index (u64 big endian), account (32 bytes), registered recipient (20 bytes), amount (u64 big endian). Amount is positive.
+- Leaf: SHA-256 of ASCII `ranvier/escape-leaf/v1`, zero byte, index (u64 big endian), account (32 bytes), registered native AccountId32 recipient (32 bytes), amount (u64 big endian). Amount is positive.
 - Empty leaf: SHA-256 of ASCII `ranvier/escape-empty/v1` followed by a zero byte. Internal node: SHA-256 of ASCII `ranvier/escape-node/v1`, zero byte, left hash (32 bytes), right hash (32 bytes). Pad the ordered leaves to the next power of two. Count is positive; a single leaf is its own root. Membership requires index less than count and exactly `ceil(log2(count))` siblings.
 
-The guest sorts or requires strictly increasing account bytes and rejects duplicates. The vault nullifies accounts across all batches. A batch total is not a cumulative supply bound. The 20-byte recipient to native payout mapping remains a blocker, not a truncation.
+The guest sorts or requires strictly increasing account bytes and rejects duplicates. The vault nullifies accounts across all batches. A batch total is not a cumulative supply bound. The native transfer and rollback must be qualified for the exact v3 payout path.
 
 ## Authenticated state reads
 
@@ -40,13 +40,13 @@ Escape payouts draw down frozen supply backing. Coverage must include all succes
 
 ## Recipient resource proposal for review
 
-The owner selected a genesis-pinned `ranvier::exit_recipient::ExitRecipient { l1: vector<u8> }`, requiring exactly 20 bytes, and `set_exit_recipient(&signer, vector<u8>)` for the signer’s own resource. The guest must derive the key from the account and pinned module/type and authenticate the resource at the frozen root. This permits contract and object signers to opt in; it does not infer whether an account is a person. No default exists.
+The owner selected a genesis-pinned `ranvier::exit_recipient::ExitRecipient { l1: vector<u8> }`, requiring exactly 32 bytes, and `set_exit_recipient(&signer, vector<u8>)` for the signer’s own resource. The guest must derive the key from the account and pinned module/type and authenticate the resource at the frozen root. This permits contract and object signers to opt in; it does not infer whether an account is a person. No default exists.
 
-The exact module address, compiled code, canonical resource layout and native transfer mapping remain to be pinned and independently qualified. The resource is not yet deployed or implemented here. A 20-byte EVM recipient is not an AccountId32; the vault must use and qualify the correct conversion before native payment. Until those inputs and the exact codec are fixed, recipient resolution remains unimplemented and exits fail closed.
+The resource is not yet deployed or implemented here. Its Move vector BCS is `0x20` followed by the 32 raw AccountId32 bytes; the exact module address and compiled code remain to be pinned and independently qualified. Use the existing native outbox payout encoding, but separately qualify the exact v3 transfer and rollback path. Until the module and codec are fixed, recipient resolution remains unimplemented and exits fail closed.
 
 ## Required decisions before implementation
 
-1. Implement and pin the selected Move recipient module and its exact address, key, BCS layout and authorization, and qualify the 20-byte-to-native destination mapping.
+1. Implement and pin the selected Move recipient module and its exact address, key, BCS layout and authorization, and qualify native destination transfer and rollback on the exact v3 path.
 2. Agree the byte-level public statement, claim leaf and Merkle tree formats with the v3 vault, including tree padding, limits, count and index.
 3. Pin a qualified execution profile, genesis, TaoCoin metadata and framework; decide whether balance dispatch state is pinned or proven.
 4. Define freeze timing, outstanding deposit/refund handling, and the vault’s shared coverage invariant.
