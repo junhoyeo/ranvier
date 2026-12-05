@@ -472,8 +472,14 @@ predict prover latency. The inherited-only ELF SHA-256 is
 `fe7fb70012f93db23588cdbd0e709c24cf65781e4381b677b0f7424a14fb3e9d`;
 the adapted ELF SHA-256 is
 `25046f290bb90c37812dd6b220674eab7363cb2c4ecdf6e8f7a4aab6c0703a4e`.
-The independent code audit found no blocker. Current-tip host full-state
-replays and test gates are pending.
+The independent code and measurement audits found no blocker. Raw logs are
+in `batch-settlement-evidence/signature-reuse-c1a37c4/batch-{1,10,100}`;
+the named ELFs are in `batch-settlement-evidence`. Adapted host sparse
+replays at 1, 10+withdrawal, 100, and 1+withdrawal passed byte-equal outputs
+and post roots against full-state references. The guest-committed output digest
+and post root also matched those references at 1, 10+withdrawal and 100. The
+Rust 1.97.1 host suite and examples passed with the 10+withdrawal fixture;
+external-corpus tests remained ignored.
 
 ## Ranked follow-ups (no savings or PGU asserted without an A/B run)
 
