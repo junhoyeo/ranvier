@@ -17,3 +17,6 @@ benchmark_report.json
 benchmark_report.md
 ranvier-worker-linux-x86_64
 .DS_Store
+
+# Reconstructed chain184 guest overlays
+.chain184-guest/

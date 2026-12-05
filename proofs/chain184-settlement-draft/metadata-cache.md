@@ -24,16 +24,15 @@ this does not imply all VM operations using metadata are independent of them.
 
 ## Overlay inventory
 
-These two in-repo guest overlays replace two formerly machine-local patches
-listed in #197. They start from the already prepared Aptos commit
-`e33e3c1b9e8c4780b488df66fed58ee990de8b16` guest sources, including their
-pre-existing zkVM-specific changes. They do not resolve the other local paths
-or establish clean-checkout reproducibility for the whole guest.
+These patches reconstruct the two guest overlays previously checked in as
+snapshots. See `reproducible-overlays/README.md` for pinned sources and tree
+digests, and `prepare_overlays.py` for the complete staged dependency graph.
+Reconstruction does not establish proof eligibility.
 
 | Overlay | Prepared source before this change | Source SHA-256 | Local changes |
 | --- | --- | --- | --- |
-| `patches/aptos-vm-guest` | `single-start-fresh/aptos-vm/src/data_cache.rs` | `3fcc26f75f938a93f03f04a809d6d4fbde10460ca69a50d8550cc14d0ea7c10a` | Add a guest-only per-adapter owner memo and route the module-aware resolver through the existing group-read logic. |
-| `patches/move-vm-types-guest` | `no-namespace-hardened-vq9yuj_w/stage/move-vm-types/src/resolver.rs` | `cb27873ebce40246f4ca493537c551532245a73a80bac070d8c15ff2214ace36` | Add the guest-only default module-aware resolver method, falling back to the existing metadata slice. |
+| `reproducible-overlays/aptos-vm.patch` | `single-start-fresh/aptos-vm/src/data_cache.rs` | `3fcc26f75f938a93f03f04a809d6d4fbde10460ca69a50d8550cc14d0ea7c10a` | Add a guest-only per-adapter owner memo and route the module-aware resolver through the existing group-read logic. |
+| `reproducible-overlays/move-vm-types.patch` | `no-namespace-hardened-vq9yuj_w/stage/move-vm-types/src/resolver.rs` | `cb27873ebce40246f4ca493537c551532245a73a80bac070d8c15ff2214ace36` | Add the guest-only default module-aware resolver method, falling back to the existing metadata slice. |
 
 Their prepared `Cargo.toml` SHA-256 values before this change were respectively
 `a44a9ea8763d5d287d24fc29cec41e036261c05d8ed43424d089e9c0e4c5e6af` and

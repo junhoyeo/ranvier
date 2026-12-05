@@ -21,11 +21,8 @@ hex SHA-256 of its bytes to a SHA-256 hash, with no separators. This digest
 does not cover file modes or empty directories. Input and output contained
 identical file sets; all differences are captured in the patch.
 
-Integration should reconstruct and verify the #163 stage first, verify the
-input digest, apply `patch -p1 --batch --forward -i <absolute-patch-path>`
-inside its `aptos-block-executor` directory, then verify the output digest
-before using it. #163 is not an ancestor of this branch, so this patch alone
-does not wire up the guest manifest or produce a portable guest build.
+`../prepare_overlays.py` reconstructs and verifies the #163 stage, applies
+this patch, and verifies the output digest before publishing the stage.
 
 The zkVM-only delta rejects delayed-field reads, writes, materialization,
 exchange and ID operations instead of allocating a numeric namespace. It

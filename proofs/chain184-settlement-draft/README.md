@@ -353,3 +353,28 @@ negative controls for publication fields, predecessor, old cursor/supply,
 root/version, envelope/order, signature, module/config/cursor writes and
 witness mutations. Never infer qualification from a size or an unreviewed
 positive run. Input `read_vec` allocates before the guest length check.
+
+## Reconstructing the guest dependency overlays
+
+From a clean clone, supply an Aptos git checkout at commit
+`e33e3c1b9e8c4780b488df66fed58ee990de8b16` and a Cargo registry cache
+containing the four archive files listed in
+`../signed-transition-check/guest-graph/README.md`. The preparer archives
+pinned Git trees, verifies registry and tree digests, and applies the
+chain184-specific layers. It refuses to overwrite an existing output.
+The generated `.chain184-guest/` directory is not checked in.
+
+```sh
+python3 proofs/chain184-settlement-draft/prepare_overlays.py \
+  "$APTOS_CHECKOUT" "$CARGO_REGISTRY_CACHE"
+cd proofs/chain184-settlement-draft
+# Configure the SP1 6.10 RV64 compiler, linker and Rust flags as described in
+# ../chain184-sparse-qualification/README.md, and use a populated Cargo cache.
+cargo build --release --offline --locked --target riscv64im-succinct-zkvm-elf
+```
+
+See `overlays/README.md`, `reproducible-overlays/README.md`, and
+`repro-move-vm-metrics/README.md` for the chain184 layer provenance and
+digests. Preparation and compilation are not proof qualification. The
+payment capture, expected public bytes, cycle measurement and negative
+controls must still be checked separately.
