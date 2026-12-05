@@ -66,15 +66,20 @@ Ethereum-derived account path may provide its derived default; an account with
 neither a stored recipient nor that default cannot establish one after freeze.
 No human ownership is inferred from authentication keys.
 
-The proof must authenticate actual Aptos state keys and persisted state values,
-including metadata, against the accepted sparse Merkle root. Account balances
+A separately pinned SP1 exit-claim program must authenticate actual Aptos
+state keys and persisted state values, including metadata, against the frozen
+sparse Merkle root. The vault verifies its Groth16 proof under an immutable exit
+verification key. A proof may commit a batch of account claims; each leaf binds
+the instance, root, account, recipient and amount, and its vault redemption
+checks membership and nullifies the account across all batches. Account balances
 may span the legacy coin store and the primary fungible store, including
 concurrent balance state; proving the sum requires the appropriate authenticated
 inclusion and absence witnesses. The exact layouts, domains, and trusted token
 metadata must be pinned and checked against upstream implementations. Aptos
-sparse Merkle nodes use FIPS SHA3-256, not EVM Keccak-256; a correct audited
-implementation or qualified chain precompile is required. Its worst-case gas
-for all required proofs on the target chain remains unmeasured. A
+sparse Merkle nodes use FIPS SHA3-256, not EVM Keccak-256; the exit guest must
+use the actual Aptos verifier and real value encoding. Its cycles and real
+Groth16 proving time, and vault claim gas on the target chain, remain
+unmeasured. A Solidity path verifier is only a cost comparison. A
 per-account nullifier and an aggregate cap against frozen supply prevent replay
 and overpayment. Native payout must retain the separately funded existential
 reserve and preserve backing for unconsumed deposits, unpaid accepted outbox
