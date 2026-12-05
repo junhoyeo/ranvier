@@ -37,4 +37,13 @@ their receipt gas was 21,060, 21,120 and 24,344 respectively. These are whole
 transaction receipts, including base and calldata, not precompile-only gas.
 The output bytes are from `eth_call`, not transaction receipts. This local Wasm
 run does not establish which runtime is deployed in production and does not
-measure guest proving cycles or batch publication gas.
+measure guest proving cycles or batch publication gas. To reproduce with the
+pinned image already cached and the pinned v498 Wasm locally available:
+
+```sh
+cd contracts/tao-proof/da-measurement
+uv run --offline --script sha3_498.py /absolute/path/to/subtensor.wasm /absolute/path/to/new-report.json
+```
+
+The output path must not exist. The script starts and stops its own disposable
+container; it accepts no remote RPC endpoint or operator key.
