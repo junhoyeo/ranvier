@@ -242,8 +242,8 @@ def build_v61_port(tmp):
 
 def v61_port_control(node, report, tmp):
     """Deploy the v6.1 0x09 port on the 498 chain, pin its code identity, and
-    show the genuine v6.0 fixture fails closed under it. No v6.1 fixture
-    exists locally, so no positive v6.1 verification is claimed."""
+    show the genuine v6.0 fixture fails closed under it. This control does
+    not itself verify a v6.1 proof."""
     a = build_v61_port(tmp)
     runtime = a["deployedBytecode"]["object"][2:]
     receipt, _ = send(node, None, a["bytecode"]["object"], "deploy v6.1 0x09 port verifier", True)
@@ -281,8 +281,7 @@ def v61_port_control(node, report, tmp):
         "pipeline": "port project: solc 0.8.30, Paris, optimizer 200 runs, no via_ir (matches the qualified v6.0 port)",
         "cross_version_negative": negative,
         "limitations": (
-            "No pinned v6.1 release fixture exists locally and no proving is attempted, so"
-            " no positive v6.1 proof verification on the 498 target is claimed. The mapping"
+            "This runner does not attempt positive v6.1 proof verification. The mapping"
             " is qualified at the precompile level (see precompile_probes) plus deployment"
             " code identity and fail-closed cross-version behavior."
         ),

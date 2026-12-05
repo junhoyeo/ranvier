@@ -49,7 +49,7 @@ interchangeable:
 
 | Runtime | Keccak-256 | Bytes | Qualification |
 | --- | --- | ---: | --- |
-| v6.1 498 port, committed via-ir + optimizer pipeline | `0xaaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc` | 5,851 | local build only; positive target proof pending |
+| v6.1 498 port, committed via-ir + optimizer pipeline | `0xaaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc` | 5,851 | genuine synthetic proof accepted on isolated 498; mutations rejected |
 | v6.1 stock wrapper, committed via-ir + optimizer pipeline | `0x6479470b833ac335e2ea06600fd6734f01a8f14d9dd780cd3a8ecd716c45f703` | 5,851 | deployed, code-identity checked on the private 498 chain |
 | v6.1 wrapper, via-ir without optimizer | `0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5` | 13,175 | none |
 | v6.1 wrapper, legacy pipeline | `0xc9f81481555174516efd6ccdebed19296ec74c3c9b6f21b4e4989fe9fa9def0c` | 12,146 | none |
@@ -81,8 +81,10 @@ to the 498 target is the single-constant change in `upstream/src/v6.1.0-498`.
 `UpstreamPinsTest` checks both source digests and the one-byte difference.
 The historical standalone port (`0x9ad75e83…`) used a different, non-via-IR
 pipeline and deployed on the private chain, but did not verify a v6.1 proof.
-The vault pins the local via-IR build, not that historical hash. No positive
-v6.1 proof has yet qualified the vault-pinned runtime. Because these contracts
+The vault pins the local via-IR build, not that historical hash. A genuine
+v6.1 payment proof was accepted by that exact runtime on isolated 498, with
+public-value and proof mutations rejected; see `qualification/PAIRED-HISTORY.md`.
+This is verifier-only evidence, not settlement or finality. Because these contracts
 are specific to the 498 native precompiles, there is no stock deployment
 profile: the stock verifier remains only a standard-EVM control. A different
 chain requires a separately reviewed contract and pin, not a runtime switch.
@@ -104,13 +106,10 @@ resume path from the independently saved core proof was identified here.
 The earlier standard CPU setup exceeded the documented 6 GiB sampled limit;
 there is no evidence here that compression or wrap fits the local budget.
 
-A future end-to-end control needs the matching trusted v6.1.0 artifacts from a
-verified provenance, a budgeted local run of the same arithmetic program through
-compression, shrink, wrap and Groth16, and an independently pinned program key
-and expected public bytes. Verify its genuine proof and mutations with the
-v6.1 wrapper, then separately qualify the target-specific verifier. Neither
-that control nor a program-key mismatch alone establishes a valid Ranvier
-payment transition or authorizes settlement. The current statement domain is
+The subsequent payment proof control in `qualification/PAIRED-HISTORY.md`
+uses a different, synthetic payment program, not that arithmetic core probe.
+It establishes neither a valid publication-bound Ranvier transition nor
+authorization to settle funds. The current statement domain is
 v6.0.0; migration requires an explicit versioned deployment and review, not a
 silent verifier swap. Independently authenticate the target-specific verifier
 runtime codehash. Never change a funded instance in place.

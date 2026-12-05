@@ -42,7 +42,7 @@ The Foundry tests use simulated precompile controls and the real pinned SP1 v6.1
 
 ## Limits before any funded activation
 
-- No v2 guest proof exists; no positive proof acceptance has ever been shown for this wiring, and the pinned SP1 v6.1 498 port has not been qualified by positive proof verification on Subtensor 498. The pins bind identity, not audit.
+- No v2 guest proof exists; no positive proof acceptance has ever been shown for this wiring, and a genuine synthetic payment proof has verified on the pinned 498 port, but this is not proof acceptance through the vault or qualification of its v2 wiring. The pins bind identity, not audit.
 - The nested-transfer rollback this contract relies on was observed on spec 498 only for the separate `NativeRollbackObservation` experiment merged in #145; the #145 constructor-path rollback remained unqualified. Re-qualify rollback for this contract's exact claim path on the exact runtime.
 - The tests' precompile controls model the observed unified-balance relationship (native free balance in rao equals EVM wei balance divided by 1e9); they are not Subtensor evidence, and real 498 semantics must be re-verified for this pair.
 - Deposit intake is driver-gated and chain-42-gated; a funded shape needs a qualified permissionless intake. The inbox now publishes against the paired settlement's live accepted head, so successor publications are possible in source, but the positive successor path has never been exercised: no proof has ever advanced a head on this wiring.

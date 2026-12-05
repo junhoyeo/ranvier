@@ -14,8 +14,8 @@ uv run --offline --with eth-account==0.13.7 --with xxhash==3.6.0 \
 Evidence: `qualification/evidence/paired-498-history.json`. That historical
 run used the stock `0x6479470b…` verifier for the pair. The current pair pins
 the adapted via-IR runtime `0xaaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc`;
-its runner now deploys that artifact. Historical evidence does not qualify the
-new runtime or establish positive v6.1 proof verification. The separately
+its runner now deploys that artifact. Historical paired evidence does not
+qualify the new runtime; separate verifier-only evidence is described below. The separately
 recorded adapted port `0x9ad75e83…` used a different build pipeline.
 
 This is a
@@ -33,8 +33,8 @@ conflated with them.
 - A v6.1 `PRECOMPILE_ADD 0x06 -> 0x09` port built from the digest-checked
   vendored sources: deployed, `VERSION()` = v6.1.0, `eth_getCode` equals the
   rebuilt runtime, and the genuine v6.0 fixture fails closed under it with
-  the `WrongVerifierSelector` error. No v6.1 fixture exists locally, so no
-  positive v6.1 verification is claimed anywhere.
+  the `WrongVerifierSelector` error. No v6.1 fixture was available in that
+  historical run; the later verifier-only proof control is described below.
 - The born-pinned pair (`NativePublicationRedemption`, via-ir + optimizer
   build): deployed with the exact 500-rao ed funding, inbox codehash and
   `VAULT()` pins verified, an overfunded deployment reverts, driver deposits
@@ -55,6 +55,40 @@ conflated with them.
   instance/execution spec/fee policy/genesis roots are development constants.
   No payout, no accepted head, no mint, no public chain, no network egress
   from the container.
+
+
+## Genuine v6.1 proof on the adapted verifier
+
+`evidence/positive-v61-498.json` records a separate isolated, network-none,
+manual-seal spec-498 run. The deployed verifier codehash was exactly
+`0xaaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc`.
+A genuine SP1 v6.1 Groth16 proof verified (transaction
+`0x7b01af7445d5e656f7accee195aec5a23f7d1f99cecc2fe12b3362ab60a87753`,
+255,117 gas); transactions with modified public values and modified proof
+both failed (status `0x0`).
+Deployment used 1,317,891 gas; the two negative transactions used 255,063
+and 9,691,826 gas respectively. The report records their hashes and status.
+
+The proof producer reports the older synthetic payment ELF `50722420…`, with vkey
+`0x00789e57b7f9f702bd2e25d97ba4be72d48023b08c2a03affd4fb1ccea8129a8`;
+not the newer reproducible ELF `5f3fa526…`. The chain report itself does not
+establish the ELF-to-vkey mapping. This is verifier-only
+evidence. It does not prove publication-v2 settlement, a funded transition,
+withdrawal, or finality.
+
+The portable script `positive_v61_498.py` is adapted from the first executed
+local script. A second isolated run using the portable script also passed,
+and its container was stopped. Its report is
+`evidence/positive-v61-498-portable.json`. The script checks exact input
+digests and the runtime hash. With the same pinned Wasm and image available:
+
+```sh
+cd contracts/tao-proof
+forge build --offline
+uv run --offline --with eth-account==0.13.7 python3 qualification/positive_v61_498.py \
+  /absolute/path/to/subtensor.wasm test/vectors/payment-v61-synthetic.proof \
+  test/vectors/payment-v61-synthetic.public /absolute/path/to/new-report.json
+```
 
 ## Runtime constraints the runner measured (probed at the byte boundary)
 
@@ -78,7 +112,7 @@ conflated with them.
 
 ## Limits
 
-- No positive proof acceptance exists anywhere in this runner; the
+- This paired runner does not test positive proof acceptance; the
   submission control is fail-closed at the real verifier by construction.
 - The container is manual-seal and disposable; finality and justification
   behavior belong to the real-finality capture on a separate chain.
