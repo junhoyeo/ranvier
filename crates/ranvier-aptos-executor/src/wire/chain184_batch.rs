@@ -1334,6 +1334,10 @@ mod tao_authority_guard_tests {
         }
         let check = |values: StateSnapshot| checked_conversion_keys(&InMemoryStateStore::new_with_state_values(values),owner);
         let actual_keys = check(values.clone()).unwrap();
+        let expected_keys = [StateKey::table_item(&handle, &bcs::to_bytes(&infos[0]).unwrap()),
+            StateKey::table_item(&handle, &bcs::to_bytes(&infos[1]).unwrap())];
+        assert_ne!(expected_keys[0], expected_keys[1]);
+        assert_eq!(actual_keys, expected_keys);
         let state = InMemoryStateStore::new_with_state_values(values.clone());
         for key in &actual_keys {
             for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()), WriteOp::legacy_deletion()] {
