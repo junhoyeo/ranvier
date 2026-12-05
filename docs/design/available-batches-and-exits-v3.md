@@ -116,9 +116,13 @@ Immediately after deployment and before funding, deployment qualification must
 check that the 0x80c mapping of the vault address equals the chain's default
 Blake2b-256 derivation of `evm:` followed by the 20-byte vault address. If it
 differs, the deployment is invalid and must receive no funds; deploy at a fresh
-address instead. Claims must also read back the mapping. This relies on the
-pinned runtime rejecting new aliases once an address has code; source and runtime
-qualification are required before deployment. A new deployment is a new
+address instead. Independently derive the pinned runtime's
+`HashedAccounts::EvmAliases` storage key for the vault and check absence at
+both the pre-deployment and deployment blocks. Archive and verify storage
+read proofs against authenticated GRANDPA-finalized state roots; RPC responses
+alone are not proof of absence. Claims must also read back the mapping. This
+relies on the pinned runtime rejecting new aliases once an address has code;
+source and runtime qualification are required before deployment. A new deployment is a new
 instance; it cannot alter the old vault or spend its reserves. If an
 upgrade path is ever introduced, its enforceable delay must exceed both the
 escape activation threshold and an explicit sufficient claim period; users
