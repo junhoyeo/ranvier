@@ -314,4 +314,114 @@ mod assumed_parent_output_tests {
         let ordinary = [write(StateKey::raw(b"ordinary"), 1)];
         assert!(reject_module_and_verifier_config_writes(&ordinary).is_ok());
     }
+
+    #[test]
+    fn scoped_real_publish_call_upgrade_and_aborted_publish() {
+        use aptos_framework::natives::code::{ModuleMetadata, PackageMetadata, UpgradePolicy};
+        use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
+        use aptos_types::transaction::{EntryFunction, ExecutionStatus, TransactionStatus};
+        use aptos_vm_environment::environment::AptosEnvironment;
+        use move_binary_format::file_format::{
+            basic_test_module, Bytecode, CodeUnit, FunctionDefinition, FunctionHandle,
+            FunctionHandleIndex, IdentifierIndex, ModuleHandleIndex, Signature, SignatureIndex,
+            SignatureToken, Visibility,
+        };
+        use move_core_types::language_storage::ModuleId;
+
+        let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let state = InMemoryStateStore::from_head_genesis();
+        let sender = Account::new();
+        state.store_and_fund_account(sender.clone(), 1_000_000_000, 0).unwrap();
+        let environment = AptosEnvironment::new(&state);
+        let identity = VerifierIdentity::new(
+            environment.vm_config().verifier_config.clone(),
+            environment.vm_config().deserializer_config.clone(),
+        );
+        let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+            concurrency_level: 1,
+            max_gas_per_block: 6_000_000,
+        }).unwrap();
+
+        let module = |name: &str, abort_init: bool, upgraded: bool| {
+            let mut module = basic_test_module();
+            module.address_identifiers[0] = *sender.address();
+            module.identifiers[0] = Identifier::new(name).unwrap();
+            module.function_defs[0].visibility = Visibility::Public;
+            module.function_defs[0].is_entry = true;
+            if upgraded {
+                module.function_defs[0].code.as_mut().unwrap().code =
+                    vec![Bytecode::LdU64(9), Bytecode::Pop, Bytecode::Ret];
+            }
+            if abort_init {
+                let init_name = IdentifierIndex(module.identifiers.len() as u16);
+                module.identifiers.push(Identifier::new("init_module").unwrap());
+                let params = SignatureIndex(module.signatures.len() as u16);
+                module.signatures.push(Signature(vec![SignatureToken::Reference(Box::new(SignatureToken::Signer))]));
+                let handle = FunctionHandleIndex(module.function_handles.len() as u16);
+                module.function_handles.push(FunctionHandle {
+                    module: ModuleHandleIndex(0), name: init_name, parameters: params,
+                    return_: SignatureIndex(0), type_parameters: vec![], access_specifiers: None,
+                    attributes: vec![],
+                });
+                module.function_defs.push(FunctionDefinition {
+                    function: handle, visibility: Visibility::Private, is_entry: false,
+                    acquires_global_resources: vec![],
+                    code: Some(CodeUnit { locals: SignatureIndex(0), code: vec![Bytecode::LdU64(73), Bytecode::Abort] }),
+                });
+            }
+            let mut bytes = Vec::new();
+            module.serialize(&mut bytes).unwrap();
+            bytes
+        };
+        let publish = |seq: u64, name: &str, bytes: Vec<u8>| {
+            let metadata = PackageMetadata {
+                name: name.into(), upgrade_policy: UpgradePolicy::compat(), upgrade_number: 0,
+                source_digest: String::new(), manifest: vec![],
+                modules: vec![ModuleMetadata { name: name.into(), source: vec![], source_map: vec![], extension: None }],
+                deps: vec![], extension: None,
+            };
+            let entry = EntryFunction::new(
+                "0x1::code".parse().unwrap(), Identifier::new("publish_package_txn").unwrap(),
+                vec![], vec![bcs::to_bytes(&bcs::to_bytes(&metadata).unwrap()).unwrap(), bcs::to_bytes(&vec![bytes]).unwrap()],
+            );
+            sender.transaction().sequence_number(seq).gas_unit_price(100).max_gas_amount(2_000_000).entry_function(entry).sign()
+        };
+        let call = |seq: u64, name: &str| {
+            let entry = EntryFunction::new(
+                ModuleId::new(*sender.address(), Identifier::new(name).unwrap()),
+                Identifier::new("foo").unwrap(), vec![], vec![],
+            );
+            sender.transaction().sequence_number(seq).gas_unit_price(100).max_gas_amount(2_000_000).entry_function(entry).sign()
+        };
+        let original = module("scoped_fixture", false, false);
+        let upgrade = module("scoped_fixture", false, true);
+        let original_hash = move_vm_types::sha3_256(&original);
+        let upgrade_hash = move_vm_types::sha3_256(&upgrade);
+        let txns = vec![publish(0, "scoped_fixture", original), call(1, "scoped_fixture"), publish(2, "scoped_fixture", upgrade)];
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let _ = move_vm_runtime::take_verified_module_cache_misses();
+        let cold = executor.execute(&state, txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
+        let cold_misses = move_vm_runtime::take_verified_module_cache_misses();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let verified = txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        let assumed = AssumedVerifiedParentModules::new(identity.clone(), []);
+        let warm = executor.execute_verified(&state, verified, 3, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
+        let warm_misses = move_vm_runtime::take_verified_module_cache_misses();
+        assert_eq!(warm, cold);
+        assert!(warm.iter().all(|output| output.status() == &TransactionStatus::Keep(ExecutionStatus::Success)), "{warm:?}");
+        assert!(warm_misses.contains(&original_hash) && warm_misses.contains(&upgrade_hash));
+        assert!(warm_misses.iter().filter(|hash| **hash == original_hash).count()
+            < cold_misses.iter().filter(|hash| **hash == original_hash).count(), "warm={warm_misses:?}, cold={cold_misses:?}");
+        // The diagnostic wrapper remains closed to module writes until production induction is proven.
+        assert!(reject_module_and_verifier_config_writes(&warm).is_err());
+
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let abort_txns = vec![publish(0, "aborted_fixture", module("aborted_fixture", true, false)), call(1, "aborted_fixture")];
+        let verified = abort_txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        let assumed = AssumedVerifiedParentModules::new(identity, []);
+        let aborted = executor.execute_verified(&state, verified, 2, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
+        assert!(matches!(aborted[0].status(), TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 73, .. })), "{:?}", aborted[0].status());
+        assert!(!aborted[0].write_set().write_op_iter().any(|(key, _)| matches!(key.inner(), aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some())));
+        assert_ne!(aborted[1].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+    }
 }
