@@ -525,6 +525,37 @@ classification, all intermediate outputs and accepted transition classes.
 Tests and a qualifying guest build, proof, ELF/vkey and deployment binding are
 not established by this source review.
 
+## Subsequent conversion guard source
+
+At later #205 source revision `7f0f0098577f76c84c2ca96958d2a3d679663d51`,
+`wire/chain184_batch.rs:567–601,863,912,1041–1042` checks both forward
+pairings (TAO to `0xa`, TEST Alpha to `0xc91c…`) and reverse `PairedCoinType`,
+requires paired refs, ObjectCore and Metadata to be present, and rejects the
+three named hook stores in the initial and each post-output state. It derives
+the two conversion-table keys from the decoded map handle and rejects writes
+to those rows; the authority guard also denies direct `CoinConversionMap` and
+`PairedCoinType` writes (`:616–639`). For either protected metadata-group
+write it requires all members other than `ConcurrentSupply` unchanged and
+checks an exact expected supply delta with unchanged maximum (`:642–681`).
+This addresses the hardcoded-Alpha mapping question above **at source level**,
+not retroactively for `5f586ec` or `5d74518`.
+
+The checks depend on correct authenticated witness, key and BCS semantics and
+all applicable paths invoking them. Paired-ref member presence alone is not
+semantic verification of its embedded metadata; the initial typed inventory
+and its limitations remain relevant. The guard does not globally prohibit
+all other table writes or arbitrary group representations. Native/VM parity,
+accepted transition coverage, successful tests, guest ELF/proof/vkey and
+deployment binding are not established by this source inspection.
+
+Subsequent source commits include: `eb4b3293eb0b1083a65262b4aba32cd70389825e`
+adds `0x1::transaction_fee::AptosCoinMintCapability` to the denied direct
+resource tags and corresponding mutation test;
+`bb93b22d1b519a0d940dca9ed4625b332b611f95` adds an independently constructed
+fixture comparison for the two distinct conversion row keys. These are
+source-level changes; exact-tip test results were pending this review. They do
+not establish a global capability-table inventory or a guest proof.
+
 ## Per-transition and host-write conditions
 
 The source-only #223 head `0858e6ec6ed7c2d2e52b5bdc4e909f5c177b301a`,
