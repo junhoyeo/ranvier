@@ -7,12 +7,14 @@ of specific historical diagnostic guests, not measurements of this revision.
 
 ## Decision
 
-Keep Move execution gas and its fee unchanged during calibration. Introduce a
+Keep existing Move fee behavior unchanged during calibration. Introduce a
 separate deterministic proving-work unit, with transaction and batch limits,
-computed by the same execution rules in native and guest. Design the units to
-support a separately priced fee dimension after calibration. A limit alone does
-not ensure that fees cover the cost of proving a full batch. No limits, unit
-weights, price or coverage are selected in this document.
+computed by the same execution rules in native and guest. After calibration,
+convert the proving charge to ordinary gas units within the signed
+`max_gas_amount` and `gas_unit_price`; direct its non-refundable portion to a
+spec-defined prover or fee recipient. A limit alone does not ensure that fees
+cover the cost of proving a full batch. No limits, unit weights, price,
+distribution implementation or coverage are selected in this document.
 
 The intended exhaustion semantics are: intrinsic charges are checked before
 execution and over-limit transactions are discarded; dynamic charges during
@@ -50,7 +52,12 @@ not implemented features:
   reads and writes. Cap input size and check the cap before expensive parsing.
 - Module bytes, dependency graphs, loading, deserialization and linking;
   publish and upgrade verification including type and dependency complexity.
-  Account for verify-once semantics separately from new-module verification.
+  The current verifier identity is immutable: missing or mismatched parent
+  identities fail closed in the production guest, without a cold fallback.
+  A future governance spec upgrade must re-verify every module, including the
+  framework, in dedicated metered system batches in dependency/SCC order and
+  record the new identity before ordinary transactions resume. This transition
+  is a design requirement, not implemented here.
 - Every enabled Move bytecode and native, including size-dependent vector,
   serialization, table, hash and signature operations. Record their input
   sizes and other relevant complexity measures, not just invocation counts.
@@ -111,12 +118,14 @@ production calibration. See [status](../STATUS.md).
    separately, and compare the latter with estimated proving expense in the
    same currency. Current test gas is burned, not prover revenue; chain184
    fee-holder inflow also includes refundable storage principal, not just
-   earnings. Bind any new charge to signed sender or sponsor liability limits.
-   A coverage conclusion requires a distribution rule, price and defensible
-   cost model.
-6. Bound memory, allocations, shard shape and other prover resources separately;
-   cycles and PGU do not establish those bounds. Run qualified representative
-   end-to-end proofs and report limits and assumptions independently.
+   earnings. The proposed proving charge must fit the existing signed sender
+   or sponsor gas liability. A coverage conclusion requires an implemented
+   distribution rule, price and defensible cost model.
+6. Bound cumulative guest allocation, memory, shard shape and other prover
+   resources separately; cycles and PGU alone do not establish those bounds.
+   A target-independent logical allocation meter needs a justified upper bound
+   on actual guest bump allocation, and an allocator-spam test. Run qualified
+   representative end-to-end proofs and report limits and assumptions.
 
 No microbenchmarks, coefficients, bounds, fee estimates, or implementation are
 claimed by this plan. Admission must not depend on environment flags.
