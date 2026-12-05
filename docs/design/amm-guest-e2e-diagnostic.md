@@ -20,4 +20,29 @@ An export is not evidence of success until the native and RV64 gates execute and
 compare complete outputs and state roots. The artifact format is being coordinated
 with the shared execution adapter and guest work.
 
+## Preparing the native oracle (not yet qualified)
+
+Use a frozen checkout of this draft and prepare #224's `.chain184-guest` overlay as described in `crates/ranvier-aptos-executor/README.md`. Use the pinned Aptos checkout and an isolated Cargo target. The following commands have not yet been exercised as a full gate; do not treat the resulting files as a qualified witness.
+
+```sh
+ROOT="$PWD"
+# Set APTOS_CORE to the pinned e33e3c1 checkout and WORK to a fresh directory.
+cd "$ROOT/crates/ranvier-aptos-executor"
+cargo +1.90.0 run --locked --example amm_guest_fixture -- addresses
+# Copy the publisher address printed above into PUBLISHER.
+cd "$ROOT"
+python3 tools/generate_amm_guest_sources.py "$WORK/sources" "$PUBLISHER" \
+  --staging-source "$APTOS_CORE/aptos-move/framework/aptos-experimental/sources/large_packages.move"
+aptos move compile --package-dir "$WORK/sources/assets" --skip-fetch-latest-git-deps --save-metadata
+aptos move compile --package-dir "$WORK/sources/clmm" --skip-fetch-latest-git-deps --save-metadata
+aptos move compile --package-dir "$WORK/sources/staging" --skip-fetch-latest-git-deps --save-metadata
+aptos move compile --package-dir "$WORK/sources/fixture" --skip-fetch-latest-git-deps --save-metadata
+aptos move compile --package-dir "$WORK/sources/upgrade" --skip-fetch-latest-git-deps --save-metadata
+aptos move compile --package-dir "$WORK/sources/incompatible" --skip-fetch-latest-git-deps --save-metadata
+cd "$ROOT/crates/ranvier-aptos-executor"
+cargo +1.90.0 run --locked --example amm_guest_fixture -- "$WORK/sources" "$WORK/export"
+```
+
+The source and export directories must not already exist. The source-generator and exporter never read a user wallet. Do not interpret deterministic test keys as secure keys. `setup-parent.bcs`, `setup-transactions.bcs` and `setup-outputs.bcs` record the faucet-created accounts. The post-setup `parent.bcs` anchors the ordered transaction window; `reads.bcs` is BCS `Vec<Vec<StateKey>>`, not proof rows. `incompatible-*` files form a separate window rooted at the successful window's poststate. The root/version and config must be pinned independently by a future consumer. No mismatched-candidate or verifier-config negative is claimed by these files.
+
 Refs #225
