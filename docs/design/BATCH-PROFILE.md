@@ -502,7 +502,15 @@ values match the corresponding A baselines and full-state reference digests.
 
 At N=100 B saves 12,178,212 cycles (2.16%) and 11,513,417 PGU (2.07%)
 relative to inherited-only A, and 11,994,948 cycles (2.21%) and 11,391,351
-PGU (2.15%) relative to adapted A. N=10 includes one kept abort and an
+PGU (2.15%) relative to adapted A. To reduce the branch-versus-scratch path
+confound, both A callers were then rebuilt in the same scratch tree and target
+as B, with the B runtime change and two guest overlay overrides removed. Their
+256 public bytes match B. In the matched-path N=100 comparison, inherited A
+is 564,597,119 cycles / 555,174,857 PGU versus B 552,470,674 / 543,706,769:
+12,126,445 fewer cycles (2.15%) and 11,468,088 fewer PGU (2.07%). Adapted A
+is 543,796,391 / 529,005,612 versus B 531,808,647 / 517,620,051: 11,987,744
+fewer cycles (2.20%) and 11,385,561 fewer PGU (2.15%). The compared guest
+overlay paths themselves necessarily differ, and no proof was generated. N=10 includes one kept abort and an
 appended withdrawal; N=100 includes one kept abort. These are fixture-level
 results, not universal transaction savings or prover cost. B was built from a
 scratch clone while the A ELFs came from the branch worktree; source paths and
