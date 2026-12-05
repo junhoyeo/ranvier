@@ -6,7 +6,10 @@ use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateS
 use aptos_types::{
     account_config::AccountResource,
     on_chain_config::{CurrentTimeMicroseconds, Features, GasSchedule, GasScheduleV2},
-    state_store::{state_key::StateKey, state_value::StateValue},
+    state_store::{
+        state_key::StateKey, state_slot::StateSlot, state_storage_usage::StateStorageUsage,
+        state_value::StateValue, StateViewResult, TStateView,
+    },
     transaction::{
         EntryFunction, ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus,
     },
@@ -19,14 +22,47 @@ use ranvier_aptos_executor::{
 };
 use ranvier_core::Mode;
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
 };
 
 const BLOCK_GAS: u64 = 100_000_000;
 const TX_GAS: u64 = 2_000_000;
 const FUND: u64 = 1_000_000_000;
 const SEED: [u8; 32] = [71; 32];
+static READS: Mutex<Vec<Vec<StateKey>>> = Mutex::new(Vec::new());
+static VERSION: AtomicU64 = AtomicU64::new(0);
+
+struct RecordingView<'a> {
+    parent: &'a InMemoryStateStore,
+    version: u64,
+    keys: Mutex<BTreeSet<StateKey>>,
+}
+impl TStateView for RecordingView<'_> {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 {
+        self.version + 1
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        self.parent.get_usage()
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        self.keys
+            .lock()
+            .map_err(|_| {
+                aptos_types::state_store::errors::StateViewError::Other("read lock poisoned".into())
+            })?
+            .insert(key.clone());
+        Ok(StateSlot::from_db_get(
+            self.parent.get_state_value(key)?.map(|v| (self.version, v)),
+        ))
+    }
+}
 
 fn accounts() -> (Account, Account) {
     let mut keys = aptos_keygen::KeyGen::from_seed(SEED);
@@ -63,9 +99,22 @@ fn execute(
     outputs: &mut Vec<TransactionOutput>,
     roots: &mut Vec<String>,
 ) -> Result<()> {
+    let recording = RecordingView {
+        parent: state,
+        version: VERSION.load(Ordering::Relaxed),
+        keys: Mutex::new(BTreeSet::new()),
+    };
     let out = vm
-        .execute(state, vec![txn.clone()], Mode::SequentialOnly)?
+        .execute(&recording, vec![txn.clone()], Mode::SequentialOnly)?
         .remove(0);
+    let keys = recording
+        .keys
+        .into_inner()
+        .map_err(|_| anyhow::anyhow!("read lock poisoned"))?;
+    READS
+        .lock()
+        .map_err(|_| anyhow::anyhow!("capture lock poisoned"))?
+        .push(keys.into_iter().collect());
     ensure!(
         out.status() == &TransactionStatus::Keep(ExecutionStatus::Success),
         "transaction {} failed: {:?}",
@@ -73,6 +122,7 @@ fn execute(
         out.status()
     );
     state.apply_write_set(out.write_set())?;
+    VERSION.fetch_add(1, Ordering::Relaxed);
     roots.push(format!("{:x}", state_commitment(&state.to_btree_map())?));
     txns.push(txn);
     outputs.push(out);
@@ -348,6 +398,12 @@ fn main() -> Result<()> {
         dir.join("setup-outputs.bcs"),
         bcs::to_bytes(&setup_outputs)?,
     )?;
+    let setup_reads = std::mem::take(
+        &mut *READS
+            .lock()
+            .map_err(|_| anyhow::anyhow!("capture lock poisoned"))?,
+    );
+    fs::write(dir.join("setup-reads.bcs"), bcs::to_bytes(&setup_reads)?)?;
     let parent = state.clone();
     let parent_rows = parent.to_btree_map();
     let parent_root = state_commitment(&parent_rows)?;
@@ -527,16 +583,169 @@ fn main() -> Result<()> {
         &before,
         &snapshot(&state, &fixture, publisher.address(), caller.address())?,
     )?;
-    let batched = vm.execute(&parent, txns.clone(), Mode::SequentialOnly)?;
+    let batch_view = RecordingView {
+        parent: &parent,
+        version: 2,
+        keys: Mutex::new(BTreeSet::new()),
+    };
+    let batched = vm.execute(&batch_view, txns.clone(), Mode::SequentialOnly)?;
     ensure!(
         outputs == batched,
         "single ordered batch differs from serial oracle"
     );
+    let reads = std::mem::take(
+        &mut *READS
+            .lock()
+            .map_err(|_| anyhow::anyhow!("capture lock poisoned"))?,
+    );
+    ensure!(reads.len() == txns.len(), "read capture count mismatch");
+    fs::write(dir.join("reads.bcs"), bcs::to_bytes(&reads)?)?;
     fs::write(dir.join("transactions.bcs"), bcs::to_bytes(&txns)?)?;
     fs::write(dir.join("outputs.bcs"), bcs::to_bytes(&outputs)?)?;
     fs::write(
         dir.join("final-parent.bcs"),
         encode_parent(2 + txns.len() as u64, state.to_btree_map())?,
+    )?;
+    // Separate negative window: stage an incompatible revision and require the
+    // exact VM compatibility failure, without changing any published module.
+    let negative_parent = state.clone();
+    let negative_parent_version = 2 + txns.len() as u64;
+    let module_rows =
+        |state: &InMemoryStateStore| -> std::collections::BTreeMap<StateKey, StateValue> {
+            state.to_btree_map().into_iter().filter(|(key, _)| {
+            matches!(key.inner(), aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some())
+        }).collect()
+        };
+    let previous_modules = module_rows(&negative_parent);
+    let mut negative_txns = vec![];
+    let mut negative_outputs = vec![];
+    let mut negative_roots = vec![];
+    let (metadata, modules) = package(&source.join("incompatible/build/RanvierCLMM"))?;
+    call(
+        &vm,
+        &state,
+        &publisher,
+        &mut pseq,
+        staging.clone(),
+        "stage_code_chunk",
+        vec![
+            bcs::to_bytes(&metadata)?,
+            bcs::to_bytes(&Vec::<u16>::new())?,
+            bcs::to_bytes(&Vec::<Vec<u8>>::new())?,
+        ],
+        &mut negative_txns,
+        &mut negative_outputs,
+        &mut negative_roots,
+    )?;
+    let groups: Vec<_> = modules.chunks(4).collect();
+    for (n, group) in groups.iter().enumerate() {
+        let indices: Vec<u16> = (n * 4..n * 4 + group.len()).map(|i| i as u16).collect();
+        let args = vec![
+            bcs::to_bytes(&Vec::<u8>::new())?,
+            bcs::to_bytes(&indices)?,
+            bcs::to_bytes(group)?,
+        ];
+        if n + 1 != groups.len() {
+            call(
+                &vm,
+                &state,
+                &publisher,
+                &mut pseq,
+                staging.clone(),
+                "stage_code_chunk",
+                args,
+                &mut negative_txns,
+                &mut negative_outputs,
+                &mut negative_roots,
+            )?;
+            continue;
+        }
+        let tx = signed(
+            &publisher,
+            pseq,
+            staging.clone(),
+            "stage_code_chunk_and_publish_to_account",
+            args,
+        )?;
+        let recording = RecordingView {
+            parent: &state,
+            version: VERSION.load(Ordering::Relaxed),
+            keys: Mutex::new(BTreeSet::new()),
+        };
+        let out = vm
+            .execute(&recording, vec![tx.clone()], Mode::SequentialOnly)?
+            .remove(0);
+        let keys = recording
+            .keys
+            .into_inner()
+            .map_err(|_| anyhow::anyhow!("read lock poisoned"))?;
+        READS
+            .lock()
+            .map_err(|_| anyhow::anyhow!("capture lock poisoned"))?
+            .push(keys.into_iter().collect());
+        ensure!(
+            out.status()
+                == &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(
+                    move_core_types::vm_status::StatusCode::BACKWARD_INCOMPATIBLE_MODULE_UPDATE
+                ))),
+            "wrong incompatible upgrade status: {:?}",
+            out.status()
+        );
+        state.apply_write_set(out.write_set())?;
+        VERSION.fetch_add(1, Ordering::Relaxed);
+        negative_roots.push(format!("{:x}", state_commitment(&state.to_btree_map())?));
+        negative_txns.push(tx);
+        negative_outputs.push(out);
+    }
+    ensure!(
+        module_rows(&state) == previous_modules,
+        "rejected upgrade changed published module bytes"
+    );
+    let negative_view = RecordingView {
+        parent: &negative_parent,
+        version: negative_parent_version,
+        keys: Mutex::new(BTreeSet::new()),
+    };
+    ensure!(
+        vm.execute(&negative_view, negative_txns.clone(), Mode::SequentialOnly)?
+            == negative_outputs,
+        "incompatible batch differs from serial oracle"
+    );
+    let negative_reads = std::mem::take(
+        &mut *READS
+            .lock()
+            .map_err(|_| anyhow::anyhow!("capture lock poisoned"))?,
+    );
+    ensure!(
+        negative_reads.len() == negative_txns.len(),
+        "negative read capture count mismatch"
+    );
+    fs::write(
+        dir.join("incompatible-parent.bcs"),
+        encode_parent(negative_parent_version, negative_parent.to_btree_map())?,
+    )?;
+    fs::write(
+        dir.join("incompatible-transactions.bcs"),
+        bcs::to_bytes(&negative_txns)?,
+    )?;
+    fs::write(
+        dir.join("incompatible-outputs.bcs"),
+        bcs::to_bytes(&negative_outputs)?,
+    )?;
+    fs::write(
+        dir.join("incompatible-reads.bcs"),
+        bcs::to_bytes(&negative_reads)?,
+    )?;
+    fs::write(
+        dir.join("incompatible-final-parent.bcs"),
+        encode_parent(
+            negative_parent_version + negative_txns.len() as u64,
+            state.to_btree_map(),
+        )?,
+    )?;
+    fs::write(
+        dir.join("incompatible-roots.json"),
+        serde_json::to_vec(&negative_roots)?,
     )?;
     let parent_values = parent.to_btree_map();
     for (name, key) in [
