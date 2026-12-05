@@ -4,8 +4,9 @@
 
 Status: source/design only. No runtime or framework change is approved. Base:
 Ranvier `35b02cba`, Aptos `e33e3c1b9e8c4780b488df66fed58ee990de8b16`.
-The first priority is the independent authenticated-module verifier warm-up
-experiment, not native math. CLMM 0/2-tick Rust samples show approximately
+The owner selected verify-once-at-deployment. The generic authenticated-module
+warm-up and config binding are being designed in `docs/design/VERIFY-ONCE.md`
+on the separate implementation branch; native math is not the first priority. CLMM 0/2-tick Rust samples show approximately
 70% verifier-inclusive stacks, but this is not an exclusive attribution or
 proof of the achievable gain. Interpreter-inclusive shares of 83.18%/84.32%
 overlap verification/loading; they are not math shares. The sample has no
