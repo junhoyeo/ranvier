@@ -64,7 +64,8 @@ recorded in the frozen L2 state. Account owners register that recipient by an
 ordinary authorized L2 transaction before freeze. There is no default recipient,
 including for Ethereum-derived accounts. Accounts that did not register cannot
 establish a recipient after freeze and cannot use this exit. The pinned genesis
-must include a Move resource storing the 20-byte recipient and an entry function
+must include a Move resource storing the 32-byte native AccountId32 recipient
+and an entry function
 that requires the account's own signer to set it. No human ownership is inferred
 from authentication keys.
 
@@ -72,7 +73,7 @@ A separately pinned SP1 exit-claim program must authenticate actual Aptos
 state keys and persisted state values, including metadata, against the frozen
 sparse Merkle root. The vault verifies its Groth16 proof under an immutable exit
 verification key. A proof may commit a batch of account claims; each leaf binds
-the instance, root, account, recipient and amount, and its vault redemption
+the instance, root, account, native AccountId32 recipient and amount, and its vault redemption
 checks membership and nullifies the account across all batches. Account balances
 may span the legacy coin store and the primary fungible store, including
 concurrent balance state; proving the sum requires the appropriate authenticated
