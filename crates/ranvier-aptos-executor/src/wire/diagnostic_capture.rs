@@ -112,3 +112,47 @@ where
         roots,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{authenticated_state::WitnessState, wire::encode_parent, StateSnapshot};
+    use aptos_types::{
+        state_store::state_value::StateValue,
+        write_set::{WriteOp, WriteSetMut},
+    };
+    use move_core_types::{account_address::AccountAddress, ident_str};
+
+    #[test]
+    fn traces_absent_reads_and_unread_writes_against_pinned_parent() -> Result<()> {
+        let present = StateKey::module(&AccountAddress::ONE, ident_str!("present"));
+        let absent = StateKey::module(&AccountAddress::ONE, ident_str!("absent"));
+        let created = StateKey::module(&AccountAddress::ONE, ident_str!("created"));
+        let state: StateSnapshot = [(present.clone(), StateValue::new_legacy(vec![1].into()))]
+            .into_iter()
+            .collect();
+        let root = state_commitment(&state)?;
+        let parent = encode_parent(2, state)?;
+        let limits = CaptureLimits {
+            max_rows: 32,
+            max_bytes: 1024 * 1024,
+        };
+        let output = TransactionOutput::new_success_with_write_set(
+            WriteSetMut::new(vec![(created, WriteOp::legacy_creation(vec![4].into()))]).freeze()?,
+        );
+        let captured = capture(&parent, root, 2, limits, |view, inventory| {
+            assert_eq!(inventory.len(), 1);
+            assert!(view.get_state_value(&present)?.is_some());
+            assert!(view.get_state_value(&absent)?.is_none());
+            Ok(vec![output.clone()])
+        })?;
+        let witness = WitnessState::new(root, 2, &captured.witness)?;
+        assert!(witness.get_state_value(&present)?.is_some());
+        assert!(witness.get_state_value(&absent)?.is_none());
+        assert_eq!(witness.roots_after(&captured.outputs)?, captured.roots);
+        witness.ensure_no_extra()?;
+        assert!(capture(&parent, HashValue::zero(), 2, limits, |_, _| unreachable!()).is_err());
+        assert!(capture(&parent, root, 3, limits, |_, _| unreachable!()).is_err());
+        Ok(())
+    }
+}
