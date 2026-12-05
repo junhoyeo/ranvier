@@ -85,6 +85,22 @@ fn main() -> Result<()> {
     for key in &excluded { match base.values.get(key) { Some(v) => { values.insert(key.clone(), v.clone()); }, None => { values.remove(key); } } }
     ensure!(setup.values.iter().filter(|(k,_)| !excluded.contains(k)).all(|(k,v)| values.get(k) == Some(v))
         && values.iter().filter(|(k,_)| !excluded.contains(k)).all(|(k,v)| setup.values.get(k) == Some(v)), "nonexcluded state mismatch");
+    // Genesis-created values carry no storage-deposit metadata. These are
+    // metadata-only exclusions; the retained state value bytes never change.
+    let normalized_keys: Vec<String> = values.iter().filter(|(_, value)| !value.metadata().is_none())
+        .map(|(key, _)| bcs::to_bytes(key).unwrap().iter().map(|b| format!("{b:02x}")).collect())
+        .collect();
+    ensure!(values.len() == 248 && normalized_keys.len() == 11,
+        "unexpected candidate slot or metadata-normalization count");
+    for value in values.values_mut() {
+        *value = StateValue::new_legacy(value.bytes().clone());
+    }
+    ensure!(values.values().all(|value| value.metadata().is_none()
+        && value.metadata().slot_deposit() == 0 && value.metadata().bytes_deposit() == 0),
+        "candidate contains storage-deposit metadata");
+    ensure!(setup.values.iter().filter(|(k,_)| !excluded.contains(k))
+        .all(|(k,v)| values.get(k).map(|value| value.bytes()) == Some(v.bytes())),
+        "nonexcluded value bytes changed during metadata normalization");
     let candidate_state = InMemoryStateStore::new_with_state_values(values.clone());
     ensure!(ranvier_aptos_executor::wire::deposit_transition::supply(&candidate_state)? == 0
         && ranvier_aptos_executor::wire::deposit_transition::move_prefix(&candidate_state,&instance)? == Default::default(), "candidate not zero");
@@ -93,6 +109,7 @@ fn main() -> Result<()> {
     OpenOptions::new().create_new(true).write(true).open(candidate_path)?.write_all(&output)?;
     println!("{}", serde_json::json!({"candidate_root":format!("{root:x}"), "candidate_sha3":format!("{:x}", HashValue::sha3_256_of(&output)),
         "excluded_key_bcs":excluded.iter().map(|k| bcs::to_bytes(k).unwrap().iter().map(|b| format!("{b:02x}")).collect::<String>()).collect::<Vec<_>>(),
+        "metadata_normalized_key_bcs":normalized_keys,
         "owner_rao":owner_amount,"sponsor_rao":sponsor_amount,"holding_rao":holder_amount,
         "consumed_prefix_digest":prefix.digest.iter().map(|b| format!("{b:02x}")).collect::<String>(),
         "scope":"local draft projection; independent authority audit required"}));
