@@ -7,8 +7,23 @@ contract UnsafeHarness is EscapeAccounting {
     function accept() external { _acceptedHead(); }
     function freeze() external { _freeze(bytes32(uint256(12)), 5, 2, 4, 30, 100, 20, 10); }
     function escape(bytes32 a, uint64 n) external { _recordEscape(a, address(1), n, ""); }
-    function _authorizeEscape(bytes32, address, uint64, bytes memory proof) internal pure override {
-        if (proof.length != 0) revert Invalid();
+    bool public strict;
+    bytes32 public expectedAccount;
+    address public expectedRecipient;
+    uint64 public expectedAmount;
+    bytes32 public expectedProofHash;
+    function expectClaim(bytes32 a, address recipient, uint64 n, bytes calldata proof) external {
+        strict = true; expectedAccount = a; expectedRecipient = recipient;
+        expectedAmount = n; expectedProofHash = keccak256(proof);
+    }
+    function claim(bytes32 a, address recipient, uint64 n, bytes calldata proof) external {
+        _recordEscape(a, recipient, n, proof);
+    }
+    function _authorizeEscape(bytes32 a, address recipient, uint64 n, bytes memory proof) internal view override {
+        if (strict) {
+            if (a != expectedAccount || recipient != expectedRecipient || n != expectedAmount
+                || keccak256(proof) != expectedProofHash) revert Invalid();
+        } else if (proof.length != 0) revert Invalid();
     }
     function rejectedEscape(bytes32 a, uint64 n) external { _recordEscape(a, address(1), n, hex"01"); }
     function refund(uint64 i, uint64 n) external { _recordUnconsumedRefund(i, n); }
@@ -54,6 +69,19 @@ contract EscapeAccountingTest {
         require(!h.escapedAccount(account) && h.remainingSupply() == 100 && h.required() == 160);
         h.escape(account, 5);
         require(h.escapedAccount(account) && h.remainingSupply() == 95);
+    }
+    function testAuthorizationBindsAllFields() public {
+        ready();
+        bytes32 account = bytes32(uint256(9));
+        h.expectClaim(account, address(0x1234), 5, hex"abcd");
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.claim(bytes32(uint256(8)), address(0x1234), 5, hex"abcd");
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.claim(account, address(0x1235), 5, hex"abcd");
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.claim(account, address(0x1234), 6, hex"abcd");
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.claim(account, address(0x1234), 5, hex"abce");
+        require(!h.escapedAccount(account) && !h.escapedAccount(bytes32(uint256(8))));
+        require(h.remainingSupply() == 100 && h.required() == 160);
+        h.claim(account, address(0x1234), 5, hex"abcd");
+        require(h.escapedAccount(account) && h.remainingSupply() == 95 && h.required() == 155);
     }
     function testNotFrozen() public {
         vm.expectRevert(EscapeAccounting.NotFrozen.selector); h.escape(bytes32(uint256(1)), 1);
