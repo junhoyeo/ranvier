@@ -6041,6 +6041,7 @@ dependencies = [
  "bcs 0.1.4",
  "ed25519-dalek",
  "move-binary-format",
+ "move-bytecode-verifier",
  "move-cli",
  "move-core-types",
  "move-package",
