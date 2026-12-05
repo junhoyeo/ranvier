@@ -35,7 +35,7 @@ bcs = { path = "../../patches/bcs" }
 "aptos-dkg" = { path = "../../.chain184-guest/aptos-dkg" }
 "aptos-framework" = { path = "../../.chain184-guest/aptos-framework" }
 "aptos-types" = { path = "../../.chain184-guest/aptos-types" }
-"aptos-vm-types" = { path = "../../.chain184-guest/aptos-vm-types" }
+"aptos-vm-types" = { path = "../../patches/aptos-vm-types-guest" }
 "move-command-line-common" = { path = "../../.chain184-guest/move-command-line-common" }
 "aptos-scratchpad" = { path = "../../.chain184-guest/aptos-scratchpad" }
 "aptos-experimental-layered-map" = { path = "../../.chain184-guest/aptos-experimental-layered-map" }

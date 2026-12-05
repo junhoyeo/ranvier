@@ -1,0 +1,288 @@
+diff --git a/src/block_executor/mod.rs b/src/block_executor/mod.rs
+index b270c0e..7b06d1d 100644
+--- a/src/block_executor/mod.rs
++++ b/src/block_executor/mod.rs
+@@ -40,7 +40,7 @@ use aptos_vm_types::{
+     resolver::ResourceGroupSize,
+ };
+ use move_core_types::{
+-    language_storage::StructTag,
++    language_storage::{ModuleId, StructTag},
+     value::MoveTypeLayout,
+     vm_status::{StatusCode, VMStatus},
+ };
+@@ -71,16 +71,51 @@ static RAYON_EXEC_POOL: Lazy<Arc<rayon::ThreadPool>> = Lazy::new(|| {
+ pub struct AptosTransactionOutput {
+     vm_output: Option<VMOutput>,
+     committed_output: OnceCell<TransactionOutput>,
++    publish_candidates: Option<Vec<(ModuleId, [u8; 32])>>,
++}
++
++fn matched_publish_candidates(output: &VMOutput) -> Option<Vec<(ModuleId, [u8; 32])>> {
++    let candidates = output.publish_candidates();
++    let writes = output.module_write_set();
++    if candidates.is_empty() && writes.is_empty() {
++        return Some(Vec::new());
++    }
++    if !matches!(output.status(), TransactionStatus::Keep(aptos_types::transaction::ExecutionStatus::Success))
++        || candidates.len() != writes.len()
++    {
++        return None;
++    }
++    let indexed: BTreeMap<_, _> = candidates.iter().cloned().collect();
++    if indexed.len() != candidates.len() {
++        return None;
++    }
++    for (key, write) in writes {
++        let id = write.module_id();
++        let bytes = write.write_op().bytes()?;
++        if key != &StateKey::module_id(id)
++            || indexed.get(id) != Some(&move_vm_types::sha3_256(bytes))
++        {
++            return None;
++        }
++    }
++    Some(candidates.to_vec())
+ }
+ 
+ impl AptosTransactionOutput {
+     pub fn new(output: VMOutput) -> Self {
++        let publish_candidates = matched_publish_candidates(&output);
+         Self {
+             vm_output: Some(output),
+             committed_output: OnceCell::new(),
++            publish_candidates,
+         }
+     }
+ 
++    /// Attempt-local candidates matching this output, not commit authorization.
++    pub fn publish_candidates(&self) -> Option<&[(ModuleId, [u8; 32])]> {
++        self.publish_candidates.as_deref()
++    }
++
+     fn take_output(mut self) -> TransactionOutput {
+         match self.committed_output.take() {
+             Some(output) => output,
+@@ -371,6 +406,10 @@ impl BlockExecutorTransactionOutput for AptosTransactionOutput {
+     type BeforeMaterializationGuard<'a> = BeforeMaterializationGuard<'a>;
+     type Txn = SignatureVerifiedTransaction;
+ 
++    fn publish_candidates(&self) -> Option<&[(ModuleId, [u8; 32])]> {
++        self.publish_candidates.as_deref()
++    }
++
+     fn committed_output(&self) -> &OnceCell<TransactionOutput> {
+         &self.committed_output
+     }
+@@ -614,3 +653,44 @@ impl<
+ 
+ // Same as AptosBlockExecutorWrapper with AptosExecutorTask
+ pub type AptosVMBlockExecutorWrapper = AptosBlockExecutorWrapper<AptosExecutorTask>;
++
++#[cfg(test)]
++mod publish_candidate_tests {
++    use super::*;
++    use aptos_types::transaction::ExecutionStatus;
++    use aptos_vm_types::{change_set::VMChangeSet, module_write_set::ModuleWriteSet};
++
++    fn published_output(id: &ModuleId, bytes: &[u8]) -> VMOutput {
++        let write = ModuleWrite::new(id.clone(), WriteOp::legacy_creation(bytes.to_vec().into()));
++        VMOutput::new(
++            VMChangeSet::empty(),
++            ModuleWriteSet::new(BTreeMap::from([(StateKey::module_id(id), write)])),
++            FeeStatement::zero(),
++            TransactionStatus::Keep(ExecutionStatus::Success),
++        )
++    }
++
++    #[test]
++    fn candidates_require_an_exact_successful_module_write() {
++        let id: ModuleId = "0x1::example".parse().unwrap();
++        let hash = move_vm_types::sha3_256(b"module");
++        let mut exact = published_output(&id, b"module");
++        exact.set_publish_candidates(vec![(id.clone(), hash)]);
++        let output = AptosTransactionOutput::new(exact.clone());
++        assert_eq!(BlockExecutorTransactionOutput::publish_candidates(&output), Some(&[(id.clone(), hash)][..]));
++
++        let mut wrong_hash = exact.clone();
++        wrong_hash.set_publish_candidates(vec![(id.clone(), [7; 32])]);
++        assert!(AptosTransactionOutput::new(wrong_hash).publish_candidates().is_none());
++
++        let mut duplicates = exact;
++        duplicates.set_publish_candidates(vec![(id.clone(), hash), (id.clone(), hash)]);
++        assert!(AptosTransactionOutput::new(duplicates).publish_candidates().is_none());
++
++        let mut discarded = VMOutput::empty_with_status(TransactionStatus::Discard(StatusCode::INVALID_SIGNATURE));
++        discarded.set_publish_candidates(vec![(id, hash)]);
++        assert!(AptosTransactionOutput::new(discarded).publish_candidates().is_none());
++        let empty_discard = <AptosTransactionOutput as BlockExecutorTransactionOutput>::discard_output(StatusCode::INVALID_SIGNATURE);
++        assert_eq!(BlockExecutorTransactionOutput::publish_candidates(&empty_discard), Some(&[][..]));
++    }
++}
+diff --git a/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs b/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
+index 32da57d..8155375 100644
+--- a/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
+@@ -25,7 +25,7 @@ use aptos_vm_types::{
+     storage::change_set_configs::ChangeSetConfigs,
+ };
+ use derive_more::{Deref, DerefMut};
+-use move_core_types::vm_status::VMStatus;
++use move_core_types::{language_storage::ModuleId, vm_status::VMStatus};
+ 
+ #[derive(Deref, DerefMut)]
+ pub struct EpilogueSession<'r> {
+@@ -34,6 +34,7 @@ pub struct EpilogueSession<'r> {
+     session: RespawnedSession<'r>,
+     storage_refund: Fee,
+     module_write_set: ModuleWriteSet,
++    publish_candidates: Vec<(ModuleId, [u8; 32])>,
+ }
+ 
+ impl<'r> EpilogueSession<'r> {
+@@ -41,9 +42,10 @@ impl<'r> EpilogueSession<'r> {
+         vm: &AptosVM,
+         txn_meta: &TransactionMetadata,
+         resolver: &'r impl AptosMoveResolver,
+-        user_session_change_set: UserSessionChangeSet,
++        mut user_session_change_set: UserSessionChangeSet,
+         storage_refund: Fee,
+     ) -> Self {
++        let publish_candidates = user_session_change_set.take_publish_candidates();
+         let (change_set, module_write_set) = user_session_change_set.unpack();
+         Self::new(
+             vm,
+@@ -52,6 +54,7 @@ impl<'r> EpilogueSession<'r> {
+             change_set,
+             module_write_set,
+             storage_refund,
++            publish_candidates,
+         )
+     }
+ 
+@@ -68,6 +71,7 @@ impl<'r> EpilogueSession<'r> {
+             previous_session_change_set.unpack(),
+             ModuleWriteSet::empty(),
+             0.into(),
++            Vec::new(),
+         )
+     }
+ 
+@@ -78,6 +82,7 @@ impl<'r> EpilogueSession<'r> {
+         previous_session_change_set: VMChangeSet,
+         module_write_set: ModuleWriteSet,
+         storage_refund: Fee,
++        publish_candidates: Vec<(ModuleId, [u8; 32])>,
+     ) -> Self {
+         let session_id = SessionId::epilogue_meta(txn_meta);
+         let session = RespawnedSession::spawn(
+@@ -92,6 +97,7 @@ impl<'r> EpilogueSession<'r> {
+             session,
+             storage_refund,
+             module_write_set,
++            publish_candidates,
+         }
+     }
+ 
+@@ -110,6 +116,7 @@ impl<'r> EpilogueSession<'r> {
+             session,
+             storage_refund: _,
+             module_write_set,
++            publish_candidates,
+         } = self;
+ 
+         let change_set =
+@@ -118,11 +125,16 @@ impl<'r> EpilogueSession<'r> {
+             UserSessionChangeSet::new(change_set, module_write_set, change_set_configs)?;
+ 
+         let (change_set, module_write_set) = epilogue_session_change_set.unpack();
+-        Ok(VMOutput::new(
++        let successful = matches!(execution_status, ExecutionStatus::Success);
++        let mut output = VMOutput::new(
+             change_set,
+             module_write_set,
+             fee_statement,
+             TransactionStatus::Keep(execution_status),
+-        ))
++        );
++        if successful {
++            output.set_publish_candidates(publish_candidates);
++        }
++        Ok(output)
+     }
+ }
+diff --git a/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs b/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
+index 1696faf..de82b83 100644
+--- a/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
+@@ -12,12 +12,13 @@ use aptos_vm_types::{
+     storage::change_set_configs::ChangeSetConfigs,
+ };
+ use move_binary_format::errors::PartialVMResult;
+-use move_core_types::vm_status::VMStatus;
++use move_core_types::{language_storage::ModuleId, vm_status::VMStatus};
+ 
+ #[derive(Clone)]
+ pub struct UserSessionChangeSet {
+     change_set: VMChangeSet,
+     module_write_set: ModuleWriteSet,
++    publish_candidates: Vec<(ModuleId, [u8; 32])>,
+ }
+ 
+ impl UserSessionChangeSet {
+@@ -29,11 +30,20 @@ impl UserSessionChangeSet {
+         let user_session_change_set = Self {
+             change_set,
+             module_write_set,
++            publish_candidates: Vec::new(),
+         };
+         change_set_configs.check_change_set(&user_session_change_set)?;
+         Ok(user_session_change_set)
+     }
+ 
++    pub(crate) fn set_publish_candidates(&mut self, candidates: Vec<(ModuleId, [u8; 32])>) {
++        self.publish_candidates = candidates;
++    }
++
++    pub(crate) fn take_publish_candidates(&mut self) -> Vec<(ModuleId, [u8; 32])> {
++        std::mem::take(&mut self.publish_candidates)
++    }
++
+     pub(crate) fn unpack(self) -> (VMChangeSet, ModuleWriteSet) {
+         (self.change_set, self.module_write_set)
+     }
+diff --git a/src/move_vm_ext/session/user_transaction_sessions/user.rs b/src/move_vm_ext/session/user_transaction_sessions/user.rs
+index 9ea61d3..8b820de 100644
+--- a/src/move_vm_ext/session/user_transaction_sessions/user.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/user.rs
+@@ -191,14 +191,28 @@ impl<'r> UserSession<'r> {
+             false,
+         )?;
+ 
++        let verified_bundle = staging_module_storage.release_verified_module_bundle();
++        let submitted = verified_bundle.submitted_module_hashes();
++        // Built-in overrides can cause linking to use bytes other than those
++        // submitted. Such bundles cannot produce publish candidates.
++        let publish_candidates = if submitted.iter().any(|(id, _)| {
++            module_storage.runtime_environment()
++                .get_module_bytes_override(id.address(), id.name()).is_some()
++        }) {
++            Vec::new()
++        } else {
++            submitted
++        };
+         let write_ops = convert_modules_into_write_ops(
+             resolver,
+             features,
+             module_storage,
+-            staging_module_storage.release_verified_module_bundle(),
++            verified_bundle,
+         )
+         .map_err(|e| e.finish(Location::Undefined))?;
+         let module_write_set = ModuleWriteSet::new(write_ops);
+-        UserSessionChangeSet::new(change_set, module_write_set, change_set_configs)
++        let mut result = UserSessionChangeSet::new(change_set, module_write_set, change_set_configs)?;
++        result.set_publish_candidates(publish_candidates);
++        Ok(result)
+     }
+ }
