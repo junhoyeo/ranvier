@@ -5889,6 +5889,7 @@ dependencies = [
  "aptos-crypto",
  "aptos-types",
  "bcs 0.1.4",
+ "move-vm-runtime",
  "ranvier-aptos-executor",
  "ranvier-core",
  "serde",

@@ -85,6 +85,31 @@ fn config_scope_clone_flush_and_mismatch_are_fail_closed() {
 }
 
 #[test]
+fn stricter_config_rejects_bytes_previously_accepted() {
+    use move_binary_format::file_format::basic_test_module;
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let module = Arc::new(basic_test_module());
+    let mut encoded = Vec::new();
+    module.serialize(&mut encoded).unwrap();
+    let hash = sha3_256(&encoded);
+    let id = module.self_id();
+    let permissive = fresh_environment(true);
+    assert!(load(&permissive, &id, &encoded.clone().into()).unwrap().is_some());
+    assert!(move_vm_runtime::take_verified_module_cache_misses().contains(&hash));
+    let assumed_identity = identity(&permissive);
+    let mut strict = VMConfig::default();
+    strict.enable_lazy_loading = true;
+    strict.verifier_config.max_function_definitions = Some(0);
+    let strict = RuntimeEnvironment::new_with_config(Vec::new(), strict);
+    assert!(!strict.install_assumed_verified_parent(AssumedVerifiedParentModules::new(
+        assumed_identity, [(id.clone(), hash)],
+    )));
+    assert!(load(&strict, &id, &encoded.into()).is_err());
+    assert!(move_vm_runtime::take_verified_module_cache_misses().contains(&hash));
+}
+
+#[test]
 fn parent_hit_requires_the_requested_storage_id() {
     let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     clear();

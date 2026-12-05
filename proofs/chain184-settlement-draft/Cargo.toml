@@ -12,6 +12,7 @@ ranvier-aptos-executor = { path = "../../crates/ranvier-aptos-executor" }
 ranvier-core = { path = "../../crates/ranvier-core" }
 aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-runtime = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 [patch."crates-io"]
 "jsonwebtoken" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/jsonwebtoken-rs256" }
 "keccak" = { path = "../../patches/keccak" }
