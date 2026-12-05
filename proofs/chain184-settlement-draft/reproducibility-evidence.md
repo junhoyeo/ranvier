@@ -36,6 +36,15 @@ cold-build reproducibility. The interpreter returned the same 873 public
 bytes and 38,584,977 cycles. This is a different ELF and verification key
 from the historical build, and is not the payment proof's ELF.
 
+The official fixed-path script at commit `362c9c1` then archived each of two
+independent clones into `/private/tmp/ranvier-chain184-guest-build`, prepared
+the pinned overlays and rebuilt the local crates. Both outputs matched:
+`5f3fa5268753cff5440b643dd29cd11a915ec70a8089203b96ca31bbf87d3cfc`.
+The shared target reused dependencies, so this does not prove a cold build is
+identical. With the same capture, the interpreter returned exit 0, 873 bytes
+with the expected SHA-256 above and 38,583,142 clocks. It is not byte-identical
+to the historical ELF; the historical proof does not authenticate this ELF.
+
 The baseline framework tree generated from the pinned git archive excludes
 2,002 gitignored historical package `build/` artifacts; all common files and
 the other 18 compared overlay trees matched. Cold-build verification, native and signature differential suite, negative

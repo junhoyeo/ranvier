@@ -367,6 +367,7 @@ chain184-specific layers. It refuses to overwrite an existing output.
 The generated `.chain184-guest/` directory is not checked in.
 
 ```sh
+# Set CARGO_TARGET_DIR to an existing directory outside the temporary stage.
 # With a populated Cargo cache, the pinned SP1 6.10 RV64 rustc and cross tools:
 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
   proofs/chain184-settlement-draft/build_guest.sh \
@@ -376,6 +377,7 @@ CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
 The build script requires committed tracked files. It archives `HEAD`, stages
 and verifies the overlays under `/tmp/ranvier-chain184-guest-build`, and removes
 that temporary directory on exit. It refuses to overwrite an existing stage.
+The ELF remains at `$CARGO_TARGET_DIR/riscv64im-succinct-zkvm-elf/release/ranvier-chain184-settlement-draft`.
 Builds at the same canonical path on this Mac matched with a warm shared Cargo
 target; cold-build and cross-machine identity have not been established.
 SP1 also offers `cargo prove build --docker` for container-based reproducible
