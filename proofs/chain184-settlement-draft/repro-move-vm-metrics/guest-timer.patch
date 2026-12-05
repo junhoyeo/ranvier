@@ -1,0 +1,30 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -26,6 +26,7 @@
+ /// `PUSH_METRICS_ENDPOINT`. Then, metrics can be seen on Grafana dashboard, for instance.
+ ///
+ /// Note: the timer uses "exponential" buckets with a factor of 2.
++#[cfg(not(target_os = "zkvm"))]
+ pub static VM_TIMER: Lazy<HistogramVec> = Lazy::new(|| {
+     let factor = 2.0;
+     let num_buckets = 32;
+@@ -48,6 +49,19 @@
+     .expect("Registering the histogram should always succeed")
+ });
+ 
++// RAII wall-clock measurements have no reader in the pinned execution path.
++// The guest has no wall clock. Do not synthesize a duration for any caller.
++#[cfg(target_os = "zkvm")]
++pub struct GuestTimer;
++#[cfg(target_os = "zkvm")]
++pub struct GuestSample;
++#[cfg(target_os = "zkvm")]
++impl GuestTimer {
++    pub fn timer_with_label(&self, _label: &str) -> GuestSample { GuestSample }
++}
++#[cfg(target_os = "zkvm")]
++pub static VM_TIMER: GuestTimer = GuestTimer;
++
+ pub static VERIFIED_MODULE_CACHE_SIZE: Lazy<IntGauge> = Lazy::new(|| {
+     register_int_gauge!(
+         "verified_module_cache_size",
