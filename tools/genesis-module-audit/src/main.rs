@@ -104,11 +104,162 @@ fn validate_parent(bytes: &[u8], expected_root: &str) -> Result<(SnapshotView, u
     Ok((view, chain_id, parent_root))
 }
 
+fn check_test_sender(
+    actual: move_core_types::account_address::AccountAddress,
+    expected: move_core_types::account_address::AccountAddress,
+) -> Result<()> {
+    ensure!(actual == expected, "wrong test package publisher");
+    Ok(())
+}
+
+fn check_test_registry(
+    registry: &aptos_framework::natives::code::PackageRegistry,
+    metadata: &aptos_framework::natives::code::PackageMetadata,
+) -> Result<()> {
+    ensure!(
+        registry
+            .packages
+            .iter()
+            .filter(|p| p.name == metadata.name)
+            .count()
+            == 1
+            && registry.packages.iter().any(|p| p == metadata),
+        "setup registry metadata differs from signed publication"
+    );
+    Ok(())
+}
+
+struct TestSetupPackage {
+    sender: move_core_types::account_address::AccountAddress,
+    metadata: aptos_framework::natives::code::PackageMetadata,
+    code: Vec<Vec<u8>>,
+}
+
+fn read_test_setup(
+    view: &SnapshotView,
+    tx_path: &std::ffi::OsStr,
+    artifact_dir: &std::ffi::OsStr,
+) -> Result<TestSetupPackage> {
+    use aptos_framework::natives::code::{PackageMetadata, PackageRegistry};
+    use aptos_types::transaction::{SignedTransaction, TransactionPayload};
+    let bytes = fs::read(tx_path)?;
+    ensure!(
+        sha3(&bytes) == "3f69e183403e3f83dac57fe4f6236226a6ba49bc146b75e98c974cb06d4255e3",
+        "wrong test setup transaction vector"
+    );
+    let txs: Vec<SignedTransaction> = bcs::from_bytes(&bytes)?;
+    ensure!(
+        bcs::to_bytes(&txs)? == bytes && txs.len() == 5,
+        "invalid setup transaction vector"
+    );
+    for tx in &txs {
+        ensure!(
+            tx.chain_id().id() == 184,
+            "setup transaction chain id mismatch"
+        );
+        tx.clone()
+            .check_signature()
+            .map_err(|e| anyhow::anyhow!("setup signature: {e:?}"))?;
+    }
+    let tx = &txs[0];
+    let sender: move_core_types::account_address::AccountAddress =
+        "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse()?;
+    check_test_sender(tx.sender(), sender)?;
+    check_test_sender(
+        tx.sender(),
+        move_core_types::account_address::AccountAddress::ZERO,
+    )
+    .expect_err("wrong-publisher control must fail");
+    let mut bad_signature_bytes = bcs::to_bytes(tx)?;
+    *bad_signature_bytes
+        .last_mut()
+        .context("empty signed transaction")? ^= 1;
+    let bad_signature: SignedTransaction = bcs::from_bytes(&bad_signature_bytes)?;
+    ensure!(
+        bad_signature.check_signature().is_err(),
+        "modified signed transaction signature control did not fail"
+    );
+    let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+        bail!("setup publication is not an entry function")
+    };
+    let code_module: ModuleId = "0x1::code".parse()?;
+    ensure!(
+        entry.module() == &code_module
+            && entry.function().as_str() == "publish_package_txn"
+            && entry.ty_args().is_empty()
+            && entry.args().len() == 2,
+        "unexpected publication entry"
+    );
+    let metadata_bytes: Vec<u8> = bcs::from_bytes(&entry.args()[0])?;
+    ensure!(
+        bcs::to_bytes(&metadata_bytes)? == entry.args()[0],
+        "noncanonical metadata argument"
+    );
+    let metadata: PackageMetadata = bcs::from_bytes(&metadata_bytes)?;
+    ensure!(
+        bcs::to_bytes(&metadata)? == metadata_bytes && metadata.name == "RanvierBatchFixture",
+        "unexpected package metadata"
+    );
+    let code: Vec<Vec<u8>> = bcs::from_bytes(&entry.args()[1])?;
+    ensure!(
+        bcs::to_bytes(&code)? == entry.args()[1] && code.len() == 2,
+        "invalid package module vector"
+    );
+    let mut names = std::collections::BTreeSet::new();
+    for bytes in &code {
+        let module = CompiledModule::deserialize(bytes)
+            .map_err(|e| anyhow::anyhow!("setup module: {e:?}"))?;
+        let id = module.self_id();
+        ensure!(
+            *id.address() == sender && names.insert(id.name().to_string()),
+            "invalid setup module id"
+        );
+        let expected = match id.name().as_str() {
+            "fixture_alpha" => "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21",
+            "payment_vault" => "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+            _ => bail!("unexpected setup module {id}"),
+        };
+        ensure!(
+            sha3(bytes) == expected,
+            "unexpected setup module hash: {id}"
+        );
+        ensure!(
+            fs::read(std::path::Path::new(artifact_dir).join(format!("{}.mv", id.name())))?
+                == *bytes,
+            "setup artifact differs: {id}"
+        );
+    }
+    let meta_names: std::collections::BTreeSet<_> =
+        metadata.modules.iter().map(|m| m.name.clone()).collect();
+    ensure!(
+        metadata.modules.len() == names.len() && meta_names == names,
+        "package metadata module set mismatch"
+    );
+    let registry_key = StateKey::resource(&sender, &PackageRegistry::struct_tag())?;
+    let registry_value = view
+        .values
+        .get(&registry_key)
+        .context("missing setup package registry")?;
+    let registry: PackageRegistry = bcs::from_bytes(registry_value.bytes())?;
+    check_test_registry(&registry, &metadata)?;
+    let mut wrong_metadata = metadata.clone();
+    wrong_metadata.source_digest.push('x');
+    ensure!(
+        check_test_registry(&registry, &wrong_metadata).is_err(),
+        "registry mismatch control did not fail"
+    );
+    Ok(TestSetupPackage {
+        sender,
+        metadata,
+        code,
+    })
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     ensure!(
-        args.len() == 2 || args.len() == 3,
-        "usage: ranvier-genesis-module-audit <parent.bcs> <release.mrb> [--v3|--v3-f2c30c9]"
+        args.len() == 2 || args.len() == 3 || args.len() == 5,
+        "usage: ranvier-genesis-module-audit <parent.bcs> <release.mrb> [--v3|--v3-f2c30c9|--test-setup <signed-setup.bcs> <artifact-dir>]"
     );
     let (profile, parent_hash, bundle_hash, expected_root) =
         match args.get(2).and_then(|v| v.to_str()) {
@@ -118,17 +269,23 @@ fn main() -> Result<()> {
                 "6d3af271ca05f3b04ac7d0ce924d5e55b85fbc8d10e3db8abce377c75ebf8384",
                 "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
             ),
-            Some("--v3-f2c30c9") => (
+            Some("--v3-f2c30c9") if args.len() == 3 => (
                 "chain184-v3-f2c30c9",
                 "9f53737d1d81dd7171800effa9f117a1f3ccd6f9ff7efb1b1e47cca2cf2706e9",
                 "4af438d3aeb4ac41ae1fb1b3ee25f772c809f1196740a1ea451f646a912556fc",
                 "ab0969eaf6979a9ae1137c08a047dbb2bce35bb52875c31699660971b0f441f3",
             ),
-            Some("--v3") => (
+            Some("--v3") if args.len() == 3 => (
                 "chain184-v3-68c1c76",
                 "de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de",
                 "60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1",
                 "11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
+            ),
+            Some("--test-setup") if args.len() == 5 => (
+                "chain184-test-setup-6f3ec52",
+                "0a471cf349af5907d95a600769ec7a1ab6b4c03dae5bc50fadedced353bf5647",
+                "6d3af271ca05f3b04ac7d0ce924d5e55b85fbc8d10e3db8abce377c75ebf8384",
+                "ae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7",
             ),
             _ => bail!("unknown audit profile"),
         };
@@ -249,6 +406,21 @@ fn main() -> Result<()> {
             "duplicate bundle module: {id}"
         );
     }
+    let test_setup = if profile == "chain184-test-setup-6f3ec52" {
+        let package = read_test_setup(&view, &args[3], &args[4])?;
+        for code in &package.code {
+            let module = CompiledModule::deserialize_with_config(code, &config.deserializer_config)
+                .map_err(|e| anyhow::anyhow!("setup module deserialization: {e:?}"))?;
+            let id = module.self_id();
+            ensure!(
+                bundle_modules.insert(id.clone(), code.clone()).is_none(),
+                "setup module replaces bundle module: {id}"
+            );
+        }
+        Some(package)
+    } else {
+        None
+    };
     ensure!(
         bundle_modules.len() == modules.len(),
         "bundle/state module counts differ"
@@ -354,6 +526,41 @@ fn main() -> Result<()> {
         "modified-module control did not fail: {mutation_id}"
     );
 
+    if let Some(package) = &test_setup {
+        let vault_id = ModuleId::new(
+            package.sender,
+            move_core_types::identifier::Identifier::new("payment_vault")?,
+        );
+        let (vault, _) = modules
+            .get(&vault_id)
+            .context("missing setup vault for controls")?;
+        let missing = vault
+            .immediate_dependencies()
+            .into_iter()
+            .next()
+            .context("setup vault has no dependency")?;
+        let mut omitted = modules.clone();
+        ensure!(
+            omitted.remove(&missing).is_some(),
+            "setup dependency already missing"
+        );
+        ensure!(
+            resolve_dependencies(&vault_id, vault, &omitted).is_err(),
+            "setup missing dependency control did not fail"
+        );
+        let mut altered_vault = vault.clone();
+        let first = altered_vault
+            .function_defs
+            .iter_mut()
+            .find(|f| f.code.as_ref().is_some_and(|c| !c.code.is_empty()))
+            .context("no setup vault code")?;
+        first.code.as_mut().unwrap().code[0] = move_binary_format::file_format::Bytecode::Pop;
+        ensure!(
+            verify_module_with_config(&config.verifier_config, &altered_vault).is_err(),
+            "setup module mutation control did not fail"
+        );
+    }
+
     // Recreate genesis staging with the genesis runtime, not the post-genesis configuration.
     // No modules are present before the first package. A fresh storage view is built
     // for each package, as in vm-genesis; only a successful stage advances the view.
@@ -406,6 +613,48 @@ fn main() -> Result<()> {
         }
     }
 
+    if let Some(package) = &test_setup {
+        // The fixture package is a signed post-genesis publication, not a genesis package.
+        RuntimeEnvironment::flush_verified_module_cache();
+        let intended: BTreeMap<_, _> = package
+            .code
+            .iter()
+            .map(|code| {
+                let module =
+                    CompiledModule::deserialize_with_config(code, &config.deserializer_config)
+                        .map_err(|e| anyhow::anyhow!("setup module: {e:?}"))?;
+                Ok((module.self_id(), bytes::Bytes::copy_from_slice(code)))
+            })
+            .collect::<Result<_>>()?;
+        let released: BTreeMap<_, _> = {
+            let storage = staged.as_aptos_code_storage(&env);
+            let code = package
+                .code
+                .iter()
+                .map(|b| bytes::Bytes::copy_from_slice(b))
+                .collect();
+            StagingModuleStorage::create(&package.sender, &storage, code)
+                .map_err(|e| anyhow::anyhow!("post-genesis setup package staging: {e:?}"))?
+                .release_verified_module_bundle()
+                .into_iter()
+                .collect()
+        };
+        ensure!(
+            released == intended,
+            "setup released module set differs from signed publication"
+        );
+        for (id, code) in released {
+            let key = StateKey::module_id(&id);
+            ensure!(
+                !staged.values.contains_key(&key),
+                "setup package replaces existing module {id}"
+            );
+            staged.values.insert(
+                key,
+                aptos_types::state_store::state_value::StateValue::new_legacy(code),
+            );
+        }
+    }
     RuntimeEnvironment::flush_verified_module_cache();
 
     // This explicitly uses eager loading even when production chooses lazy loading.
@@ -447,6 +696,15 @@ fn main() -> Result<()> {
         "audit_source_sha3_256": sha3(include_bytes!("main.rs")),
         "audit_executable_sha3_256": sha3(&fs::read(std::env::current_exe()?)?),
         "module_sha3_256": module_hashes,
+        "test_setup_package": test_setup.as_ref().map(|package| serde_json::json!({
+            "publisher": package.sender.to_string(),
+            "metadata_name": package.metadata.name,
+            "metadata_sha3_256": sha3(&bcs::to_bytes(&package.metadata).expect("metadata serialization")),
+            "signed_setup_vector_sha3_256": "3f69e183403e3f83dac57fe4f6236226a6ba49bc146b75e98c974cb06d4255e3",
+            "staging_environment": "post-genesis production environment derived from synthetic v0 projection over a synthetic module-only staged store; not actual prepublication state",
+            "scope": "signature and byte consistency only; no proof of on-chain key authorization, sequence, admission, inclusion, execution, state projection, or publication write conversion",
+            "negative_controls": ["modified signature", "wrong publisher", "metadata registry mismatch", "vault missing dependency pre-link resolver", "modified vault code direct verifier"]
+        })),
         "negative_controls": {
             "wrong_verifier_config": "rejected by fixed config pin",
             "missing_dependency": format!("{dependent_id} requires {missing_id}"),

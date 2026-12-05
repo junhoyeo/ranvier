@@ -40,6 +40,29 @@ nice -n 10 python3 tools/test_chain184_setup_compare.py "$B" "$BASE" "$D/parent.
 
 Build passed. The comparator accepted the normalized candidate and produced the linked report. The external golden test passed, including under Python `-O`, with exact five exclusion IDs, the count (not exact contents) of the 16 full-StateValue difference IDs, the 11 nonzero metadata-row count and aggregate deposit amounts, and rejection of the old metadata-bearing candidate. The Rust helper test passed (1 test): its data/key/metadata and reintroduced excluded-slot mutations are **synthetic**, not mutations of the actual artifact. The comparator's nested structural checks are adapted from the earlier builder and are not independent implementation of those checks.
 
+## Module diagnostic
+
+A separate production-feature module diagnostic ran with the prepared TEST
+parent, the pinned base MRB, the five signed setup transactions and the two
+published module artifacts. The report is
+[`chain184-prepared-setup-module-audit-draft.json`](chain184-prepared-setup-module-audit-draft.json).
+It checked 164 state modules, chain ID and signatures on all five transactions,
+the first transaction's publisher, entry and metadata, registry equality, and
+exact signed/artifact/state module bytes. Base modules were staged under the
+genesis configuration; the added package was staged with the projected
+post-genesis configuration over a synthetic module-only store. This is not the
+actual prepublication state or execution of `publish_package_txn`.
+
+The report describes in-process negative controls, not end-to-end negative
+fixture replays: modified final authenticator signature, a wrong expected
+publisher, modified metadata in the local registry matcher, missing vault
+dependency in the pre-link resolver, and modified vault bytecode in the direct
+verifier. Signature verification does not prove on-chain key authorization,
+sequence, admission or inclusion.
+This diagnostic ends with an intentional noncertificate error and does not
+establish projection correctness, native ABI/behavior, authenticated build
+provenance or publication write conversion. It is not a production audit.
+
 ## Open qualification
 
 - The comparator pins input hashes but does not execute or authenticate the priced setup replay, independently establish fees, or validate genesis authority.
