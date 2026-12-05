@@ -61,11 +61,32 @@ impl VerifierIdentity {
 /// under `config`. An authenticated root by itself does not prove that claim.
 /// Generic production use requires the audited genesis and execution-spec
 /// binding described in `docs/design/VERIFY-ONCE.md`.
+/// Execution-local test observation only. This does not authorize any module.
+#[cfg(any(test, feature = "testing"))]
+pub struct ScopedModuleObserver {
+    id: ModuleId,
+    hash: [u8; 32],
+    observations: Mutex<Vec<(u32, bool)>>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl ScopedModuleObserver {
+    pub fn new(id: ModuleId, hash: [u8; 32]) -> Self {
+        Self { id, hash, observations: Mutex::new(Vec::new()) }
+    }
+
+    pub fn observations(&self) -> Vec<(u32, bool)> {
+        self.observations.lock().clone()
+    }
+}
+
 #[derive(Clone)]
 pub struct AssumedVerifiedParentModules {
     identity: VerifierIdentity,
     modules: HashSet<(ModuleId, [u8; 32])>,
     reject_config_mismatch: bool,
+    #[cfg(any(test, feature = "testing"))]
+    observer: Option<Arc<ScopedModuleObserver>>,
 }
 
 impl AssumedVerifiedParentModules {
@@ -75,7 +96,20 @@ impl AssumedVerifiedParentModules {
         identity: VerifierIdentity,
         modules: impl IntoIterator<Item = (ModuleId, [u8; 32])>,
     ) -> Self {
-        Self { identity, modules: modules.into_iter().collect(), reject_config_mismatch: false }
+        Self {
+            identity,
+            modules: modules.into_iter().collect(),
+            reject_config_mismatch: false,
+            #[cfg(any(test, feature = "testing"))]
+            observer: None,
+        }
+    }
+
+    /// Attach an execution-owned test observer. It grants no verification authority.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn with_test_observer(mut self, observer: Arc<ScopedModuleObserver>) -> Self {
+        self.observer = Some(observer);
+        self
     }
 
     /// A fixed execution spec must reject, not claim the pinned spec after a
@@ -315,6 +349,22 @@ impl RuntimeEnvironment {
             scope.qualification.modules.insert((id.clone(), *hash));
         }
         true
+    }
+
+    /// Record one test-only observation after an ordered sequential output.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn observe_test_scoped_module(&self, txn_index: u32) {
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        let scope = self.assumed_verified_parent.lock();
+        if let Some(scope) = scope.as_ref() {
+            if let Some(observer) = &scope.qualification.observer {
+                let authorized = generation.is_some()
+                    && scope.generation == generation
+                    && scope.qualification.matches_config(&self.vm_config)
+                    && scope.qualification.modules.contains(&(observer.id.clone(), observer.hash));
+                observer.observations.lock().push((txn_index, authorized));
+            }
+        }
     }
 
     /// Explicitly drops this environment's parent qualification.

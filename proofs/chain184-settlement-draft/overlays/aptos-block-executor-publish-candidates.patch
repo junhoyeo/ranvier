@@ -1,5 +1,5 @@
 diff --git a/src/executor.rs b/src/executor.rs
-index 25fb792..95ee7ae 100644
+index 25fb792..50893d7 100644
 --- a/src/executor.rs
 +++ b/src/executor.rs
 @@ -80,6 +80,73 @@ use std::{
@@ -94,7 +94,7 @@ index 25fb792..95ee7ae 100644
                      #[cfg(target_os = "zkvm")]
                      assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
                      // Calculating the accumulated gas costs of the committed txns.
-@@ -2506,6 +2584,16 @@ where
+@@ -2506,6 +2584,18 @@ where
                          );
                      }
  
@@ -108,10 +108,12 @@ index 25fb792..95ee7ae 100644
 +                            return Err(code_invariant_error("publish qualification scope changed").into());
 +                        }
 +                    }
++                    #[cfg(feature = "testing")]
++                    runtime_environment.observe_test_scoped_module(idx as TxnIndex);
                      if let Some(commit_hook) = &self.transaction_commit_hook {
                          commit_hook
                              .on_transaction_committed(idx as TxnIndex, output.committed_output());
-@@ -2573,6 +2661,12 @@ where
+@@ -2573,6 +2663,12 @@ where
  
          #[cfg(target_os = "zkvm")]
          assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");
