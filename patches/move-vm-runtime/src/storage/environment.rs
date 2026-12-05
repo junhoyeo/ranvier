@@ -326,8 +326,9 @@ impl RuntimeEnvironment {
         }
     }
 
-    /// Verify a staged module unconditionally, including byte-identical
-    /// republishes. This never inserts a parent assumption into the LRU.
+    /// Run configured local checks for a staged module without consulting a
+    /// cache, including on byte-identical republishes. `VerificationScope::Nothing`
+    /// does not run bytecode verification and is prohibited by assumed execution.
     pub fn build_locally_verified_module_for_publish(
         &self,
         compiled_module: Arc<CompiledModule>,
@@ -344,15 +345,15 @@ impl RuntimeEnvironment {
         Ok(LocallyVerifiedModule(compiled_module, module_size))
     }
 
-    /// Locally verify a module, or reuse the ordinary verifier cache. Direct
-    /// callers without a requested storage identity cannot use parent pins.
+    /// Locally verify a module for a direct caller. Without a trusted loader
+    /// binding between bytes and digest, no cache entry is consulted or filled.
     pub fn build_locally_verified_module(
         &self,
         compiled_module: Arc<CompiledModule>,
         module_size: usize,
         module_hash: &[u8; 32],
     ) -> VMResult<LocallyVerifiedModule> {
-        self.build_locally_verified_module_inner(compiled_module, module_size, module_hash, None)
+        self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash)
     }
 
     /// Loader-only entry point: parent hits also require the requested storage
@@ -379,6 +380,11 @@ impl RuntimeEnvironment {
         }
         let config = &self.vm_config.verifier_config;
         let generation = VERIFIED_MODULES_CACHE.activate_config(config);
+        if config.verify_nothing() {
+            // Preserve config-change invalidation, but never cache a result
+            // produced with the test-only no-verification scope.
+            return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash);
+        }
         match self.parent_decision(compiled_module.as_ref(), requested_id, module_hash, generation) {
             ParentDecision::Warm => return Ok(LocallyVerifiedModule(compiled_module, module_size)),
             ParentDecision::Cold => return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash),
