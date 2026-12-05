@@ -90,14 +90,18 @@ fn main() -> Result<()> {
     let normalized_keys: Vec<String> = values.iter().filter(|(_, value)| !value.metadata().is_none())
         .map(|(key, _)| bcs::to_bytes(key).unwrap().iter().map(|b| format!("{b:02x}")).collect())
         .collect();
-    ensure!(values.len() == 248 && normalized_keys.len() == 11,
-        "unexpected candidate slot or metadata-normalization count");
+    let slot_deposits = values.values().try_fold(0u128, |sum, v| sum.checked_add(u128::from(v.metadata().slot_deposit()))).context("slot deposit overflow")?;
+    let byte_deposits = values.values().try_fold(0u128, |sum, v| sum.checked_add(u128::from(v.metadata().bytes_deposit()))).context("byte deposit overflow")?;
+    ensure!(values.len() == 248 && normalized_keys.len() == 11
+        && slot_deposits == 440_000 && byte_deposits == 354_480,
+        "unexpected candidate slot or metadata-normalization inventory");
     for value in values.values_mut() {
         *value = StateValue::new_legacy(value.bytes().clone());
     }
-    ensure!(values.values().all(|value| value.metadata().is_none()
-        && value.metadata().slot_deposit() == 0 && value.metadata().bytes_deposit() == 0),
-        "candidate contains storage-deposit metadata");
+    for value in values.values() {
+        ensure!(value.metadata().is_none() && bcs::to_bytes(value)?.first() == Some(&0),
+            "candidate slot is not legacy V0 without metadata");
+    }
     ensure!(setup.values.iter().filter(|(k,_)| !excluded.contains(k))
         .all(|(k,v)| values.get(k).map(|value| value.bytes()) == Some(v.bytes())),
         "nonexcluded value bytes changed during metadata normalization");
@@ -110,6 +114,7 @@ fn main() -> Result<()> {
     println!("{}", serde_json::json!({"candidate_root":format!("{root:x}"), "candidate_sha3":format!("{:x}", HashValue::sha3_256_of(&output)),
         "excluded_key_bcs":excluded.iter().map(|k| bcs::to_bytes(k).unwrap().iter().map(|b| format!("{b:02x}")).collect::<String>()).collect::<Vec<_>>(),
         "metadata_normalized_key_bcs":normalized_keys,
+        "normalized_slot_deposits_rao":slot_deposits,"normalized_byte_deposits_rao":byte_deposits,
         "owner_rao":owner_amount,"sponsor_rao":sponsor_amount,"holding_rao":holder_amount,
         "consumed_prefix_digest":prefix.digest.iter().map(|b| format!("{b:02x}")).collect::<String>(),
         "scope":"local draft projection; independent authority audit required"}));
