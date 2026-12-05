@@ -125,6 +125,13 @@ impl std::io::Write for BoundedWriter {
                 "oversized capture",
             ));
         }
+        let needed = self.bytes.len() + bytes.len();
+        if needed > self.bytes.capacity() {
+            let target = needed.next_power_of_two().min(self.limit);
+            self.bytes
+                .try_reserve_exact(target - self.bytes.len())
+                .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
+        }
         self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())
     }
@@ -228,7 +235,7 @@ pub fn export(
         hashes: Default::default(),
     };
     let mut out = BoundedWriter {
-        bytes: Vec::with_capacity(limits.max_bytes),
+        bytes: Vec::new(),
         limit: limits.max_bytes,
     };
     // BCS sequence length is canonical unsigned LEB128. Rows are then serialized
