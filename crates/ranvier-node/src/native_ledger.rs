@@ -304,11 +304,13 @@ impl Ledger {
         let Some(receipt) = history(&tx, key, expected, batch, &wire::batch_digest(batch))? else {
             return Ok(WitnessLookup::NotFound);
         };
-        let has_witness: bool = tx.query_row(
+        let marker: i64 = tx.query_row(
             "SELECT has_witness FROM windows WHERE sequence=?",
             [receipt.head.sequence],
             |row| row.get(0),
         )?;
+        ensure!(marker == 0 || marker == 1, "invalid witness marker");
+        let has_witness = marker == 1;
         let row: Option<(u64, String, String, String, Vec<u8>, String)> = tx.query_row(
             "SELECT parent_version,parent_root,batch_digest,spec_id,witness,witness_digest FROM window_witnesses WHERE sequence=?",
             [receipt.head.sequence],
@@ -501,15 +503,19 @@ fn history(
     digest: &str,
 ) -> Result<Option<Receipt>> {
     ensure!(!key.is_empty(), "empty idempotency key");
-    let row: Option<(Vec<u8>, Vec<u8>)> = c
+    let row: Option<(u64, Vec<u8>, Vec<u8>)> = c
         .query_row(
-            "SELECT batch,receipt FROM windows WHERE request_key=? OR batch_digest=? LIMIT 1",
+            "SELECT sequence,batch,receipt FROM windows WHERE request_key=? OR batch_digest=? LIMIT 1",
             params![key, digest],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    if let Some((original, bytes)) = row {
+    if let Some((sequence, original, bytes)) = row {
         let receipt: Receipt = bcs::from_bytes(&bytes)?;
+        ensure!(
+            receipt.head.sequence == sequence,
+            "corrupt native receipt sequence"
+        );
         if receipt.key != key
             || receipt.batch_digest != digest
             || receipt.parent != *expected
@@ -633,6 +639,20 @@ mod witness_storage_tests {
             reopened.lookup_witness("two", &next_parent, &next_batch)?,
             WitnessLookup::Unavailable
         );
+        c.execute("UPDATE windows SET has_witness=0 WHERE sequence=1", [])?;
+        assert!(ledger.lookup_witness("one", &parent, &batch).is_err());
+        c.execute("UPDATE windows SET has_witness=1 WHERE sequence=1", [])?;
+        let mut bad_receipt = receipt.clone();
+        bad_receipt.head.sequence = 2;
+        c.execute(
+            "UPDATE windows SET receipt=? WHERE sequence=1",
+            [bcs::to_bytes(&bad_receipt)?],
+        )?;
+        assert!(ledger.lookup_witness("one", &parent, &batch).is_err());
+        c.execute(
+            "UPDATE windows SET receipt=? WHERE sequence=1",
+            [bcs::to_bytes(&receipt)?],
+        )?;
         c.execute(
             "UPDATE window_witnesses SET witness=? WHERE sequence=1",
             [b"bad".as_slice()],
