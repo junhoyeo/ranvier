@@ -13,7 +13,10 @@
 use super::chain83_alpha::{Fee, PaymentState, Supply, TrustedPins};
 use super::chain184_sparse_alpha::{alpha_metadata, alpha_supply, balance, payment_state, supply};
 use super::*;
-use crate::authenticated_state::{CumulativeOverlay, WitnessState};
+use crate::{
+    authenticated_state::{CumulativeOverlay, WitnessState},
+    vm::CheckedForExecution,
+};
 use anyhow::bail;
 use aptos_types::{
     account_config::AccountResource,
@@ -523,6 +526,7 @@ pub fn execute_batch(
     );
     let mut agent_seen = 0u64;
     let mut owner_seen = 0u64;
+    let mut checked = Vec::with_capacity(txns.len());
     for (index, tx) in txns.iter().enumerate() {
         let is_withdrawal_tx = withdrawal_index == Some(index);
         let (sender, parent, seen) = if is_withdrawal_tx {
@@ -589,7 +593,7 @@ pub fn execute_batch(
                 "signed order mismatch"
             );
         }
-        tx.verify_signature().context("invalid signature")?;
+        checked.push(CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
     // Warm the verified-module cache with the digests of every module byte
     // row in the witness, once per range: the bytes are authenticated by the
@@ -609,7 +613,7 @@ pub fn execute_batch(
             .checked_mul(2_000_000)
             .context("block gas cap overflow")?,
     })?;
-    let outputs = executor.execute(witness, txns.clone(), Mode::SequentialOnly)?;
+    let outputs = executor.execute_checked(witness, checked, Mode::SequentialOnly)?;
     ensure!(outputs.len() == txns.len(), "VM output count");
     let statuses = outputs
         .iter()

@@ -217,5 +217,8 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
     let mut tampered = signed_bcs.clone();
     let last = tampered.len() - 1;
     tampered[last] ^= 1;
-    assert!(chain184_batch::execute_batch(&witness, &tampered, &pins, &context).is_err());
+    let signature_error = chain184_batch::execute_batch(&witness, &tampered, &pins, &context)
+        .err()
+        .expect("tampered signature must be rejected");
+    assert_eq!(signature_error.to_string(), "invalid signature");
 }
