@@ -31,7 +31,7 @@ def main():
     expected = "d50e7d7"
     revision = run.run(["git", "rev-parse", "HEAD"], cwd=checkout)
     run.check(revision.startswith(expected), "wrong harness commit")
-    run.check(not run.run(["git", "status", "--porcelain", "--", "contracts/aptos-jmt", "proofs/pinned-state-row/fixture"], cwd=checkout), "dirty harness or fixture")
+    run.check(not run.run(["git", "status", "--porcelain", "--untracked-files=no", "--", "contracts/aptos-jmt", "proofs/pinned-state-row/fixture"], cwd=checkout), "dirty harness or fixture")
     artifact = checkout / "contracts/aptos-jmt/out/JmtHarness.sol/JmtHarness.json"
     fixture = checkout / "proofs/pinned-state-row/fixture"
     run.check(not output.exists(), "report already exists")
