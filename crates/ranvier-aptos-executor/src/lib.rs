@@ -11,6 +11,9 @@ pub(crate) static VERIFIER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::n
 mod verify_once_tests;
 
 pub mod authenticated_state;
+pub mod diagnostic_batch;
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub mod lab_publish_batch;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 mod fast_witness;
 pub mod profile;

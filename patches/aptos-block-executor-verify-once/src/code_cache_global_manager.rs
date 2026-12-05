@@ -257,6 +257,7 @@ impl AptosModuleCacheManager {
             }
         }
 
+        let requires_scoped_guard = qualification.is_some();
         Ok(match self.inner.try_lock() {
             Some(mut guard) => {
                 guard.check_ready(storage_environment, config, transaction_slice_metadata)?;
@@ -273,11 +274,24 @@ impl AptosModuleCacheManager {
                             Some("verifier configuration does not match execution spec".to_string()),
                         ));
                     }
-                    runtime.install_assumed_verified_parent(qualification);
+                    let require_matching = qualification.rejects_config_mismatch();
+                    if !runtime.install_assumed_verified_parent(qualification) && require_matching {
+                        runtime.clear_assumed_verified_parent();
+                        return Err(VMStatus::error(
+                            move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                            Some("verified parent scope could not be installed".to_string()),
+                        ));
+                    }
                 }
                 AptosModuleCacheManagerGuard::Guard { guard }
             },
             None => {
+                if requires_scoped_guard {
+                    return Err(VMStatus::error(
+                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                        Some("verified parent scope requires the cache-manager lock".to_string()),
+                    ));
+                }
                 alert_or_println!("Locking module cache manager failed, fallback to empty caches");
 
                 // If this is true, we failed to acquire a lock, and so default storage environment
@@ -685,6 +699,23 @@ mod test {
         assert!(manager.environment.is_some());
         assert_eq!(manager.module_cache.num_modules(), 0);
         assert_struct_name_index_map_size_eq(&manager, 0);
+    }
+
+    #[test]
+    fn assumed_parent_scope_never_falls_back_when_manager_is_locked() {
+        let state_view = InMemoryStateStore::from_head_genesis();
+        let environment = AptosEnvironment::new(&state_view);
+        let vm_config = environment.vm_config();
+        let identity = move_vm_runtime::VerifierIdentity::new(
+            vm_config.verifier_config.clone(),
+            vm_config.deserializer_config.clone(),
+        );
+        let qualification = AssumedVerifiedParentModules::new(identity, []).require_matching_config();
+        let manager = AptosModuleCacheManager::new_assuming_verified_parent(qualification);
+        let _held = manager.inner.lock();
+        let config = BlockExecutorModuleCacheLocalConfig::default();
+        let result = manager.try_lock_inner(&state_view, &config, TransactionSliceMetadata::unknown());
+        assert!(result.is_err());
     }
 
     #[test]
