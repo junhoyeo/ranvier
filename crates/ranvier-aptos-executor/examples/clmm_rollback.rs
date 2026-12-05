@@ -17,7 +17,11 @@ use aptos_vm::AptosVM;
 use move_core_types::{
     account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
 };
-use ranvier_aptos_executor::{AptosExecutor, ExecutionSettings};
+use ranvier_aptos_executor::{
+    state_commitment,
+    wire::{encode_batch, encode_parent},
+    AptosExecutor, ExecutionSettings,
+};
 use ranvier_core::Mode;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -30,6 +34,95 @@ use std::{
 };
 
 static NEXT_METRIC_ID: AtomicUsize = AtomicUsize::new(1);
+
+// The exporter is used only by the local ledger/HTTP acceptance test. Each
+// batch contains exactly one signed transaction and starts at the prior head.
+static EXPORT: Mutex<Option<Export>> = Mutex::new(None);
+
+struct Export {
+    dir: std::path::PathBuf,
+    version: u64,
+    chain_id: u8,
+    steps: Vec<serde_json::Value>,
+}
+
+impl Export {
+    fn start(dir: std::path::PathBuf, state: &InMemoryStateStore) -> Result<Self> {
+        fs::create_dir(&dir)?;
+        let root = state_commitment(&state.to_btree_map())?;
+        let chain_id = state.get_chain_id()?.id();
+        let anchor = serde_json::json!({"domain":"ranvier-local-ledger-v1", "epoch":0,
+            "chain_id":chain_id, "genesis_version":0, "genesis_root":format!("{root:x}")});
+        fs::write(dir.join("anchor.json"), serde_json::to_vec(&anchor)?)?;
+        fs::write(
+            dir.join("parent.bcs"),
+            encode_parent(0, state.to_btree_map())?,
+        )?;
+        fs::write(
+            dir.join("head-0.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "epoch":0, "sequence":0, "version":0, "state_root":format!("{root:x}")
+            }))?,
+        )?;
+        Ok(Self {
+            dir,
+            version: 0,
+            chain_id,
+            steps: Vec::new(),
+        })
+    }
+
+    fn record(
+        &mut self,
+        state: &InMemoryStateStore,
+        tx: &aptos_types::transaction::SignedTransaction,
+        output: &TransactionOutput,
+        module: &str,
+        function: &str,
+    ) -> Result<()> {
+        ensure!(
+            output.status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+            "export transaction {module}::{function}: {:?}",
+            output.status()
+        );
+        let n = self.steps.len();
+        let root = state_commitment(&state.to_btree_map())?;
+        fs::write(
+            self.dir.join(format!("batch-{n}.bcs")),
+            encode_batch(self.version, root, self.chain_id, std::slice::from_ref(tx))?,
+        )?;
+        fs::write(
+            self.dir.join(format!("output-{n}.bcs")),
+            bcs::to_bytes(&vec![output])?,
+        )?;
+        self.steps
+            .push(serde_json::json!({"module":module, "function":function}));
+        Ok(())
+    }
+
+    fn finish_step(&mut self, state: &InMemoryStateStore) -> Result<()> {
+        self.version += 1;
+        let root = state_commitment(&state.to_btree_map())?;
+        fs::write(
+            self.dir.join(format!("head-{}.json", self.steps.len())),
+            serde_json::to_vec(&serde_json::json!({"epoch":0, "sequence":self.steps.len(),
+                "version":self.version, "state_root":format!("{root:x}")}))?,
+        )?;
+        Ok(())
+    }
+
+    fn finish(&self, state: &InMemoryStateStore) -> Result<()> {
+        fs::write(
+            self.dir.join("final.bcs"),
+            encode_parent(self.version, state.to_btree_map())?,
+        )?;
+        fs::write(
+            self.dir.join("steps.json"),
+            serde_json::to_vec(&self.steps)?,
+        )?;
+        Ok(())
+    }
+}
 
 struct RecordingView<'a> {
     parent: &'a InMemoryStateStore,
@@ -79,7 +172,7 @@ fn run(
         reads: Mutex::new(BTreeSet::new()),
     };
     let output = vm
-        .execute(&recording, vec![tx], Mode::SequentialOnly)?
+        .execute(&recording, vec![tx.clone()], Mode::SequentialOnly)?
         .remove(0);
     let reads = recording
         .reads
@@ -115,7 +208,16 @@ fn run(
         })
     );
     drop(reads);
+    let mut export = EXPORT
+        .lock()
+        .map_err(|_| anyhow::anyhow!("export lock poisoned"))?;
+    if let Some(export) = export.as_mut() {
+        export.record(state, &tx, &output, module, function)?;
+    }
     state.apply_write_set(output.write_set())?;
+    if let Some(export) = export.as_mut() {
+        export.finish_step(state)?;
+    }
     Ok(output)
 }
 fn ok(output: &TransactionOutput, label: &str) -> Result<()> {
@@ -767,6 +869,12 @@ fn main() -> Result<()> {
         state.store_and_fund_account(a.clone(), 1_000_000_000, 0)?;
     }
     let vm = AptosExecutor::new(ExecutionSettings::default())?;
+    if let Some(dir) = std::env::var_os("RANVIER_CLMM_EXPORT") {
+        *EXPORT
+            .lock()
+            .map_err(|_| anyhow::anyhow!("export lock poisoned"))? =
+            Some(Export::start(dir.into(), &state)?);
+    }
     publish(&vm, &state, &assets, 0, Path::new(&paths[0]))?;
     publish(&vm, &state, &staging, 0, Path::new(&paths[3]))?;
     let clmm_seq = publish_chunked(&vm, &state, &clmm, Path::new(&paths[1]))?;
@@ -815,6 +923,32 @@ fn main() -> Result<()> {
         )?,
         "mint y",
     )?;
+    if EXPORT
+        .lock()
+        .map_err(|_| anyhow::anyhow!("export lock poisoned"))?
+        .is_some()
+    {
+        ok(
+            &run(&vm, &state, &user, 0, "0xf17::fixture", "setup", vec![])?,
+            "setup",
+        )?;
+        let before = snapshot(&state, *user.address())?;
+        ok(
+            &run(&vm, &state, &user, 1, "0xf17::fixture", "swap", vec![])?,
+            "swap",
+        )?;
+        ensure!(
+            snapshot(&state, *user.address())? != before,
+            "swap made no state change"
+        );
+        EXPORT
+            .lock()
+            .map_err(|_| anyhow::anyhow!("export lock poisoned"))?
+            .as_ref()
+            .unwrap()
+            .finish(&state)?;
+        return Ok(());
+    }
     measure_lifecycle(&vm, &state, &user)?;
     ok(
         &run(&vm, &state, &user, 0, "0xf17::fixture", "setup", vec![])?,
