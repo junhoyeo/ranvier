@@ -52,12 +52,15 @@ not implemented features:
   reads and writes. Cap input size and check the cap before expensive parsing.
 - Module bytes, dependency graphs, loading, deserialization and linking;
   publish and upgrade verification including type and dependency complexity.
-  The current verifier identity is immutable: missing or mismatched parent
-  identities fail closed in the production guest, without a cold fallback.
-  A future governance spec upgrade must re-verify every module, including the
-  framework, in dedicated metered system batches in dependency/SCC order and
-  record the new identity before ordinary transactions resume. This transition
-  is a design requirement, not implemented here.
+  The intended rule is an immutable verifier identity: the production guest
+  must fail closed on missing or mismatched parent identities, without a cold
+  fallback. This is not yet implemented. A future governance transition must
+  re-verify every module, including the framework, in dedicated metered system
+  batches in dependency/SCC order and record the new identity before ordinary
+  transactions resume. For an ever-funded instance, use a newly pinned domain
+  and an opt-in migration preserving old exits; do not change immutable
+  framework semantics or verifier identity in place. This transition is a
+  design requirement, not implemented here.
 - Every enabled Move bytecode and native, including size-dependent vector,
   serialization, table, hash and signature operations. Record their input
   sizes and other relevant complexity measures, not just invocation counts.
