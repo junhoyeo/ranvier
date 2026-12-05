@@ -88,6 +88,8 @@ mod tests {
     fn exact_key_changes_with_address() {
         let a = [1u8; 20]; let b = [2u8; 20];
         let key = alias_key(&a);
+        // Independently generated with xxhash and hashlib; see alias-key-vector.py.
+        assert_eq!(hex::encode(&key), "20d87d155b8660279cd539f3787891707f2c3d8844cf5f8061dabe50000f60e2e392a4a5e34b5797e64d765d73e9f9030101010101010101010101010101010101010101");
         assert_eq!(key.len(), 68);
         assert_eq!(&key[48..], &a);
         assert_ne!(key, alias_key(&b));
