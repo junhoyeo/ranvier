@@ -1,10 +1,12 @@
 # Implementation and work-in-progress status
 
-Status as of December 5, 2026. Measurements refer to the linked draft PRs and their pinned fixtures; later changes may supersede them. Draft PRs are not part of main. Follow the linked PRs for scope, evidence, and updates.
+Status as of December 6, 2026, at main `6af5a0a`. Measurements refer to the linked PRs and their pinned fixtures; later changes may supersede them. Every PR linked below has merged into main unless it is marked as an open draft. Merging did not qualify any of this work: the guest crates remain labelled source-only and not proof eligible, and nothing is deployed or funded.
+
+For what the system is and how the parts connect, see the [README](../README.md) and [architecture](ARCHITECTURE.md).
 
 ## Settlement guest cost
 
-[PR #188](https://github.com/junhoyeo/ranvier/pull/188) profiles one pinned chain184 payment capture on SP1 RV64. Each step exited successfully and produced the same 873 public bytes. These are execution steps, not proof times.
+[PR #188](https://github.com/junhoyeo/ranvier/pull/188) (merged December 5) profiles one pinned chain184 payment capture on SP1 RV64. Each step exited successfully and produced the same 873 public bytes. These are execution steps, not proof times.
 
 | Change | RV64 steps |
 | --- | ---: |
@@ -21,11 +23,17 @@ Status as of December 5, 2026. Measurements refer to the linked draft PRs and th
 | Reuse checked payment signatures | 38,799,993 |
 | Memoize metadata by live module owner | 38,596,533 |
 
-At #188 tip `1d71844`, the last result is 5.26% of the rebuilt baseline for this capture, a 19.02x baseline-to-result ratio. It measured 45,444,218 local SP1 proving gas units (PGU). PGU is not proof time or prover cost. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
+At #188 tip `1d71844`, the last result is 5.26% of the rebuilt baseline for this capture, a 19.02x baseline-to-result ratio. It measured 45,444,218 local SP1 proving gas units (PGU). PGU is not proof time or prover cost. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The first four rows of the table are recorded only in the #188 description; the later rows also appear in the [guest README](../proofs/chain184-settlement-draft/README.md).
 
-[PR #209](https://github.com/junhoyeo/ranvier/pull/209) records a local CPU Groth16 proof for the exact `1d71844` payment ELF. The Solidity proof is 356 bytes; the complete supervisor took 3,311.330 seconds. SP1 SDK verification and the stock v6.1 Solidity verifier accepted it, with altered-proof and altered-public-value rejection controls. The publication and predecessor are synthetic. The guest logged an insecure RNG warning, which needs further audit. This is not L1 acceptance, a qualified production key, or a chain-adapted verifier test.
+The #188 measurements were taken with machine-local dependency patches. [#204](https://github.com/junhoyeo/ranvier/pull/204) now reconstructs the guest overlays from pinned sources with the [#163](https://github.com/junhoyeo/ranvier/pull/163) preparer, and the guest manifest no longer names machine-local paths. The rebuilt ELF is not byte-identical to the measured one. On the same capture, a fixed-path rebuild returned the same 873 public bytes at 38,583,142 steps, and the #204 description records 38,513,169 steps at its final commit `dfb99f8`. The cause of the step differences is not established. The existing proof does not authenticate the rebuilt ELF. Cold-target and cross-machine rebuilds remain open in [issue #197](https://github.com/junhoyeo/ranvier/issues/197); see the [reconstruction evidence](../proofs/chain184-settlement-draft/reproducibility-evidence.md).
 
-[PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. These results use #188 base `1d71844` and batch tip `dc51737`.
+The "verified-module cache warm-up" row skips bytecode verification for modules authenticated by the parent root. Root authentication proves the bytes, not that they were verified. [#212](https://github.com/junhoyeo/ranvier/pull/212) replaced #188's process-global module pins with a config-bound scope that lasts one execution, and the ordinary executor path is cold. A publication guest built at `40b48b3` on that branch produced the same 873 public bytes at 38,814,369 steps and 45,671,246 PGU ([diagnostic](../proofs/chain184-settlement-draft/VERIFY-ONCE-DIAGNOSTIC.md)). No audited genesis establishes the assumption; see [VERIFY-ONCE](design/VERIFY-ONCE.md).
+
+[PR #209](https://github.com/junhoyeo/ranvier/pull/209) records a local CPU Groth16 proof for the exact `1d71844` payment ELF ([evidence](evidence/payment-groth16-1d71844.md)). The Solidity proof is 356 bytes; the complete supervisor took 3,311.330 seconds. SP1 SDK verification and the stock v6.1 Solidity verifier accepted it, with altered-proof and altered-public-value rejection controls. The publication and predecessor are synthetic. The guest logged an insecure RNG warning, which needs further audit. This is not L1 acceptance or a qualified production key.
+
+[PR #206](https://github.com/junhoyeo/ranvier/pull/206) pins the settlement contract to a spec-498 port of the v6.1 verifier, which calls the curve-addition precompile at `0x09` instead of `0x06`, and rejects the stock v6.1 runtime. On a private, network-isolated, manual-seal spec-498 chain, that port accepted the same proof in one transaction using 255,117 gas, and transactions with altered public values and an altered proof failed ([record](../contracts/tao-proof/qualification/PAIRED-HISTORY.md), [report](../contracts/tao-proof/qualification/evidence/positive-v61-498.json)). This is a verifier-only run with the synthetic payment context. The chain report does not establish the ELF-to-key mapping. It is not a publication-bound settlement, a payout or finality.
+
+[PR #187](https://github.com/junhoyeo/ranvier/pull/187) (merged December 5) proposes confirmed and finalized tiers and measures a batch guest. These results use #188 base `1d71844` and batch commit `dc51737`; the full series is in [BATCHED-SETTLEMENT](design/BATCHED-SETTLEMENT.md).
 
 | Batch | RV64 steps | Local SP1 PGU |
 | --- | ---: | ---: |
@@ -40,18 +48,18 @@ Host sparse replays matched full-state transaction outputs and post roots at all
 
 ## DeFi proposals
 
-The [umbrella issue #192](https://github.com/junhoyeo/ranvier/issues/192) tracks these draft changes. They require review and are not production-ready.
+The [umbrella issue #192](https://github.com/junhoyeo/ranvier/issues/192) tracks these changes. All four PRs merged on December 5 (UTC) and all four tracking issues remain open. The code requires review and is not production-ready.
 
-| Track | Draft | Current scope and limits |
+| Track | PR | Current scope and limits |
 | --- | --- | --- |
-| AMM [#189](https://github.com/junhoyeo/ranvier/issues/189) | [#193](https://github.com/junhoyeo/ranvier/pull/193) | Concentrated liquidity, a router, and pool custody; 220 Move tests. Stacked on #194. Further security review, deployment and proof-cost qualification remain. |
+| AMM [#189](https://github.com/junhoyeo/ranvier/issues/189) | [#193](https://github.com/junhoyeo/ranvier/pull/193) | Concentrated liquidity, a router, and pool custody in [`move-packages/ranvier-clmm`](../move-packages/ranvier-clmm/README.md); 393 Move tests on main. Further security review, deployment and proof-cost qualification remain. |
 | Lending [#190](https://github.com/junhoyeo/ranvier/issues/190) | [#195](https://github.com/junhoyeo/ranvier/pull/195) | Local lending port and package-publishing work. See the PR for its integration and review limits. |
 | Ethereum wallet [#191](https://github.com/junhoyeo/ranvier/issues/191) | [#198](https://github.com/junhoyeo/ranvier/pull/198) | Typed-action authentication prototype. Its wrapper and chain-specific execution remain incomplete. |
 | Shared prerequisites | [#194](https://github.com/junhoyeo/ranvier/pull/194) | Local assets, oracle interface, and package-publishing probe. |
 
 ### DeFi scratch measurements
 
-[PR #208](https://github.com/junhoyeo/ranvier/pull/208) reports local CLMM diagnostic executions. These warm runs assume verified genesis and publication history and matching verifier configuration; they do not prove those assumptions. The scratch guest accepts caller-supplied roots, omits settlement admission and rejects module writes only after execution. This is unsound for production. Each action has a separate parent, not a proven lifecycle.
+[PR #208](https://github.com/junhoyeo/ranvier/pull/208) is still an open draft, so its evidence files are not on main. It reports local CLMM diagnostic executions. These warm runs assume verified genesis and publication history and matching verifier configuration; they do not prove those assumptions. The scratch guest accepts caller-supplied roots, omits settlement admission and rejects module writes only after execution. This is unsound for production. Each action has a separate parent, not a proven lifecycle.
 
 | CLMM action | Warm RV64 steps | Warm SP1 PGU |
 | --- | ---: | ---: |
@@ -71,6 +79,17 @@ First-party code is licensed under AGPL-3.0-or-later after [#202](https://github
 
 ## Verification and open settlement work
 
-As of December 4, 2026, hosted GitHub Actions jobs were blocked by an account billing or spending-limit failure. For example, [#199](https://github.com/junhoyeo/ranvier/pull/199) records local Move and executor checks before its merge into the feature branch. Local runs do not replace hosted CI.
+Hosted GitHub Actions jobs are blocked by an account billing or spending-limit failure, first recorded on December 4, 2026. The last successful hosted run was on December 3. Runs on December 6 still end in seconds with the annotation "The job was not started because an Actions budget is preventing further use." PRs merged since then had no hosted result. Some record local runs of the `verify.yml` steps in their descriptions and some record only partial local checks. For example, [#199](https://github.com/junhoyeo/ranvier/pull/199) records local Move and executor checks before its merge into the feature branch. Local runs do not replace hosted CI.
 
-A live L1-accepted payment settlement remains outstanding. The vault must pin the chain-adapted verifier, and the local proof must be qualified against it. The [40,000-rao withdrawal](https://github.com/junhoyeo/ranvier/issues/31) remains unpaid; see also [#147](https://github.com/junhoyeo/ranvier/pull/147). These items are not resolved by local execution measurements.
+A live L1-accepted payment settlement remains outstanding. The settlement contract now pins the chain-adapted verifier (#206), and the local proof passed it in a verifier-only run. Still missing are a proof bound to a real publication and accepted head, an audited genesis, a reproducible build of the proved ELF, and a funded deployment qualification. The [40,000-rao withdrawal](https://github.com/junhoyeo/ranvier/issues/31) remains unpaid; see also [#147](https://github.com/junhoyeo/ranvier/pull/147). These items are not resolved by local execution measurements.
+
+## Other merged work not covered above
+
+These merged on December 5 (UTC). None changes the limits above.
+
+| PR | What it adds | Limit stated in the PR |
+| --- | --- | --- |
+| [#203](https://github.com/junhoyeo/ranvier/pull/203) | Sparse chain184 replay qualification and source-only settlement guest drafts | Prerequisite for #187 and #188, not proof qualification |
+| [#213](https://github.com/junhoyeo/ranvier/pull/213) | Separate legacy and sparse envelope parent-root profiles; the standalone executor's default tests join `verify.yml` | The root constants identify local fixtures, not accepted heads |
+| [#177](https://github.com/junhoyeo/ranvier/pull/177) | Offline reconciliation of native fee principal | No active fee policy, coin movement or payout |
+| [#169](https://github.com/junhoyeo/ranvier/pull/169), [#175](https://github.com/junhoyeo/ranvier/pull/175) | Signed-transition guest diagnostics | Interpreter runs, not proofs |
