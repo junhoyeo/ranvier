@@ -25,8 +25,10 @@ deposit dispatch, forced queues, L1 timestamp authorization, proof/public-value
 checking, and general VM settlement are not implemented. Do not use this
 primitive as a settlement or recovery authorization.
 
-The integration test constructs a local Aptos test checkpoint and two signed
-batches. It derives expected outputs and roots by directly executing and
-applying outputs to the test state store, independently of this primitive. It
-also checks tampering and omitted-prefix rejection. The test is not a live L1
-reconstruction or a cryptographic finality test.
+The integration test constructs a local Aptos test checkpoint and three signed
+batches, including a kept abort followed by the next sequence number. It derives
+expected outputs and roots by directly executing and applying outputs to the
+test state store, independently of this primitive. It also checks discarded
+transactions, tampering and omitted-prefix rejection. Replay checks only the
+records supplied; a valid prefix is not evidence of a complete L1 history.
+The test is not a live L1 reconstruction or a cryptographic finality test.

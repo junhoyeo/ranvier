@@ -91,10 +91,15 @@ pub fn replay(snapshot: &[u8], anchor: &Checkpoint, records: &[Record]) -> Resul
             &result.final_root,
         )?
         .into_bytes();
+        let post = decode_snapshot(&state).context("invalid replayed snapshot")?;
+        ensure!(
+            post.chain_id == current.chain_id,
+            "record {i}: chain id changed"
+        );
         current = Checkpoint {
             root: result.final_root,
             version,
-            chain_id: current.chain_id,
+            chain_id: post.chain_id,
         };
     }
     Ok(ReplayResult {

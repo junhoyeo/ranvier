@@ -36,21 +36,60 @@ fn real_serial_replay_checks_every_checkpoint_and_record() {
     script.code.code = vec![Bytecode::Ret];
     let mut bytecode = vec![];
     script.serialize(&mut bytecode).unwrap();
+    let invalid = aptos_types::transaction::SignedTransaction::new_signed_transaction(
+        account
+            .transaction()
+            .sequence_number(0)
+            .gas_unit_price(100)
+            .script(Script::new(bytecode.clone(), vec![], vec![]))
+            .raw(),
+        account
+            .transaction()
+            .sequence_number(1)
+            .gas_unit_price(100)
+            .script(Script::new(bytecode.clone(), vec![], vec![]))
+            .sign()
+            .authenticator(),
+    );
+    let invalid_batch = encode_batch(0, root, chain, &[invalid]).unwrap();
+    let invalid_record = Record {
+        batch_sha256: sha256(&invalid_batch),
+        batch: invalid_batch,
+        outputs_sha3: String::new(),
+        post_root: String::new(),
+        post_version: 0,
+    };
+    let error = replay(&snapshot, &anchor, &[invalid_record]).err().unwrap();
+    assert!(format!("{error:#}").contains("discarded transaction"));
     let mut records = Vec::new();
-    for version in 0..2 {
+    for version in 0..3 {
+        let mut code = bytecode.clone();
+        if version == 1 {
+            let mut abort = empty_script();
+            abort.code.code = vec![Bytecode::LdU64(42), Bytecode::Abort];
+            code.clear();
+            abort.serialize(&mut code).unwrap();
+        }
         let tx = account
             .transaction()
             .sequence_number(version)
             .gas_unit_price(100)
-            .script(Script::new(bytecode.clone(), vec![], vec![]))
+            .script(Script::new(code, vec![], vec![]))
             .sign();
         let parent_root = state_commitment(&state.to_btree_map()).unwrap();
         let batch = encode_batch(version, parent_root, chain, &[tx.clone()]).unwrap();
         let outputs = vm.execute(&state, vec![tx], Mode::SequentialOnly).unwrap();
-        assert_eq!(
-            outputs[0].status(),
-            &TransactionStatus::Keep(ExecutionStatus::Success)
-        );
+        if version == 1 {
+            assert!(matches!(
+                outputs[0].status(),
+                TransactionStatus::Keep(ExecutionStatus::MoveAbort { .. })
+            ));
+        } else {
+            assert_eq!(
+                outputs[0].status(),
+                &TransactionStatus::Keep(ExecutionStatus::Success)
+            );
+        }
         state.apply_write_set(outputs[0].write_set()).unwrap();
         records.push(Record {
             batch_sha256: sha256(&batch),
@@ -64,9 +103,13 @@ fn real_serial_replay_checks_every_checkpoint_and_record() {
         });
     }
     let result = replay(&snapshot, &anchor, &records).unwrap();
-    assert_eq!(result.records_replayed, 2);
-    assert_eq!(result.checkpoint.root, records[1].post_root);
-    assert_eq!(result.checkpoint.version, 2);
+    assert_eq!(result.records_replayed, 3);
+    assert_eq!(result.checkpoint.root, records[2].post_root);
+    assert_eq!(result.checkpoint.version, 3);
+    assert_eq!(
+        result.snapshot,
+        encode_parent(3, state.to_btree_map()).unwrap()
+    );
     assert!(replay(&snapshot, &anchor, &records[1..]).is_err());
     let mut changed = records.clone();
     changed[0].batch[0] ^= 1;
