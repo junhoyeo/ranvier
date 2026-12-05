@@ -41,6 +41,7 @@ contract ForcedQueueV3Test {
         require(!tryAdd(hex"01", 13), "work cap");
     }
     function testBlockCapsAndNoResetOnConsume() public {
+        q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 200, 200, 2, 100, 100, 1);
         add(hex"01"); add(hex"02");
         q.consume(0, 2, hashAt(2));
         require(!tryAdd(hex"03", 13), "count cap");
