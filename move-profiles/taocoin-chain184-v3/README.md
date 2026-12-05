@@ -22,10 +22,10 @@ signer, object, publication and upgrade path is unreachable. An independent
 source and bytecode audit with negative controls is required. Package
 immutability alone does not make its framework dependencies immutable.
 
-Until that audit and separate reproducibility checks pass, the measurement
-example must not be used as a fail-closed verifier. It intentionally prints
-untrusted measured values rather than claiming fixed pins. Build and run only
-from a pushed, frozen source snapshot, with Rust 1.90.0 and the lockfile:
+The measurement example checks locally reproduced bundle, parent, root,
+framework, feature and gas digests. These checks are not an authority audit or
+an admission gate. Build and run only from a pushed, frozen source snapshot,
+with Rust 1.90.0 and the lockfile:
 
 ```sh
 python3 tools/materialize_chain184_v3.py --upstream /path/to/pinned-aptos-core --out /path/to/new-source
@@ -35,6 +35,17 @@ cargo +1.90.0 run --locked --offline --example chain184_v3_framework_build -- /p
 cargo +1.90.0 run --locked --offline --example chain184_v3_genesis_candidate -- /path/to/new-source/ranvier-chain184-v3.mrb /path/to/new-genesis
 ```
 
-No resulting v3 values have been independently reproduced or approved. The
-release artifact and authority audit must bind the exact bytecode, metadata,
-source, full state, native implementation and verifier configuration.
+Two builds from independently materialized source at commit `f2c30c9`
+produced byte-identical bundles and genesis parents in the same local build
+environment. These are **unqualified local measurements**, not approval:
+
+- Bundle SHA3-256: `4af438d3aeb4ac41ae1fb1b3ee25f772c809f1196740a1ea451f646a912556fc`
+- Parent SHA3-256: `9f53737d1d81dd7171800effa9f117a1f3ccd6f9ff7efb1b1e47cca2cf2706e9`
+- State root: `ab0969eaf6979a9ae1137c08a047dbb2bce35bb52875c31699660971b0f441f3`
+- Framework digest: `f22a94b43eb105c711abf02026215b883c7ebad63ce44c7736736ea8cfe9000a`
+- Feature state SHA3-256: `20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316`
+- Gas state SHA3-256: `55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc`
+
+The pinned-check builder must itself be rebuilt and run. The release artifact
+and authority audit must bind the exact bytecode, metadata, source, full state,
+native implementation and verifier configuration.
