@@ -224,6 +224,56 @@ mint/deposit call indexes swapped was rejected. These controls are limited to
 the listed calls and cannot authenticate mutable dump files. Both tools are
 diagnostics, not admission checks.
 
+## TEST fee-payer prologue and epilogue selection
+
+The exact TEST parent readback, using the pinned extractor, reports
+`account_abstraction=true`, `derivable_account_abstraction=true`,
+`transaction_payload_v2=true`, and `simulation_enhancement=true`.
+Frozen `chain184_unified.rs:109–115` pins the feature bytes by SHA3;
+`chain184_batch.rs:660–675` requires Ed25519 sender and fee-payer
+account authenticators, with no secondary signers. Pinned
+`aptos-move/aptos-vm/src/transaction_metadata.rs:42–59` derives the sender
+and payer authentication proofs from those authenticators;
+`types/src/transaction/authenticator.rs:55–65,822–834` maps Ed25519 to
+`AuthenticationProof::Key`, whose optional key is present. Under that source
+and feature configuration, `aptos-move/aptos-vm/src/transaction_validation.rs:125–127,150–195`
+selects `unified_prologue_fee_payer_v2`; `:465–500` selects
+`unified_epilogue_v2`. This is a source and rooted-feature selection, not a
+production runtime-parity result.
+
+Rooted `unified_prologue_fee_payer_v2` calls `prologue_common` and
+`multi_agent_common_prologue` and checks the payer authentication key. Rooted
+`unified_epilogue_v2` calls `transaction_fee::burn_fee` at offset 55. In its
+non-simulation path, offsets 34–37 require `storage_fee_refund == 0` and
+100–102 abort otherwise. The syntactic `mint_and_refund` call at 81 requires
+the gas charge to be less than that now-zero u64 refund, so it is unreachable
+on this inspected path. The simulation shortcut skips both fee branches only
+when simulation is true and the payer address is `0x0`; other simulations
+enter the zero-refund path. Its rooted body would abort as not implemented. Rooted `burn_fee` calls
+`aptos_account::transfer_for_gas`: for a nonzero amount it derives primary
+store addresses, creates the destination primary store if missing, then calls
+`fungible_asset::unchecked_withdraw` and `unchecked_deposit` at offsets 22–23
+rather than dispatchable hooks. Store creation and all nested/native paths
+still need review. In pinned `aptos_vm.rs:577–647,832–885`, kept failures use
+a new failure cleanup session and successful execution runs success cleanup;
+`transaction_validation.rs:620–680` routes both through `run_epilogue`.
+Do not infer that all failure/status, special transaction, native or storage
+paths have been covered. Frozen `chain184_batch.rs:749–756` reads supply and
+Alpha metadata in the authenticated prestate; `:964–965,1000–1005` rereads
+and checks supply for payments, while `:1008–1017` checks the application
+module hashes. This scoped review did not find an explicit signed-output
+equality check for the TAO/Alpha hook stores, ObjectCore, or conversion-map
+and table rows. That is not evidence they change; proving their preservation
+requires the actual allowed nested calls, inputs, verifier and native behavior.
+
+For this readback, source SHA-256 values were
+`0d443844e733a6ec4ee753edf78fb95ca1f3e386c72ed8135ed6d3cf01f23e83`
+for `chain184_module_extract.rs` and
+`00416a973ed5be72e97d8269a41c7832b42749630a799ba980436ea1c8fad240`
+for `tools/chain184_debug_calls.py`. The exact extractor source was built and
+its one profile-selection test passed. These are local diagnostic hashes,
+not a guest ELF or vkey.
+
 ## Concrete dispatch-hook boundary
 
 The frozen TEST guest admits `fixture_alpha::pay`. In rooted TEST bytecode its
@@ -448,6 +498,32 @@ Even with these preconditions, source-only code is not an RV64 execution or
 proof, and continuity plus all relevant VM/native/signer/state-write
 preservation premises must be established. No conditional theorem is claimed
 while those premises remain unverified.
+
+## Later #205 source guard (not in the frozen tip above)
+
+At later source revision `5f586ec58502db6d066f65b590dd93dc792c0367`,
+`wire/chain184_batch.rs:567–629,823–828` adds a per-output authority and
+metadata guard. It rejects writes matching a list of authority/CoinInfo struct
+tags. On writes to TAO metadata and a hardcoded TEST Alpha metadata group, it
+requires modification, unchanged slot/byte deposit liabilities, present and
+unchanged ObjectCore/Metadata, and absence of the three named hook/derive/ref
+stores in the new group. For TAO it additionally preserves the paired refs and
+all other non-supply group members and requires unchanged supply maximum and
+a current-value decrease equal to expected burn; positive burn requires the
+supply write. Alpha's branch does not require equality of all other members.
+The group rules run when the group is written; they are not an unconditional
+prestate absence check.
+
+This revision improves on, but must not be attributed to, frozen `5d74518`.
+The guard hardcodes Alpha metadata address `0xc91c…`, while the same file reads
+`alpha_metadata(&state, pins.owner)` at `:820`; this scoped inspection found
+no explicit equality assertion tying that value to the hardcoded address or a
+blanket table-write rejection. The observed initial mapping may be correct;
+its preservation and any relevant mapping-write path require separate proof.
+This is an unclosed induction question, not a demonstrated bypass. Verify key
+classification, all intermediate outputs and accepted transition classes.
+Tests and a qualifying guest build, proof, ELF/vkey and deployment binding are
+not established by this source review.
 
 ## Per-transition and host-write conditions
 

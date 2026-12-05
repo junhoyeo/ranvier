@@ -31,6 +31,8 @@ fn main()->Result<()> {
  ensure!(format!("{:x}",state_commitment(&parent.values)?)==expected_root,"wrong root");
  let view=View(parent.values);
  ensure!(ChainId::fetch_config(&view).context("missing chain")?.id()==184,"wrong chain");
+ let features=aptos_types::on_chain_config::Features::fetch_config(&view).context("missing features")?;
+ println!("FEATURES account_abstraction={} derivable_account_abstraction={} txn_payload_v2={} simulation_enhancement={}", features.is_account_abstraction_enabled(), features.is_derivable_account_abstraction_enabled(), features.is_transaction_payload_v2_enabled(), features.is_transaction_simulation_enhancement_enabled());
  let dir=Path::new(&args[2]); fs::create_dir(dir)?;
  let mut count=0;
  for (key,value) in &view.0 {
