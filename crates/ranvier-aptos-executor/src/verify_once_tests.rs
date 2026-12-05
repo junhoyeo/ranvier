@@ -364,3 +364,79 @@ fn scoped_strict_parent_rejects_missing_or_mismatched_provenance() {
     assert!(!env.has_scoped_provenance_violation());
     assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
 }
+
+#[test]
+fn scoped_strict_cache_hits_flush_absence_and_malformed_rows() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let env = fresh_environment(true);
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(id.clone(), hash)])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(env.install_assumed_verified_parent(qualification));
+    let storage = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+    let cached = storage.as_unsync_module_storage();
+    assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+    assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
+    RuntimeEnvironment::flush_verified_module_cache();
+    // An empty-candidate transaction must fail even without another load.
+    assert!(env.has_scoped_provenance_violation());
+    assert!(cached.unmetered_get_lazily_verified_module(&id).is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let qualification = AssumedVerifiedParentModules::new(identity(&env), [])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(env.install_assumed_verified_parent(qualification));
+    let missing: ModuleId = "0x10::absent".parse().unwrap();
+    assert!(!cached.unmetered_check_module_exists(missing.address(), missing.name()).unwrap());
+    assert!(!env.has_scoped_provenance_violation());
+    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(missing.clone(), [1; 32])])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(env.install_assumed_verified_parent(qualification));
+    assert!(cached.unmetered_check_module_exists(missing.address(), missing.name()).is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let bad: Bytes = vec![0xff, 0x00].into();
+    let bad_hash = sha3_256(&bad);
+    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(id.clone(), bad_hash)])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(env.install_assumed_verified_parent(qualification));
+    assert!(load(&env, &id, &bad).is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let wrong: ModuleId = "0x10::wrong".parse().unwrap();
+    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(wrong.clone(), hash)])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(env.install_assumed_verified_parent(qualification));
+    assert!(load(&env, &wrong, &bytes).is_err());
+    assert!(env.has_scoped_provenance_violation());
+}
+
+#[test]
+fn scoped_staged_parent_dependency_violation_latches_outer_scope() {
+    use move_binary_format::file_format::empty_module_with_dependencies_and_friends_at_addr;
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for lazy in [false, true] {
+        clear();
+        let env = fresh_environment(lazy);
+        let address: AccountAddress = "0x10".parse().unwrap();
+        let dependency = empty_module_with_dependencies_and_friends_at_addr(address, "dep", [], []);
+        let id = dependency.self_id();
+        let mut bytes = Vec::new();
+        dependency.serialize(&mut bytes).unwrap();
+        let storage = SingleStorage { environment: &env, key: id, bytes: bytes.into() };
+        let parent = storage.as_unsync_module_storage();
+        let qualification = AssumedVerifiedParentModules::new(identity(&env), [])
+            .require_matching_config().reject_unqualified_modules();
+        assert!(env.install_assumed_verified_parent(qualification));
+        let staged = empty_module_with_dependencies_and_friends_at_addr(address, "child", ["dep"], []);
+        let mut staged_bytes = Vec::new();
+        staged.serialize(&mut staged_bytes).unwrap();
+        assert!(StagingModuleStorage::create(&address, &parent, vec![staged_bytes.into()]).is_err());
+        assert!(env.has_scoped_provenance_violation(), "staging failed to latch parent violation, lazy={lazy}");
+    }
+}

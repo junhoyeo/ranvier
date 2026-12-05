@@ -381,11 +381,16 @@ impl RuntimeEnvironment {
     /// A rejected scoped load must invalidate the whole block, even if the VM
     /// converts the underlying error into a transaction outcome.
     pub fn has_scoped_provenance_violation(&self) -> bool {
-        self.assumed_verified_parent.lock().as_ref()
-            .is_some_and(|scope| scope.provenance_violation)
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
+            scope.provenance_violation
+                || (scope.qualification.reject_unqualified_modules
+                    && (generation.is_none() || scope.generation != generation
+                        || !scope.qualification.matches_config(&self.vm_config)))
+        })
     }
 
-    fn reject_and_record_unqualified_module(&self) -> bool {
+    pub(crate) fn reject_and_record_unqualified_module(&self) -> bool {
         let mut scope = self.assumed_verified_parent.lock();
         let Some(scope) = scope.as_mut() else { return false; };
         if scope.qualification.reject_unqualified_modules {
@@ -393,6 +398,53 @@ impl RuntimeEnvironment {
             return true;
         }
         false
+    }
+
+    pub(crate) fn strict_parent_scope_active(&self) -> bool {
+        self.assumed_verified_parent.lock().as_ref()
+            .is_some_and(|scope| scope.qualification.reject_unqualified_modules)
+    }
+
+    /// Absence is valid for a new publish only when the trusted scope does not
+    /// already contain this module and the generation remains live.
+    pub(crate) fn check_strict_module_absence(&self, id: &ModuleId) -> VMResult<()> {
+        if !self.strict_parent_scope_active() {
+            return Ok(());
+        }
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
+            generation.is_some() && scope.generation == generation
+                && scope.qualification.matches_config(&self.vm_config)
+                && !scope.qualification.modules.iter().any(|(known, _)| known == id)
+        });
+        if valid { return Ok(()); }
+        self.reject_and_record_unqualified_module();
+        Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+            .with_message("inconsistent module absence in strict parent scope".to_string())
+            .finish(Location::Undefined))
+    }
+
+    /// Check even a previously verified cache hit against this live strict
+    /// scope. Staged modules use their separate full-verification path.
+    pub(crate) fn check_strict_cached_module(
+        &self,
+        module: &CompiledModule,
+        requested_id: &ModuleId,
+        bytes: &[u8],
+        hash: &[u8; 32],
+    ) -> VMResult<()> {
+        if !self.strict_parent_scope_active() || self.is_staged_module(module, hash) {
+            return Ok(());
+        }
+        if move_vm_types::sha3_256(bytes) == *hash
+            && self.parent_decision(module, Some(requested_id), hash, VERIFIED_MODULES_CACHE.generation()) == ParentDecision::Warm
+        {
+            return Ok(());
+        }
+        self.reject_and_record_unqualified_module();
+        Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+            .with_message("unqualified module cache entry in strict parent scope".to_string())
+            .finish(Location::Undefined))
     }
 
     /// Explicitly drops this environment's parent qualification.
