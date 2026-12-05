@@ -1,0 +1,118 @@
+{
+  "scope": "local typed output observation, not proof or general authority",
+  "outputs_sha3": "26f366ddb91bd36fb78ff6c18d30c92c6fd9f5978326ded5b9928fc8aab72f52",
+  "outputs": [
+    {
+      "index": 0,
+      "status": "Keep(Success)",
+      "gas_used": 0,
+      "events": [
+        {
+          "type_tag": "Struct(StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"fungible_asset\"), name: Identifier(\"Deposit\"), type_args: [] })",
+          "event_bcs_sha3": "ebfc3c3818f321d71a3f004f5f728ecd768a8731dc58cfae0d9d2173006838c6",
+          "data_sha3": "14d9a3b824f52079fdb08a60d52e5771e421a0cacbfab2ef76a141b4f9cef282"
+        }
+      ],
+      "writes": [
+        {
+          "key_bcs_hex": "000000000000000000000000000000000000000000000000000000000000000001370100000000000000000000000000000000000000000000000000000000000000010b74616f5f6465706f73697408436f6e73756d656400",
+          "key_kind": "access_path",
+          "key_debug": "AccessPath { address: 0x1, path: \"Resource(0x1::tao_deposit::Consumed)\" }",
+          "op": "Modification",
+          "value_sha3": "bb30229d54e1ff11469d624ac69fc1ebf0a5b49b6746bc967c6fc65bfee207ac",
+          "resource_group_members": null
+        },
+        {
+          "key_bcs_hex": "00000000000000000000000000000000000000000000000000000000000000000a35020000000000000000000000000000000000000000000000000000000000000001066f626a6563740b4f626a65637447726f757000",
+          "key_kind": "access_path",
+          "key_debug": "AccessPath { address: 0xa, path: \"ResourceGroup(0x1::object::ObjectGroup)\" }",
+          "op": "Modification",
+          "value_sha3": "411778a2793b07f07646f8cbda3f72caac755299c13c2d127436a1dcc5ca1e8f",
+          "resource_group_members": [
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"coin\"), name: Identifier(\"PairedCoinType\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"coin\"), name: Identifier(\"PairedFungibleAssetRefs\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"fungible_asset\"), name: Identifier(\"ConcurrentSupply\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"fungible_asset\"), name: Identifier(\"Metadata\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"object\"), name: Identifier(\"ObjectCore\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"primary_fungible_store\"), name: Identifier(\"DeriveRefPod\"), type_args: [] }"
+          ]
+        },
+        {
+          "key_bcs_hex": "006510ee87d908b32536010a3d2001b6f49b9cae3cd11af7c120109a55f24f1bd735020000000000000000000000000000000000000000000000000000000000000001066f626a6563740b4f626a65637447726f757000",
+          "key_kind": "access_path",
+          "key_debug": "AccessPath { address: 0x6510ee87d908b32536010a3d2001b6f49b9cae3cd11af7c120109a55f24f1bd7, path: \"ResourceGroup(0x1::object::ObjectGroup)\" }",
+          "op": "Creation",
+          "value_sha3": "e1a94a4dc20d2c181c7d315062b187b33aaced88ae59f986cd359ce80f48e150",
+          "resource_group_members": [
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"fungible_asset\"), name: Identifier(\"FungibleStore\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"object\"), name: Identifier(\"ObjectCore\"), type_args: [] }"
+          ]
+        },
+        {
+          "key_bcs_hex": "011b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca200619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935",
+          "key_kind": "table_item",
+          "key_debug": "StateKey::TableItem { handle: 1b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca, key: 0619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935 }",
+          "op": "Modification",
+          "value_sha3": "61664696888a110278ff672620c85217e69aa662a83304052f1014d395f545bf",
+          "resource_group_members": null
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "status": "Keep(Success)",
+      "gas_used": 0,
+      "events": [
+        {
+          "type_tag": "Struct(StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"fungible_asset\"), name: Identifier(\"Deposit\"), type_args: [] })",
+          "event_bcs_sha3": "720ade35b99ae485b70741e68d73dbf9922a08a7fdbdcdf76544c72e20e7606d",
+          "data_sha3": "28e2e1ecfd6c75cafc178737665a2cde77cf5d85f7397711b86ce92b10f558b1"
+        }
+      ],
+      "writes": [
+        {
+          "key_bcs_hex": "000000000000000000000000000000000000000000000000000000000000000001370100000000000000000000000000000000000000000000000000000000000000010b74616f5f6465706f73697408436f6e73756d656400",
+          "key_kind": "access_path",
+          "key_debug": "AccessPath { address: 0x1, path: \"Resource(0x1::tao_deposit::Consumed)\" }",
+          "op": "Modification",
+          "value_sha3": "cf0fc4a7bc5faa266e2cd988852e68594fa44da63722648c0b4388a43b005e69",
+          "resource_group_members": null
+        },
+        {
+          "key_bcs_hex": "00000000000000000000000000000000000000000000000000000000000000000a35020000000000000000000000000000000000000000000000000000000000000001066f626a6563740b4f626a65637447726f757000",
+          "key_kind": "access_path",
+          "key_debug": "AccessPath { address: 0xa, path: \"ResourceGroup(0x1::object::ObjectGroup)\" }",
+          "op": "Modification",
+          "value_sha3": "aecef1e2402d90a04de8ef27fb6fcbc17fe41c22f529fd3281a8d9270b94f077",
+          "resource_group_members": [
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"coin\"), name: Identifier(\"PairedCoinType\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"coin\"), name: Identifier(\"PairedFungibleAssetRefs\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"fungible_asset\"), name: Identifier(\"ConcurrentSupply\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"fungible_asset\"), name: Identifier(\"Metadata\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"object\"), name: Identifier(\"ObjectCore\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"primary_fungible_store\"), name: Identifier(\"DeriveRefPod\"), type_args: [] }"
+          ]
+        },
+        {
+          "key_bcs_hex": "009de3fc7db628263d8472691cc156436279dd1ee54e33e41c46c8d4ed7a76143b35020000000000000000000000000000000000000000000000000000000000000001066f626a6563740b4f626a65637447726f757000",
+          "key_kind": "access_path",
+          "key_debug": "AccessPath { address: 0x9de3fc7db628263d8472691cc156436279dd1ee54e33e41c46c8d4ed7a76143b, path: \"ResourceGroup(0x1::object::ObjectGroup)\" }",
+          "op": "Creation",
+          "value_sha3": "67daf8a567ae187d2fa88cd00c8cf3c2339ab45dea9873e098047301cf79660a",
+          "resource_group_members": [
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"fungible_asset\"), name: Identifier(\"FungibleStore\"), type_args: [] }",
+            "StructTag { address: 0000000000000000000000000000000000000000000000000000000000000001, module: Identifier(\"object\"), name: Identifier(\"ObjectCore\"), type_args: [] }"
+          ]
+        },
+        {
+          "key_bcs_hex": "011b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca200619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935",
+          "key_kind": "table_item",
+          "key_debug": "StateKey::TableItem { handle: 1b854694ae746cdbd8d44186ca4929b2b337df21d1c74633be19b2710552fdca, key: 0619dc29a0aac8fa146714058e8dd6d2d0f3bdf5f6331907bf91f3acd81e6935 }",
+          "op": "Modification",
+          "value_sha3": "61664696888a110278ff672620c85217e69aa662a83304052f1014d395f545bf",
+          "resource_group_members": null
+        }
+      ]
+    }
+  ]
+}
