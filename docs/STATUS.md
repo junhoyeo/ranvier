@@ -21,16 +21,16 @@ Status as of December 4, 2026. Measurements refer to the linked draft PRs and th
 
 The last result is 5.34% of the rebuilt baseline for this capture, an 18.73x baseline-to-result ratio. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The full payment guest has not been proved. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
 
-[PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. These measurements include direct reads, module warm-up, the Keccak precompile, and the bump allocator, but precede the later Ed25519 and memory optimizations.
+[PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. The first column uses base `b65cb5a`, before Ed25519 and the later memory optimizations. The second uses base `79cb786`, with all nine optimizations above. Host gates for the later base were still running when the measurements were reported.
 
-| Batch | RV64 steps |
-| --- | ---: |
-| 1 payment | 45,241,308 |
-| 1 payment + withdrawal | 55,813,247 |
-| 10 payments + withdrawal | 142,519,096 |
-| 100 payments | 1,021,566,207 |
+| Batch | Earlier RV64 steps | Nine-optimization RV64 steps |
+| --- | ---: | ---: |
+| 1 payment | 45,241,308 | 33,782,791 |
+| 1 payment + withdrawal | 55,813,247 | 39,644,410 |
+| 10 payments + withdrawal | 142,519,096 | 86,122,682 |
+| 100 payments | 1,021,566,207 | 564,511,888 |
 
-The 100-payment fixture includes one kept abort and averages about 10.2 million steps per payment. A two-point fit of the 1- and 100-payment runs is about 35.4 million fixed steps plus 9.86 million per payment. A separate instrumented execution measured an 89,808,336-byte bump cursor after public-value commit for 100 payments; later allocations are excluded. Host sparse replays matched full-state transaction outputs and post roots at all four sizes. The measured guest's committed post root and output digest also matched; its draft public values are not the publication-v2 format. No batch proof was measured.
+The 100-payment fixture includes one kept abort. It averages about 10.2 million steps per payment on the earlier base and 5.65 million on the later base. Separate instrumented executions measured bump cursors of 89,808,336 and 90,151,728 bytes, respectively, after public-value commit for 100 payments; later allocations are excluded. On the later base, host sparse replays matched full-state transaction outputs and post roots at all four sizes. The guest's committed post root and output digest also matched, and its complete 256 draft public bytes matched the prior guest. This measurement format is not the publication-v2 format. No batch proof or prover memory was measured.
 
 ## DeFi proposals
 
