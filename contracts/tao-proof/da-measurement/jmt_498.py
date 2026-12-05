@@ -17,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 from eth_abi import encode
-from eth_utils import keccak
+from eth_utils import keccak, to_checksum_address
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "qualification"))
 import run
@@ -36,7 +36,7 @@ def main():
     fixture = checkout / "proofs/pinned-state-row/fixture"
     run.check(not output.exists(), "report already exists")
     run.check(hashlib.sha256(wasm.read_bytes()).hexdigest() == run.SHA256, "wrong runtime Wasm")
-    report = {"image": run.IMAGE, "release_sha256": run.SHA256, "address": ADDRESS}
+    report = {"image": run.IMAGE, "release_sha256": run.SHA256}
     node = run.Node("ranvier-sha3-" + secrets.token_hex(6))
     docker = [*run.DOCKER, "run", "--rm", "--pull=never", "--network", "none",
               "--no-healthcheck", "--read-only", "--tmpfs", "/tmp:size=512m",
@@ -78,7 +78,7 @@ def main():
                 run.check("0x" + keccak(content).hex() == metadata["keccak256"], "stale artifact source")
             creation = artifact_json["bytecode"]["object"]
             deployment = node.tx(None, creation, True, "deploy harness")
-            contract = deployment["contractAddress"]
+            contract = to_checksum_address(deployment["contractAddress"])
             code = node.rpc("eth_getCode", contract, "latest")
             run.check(code.lower() == artifact_json["deployedBytecode"]["object"].lower(), "runtime code mismatch")
             witness = (fixture / "before.witness").read_bytes()
