@@ -351,7 +351,7 @@ mod tests {
             .parse()
             .unwrap();
         let other: StructTag = "0x1::keyless_account::Other".parse().unwrap();
-        let mut old = BTreeMap::new();
+        let mut old: BTreeMap<StructTag, Vec<u8>> = BTreeMap::new();
         old.insert(config.clone(), vec![1]);
         old.insert(vk.clone(), vec![2]);
         let mut changed = old.clone();
