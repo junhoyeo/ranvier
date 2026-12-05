@@ -54,6 +54,46 @@ all other outputs, rather than a fabricated savings estimate. The supplied
 pre-warm-up CLMM 129.7M/139.8M/142.8M cycle 0/1/2 baseline is historical;
 obtain a matched post-warm-up baseline before sizing layers A and B.
 
+## Verify on publication: warm-up soundness obligations
+
+The intended model is to verify a module when it enters state, rather than
+reverify it on each load. This is a conditional induction over authenticated,
+predecessor-chained transitions, not a claim that any arbitrary state root is
+safe to warm:
+
+* **Base:** the pinned genesis root commits to its exact modules, and genesis
+  construction fully verified those modules under the bound verifier config.
+  Record and independently check this provenance; a root alone does not prove
+  verification occurred.
+* **Step:** the vault accepts only proofs chained from its zero boundary and
+  the authenticated predecessor. In every accepted transition, module bytes
+  can enter or change state only through a publication path whose full
+  verification is performed inside that proof. The current guest rejects module
+  writes entirely, which is safe but does not implement future publication.
+  Deletions and module upgrades must obey the same authenticated state and
+  dependency/linkage rules; a host-supplied cache is not provenance.
+* **Configuration:** the execution specification must bind the exact verifier
+  configuration and relevant VM/verifier semantics. A module verified under an
+  earlier configuration cannot simply be treated as verified under a new one.
+  On a change, either reverify all affected modules in a proven transition, or
+  exclude modules lacking compatible provenance from warm-up and verify on
+  load. Pin native node and guest identically and prove the actual binding.
+
+Under these premises, induction establishes that every module in an admitted
+parent state was verified for its applicable configuration. Warm-up may reuse
+that fact only for exact authenticated bytes and the matching dependency and
+configuration context. The implementation must also preserve loader checks,
+cache invalidation, publication-time behavior, VM gas and observable failure
+ordering; verification history alone does not establish those properties.
+
+Tests must reject an unverified module write, a broken or wrong-genesis proof
+chain, stale or mismatched configuration/provenance, modified module bytes,
+and incompatible upgrade/dependency caches. Exercise the actual current
+module-write rejection, plus a fully verified in-proof publish if that path is
+later implemented. Compare warm and cold native/guest execution, including
+failures and gas, across state roots and module upgrades. A proof-chain or
+configuration assumption that is not implemented and tested blocks adoption.
+
 ## A. Interpreter investigation (no Move API change)
 
 The pinned VM sources are `third_party/move/move-vm/runtime/src` and
