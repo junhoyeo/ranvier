@@ -211,6 +211,52 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
         );
         assert_eq!(observation.withdrawn_rao, 0);
     }
+    let expects_withdrawal = matches!(
+        txns.last().map(SignedTransaction::payload),
+        Some(aptos_types::transaction::TransactionPayload::EntryFunction(entry))
+            if entry.module() == &"0x1::tao_withdraw".parse::<ModuleId>().unwrap()
+                && entry.function().as_str() == "withdraw"
+    );
+    assert_eq!(observation.withdrawal.is_some(), expects_withdrawal);
+    if expects_withdrawal {
+        // A transaction ordinal is not an outbox position. Payments precede the
+        // withdrawal, but its singleton outbox proof must use leaf index zero.
+        let withdrawal = observation.withdrawal.as_ref().expect("missing withdrawal");
+        assert!(withdrawal.index > 0, "payments must precede the withdrawal");
+        assert_eq!(withdrawal.index, txns.len() - 1);
+        assert_eq!(withdrawal.obligation.index, 0);
+        let proof = ranvier_core::tao_statement::inclusion_for(&[withdrawal.obligation], 0)
+            .expect("singleton inclusion proof");
+        assert!(ranvier_core::tao_statement::verify_inclusion(
+            &observation.outbox_root,
+            observation.outbox_count,
+            &withdrawal.obligation,
+            &proof,
+        ));
+        let mut misindexed = withdrawal.obligation;
+        misindexed.index = withdrawal.index as u64;
+        assert!(!ranvier_core::tao_statement::verify_inclusion(
+            &observation.outbox_root,
+            observation.outbox_count,
+            &misindexed,
+            &proof,
+        ));
+
+        // This profile has no multi-withdrawal outbox; reject a second request.
+        let mut two_withdrawals = txns.clone();
+        two_withdrawals.push(txns[withdrawal.index].clone());
+        let error = chain184_batch::execute_batch(
+            &witness,
+            &bcs::to_bytes(&two_withdrawals).unwrap(),
+            &pins,
+            &context,
+        )
+        .err()
+        .expect("two withdrawals must be rejected");
+        assert_eq!(error.to_string(), "multiple withdrawals unsupported");
+
+    }
+
     // Negative controls: a reordered batch and a tampered signature reject.
     let mut reordered = txns.clone();
     reordered.swap(0, 1);

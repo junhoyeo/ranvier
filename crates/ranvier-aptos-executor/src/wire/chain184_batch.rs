@@ -365,7 +365,8 @@ fn observe_withdrawal(
         instance: context.instance,
         epoch: context.epoch,
         height: context.height,
-        index: index as u64,
+        // This profile admits a single obligation, at position zero in the outbox.
+        index: 0,
         intent,
         kind: ranvier_core::tao_statement::Kind::Withdrawal,
         amount,
@@ -515,14 +516,15 @@ pub fn execute_batch(
     // This prototype admits N agent payments followed by at most one owner
     // withdrawal as the final transaction. The sequencer's confirmed stream
     // fixes the order; per-sender sequences must be consecutive within it.
-    let withdrawal_index = match txns.last() {
-        Some(tx) if is_withdrawal(tx, pins)? => Some(txns.len() - 1),
-        _ => None,
-    };
+    let mut withdrawal_index = None;
+    for (index, tx) in txns.iter().enumerate() {
+        if is_withdrawal(tx, pins)? {
+            ensure!(withdrawal_index.is_none(), "multiple withdrawals unsupported");
+            withdrawal_index = Some(index);
+        }
+    }
     ensure!(
-        txns[..txns.len() - usize::from(withdrawal_index.is_some())]
-            .iter()
-            .all(|tx| !is_withdrawal(tx, pins).unwrap_or(false)),
+        withdrawal_index.map_or(true, |index| index + 1 == txns.len()),
         "withdrawal must be the final transaction"
     );
     let mut agent_seen = 0u64;
