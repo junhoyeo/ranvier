@@ -55,3 +55,23 @@ hash matching the BLAKE2b-256 hash of the pinned local Wasm. At the correspondin
 EVM height, `eth_call` at `0x0400` matched the same three SHA3-256 vectors. This
 is one endpoint's report, not an independently verified finality proof or a
 production transaction receipt. Runtime upgrades may change the result.
+
+## JMT membership primitive receipt
+
+`jmt-498-evidence.json` records runner commit `11f560c`, using JMT harness
+commit `bac60f1e51ca0c7b464a7f55055bcdba3e798ea5` and the native exported
+14-sibling inclusion fixture from that checkout. On the isolated spec-498
+chain, `eth_call` returned true and a separate transaction succeeded, using
+59,261 gas with 964 bytes of ABI calldata. Harness deployment used 733,680 gas.
+This receipt measures **one membership primitive**, not full balance resolution,
+recipient authorization, multiproof, withdrawal or exit cost. The code accepts
+no public RPC endpoint or operator key. To repeat, with the two committed
+checkouts, pinned Wasm and the exact verifier artifact built offline:
+
+```sh
+cd contracts/tao-proof/da-measurement
+uv run --offline --script jmt_498.py /absolute/path/to/subtensor.wasm /absolute/path/to/new-jmt-report.json /absolute/path/to/jmt-checkout
+```
+
+The JMT checkout must be at the pinned commit and its artifact must match the
+tracked sources. The output path must not already exist.
