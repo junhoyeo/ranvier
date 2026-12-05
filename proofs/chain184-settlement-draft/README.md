@@ -353,3 +353,40 @@ negative controls for publication fields, predecessor, old cursor/supply,
 root/version, envelope/order, signature, module/config/cursor writes and
 witness mutations. Never infer qualification from a size or an unreviewed
 positive run. Input `read_vec` allocates before the guest length check.
+
+## Reconstructing the guest dependency overlays
+
+From a clean clone, supply an Aptos git checkout at commit
+`e33e3c1b9e8c4780b488df66fed58ee990de8b16` and a Cargo registry cache
+containing the four archive files listed in
+`../signed-transition-check/guest-graph/README.md`. The Ranvier clone must
+contain adapter commit `334fcf49f0b3ff0da02819908cfed9bdc5eab214`; use a
+full clone or fetch that commit before preparing. The preparer archives
+pinned Git trees, verifies registry and tree digests, and applies the
+chain184-specific layers. It refuses to overwrite an existing output.
+The generated `.chain184-guest/` directory is not checked in.
+
+```sh
+# Set CARGO_TARGET_DIR to an existing directory outside the temporary stage.
+# With a populated Cargo cache, the pinned SP1 6.10 RV64 rustc and cross tools:
+CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
+  proofs/chain184-settlement-draft/build_guest.sh \
+  "$APTOS_CHECKOUT" "$CARGO_REGISTRY_CACHE" "$SP1_RUSTC"
+```
+
+The build script requires committed tracked files. It archives `HEAD`, stages
+and verifies the overlays under `/tmp/ranvier-chain184-guest-build`, and removes
+that temporary directory on exit. It refuses to overwrite an existing stage.
+The ELF remains at `$CARGO_TARGET_DIR/riscv64im-succinct-zkvm-elf/release/ranvier-chain184-settlement-draft`.
+Builds at the same canonical path on this Mac matched with a warm shared Cargo
+target; cold-build and cross-machine identity have not been established.
+SP1 also offers `cargo prove build --docker` for container-based reproducible
+builds, but the installed CLI defaults to an SP1 v5.2.2 image; no SP1 6.10
+image was locally available or tested for this guest. Do not substitute it
+without pinning and qualifying the matching image and guest environment.
+
+See `overlays/README.md`, `reproducible-overlays/README.md`, and
+`repro-move-vm-metrics/README.md` for the chain184 layer provenance and
+digests. Preparation and compilation are not proof qualification. The
+payment capture, expected public bytes, cycle measurement and negative
+controls must still be checked separately.

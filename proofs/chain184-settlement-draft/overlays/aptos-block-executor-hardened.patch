@@ -1,0 +1,375 @@
+--- a/src/captured_reads.rs
++++ b/src/captured_reads.rs
+@@ -843,6 +843,8 @@
+         update: bool,
+         read: DelayedFieldRead,
+     ) -> Result<(), PanicOr<DelayedFieldsSpeculativeError>> {
++        #[cfg(target_os = "zkvm")]
++        panic!("GUARD: captured delayed-field read: {:?}", id);
+         let result = match self.delayed_field_reads.entry(id) {
+             Vacant(e) => {
+                 e.insert(read);
+@@ -1144,6 +1146,8 @@
+         delayed_fields: &dyn TVersionedDelayedFieldView<DelayedFieldID>,
+         idx_to_validate: TxnIndex,
+     ) -> Result<bool, PanicError> {
++        #[cfg(target_os = "zkvm")]
++        assert!(self.delayed_field_reads.is_empty(), "GUARD: nonempty delayed-field read set");
+         if self.delayed_field_speculative_failure {
+             return Ok(false);
+         }
+@@ -1203,6 +1207,8 @@
+     VC: Deref<Target = Arc<DC>>,
+ {
+     pub(crate) fn get_read_summary(&self) -> HashSet<InputOutputKey<T::Key, T::Tag>> {
++        #[cfg(target_os = "zkvm")]
++        assert!(self.delayed_field_reads.is_empty(), "GUARD: nonempty delayed-field read summary");
+         let mut ret = HashSet::new();
+         for (key, read) in &self.data_reads {
+             if let DataRead::Versioned(_, _, _) = read {
+@@ -1255,6 +1261,8 @@
+     }
+ 
+     pub(crate) fn get_read_summary(&self) -> HashSet<InputOutputKey<T::Key, T::Tag>> {
++        #[cfg(target_os = "zkvm")]
++        assert!(self.delayed_field_reads.is_empty(), "GUARD: nonempty delayed-field read summary");
+         let mut ret = HashSet::new();
+         for key in &self.resource_reads {
+             ret.insert(InputOutputKey::Resource(key.clone()));
+--- a/src/code_cache.rs
++++ b/src/code_cache.rs
+@@ -162,6 +162,7 @@
+                 }
+ 
+                 // If not global cache, check per-block cache.
++                #[cfg(not(target_os = "zkvm"))]
+                 let _timer = GLOBAL_MODULE_CACHE_MISS_SECONDS.start_timer();
+                 let read = state
+                     .versioned_map
+@@ -179,6 +180,7 @@
+                     return Ok(Some((module, Self::Version::default())));
+                 }
+ 
++                #[cfg(not(target_os = "zkvm"))]
+                 let _timer = GLOBAL_MODULE_CACHE_MISS_SECONDS.start_timer();
+                 let read = state
+                     .unsync_map
+--- a/src/executor.rs
++++ b/src/executor.rs
+@@ -351,6 +351,8 @@
+         if let Some(output) = maybe_output {
+             let output_before_guard = output.before_materialization()?;
+             for (id, change) in output_before_guard.delayed_field_change_set().into_iter() {
++            #[cfg(target_os = "zkvm")]
++            panic!("GUARD: nonempty delayed-field change set: {:?}", id);
+                 prev_modified_delayed_fields.remove(&id);
+ 
+                 let entry = change.into_entry_no_additional_history();
+@@ -2134,6 +2136,8 @@
+         let mut second_phase = Vec::new();
+         let mut updates = HashMap::new();
+         for (id, change) in output_before_guard.delayed_field_change_set().into_iter() {
++            #[cfg(target_os = "zkvm")]
++            panic!("GUARD: nonempty delayed-field change set: {:?}", id);
+             match change {
+                 DelayedChange::Create(value) => {
+                     assert_none!(
+@@ -2195,13 +2199,19 @@
+             return Ok(BlockOutput::new(vec![], None));
+         }
+ 
++        #[cfg(not(target_os = "zkvm"))]
+         let init_timer = VM_INIT_SECONDS.start_timer();
+         let environment = module_cache_manager_guard.environment();
+         let executor = E::init(environment, base_view, false);
++        #[cfg(not(target_os = "zkvm"))]
+         drop(init_timer);
+ 
+         let runtime_environment = environment.runtime_environment();
++        #[cfg(target_os = "zkvm")]
++        assert!(!environment.features().is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS) && !environment.vm_config().delayed_field_optimization_enabled, "delayed-field optimization must be off");
++        #[cfg(not(target_os = "zkvm"))]
+         let start_counter = gen_id_start_value(true);
++        #[cfg(not(target_os = "zkvm"))]
+         let counter = RefCell::new(start_counter);
+         let unsync_map = UnsyncMap::new();
+ 
+@@ -2228,6 +2238,9 @@
+                 base_view,
+                 module_cache_manager_guard.module_cache(),
+                 runtime_environment,
++                #[cfg(target_os = "zkvm")]
++                ViewState::Unsync(SequentialState::without_namespace(&unsync_map)),
++                #[cfg(not(target_os = "zkvm"))]
+                 ViewState::Unsync(SequentialState::new(&unsync_map, start_counter, &counter)),
+                 idx as TxnIndex,
+             );
+@@ -2268,6 +2281,8 @@
+                 },
+                 ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
+                     let output_before_guard = output.before_materialization()?;
++                    #[cfg(target_os = "zkvm")]
++                    assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
+                     // Calculating the accumulated gas costs of the committed txns.
+ 
+                     let approx_output_size = self
+@@ -2553,8 +2568,11 @@
+         transaction_slice_metadata: &TransactionSliceMetadata,
+         module_cache_manager_guard: &mut AptosModuleCacheManagerGuard,
+     ) -> BlockExecutionResult<BlockOutput<T, E::Output>, E::Error> {
++        #[cfg(not(target_os = "zkvm"))]
+         let _timer = BLOCK_EXECUTOR_INNER_EXECUTE_BLOCK.start_timer();
+ 
++        #[cfg(target_os = "zkvm")]
++        assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");
+         if self.config.local.concurrency_level > 1 {
+             let parallel_result = if self.config.local.blockstm_v2 {
+                 BLOCKSTM_VERSION_NUMBER.set(2);
+--- a/src/executor_utilities.rs
++++ b/src/executor_utilities.rs
+@@ -192,7 +192,7 @@
+ 
+ #[cfg(target_os = "zkvm")]
+ pub(crate) fn gen_id_start_value(_sequential: bool) -> u32 {
+-    panic!("diagnostic only: delayed-field entropy unavailable")
++    panic!("numeric namespace unsupported")
+ }
+ 
+ pub(crate) fn map_id_to_values_in_group_writes<
+@@ -263,6 +263,8 @@
+     events
+         .map(|(event, layout)| {
+             if let Some(layout) = layout {
++                #[cfg(target_os = "zkvm")]
++                panic!("delayed-field event materialization unsupported");
+                 let event_data = event.get_event_data();
+                 latest_view
+                     .replace_identifiers_with_values(&Bytes::from(event_data.to_vec()), &layout)
+@@ -290,6 +292,8 @@
+     layout: &MoveTypeLayout,
+     latest_view: &LatestView<T, S>,
+ ) -> Result<T::Value, PanicError> {
++    #[cfg(target_os = "zkvm")]
++    panic!("delayed-field write/group materialization unsupported");
+     let mut value = (**value).clone();
+ 
+     if let Some(value_bytes) = value.bytes() {
+--- a/src/limit_processor.rs
++++ b/src/limit_processor.rs
+@@ -30,6 +30,7 @@
+     accumulated_fee_statement: FeeStatement,
+     txn_fee_statements: Vec<FeeStatement>,
+     txn_read_write_summaries: Vec<ReadWriteSummary<T>>,
++    #[cfg(not(target_os = "zkvm"))]
+     start_time: Instant,
+     print_conflicts_info: bool,
+     hot_state_op_accumulator: Option<BlockHotStateOpAccumulator<T::Key>>,
+@@ -53,6 +54,7 @@
+             accumulated_fee_statement: FeeStatement::zero(),
+             txn_fee_statements: Vec::with_capacity(init_size),
+             txn_read_write_summaries: Vec::with_capacity(init_size),
++            #[cfg(not(target_os = "zkvm"))]
+             start_time: Instant::now(),
+             // TODO: have a configuration for it.
+             print_conflicts_info: *PRINT_CONFLICTS_INFO,
+@@ -222,6 +224,7 @@
+         );
+         counters::update_txn_gas_counters(&self.txn_fee_statements, is_parallel);
+ 
++        #[cfg(not(target_os = "zkvm"))]
+         info!(
+             effective_block_gas = accumulated_effective_block_gas,
+             raw_block_gas = accumulated_raw_block_gas,
+--- a/src/value_exchange.rs
++++ b/src/value_exchange.rs
+@@ -73,6 +73,8 @@
+         layout: &MoveTypeLayout,
+         value: Value,
+     ) -> PartialVMResult<DelayedFieldID> {
++        #[cfg(target_os = "zkvm")]
++        panic!("delayed-field value lift unsupported");
+         let (base_value, width) = DelayedFieldValue::try_from_move_value(layout, value, kind)?;
+         let id = self.generate_delayed_field_id(width);
+         match &self.latest_view.latest_view {
+@@ -88,6 +90,8 @@
+         layout: &MoveTypeLayout,
+         identifier: DelayedFieldID,
+     ) -> PartialVMResult<Value> {
++        #[cfg(target_os = "zkvm")]
++        panic!("GUARD: delayed-field materialization: {:?}", identifier);
+         self.delayed_field_ids.borrow_mut().insert(identifier);
+         let delayed_field = match &self.latest_view.latest_view {
+             ViewState::Sync(state) => state
+@@ -119,6 +123,8 @@
+         bytes: &Bytes,
+         layout: &MoveTypeLayout,
+     ) -> anyhow::Result<HashSet<DelayedFieldID>> {
++        #[cfg(target_os = "zkvm")]
++        panic!("delayed-field identifier traversal unsupported");
+         // Cfg due to deserialize_to_delayed_field_id use.
+         #[cfg(test)]
+         fail_point!("delayed_field_test", |_| {
+@@ -149,6 +155,8 @@
+ 
+         let mut identifiers = HashSet::new();
+         find_identifiers_in_value(&value, &mut identifiers)?;
++        #[cfg(target_os = "zkvm")]
++        assert!(identifiers.is_empty(), "GUARD: extracted delayed-field identifiers");
+         // TODO[agg_v2](cleanup): ugly way of converting delayed ids to generic type params.
+         Ok(identifiers.into_iter().map(DelayedFieldID::from).collect())
+     }
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -844,11 +844,14 @@
+ pub(crate) struct SequentialState<'a, T: Transaction> {
+     pub(crate) unsync_map: &'a UnsyncMap<T::Key, T::Tag, T::Value, DelayedFieldID>,
+     pub(crate) read_set: RefCell<UnsyncReadSet<T, ModuleId>>,
++    #[cfg(not(target_os = "zkvm"))]
+     pub(crate) start_counter: u32,
++    #[cfg(not(target_os = "zkvm"))]
+     pub(crate) counter: &'a RefCell<u32>,
+ }
+ 
+ impl<'a, T: Transaction> SequentialState<'a, T> {
++    #[cfg(not(target_os = "zkvm"))]
+     pub fn new(
+         unsync_map: &'a UnsyncMap<T::Key, T::Tag, T::Value, DelayedFieldID>,
+         start_counter: u32,
+@@ -862,15 +865,24 @@
+         }
+     }
+ 
++    #[cfg(target_os = "zkvm")]
++    pub fn without_namespace(unsync_map: &'a UnsyncMap<T::Key, T::Tag, T::Value, DelayedFieldID>) -> Self {
++        Self { unsync_map, read_set: RefCell::new(UnsyncReadSet::default()) }
++    }
++
+     pub(crate) fn set_delayed_field_value(
+         &self,
+         id: DelayedFieldID,
+         base_value: DelayedFieldValue,
+     ) {
++        #[cfg(target_os = "zkvm")]
++        panic!("delayed-field map write unsupported");
+         self.unsync_map.set_base_delayed_field(id, base_value)
+     }
+ 
+     pub(crate) fn read_delayed_field(&self, id: DelayedFieldID) -> Option<DelayedFieldValue> {
++        #[cfg(target_os = "zkvm")]
++        panic!("delayed-field map read unsupported");
+         self.unsync_map.fetch_delayed_field(&id)
+     }
+ }
+@@ -1126,7 +1138,12 @@
+             ViewState::Sync(_) => {
+                 unreachable!("Take unsync reads called in parallel setting")
+             },
+-            ViewState::Unsync(state) => state.read_set.take(),
++            ViewState::Unsync(state) => {
++                let read_set = state.read_set.take();
++                #[cfg(target_os = "zkvm")]
++                assert!(read_set.delayed_field_reads.is_empty(),"delayed field read recorded");
++                read_set
++            },
+         }
+     }
+ 
+@@ -1198,6 +1215,8 @@
+             Ok(TransactionWrite::from_state_value(ret_state_value))
+         });
+ 
++        #[cfg(target_os = "zkvm")]
++        assert!(layout.is_none(), "delayed-field layout not supported in base value");
+         let maybe_patched = match (value.as_state_value(), layout) {
+             (Some(state_value), Some(layout)) => {
+                 let res = self.replace_values_with_identifiers(state_value, layout);
+@@ -1838,6 +1857,8 @@
+         &self,
+         id: &Self::Identifier,
+     ) -> Result<DelayedFieldValue, PanicOr<DelayedFieldsSpeculativeError>> {
++        #[cfg(target_os = "zkvm")]
++        panic!("GUARD: attempted delayed-field read: {:?}", id);
+         match &self.latest_view {
+             ViewState::Sync(state) => get_delayed_field_value_impl(
+                 &state.captured_reads,
+@@ -1862,6 +1883,8 @@
+         delta: &SignedU128,
+         max_value: u128,
+     ) -> Result<bool, PanicOr<DelayedFieldsSpeculativeError>> {
++        #[cfg(target_os = "zkvm")]
++        panic!("GUARD: attempted delayed-field delta read: {:?}", id);
+         match &self.latest_view {
+             ViewState::Sync(state) => delayed_field_try_add_delta_outcome_impl(
+                 &state.captured_reads,
+@@ -1892,6 +1915,12 @@
+         }
+     }
+ 
++    #[cfg(target_os = "zkvm")]
++    fn generate_delayed_field_id(&self, _width: u32) -> Self::Identifier {
++        panic!("no delayed namespace: allocation requested")
++    }
++
++    #[cfg(not(target_os = "zkvm"))]
+     fn generate_delayed_field_id(&self, width: u32) -> Self::Identifier {
+         let index = match &self.latest_view {
+             ViewState::Sync(state) => state.counter.fetch_add(1, Ordering::SeqCst),
+@@ -1906,6 +1935,12 @@
+         (index, width).into()
+     }
+ 
++    #[cfg(target_os = "zkvm")]
++    fn validate_delayed_field_id(&self, _id: &Self::Identifier) -> Result<(), PanicError> {
++        panic!("no delayed namespace: validation requested")
++    }
++
++    #[cfg(not(target_os = "zkvm"))]
+     fn validate_delayed_field_id(&self, id: &Self::Identifier) -> Result<(), PanicError> {
+         let unique_index = id.extract_unique_index();
+ 
+@@ -1937,7 +1972,9 @@
+         BTreeMap<Self::ResourceKey, (StateValueMetadata, u64, TriompheArc<MoveTypeLayout>)>,
+         PanicError,
+     > {
+-        match &self.latest_view {
++        #[cfg(target_os = "zkvm")]
++        assert!(delayed_write_set_ids.is_empty(), "delayed-field writes requested for exchange");
++        let result = match &self.latest_view {
+             ViewState::Sync(state) => state
+                 .captured_reads
+                 .borrow()
+@@ -1951,7 +1988,10 @@
+                     skip,
+                 )
+             },
+-        }
++        };
++        #[cfg(target_os = "zkvm")]
++        assert!(result.as_ref().is_ok_and(|reads| reads.is_empty()), "resource reads require delayed-field exchange");
++        result
+     }
+ 
+     fn get_group_reads_needing_exchange(
+@@ -1959,7 +1999,9 @@
+         delayed_write_set_ids: &HashSet<Self::Identifier>,
+         skip: &HashSet<Self::ResourceKey>,
+     ) -> PartialVMResult<BTreeMap<Self::ResourceKey, (StateValueMetadata, u64)>> {
+-        match &self.latest_view {
++        #[cfg(target_os = "zkvm")]
++        assert!(delayed_write_set_ids.is_empty(), "delayed-field writes requested for exchange");
++        let result = match &self.latest_view {
+             ViewState::Sync(state) => {
+                 self.get_group_reads_needing_exchange_parallel(state, delayed_write_set_ids, skip)
+             },
+@@ -1972,7 +2014,10 @@
+                     skip,
+                 )
+             },
+-        }
++        };
++        #[cfg(target_os = "zkvm")]
++        assert!(result.as_ref().is_ok_and(|reads| reads.is_empty()), "resource reads require delayed-field exchange");
++        result
+     }
+ }
+ 
