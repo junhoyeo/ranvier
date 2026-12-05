@@ -21,7 +21,9 @@ Status as of December 5, 2026. Measurements refer to the linked draft PRs and th
 | Reuse checked payment signatures | 38,799,993 |
 | Memoize metadata by live module owner | 38,596,533 |
 
-At #188 tip `1d71844`, the last result is 5.26% of the rebuilt baseline for this capture, a 19.02x baseline-to-result ratio. It measured 45,444,218 local SP1 proving gas units (PGU). PGU is not proof time or prover cost. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The full payment guest has not been proved. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
+At #188 tip `1d71844`, the last result is 5.26% of the rebuilt baseline for this capture, a 19.02x baseline-to-result ratio. It measured 45,444,218 local SP1 proving gas units (PGU). PGU is not proof time or prover cost. The Ed25519 gate compared 1,689 cases; finite tests do not prove equivalence for all inputs. The draft depends on machine-local dependency patches; [issue #197](https://github.com/junhoyeo/ranvier/issues/197) tracks a reproducible preparation path using the work in [#163](https://github.com/junhoyeo/ranvier/pull/163).
+
+[PR #209](https://github.com/junhoyeo/ranvier/pull/209) records a local CPU Groth16 proof for the exact `1d71844` payment ELF. The Solidity proof is 356 bytes; the complete supervisor took 3,311.330 seconds. SP1 SDK verification and the stock v6.1 Solidity verifier accepted it, with altered-proof and altered-public-value rejection controls. The publication and predecessor are synthetic. The guest logged an insecure RNG warning, which needs further audit. This is not L1 acceptance, a qualified production key, or a chain-adapted verifier test.
 
 [PR #187](https://github.com/junhoyeo/ranvier/pull/187) proposes confirmed and finalized tiers and measures a batch guest. These results use #188 base `1d71844` and batch tip `dc51737`.
 
@@ -47,6 +49,22 @@ The [umbrella issue #192](https://github.com/junhoyeo/ranvier/issues/192) tracks
 | Ethereum wallet [#191](https://github.com/junhoyeo/ranvier/issues/191) | [#198](https://github.com/junhoyeo/ranvier/pull/198) | Typed-action authentication prototype. Its wrapper and chain-specific execution remain incomplete. |
 | Shared prerequisites | [#194](https://github.com/junhoyeo/ranvier/pull/194) | Local assets, oracle interface, and package-publishing probe. |
 
+### DeFi scratch measurements
+
+[PR #208](https://github.com/junhoyeo/ranvier/pull/208) reports local CLMM diagnostic executions. These warm runs assume verified genesis and publication history and matching verifier configuration; they do not prove those assumptions. The scratch guest accepts caller-supplied roots, omits settlement admission and rejects module writes only after execution. This is unsound for production. Each action has a separate parent, not a proven lifecycle.
+
+| CLMM action | Warm RV64 steps | Warm SP1 PGU |
+| --- | ---: | ---: |
+| Pool create | 36,590,059 | 42,347,240 |
+| Position open + mint | 37,394,057 | 44,336,793 |
+| Burn | 29,985,009 | 35,957,456 |
+| Collect | 31,129,984 | 37,550,997 |
+| Swap, 0 changed initialized tick rows | 39,254,029 | 44,377,775 |
+| Swap, 1 changed initialized tick row | 43,911,772 | 48,752,629 |
+| Swap, 2 changed initialized tick rows | 46,864,704 | 51,030,770 |
+
+These are mock executions, not proofs or prover costs. The runs emitted an insecure RNG warning, and source-to-bytecode reproducibility remains open. See #208 for cold measurements and the distinct Aave and no-op wallet experiments.
+
 ## License
 
 First-party code is licensed under AGPL-3.0-or-later after [#202](https://github.com/junhoyeo/ranvier/pull/202). Third-party code retains its own licenses and notices. See [LICENSE](../LICENSE) and [third-party notices](../THIRD_PARTY_NOTICES.md).
@@ -55,4 +73,4 @@ First-party code is licensed under AGPL-3.0-or-later after [#202](https://github
 
 As of December 4, 2026, hosted GitHub Actions jobs were blocked by an account billing or spending-limit failure. For example, [#199](https://github.com/junhoyeo/ranvier/pull/199) records local Move and executor checks before its merge into the feature branch. Local runs do not replace hosted CI.
 
-The full payment proof remains outstanding. The vault must pin the chain-adapted verifier. The [40,000-rao withdrawal](https://github.com/junhoyeo/ranvier/issues/31) remains unpaid; see also [#147](https://github.com/junhoyeo/ranvier/pull/147). These items are not resolved by local execution measurements.
+A live L1-accepted payment settlement remains outstanding. The vault must pin the chain-adapted verifier, and the local proof must be qualified against it. The [40,000-rao withdrawal](https://github.com/junhoyeo/ranvier/issues/31) remains unpaid; see also [#147](https://github.com/junhoyeo/ranvier/pull/147). These items are not resolved by local execution measurements.
