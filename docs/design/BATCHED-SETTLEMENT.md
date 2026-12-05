@@ -245,6 +245,23 @@ fixtures, one mid-batch kept abort in the N=10 and N=100 batches:
 | Keccak + bump (base b65cb5a) | 10 + 1 withdrawal | 142,519,096 | 12,956,281 | 71 rows / 198,607 B | 4.130 s |
 | Keccak + bump (base b65cb5a) | 100 | 1,021,566,207 | 10,215,662 | 156 rows / 266,534 B | 16.914 s |
 | Keccak + bump (base b65cb5a) | 1 + 1 withdrawal | 55,813,247 | 27,906,624 | 63 rows / 191,739 B | 0.691 s |
+| All nine optimizations (base 79cb786) | 1 | 33,782,791 | 33,782,791 | 58 rows / 185,853 B | 0.509 s |
+| All nine optimizations (base 79cb786) | 10 + 1 withdrawal | 86,122,682 | 7,829,335 | 71 rows / 198,607 B | 1.876 s |
+| All nine optimizations (base 79cb786) | 100 | 564,511,888 | 5,645,119 | 156 rows / 266,534 B | 14.315 s |
+| All nine optimizations (base 79cb786) | 1 + 1 withdrawal | 39,644,410 | 19,822,205 | 63 rows / 191,739 B | 0.629 s |
+
+The 79cb786 guest includes the SP1 Ed25519 strict-verification patch,
+Keccak paths, aligned/unrolled memcmp, BCS fast path, and previous changes.
+Its uninstrumented ELF SHA-256 is
+`2a064a6569f2fcfe0fc0bac949cc7571c4472893a6b7a73fdd39b0e2cdde17b7`.
+The separately instrumented N=100 cursor is 90,151,728 bytes above `_end`
+(ELF SHA-256
+`710bccdeca3b13eb168f956f4d7155b1f217161e5ffec817facf0c74e425c2d2`).
+For all four original witnesses, every draft public byte matches the prior
+guest, and the committed post root and output digest match the independent
+full-state reference. New-tip host sparse replays also check output bytes and
+post roots against that reference. These are local execution measurements,
+not proofs or proving benchmarks.
 
 The withdrawal rows divide by the total number of transactions, not just
 payments. The Keccak + bump rows use the existing profiler and ELF SHA-256

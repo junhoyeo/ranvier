@@ -4,6 +4,8 @@
 //! canonical signed vector and a BCS pins input; executes the batch through
 //! `wire::chain184_batch::execute_batch`; commits the batch public values.
 #![no_main]
+#[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
+core::arch::global_asm!(include_str!("../../chain184-settlement-draft/src/memcmp.s"));
 sp1_zkvm::entrypoint!(main);
 
 use aptos_crypto::HashValue;
