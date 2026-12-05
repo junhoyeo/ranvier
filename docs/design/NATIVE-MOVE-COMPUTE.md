@@ -16,8 +16,9 @@ symbol leaves, as percentages of total samples: `U256::checked_mul`
 0.0368%/0.0379%; `Frame::execute_code` 1.197%/1.787%; runtime type-check
 owners 1.215%/1.890%; gas-charge owners 0.799%/1.171%;
 `RandomState::hash_one<&u16>` 15.545%/14.790%; and `memcpy` 6.158%/5.963%.
-Hashing is likely associated with verification, not proven to be exclusively
-so. These are symbol leaves, not complete category costs: inlined and generic
+All exact `hash_one<&u16>` leaf samples have verifier/borrow-graph ancestors;
+this is observed caller context, not a measured removable share. These are
+symbol leaves, not complete category costs: inlined and generic
 work is unassigned and Move functions are not identified. In these samples,
 arithmetic natives look low-value compared with the warm-up investigation;
 re-rank after measuring the warmed guest rather than extrapolating from them.
