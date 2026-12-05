@@ -58,15 +58,24 @@ production transaction receipt. Runtime upgrades may change the result.
 
 ## JMT membership primitive receipt
 
-`jmt-498-evidence.json` records runner commit `11f560c`, using JMT harness
-commit `bac60f1e51ca0c7b464a7f55055bcdba3e798ea5` and the native exported
-14-sibling inclusion fixture from that checkout. On the isolated spec-498
-chain, `eth_call` returned true and a separate transaction succeeded, using
-59,261 gas with 964 bytes of ABI calldata. Harness deployment used 733,680 gas.
-This receipt measures **one membership primitive**, not full balance resolution,
-recipient authorization, multiproof, withdrawal or exit cost. The code accepts
-no public RPC endpoint or operator key. To repeat, with the two committed
-checkouts, pinned Wasm and the exact verifier artifact built offline:
+`jmt-498-evidence.json` records runner commit `115d75f`, using JMT harness
+commit `bac60f1e51ca0c7b464a7f55055bcdba3e798ea5`. On the isolated spec-498
+chain, each `eth_call` returned true and a separate transaction succeeded:
+
+| Case | Transaction gas | ABI calldata bytes |
+| --- | ---: | ---: |
+| Native exported 14-sibling inclusion | 59,261 | 964 |
+| Locally derived 14-sibling neighbor absence against the native root | 57,184 | 932 |
+| Synthetic 256-sibling zero-hash absence stress | 433,648 | 8,612 |
+
+The derived absence is not independently exported or cross-checked by native
+Aptos code. The 256-sibling case is synthetic: it does not demonstrate a real
+state or the feasibility of grinding such a path. Harness deployment used
+733,680 gas. Each receipt measures **one primitive**, not full balance
+resolution, recipient authorization, multiproof, withdrawal or exit cost.
+The report records artifact, creation code and runtime code hashes. The code
+accepts no public RPC endpoint or operator key. To repeat, with the two
+committed checkouts, pinned Wasm and exact verifier artifact built offline:
 
 ```sh
 cd contracts/tao-proof/da-measurement
