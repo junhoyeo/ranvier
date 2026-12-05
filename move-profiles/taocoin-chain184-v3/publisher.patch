@@ -1,12 +1,13 @@
 --- a/aptos-framework/sources/genesis.move
 +++ b/aptos-framework/sources/genesis.move
-@@ -165,6 +165,9 @@
- 
-         let core_resources = account::create_account(@core_resources);
-         account::rotate_authentication_key_internal(&core_resources, core_resources_auth_key);
+@@ -106,6 +106,10 @@
+             let (_, framework_signer_cap) = account::create_framework_reserved_account(address);
+             let _ = framework_signer_cap;
+         };
++
 +        // This publisher has no retained signer capability and no known signing key.
 +        let publisher = account::create_account(@0xa11ce);
 +        account::rotate_authentication_key_internal(&publisher, x"0000000000000000000000000000000000000000000000000000000000000000");
  
-     }
- 
+         consensus_config::initialize(&aptos_framework_account, consensus_config);
+         execution_config::set(&aptos_framework_account, execution_config);

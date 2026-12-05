@@ -2,7 +2,6 @@
 //! Build an ordered, experimental chain-184 v3 release bundle.
 use anyhow::{ensure, Context, Result};
 use aptos_framework::{natives::code::UpgradePolicy, BuildOptions, BuiltPackage, ReleaseBundle, ReleasePackage, ReleaseTarget};
-use move_binary_format::access::ModuleAccess;
 use std::path::PathBuf;
 
 fn main() -> Result<()> {

@@ -12,7 +12,6 @@ use aptos_types::{
     state_store::state_key::StateKey,
 };
 use aptos_vm_genesis::{default_gas_schedule, encode_genesis_change_set, GenesisConfiguration};
-use move_binary_format::access::ModuleAccess;
 use ranvier_aptos_executor::{state_commitment, wire::encode_parent};
 use std::{fs, path::PathBuf};
 fn main() -> Result<()> {
