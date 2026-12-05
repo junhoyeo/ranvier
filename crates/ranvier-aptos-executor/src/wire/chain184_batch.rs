@@ -616,6 +616,7 @@ fn reject_tao_authority_writes(
     let denied: Vec<StructTag> = [
         "0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
         "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
+        "0x1::transaction_fee::AptosCoinMintCapability",
         "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
         "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs",
         "0x1::coin::CoinConversionMap", "0x1::coin::PairedCoinType",
@@ -1265,6 +1266,7 @@ mod tao_authority_guard_tests {
         let state = InMemoryStateStore::new_with_state_values(StateSnapshot::new());
         for name in ["0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
             "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
+            "0x1::transaction_fee::AptosCoinMintCapability",
             "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
             "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs",
             "0x1::coin::CoinConversionMap", "0x1::coin::PairedCoinType"] {
