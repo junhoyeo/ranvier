@@ -190,20 +190,22 @@ impl AptosExecutor {
         self.execute_verified(state, verified, count, mode, ParentExecution::Cold)
     }
 
-    /// Diagnostic integration seam. Parent verification is assumed, not proven.
-    /// Until strict provenance and protected-output policy are implemented,
-    /// this retains the existing blanket rejection of module writes.
+    /// Diagnostic integration seam. The caller must authenticate the parent
+    /// state and module inventory; the inventory alone conveys no authority.
+    /// Parent verification is assumed, not proven. Until strict provenance and
+    /// protected-output policy are implemented, module writes remain rejected.
     pub(crate) fn execute_checked_assuming_verified_publishes(
         &self,
-        state: &WitnessState,
+        state: &(impl StateView + Sync),
         transactions: Vec<CheckedForExecution>,
         verifier_identity: VerifierIdentity,
+        assumed_parent_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
     ) -> Result<Vec<TransactionOutput>> {
         let count = u32::try_from(transactions.len())?;
         let verified = transactions.into_iter()
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
             .collect();
-        let assumption = AssumedVerifiedParentModules::new(verifier_identity, state.authenticated_module_rows())
+        let assumption = AssumedVerifiedParentModules::new(verifier_identity, assumed_parent_modules)
             .require_matching_config();
         let outputs = self.execute_verified(state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
         reject_module_and_verifier_config_writes(&outputs)?;
