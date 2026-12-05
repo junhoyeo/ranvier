@@ -130,10 +130,10 @@ fn is_withdrawal(tx: &SignedTransaction, pins: &TrustedPins) -> Result<bool> {
     let TransactionPayload::EntryFunction(entry) = tx.payload() else {
         return Ok(false);
     };
+    // Classify by the target; malformed type/argument lists must still be
+    // checked under the withdrawal sender and rejected by the exact entry guard.
     Ok(entry.module() == &"0x1::tao_withdraw".parse::<ModuleId>()?
-        && entry.function().as_str() == "withdraw"
-        && entry.ty_args().is_empty()
-        && entry.args().len() == 3)
+        && entry.function().as_str() == "withdraw")
 }
 
 fn check_replay_sequence(parent: Option<u64>, index: usize, replay: ReplayProtector) -> Result<()> {
