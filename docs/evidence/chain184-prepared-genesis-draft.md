@@ -1,0 +1,60 @@
+# Chain-184 prepared genesis: unaudited local candidate
+
+This projected candidate is not an accepted genesis, a proof, or an L1
+settlement. Zero-priced setup was rejected by the base chain's minimum gas
+price; see `chain184-zero-price-setup.md`. The parent authorized this narrower
+comparison after that failure. It is **not** whole-state equality with the
+priced setup state.
+
+At frozen `ac4e6e6`, the five freshly signed setup transactions ran after
+local diagnostic deposits. A separate native process verified all five
+signatures, re-executed them, compared the complete output BCS and entire
+post-state BCS, and obtained root
+`4c95956ea57abdd280f2ab4245b09b0a4e977b7316375b2c6693fcf09ea2f610`.
+Those fixture deposits are not real finalized inbox records. The retained
+files are in `~/ranvier-worktrees/ranvier-priced-setup-ac4e6e6/`:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `setup-parent.bcs` | `cf8b51b22602cbb7b04e172ecda3fe794655b20b91abdef33eafaafe637f0ea0` |
+| `setup-transactions.bcs` | `98e30770ca34f7fcd6686125b773b4b27aaec40dbcdfecefba11d3254e76bc4d` |
+| `setup-outputs.bcs` | `344079a4df3cc992478dda6f62b4fd66a516def48eb4ee833206bf2de3fc4e24` |
+| `parent.bcs` (priced setup post-state) | `fa8ac3919732ffd015947522ab75244561c4adc3b512efffd52a338dd8448f55` |
+| `prepared-genesis-c899f4e.bcs` | `2dceb0e0e6c0c322838a39a551108cb70566e6881c3b2045d06dba02bb573790` |
+
+At frozen `c899f4e`, `chain184_prepared_genesis` copied the priced post-state
+and restored exactly five keys from the strict-zero base. The exact BCS keys
+are in the retained `prepared-genesis-c899f4e-report.json`:
+
+1. `0x1::tao_deposit::Consumed` resource: restored empty prefix.
+2. TAO metadata `0xa` object group: only `ConcurrentSupply` differs; all other
+   members and outer metadata must match. Supply changes from 1,000,100,000 to
+   zero; the maximum is unchanged.
+3. Fee-holder primary TAO store group at `0x28818d…`: only `FungibleStore`
+   differs; other members and outer metadata must match. It removes the
+   799,900-rao priced-setup holding balance.
+4. Owner primary TAO store group at `0x6510ee…`: absent in base; the observed
+   priced state held 100,000 rao.
+5. Sponsor primary TAO store group at `0x9de3fc…`: absent in base; the observed
+   priced state held 999,200,100 rao.
+
+The builder checks the recipient object owners, metadata, frozen/transfer flags,
+GUID and event-handle identity, and zero slot/byte deposits on these new store
+slots. It verifies `999,200,100 + 799,900 = 1,000,000,000`. It compares all
+non-excluded values byte-for-byte with the priced setup state and checks zero
+full TAO supply and empty deposit cursor on the candidate. Its resulting root
+is `51f819d1385fc48adf67c21959999a1a524fe4d7e0b22f7350968e98a5fb62f8`.
+Two runs on the same machine and build produced byte-identical candidate bytes;
+this is not cross-machine reproducibility.
+
+**Blocking audit finding:** an independent review found 11 copied setup slots
+carry 793,520 rao of storage deposits (440,000 slot and 353,520 bytes), while
+the projection restores the fee-holder balance to zero. Do not promote this
+candidate without a separately reviewed resolution of those liabilities and
+their refundability across every admitted path.
+
+**Open gates:** independent verification of every exclusion and included key,
+published-package/module provenance and authority, signer semantics, and all
+storage-principal/refund liabilities. The no-refund policy must be proven on
+every admitted path. No guest vkey pins this
+candidate. Actual inbox records and GRANDPA finality remain separate work.
