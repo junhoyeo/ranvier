@@ -5,6 +5,7 @@
 //! This crate does not submit transactions on-chain.
 //! See this crate's README for the native build instructions.
 
+pub mod archive_replay;
 pub mod authenticated_state;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 mod fast_witness;
