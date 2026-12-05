@@ -1,0 +1,175 @@
+--- a/src/resolver.rs
++++ b/src/resolver.rs
+@@ -30,4 +30,17 @@
+         metadata: &[Metadata],
+         layout: Option<&MoveTypeLayout>,
+     ) -> PartialVMResult<(Option<Bytes>, usize)>;
++
++    /// The module is already loaded under the caller's metering policy. The default keeps
++    /// the original slice-based behavior for resolvers that do not memoize.
++    #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
++    fn get_resource_bytes_with_module_and_layout(
++        &self,
++        address: &AccountAddress,
++        struct_tag: &StructTag,
++        module: &std::sync::Arc<move_binary_format::CompiledModule>,
++        layout: Option<&MoveTypeLayout>,
++    ) -> PartialVMResult<(Option<Bytes>, usize)> {
++        self.get_resource_bytes_with_metadata_and_layout(address, struct_tag, &module.metadata, layout)
++    }
+ }
+--- a/src/value_traversal.rs
++++ b/src/value_traversal.rs
+@@ -81,6 +81,8 @@
+         },
+ 
+         Value::DelayedFieldID { id } => {
++            #[cfg(target_os = "zkvm")]
++            panic!("delayed field ID is unavailable in the restricted guest");
+             if !identifiers.insert(id.as_u64()) {
+                 return Err(code_invariant_error(
+                     "Duplicated identifiers for Move value".to_string(),
+--- a/src/values/values_impl.rs
++++ b/src/values/values_impl.rs
+@@ -579,7 +579,11 @@
+ 
+             // Native values can be copied because this is how read_ref operates,
+             // and copying is an internal API.
+-            DelayedFieldID { id } => DelayedFieldID { id: *id },
++            DelayedFieldID { id } => {
++                #[cfg(target_os = "zkvm")]
++                panic!("delayed field ID is unavailable in the restricted guest");
++                DelayedFieldID { id: *id }
++            },
+ 
+             ClosureValue(Closure(fun, captured)) => {
+                 let captured = captured
+@@ -728,6 +732,10 @@
+     ) -> PartialVMResult<bool> {
+         use Value::*;
+ 
++        #[cfg(target_os = "zkvm")]
++        if matches!(self, DelayedFieldID { .. }) || matches!(other, DelayedFieldID { .. }) {
++            panic!("delayed field ID is unavailable in the restricted guest");
++        }
+         check_depth(depth, max_depth)?;
+         let res = match (self, other) {
+             (U8(l), U8(r)) => l == r,
+@@ -816,6 +824,10 @@
+     ) -> PartialVMResult<Ordering> {
+         use Value::*;
+ 
++        #[cfg(target_os = "zkvm")]
++        if matches!(self, DelayedFieldID { .. }) || matches!(other, DelayedFieldID { .. }) {
++            panic!("delayed field ID is unavailable in the restricted guest");
++        }
+         check_depth(depth, max_depth)?;
+         let res = match (self, other) {
+             (U8(l), U8(r)) => l.cmp(r),
+@@ -1950,7 +1962,12 @@
+                 let v = r.borrow();
+                 match &v[idx] {
+                     Value::Container(container) => container_ref!(container),
+-                    Value::ClosureValue(_) | Value::DelayedFieldID { .. } => indexed_ref!(),
++                    Value::ClosureValue(_) => indexed_ref!(),
++                    Value::DelayedFieldID { .. } => {
++                        #[cfg(target_os = "zkvm")]
++                        panic!("delayed field ID is unavailable in the restricted guest");
++                        indexed_ref!()
++                    },
+ 
+                     Value::U8(_)
+                     | Value::U16(_)
+@@ -1997,8 +2014,12 @@
+                     | Value::I256(_)
+                     | Value::Bool(_)
+                     | Value::Address(_)
+-                    | Value::ClosureValue(_)
+-                    | Value::DelayedFieldID { .. } => indexed_ref!(),
++                    | Value::ClosureValue(_) => indexed_ref!(),
++                    Value::DelayedFieldID { .. } => {
++                        #[cfg(target_os = "zkvm")]
++                        panic!("delayed field ID is unavailable in the restricted guest");
++                        indexed_ref!()
++                    },
+ 
+                     Value::ContainerRef(_) | Value::Invalid | Value::IndexedRef(_) => {
+                         return Err(PartialVMError::new(
+@@ -2129,11 +2150,18 @@
+             | Value::I256(_)
+             | Value::Bool(_)
+             | Value::Address(_)
+-            | Value::ClosureValue(_)
+-            | Value::DelayedFieldID { .. } => Ok(Value::IndexedRef(IndexedRef {
++            | Value::ClosureValue(_) => Ok(Value::IndexedRef(IndexedRef {
+                 idx,
+                 container_ref: ContainerRef::Local(Container::Locals(Rc::clone(&self.0))),
+             })),
++            Value::DelayedFieldID { .. } => {
++                #[cfg(target_os = "zkvm")]
++                panic!("delayed field ID is unavailable in the restricted guest");
++                Ok(Value::IndexedRef(IndexedRef {
++                    idx,
++                    container_ref: ContainerRef::Local(Container::Locals(Rc::clone(&self.0))),
++                }))
++            },
+ 
+             Value::ContainerRef(_) | Value::Invalid | Value::IndexedRef(_) => Err(
+                 PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+@@ -2298,6 +2326,8 @@
+  **************************************************************************************/
+ impl Value {
+     pub fn delayed_value(id: DelayedFieldID) -> Self {
++        #[cfg(target_os = "zkvm")]
++        panic!("delayed field ID is unavailable in the restricted guest");
+         Value::DelayedFieldID { id }
+     }
+ 
+@@ -2593,7 +2623,11 @@
+     #[cfg_attr(feature = "inline-vm-casts", inline)]
+     fn cast(self) -> PartialVMResult<DelayedFieldID> {
+         match self {
+-            Value::DelayedFieldID { id } => Ok(id),
++            Value::DelayedFieldID { id } => {
++                #[cfg(target_os = "zkvm")]
++                panic!("delayed field ID is unavailable in the restricted guest");
++                Ok(id)
++            },
+             v => Err(
+                 PartialVMError::new(StatusCode::INTERNAL_TYPE_ERROR).with_message(format!(
+                     "cannot cast non-delayed value {:?} into identifier",
+@@ -4697,6 +4731,10 @@
+     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+         use MoveTypeLayout as L;
+ 
++        #[cfg(target_os = "zkvm")]
++        if matches!(self.layout, L::Native(_, _)) || matches!(self.value, Value::DelayedFieldID { .. }) {
++            panic!("delayed field ID is unavailable in the restricted guest");
++        }
+         self.ctx.check_depth(self.depth).map_err(S::Error::custom)?;
+         match (self.layout, self.value) {
+             // Primitive types.
+@@ -4960,6 +4998,10 @@
+     ) -> Result<Self::Value, D::Error> {
+         use MoveTypeLayout as L;
+ 
++        #[cfg(target_os = "zkvm")]
++        if matches!(self.layout, L::Native(_, _)) {
++            panic!("delayed field ID is unavailable in the restricted guest");
++        }
+         match self.layout {
+             // Primitive types.
+             L::Bool => bool::deserialize(deserializer).map(Value::bool),
+@@ -5475,7 +5517,11 @@
+             ContainerRef(r) => r.visit_impl(visitor, depth),
+             IndexedRef(r) => r.visit_impl(visitor, depth),
+             ClosureValue(c) => c.visit_impl(visitor, depth),
+-            DelayedFieldID { id } => visitor.visit_delayed(depth, *id),
++            DelayedFieldID { id } => {
++                #[cfg(target_os = "zkvm")]
++                panic!("delayed field ID is unavailable in the restricted guest");
++                visitor.visit_delayed(depth, *id)
++            },
+         }
+     }
+ }
