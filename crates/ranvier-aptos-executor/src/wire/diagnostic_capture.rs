@@ -123,6 +123,98 @@ mod tests {
     };
     use move_core_types::{account_address::AccountAddress, ident_str};
 
+    fn check_amm_corpus(
+        signed: &[u8],
+        outputs: &[u8],
+        count: usize,
+        publisher: AccountAddress,
+        caller: AccountAddress,
+    ) -> Result<()> {
+        use anyhow::{ensure, Context};
+        use aptos_types::{
+            state_store::state_key::inner::StateKeyInner,
+            transaction::{
+                ExecutionStatus, SignedTransaction, TransactionPayload, TransactionStatus,
+            },
+            write_set::TransactionWrite,
+        };
+        let txns: Vec<SignedTransaction> = bcs::from_bytes(signed)?;
+        let outs: Vec<TransactionOutput> = bcs::from_bytes(outputs)?;
+        ensure!(
+            publisher != caller
+                && txns.len() == count
+                && outs.len() == count
+                && bcs::to_bytes(&txns)? == signed
+                && bcs::to_bytes(&outs)? == outputs,
+            "invalid pinned AMM corpus"
+        );
+        ensure!(
+            outs.iter().all(|out| matches!(
+                out.status(),
+                TransactionStatus::Keep(ExecutionStatus::Success)
+            )),
+            "AMM corpus contains a non-success output"
+        );
+        let (mut initial, mut stages, mut swaps) = (Vec::new(), Vec::new(), Vec::new());
+        for (i, tx) in txns.iter().enumerate() {
+            let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+                continue;
+            };
+            let module = entry.module();
+            let function = entry.function().as_str();
+            if tx.sender() == publisher
+                && *module.address() == AccountAddress::ONE
+                && module.name().as_str() == "code"
+                && function == "publish_package_txn"
+            {
+                initial.push(i);
+            }
+            if tx.sender() == publisher
+                && *module.address() == publisher
+                && module.name().as_str() == "large_packages"
+                && function == "stage_code_chunk_and_publish_to_account"
+            {
+                stages.push(i);
+            }
+            if tx.sender() == caller
+                && *module.address() == publisher
+                && module.name().as_str() == "fixture"
+                && function == "swap"
+            {
+                swaps.push(i);
+            }
+        }
+        ensure!(swaps.len() == 2, "expected two caller swaps");
+        let initial = *initial.first().context("missing publisher publication")?;
+        let first_stage = *stages
+            .iter()
+            .find(|&&i| initial < i && i < swaps[0])
+            .context("missing initial staged publication")?;
+        let upgrade = *stages
+            .iter()
+            .find(|&&i| swaps[0] < i && i < swaps[1])
+            .context("missing staged upgrade")?;
+        let has_published_module = |out: &TransactionOutput| {
+            out.write_set().write_op_iter().any(|(key, op)| {
+            matches!(key.inner(), StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some_and(|id| *id.address() == publisher))
+                && op.as_state_value().is_some()
+        })
+        };
+        ensure!(
+            has_published_module(&outs[initial]) && has_published_module(&outs[first_stage]),
+            "initial publication missing module writes"
+        );
+        let probe = StateKey::module(&publisher, ident_str!("upgrade_probe"));
+        ensure!(
+            outs[upgrade]
+                .write_set()
+                .write_op_iter()
+                .any(|(key, op)| key == &probe && op.as_state_value().is_some()),
+            "upgrade probe missing from staged publication"
+        );
+        Ok(())
+    }
+
     /// Explicitly pinned inputs are supplied by the diagnostic operator. The
     /// fixture manifest is used only to compare the oracle's per-tx roots.
     #[test]
@@ -145,6 +237,13 @@ mod tests {
         let chain: u8 = env::var("RANVIER_AMM_CHAIN_ID")?.parse()?;
         let max_gas: u64 = env::var("RANVIER_AMM_BLOCK_GAS")?.parse()?;
         let max_transactions: usize = env::var("RANVIER_AMM_MAX_TRANSACTIONS")?.parse()?;
+        let count: usize = env::var("RANVIER_AMM_TRANSACTION_COUNT")?.parse()?;
+        let publisher: AccountAddress = env::var("RANVIER_AMM_PUBLISHER")?.parse()?;
+        let caller: AccountAddress = env::var("RANVIER_AMM_CALLER")?.parse()?;
+        ensure!(
+            count > 0 && count <= max_transactions,
+            "invalid corpus count"
+        );
         let features_bytes = fs::read(dir.join("features.bcs"))?;
         let gas_bytes = fs::read(dir.join("gas-v2.bcs"))?;
         ensure!(
@@ -177,10 +276,19 @@ mod tests {
             max_gas_per_block: max_gas,
         };
         let parent = fs::read(dir.join("parent.bcs"))?;
-        let signed = fs::read(dir.join("transactions.bcs"))?;
-        let expected_outputs = fs::read(dir.join("outputs.bcs"))?;
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
+        let read_pinned = |file: &str, env_name: &str| -> Result<Vec<u8>> {
+            let bytes = fs::read(dir.join(file))?;
+            ensure!(
+                HashValue::sha3_256_of(&bytes) == HashValue::from_hex(&env::var(env_name)?)?,
+                "diagnostic artifact pin mismatch: {file}"
+            );
+            Ok(bytes)
+        };
+        let signed = read_pinned("transactions.bcs", "RANVIER_AMM_TRANSACTIONS_SHA3")?;
+        let expected_outputs = read_pinned("outputs.bcs", "RANVIER_AMM_OUTPUTS_SHA3")?;
+        let manifest_bytes = read_pinned("manifest.json", "RANVIER_AMM_MANIFEST_SHA3")?;
+        check_amm_corpus(&signed, &expected_outputs, count, publisher, caller)?;
+        let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)?;
         let oracle_roots: Vec<HashValue> = manifest["roots_after"]
             .as_array()
             .context("missing oracle roots")?
