@@ -284,32 +284,44 @@ the bump budget.
 
 ## Skipping bytecode re-verification of authenticated modules
 
-The guest warms the Move VM's verified-module cache with the SHA-3 digests of
-every module byte row in the sparse witness before transaction execution.
+The guest warms the Move VM's verified-module cache with SHA-3 digests of all
+module-byte rows authenticated by the sparse parent witness. Authentication
+proves which bytes the parent state contains; **it does not prove that those
+bytes passed the Move verifier**. This optimization therefore assumes that
+every authenticated parent-state module was verified under the relevant
+verifier configuration. That assumption is justified only when an audited,
+pinned genesis establishes it and every subsequent accepted transition is
+proven to preserve it. The local capture and a caller-supplied parent root do
+not establish that history by themselves.
 
-Safety argument:
+This fixed payment profile pins its feature and gas inputs, runs in a fresh
+zkVM execution, and rejects module and configuration writes in every output.
+Those restrictions avoid the cross-configuration and accepted publication
+cases for this profile; they do not establish the provenance of the initial
+module bytes. No independent genesis verification is claimed here.
 
-1. Every witness row is verified against the pinned parent state root, so the
-   module bytes the VM loads are exactly the bytes committed to by the
-   accepted on-chain state.
-2. The publication protocol only lets a module enter chain state after a
-   transaction ran the full bytecode verifier (and the dependency verifier)
-   on those bytes. The pinned root therefore only ever commits to module
-   bytes that already passed verification.
-3. `verify_module_with_config` and `check_natives` are deterministic
-   functions of the module bytes. Marking a digest as verified is therefore
-   equivalent to having run them, for those exact bytes.
-4. A module published inside the proven transaction is not part of the parent
-   state, so its digest is not among the warmed entries. Its bytes are
-   verified normally. The only way a published module skips verification is
-   byte-identical duplication of an already-verified, root-authenticated
-   module, which by (3) has the identical verification outcome. The sparse
-   qualification additionally rejects any module write in the outputs, so no
-   module publication can occur in this profile at all.
+The current warm-up is **not a general verify-once implementation**. Generic
+use requires all of the following, which are not yet implemented by this
+payment guest:
 
-This does not weaken the statement: the accepted state root and the
-publication rules it certifies are part of the same trust base the guest
-already relies on for every other state value.
+* Bind the warmed entries to the complete effective verifier configuration
+  and verifier implementation identity; a mismatch or cache flush must not
+  reuse stale pins and must fall back to verification.
+* Always run full local verification and the normal dependency/linking and
+  upgrade checks for modules staged or published inside the proven range,
+  including byte-identical republishes.
+* Reject privileged/direct/system module writes unless they are independently
+  verified by the proven transition. Do not infer verification from a state
+  root or the transaction type alone.
+* Pin the audited genesis root and verifier identity as an explicit deployment
+  trust anchor, and require predecessor-linked proven transitions that
+  preserve the invariant. Configuration migration needs a separately proven
+  re-verification or another explicitly sound migration rule.
+
+Until those conditions are implemented and qualified, this optimization must
+not be reused for arbitrary parent states, changing configurations, or module
+publication. Any changed guest still requires a new program key and full
+qualification.
 
 ## Later build, run, and sizing (not executed)
 
