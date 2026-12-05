@@ -512,10 +512,9 @@ is 543,796,391 / 529,005,612 versus B 531,808,647 / 517,620,051: 11,987,744
 fewer cycles (2.20%) and 11,385,561 fewer PGU (2.15%). The compared guest
 overlay paths themselves necessarily differ, and no proof was generated. N=10 includes one kept abort and an
 appended withdrawal; N=100 includes one kept abort. These are fixture-level
-results, not universal transaction savings or prover cost. B was built from a
-scratch clone while the A ELFs came from the branch worktree; source paths and
-binary layout may differ, so small differences are not an isolated causal
-estimate. Guest public equality is necessary but does not demonstrate
+results, not universal transaction savings or prover cost. In the first table B was built from a scratch clone while the A ELFs came
+from the branch worktree; source paths and binary layout may differ, so small
+differences in that table are not an isolated causal estimate. Guest public equality is necessary but does not demonstrate
 negative-input or general semantic equivalence. No proof was made.
 
 B inherited ELF SHA-256
