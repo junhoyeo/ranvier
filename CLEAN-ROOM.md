@@ -1,5 +1,7 @@
 # Tick math clean room
 
+The first-party clean-room implementation and generated tests are licensed under AGPL-3.0-or-later. Other ported code retains its own notices in `move-packages/ranvier-clmm/LICENSE-THIRD-PARTY`.
+
 The tick math module was written independently from the mathematical definition
 in the supplied interface specification, the definition of the price base
 1.0001 and Q64.64 scaling, and the `i32` helper API in this package. The

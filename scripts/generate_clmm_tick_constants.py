@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Generate exact Q128 factors and prove all Q64 results by decimal intervals.
 
 Each factor is floor(2^128 * sqrt((10001/10000)^tick)), computed

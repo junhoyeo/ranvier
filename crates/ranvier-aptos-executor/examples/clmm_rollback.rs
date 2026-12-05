@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Multi-transaction CLMM rollback check on the local Aptos VM.
 use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Emit deterministic self-contained cases. Run with Python 3."""
 import argparse
 import json

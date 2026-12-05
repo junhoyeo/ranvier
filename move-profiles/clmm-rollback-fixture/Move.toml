@@ -1,6 +1,7 @@
 [package]
 name = "CLMMRollbackFixture"
 version = "0.1.0"
+license = "AGPL-3.0-or-later"
 
 [addresses]
 rollback_fixture = "0xf17"

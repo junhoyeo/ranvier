@@ -1,5 +1,7 @@
 # Ranvier CLMM: draft math and accounting
 
+First-party code in this package is licensed under AGPL-3.0-or-later; ported third-party code retains the licenses and notices in `LICENSE-THIRD-PARTY`.
+
 This package is incomplete and must not hold assets. It includes object-backed pools and positions with mint, burn, collection, and swaps over local fungible assets. It includes single-hop swap entrypoints. Burn records principal owed; collection transfers it. It has not been audited.
 
 The tick interface uses exact mathematical Q64.64 floor semantics rather than FlowX's intermediate-rounded prices. Its inverse excludes the maximum price. See `docs/clean-room/clmm-tick-math-interface.md` at the repository root and the comparison evidence under `docs/evidence/clmm-tick-comparison/`.

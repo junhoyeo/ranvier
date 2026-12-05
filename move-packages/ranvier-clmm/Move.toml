@@ -1,6 +1,7 @@
 [package]
 name = "RanvierCLMM"
 version = "0.1.0"
+license = "AGPL-3.0-or-later"
 
 [addresses]
 flowx_clmm = "0xc1aa"

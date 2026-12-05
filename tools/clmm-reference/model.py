@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Independent CLMM accounting model. Prices and growth use Q64.64."""
 from copy import deepcopy
 from functools import lru_cache

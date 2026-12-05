@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 import unittest
 from copy import deepcopy
 from model import (Pool, Q, MOD, MIN_PRICE, MAX_PRICE, tick_price, price_tick,

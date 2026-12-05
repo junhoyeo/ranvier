@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Generated mathematical vectors; see scripts/generate_clmm_tick_constants.py.
 #[test_only]
 module flowx_clmm::tick_cleanroom_tests {

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Clean-room implementation: mathematical definition and interface only.
 // No pre-existing tick_math implementations were read. See CLEAN-ROOM.md.
 module flowx_clmm::tick_math {

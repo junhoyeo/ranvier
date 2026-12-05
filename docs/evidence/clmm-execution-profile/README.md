@@ -34,7 +34,7 @@ These six transactions totaled 74,940 gas units and 75,506 signed BCS bytes. The
 
 ## Artifact identities
 
-The run used the working tree based on `19f5a54`, plus the instrumentation and fixture changes committed with this evidence. SHA-256 of `crates/ranvier-aptos-executor/examples/clmm_rollback.rs`: `27045480c221da335fe4bbaedb829f12873ba7c3cff847c52b66b3dee687749e`. SHA-256 of `move-profiles/clmm-rollback-fixture/sources/fixture.move`: `29993d60bab4c198d69fe2f3c3268d2ee7f308758bd4d88eac97c101f0c6c087`.
+The run used the working tree based on `19f5a54`, plus the instrumentation and fixture changes committed with this evidence. The recorded artifacts predate the repository's AGPL license-header and package-metadata update; their hashes identify the historical run, not necessarily the current checkout. SHA-256 of `crates/ranvier-aptos-executor/examples/clmm_rollback.rs`: `27045480c221da335fe4bbaedb829f12873ba7c3cff847c52b66b3dee687749e`. SHA-256 of `move-profiles/clmm-rollback-fixture/sources/fixture.move`: `29993d60bab4c198d69fe2f3c3268d2ee7f308758bd4d88eac97c101f0c6c087`.
 
 For module-bundle digests, sort `.mv` files by filename, and concatenate each entry as a four-byte big-endian UTF-8 filename length, the filename, an eight-byte big-endian content length, and the file bytes. Hash the resulting concatenation with SHA-256. Package metadata digests hash the raw `package-metadata.bcs`.
 
