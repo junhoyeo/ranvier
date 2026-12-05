@@ -1,0 +1,114 @@
+{
+  "domain": {
+    "name": "Ranvier Supply",
+    "version": "1",
+    "chainId": 1,
+    "salt": "0x099a4244f3a3f067ade4f997173516b99b4362237c739003c38acd251b475f33"
+  },
+  "types": {
+    "Supply": [
+      {
+        "name": "instanceId",
+        "type": "bytes32"
+      },
+      {
+        "name": "destinationChainId",
+        "type": "uint64"
+      },
+      {
+        "name": "account",
+        "type": "bytes32"
+      },
+      {
+        "name": "wallet",
+        "type": "address"
+      },
+      {
+        "name": "pool",
+        "type": "bytes32"
+      },
+      {
+        "name": "asset",
+        "type": "bytes32"
+      },
+      {
+        "name": "recipient",
+        "type": "bytes32"
+      },
+      {
+        "name": "assetSymbol",
+        "type": "string"
+      },
+      {
+        "name": "assetDecimals",
+        "type": "uint8"
+      },
+      {
+        "name": "amount",
+        "type": "uint256"
+      },
+      {
+        "name": "amountDisplay",
+        "type": "string"
+      },
+      {
+        "name": "maxGas",
+        "type": "uint64"
+      },
+      {
+        "name": "gasPrice",
+        "type": "uint64"
+      },
+      {
+        "name": "gasToken",
+        "type": "bytes32"
+      },
+      {
+        "name": "gasSymbol",
+        "type": "string"
+      },
+      {
+        "name": "gasDecimals",
+        "type": "uint8"
+      },
+      {
+        "name": "maxFeeDisplay",
+        "type": "string"
+      },
+      {
+        "name": "expirationMs",
+        "type": "uint64"
+      },
+      {
+        "name": "aptosDigest",
+        "type": "bytes32"
+      }
+    ]
+  },
+  "message": {
+    "instanceId": "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb",
+    "destinationChainId": "4",
+    "account": "0x0bde9eeb6d31a0974def057e285ff6de52a86edf50f0e21b179ad907ace451d9",
+    "wallet": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+    "pool": "0x0000000000000000000000000000000000000000000000000000000000000100",
+    "asset": "0x0000000000000000000000000000000000000000000000000000000000000101",
+    "recipient": "0x0bde9eeb6d31a0974def057e285ff6de52a86edf50f0e21b179ad907ace451d9",
+    "assetSymbol": "USDC",
+    "assetDecimals": 6,
+    "amount": "1234567",
+    "amountDisplay": "1.234567 USDC",
+    "maxGas": "10000",
+    "gasPrice": "100",
+    "gasToken": "0x000000000000000000000000000000000000000000000000000000000000000a",
+    "gasSymbol": "BAD",
+    "gasDecimals": 8,
+    "maxFeeDisplay": "0.01 BAD",
+    "expirationMs": "1900000000000",
+    "aptosDigest": "0x2427c32a39261f41066fb20e1e9f2c307b49f246666b82ff397367f8e5347a57"
+  },
+  "abstractPublicKey": "0x2b72616e766965722e657468657265756d2e656f612e76317e5f4552091a69125d5dfcb7b8c2659029395bdf",
+  "actionBcs": "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb04000000000000000bde9eeb6d31a0974def057e285ff6de52a86edf50f0e21b179ad907ace451d9147e5f4552091a69125d5dfcb7b8c2659029395bdf000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001010bde9eeb6d31a0974def057e285ff6de52a86edf50f0e21b179ad907ace451d904555344430687d61200000000000000000000000000000000000000000000000000000000000d312e323334353637205553444310270000000000006400000000000000000000000000000000000000000000000000000000000000000000000000000a034241440808302e3031204241440038d360ba010000",
+  "aptosRawTransaction": "0x0bde9eeb6d31a0974def057e285ff6de52a86edf50f0e21b179ad907ace451d9000000000000000002000000000000000000000000000000000000000000000000000000000000cafe0e6569703731325f6163636f756e7406737570706c790001b902b702888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb04000000000000000bde9eeb6d31a0974def057e285ff6de52a86edf50f0e21b179ad907ace451d9147e5f4552091a69125d5dfcb7b8c2659029395bdf000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001010bde9eeb6d31a0974def057e285ff6de52a86edf50f0e21b179ad907ace451d904555344430687d61200000000000000000000000000000000000000000000000000000000000d312e323334353637205553444310270000000000006400000000000000000000000000000000000000000000000000000000000000000000000000000a034241440808302e3031204241440038d360ba0100001027000000000000640000000000000000b33f710000000004",
+  "digest": "0xc50c74bb62fc94c4a8fcf9957a150f85228f5eccabd3d92b168f041857a5c3b8",
+  "signature": "0xe02c956aa7e855646a4be48b768f91126f60d79b747dcc5ccde9ca83a4bb2e0a28c660ce0c2ee0aa1beecdf15f6c904a3693598284a9a6d6d802bdab74ce7dec1b"
+}

@@ -1,0 +1,18 @@
+{
+  "emptyMulti": {
+    "aptosDigest": "0x8df088cdc7c83ebfb9be0c7f9ef856b60ea3092fd235fc450d7c7f45bb20f830",
+    "signature": "0xef979529af4fd283797f54352e7d7cccd44314a447d8fe63f0bad163235a8d5d0dadbe00ef51d3f9fe887aa78ea01ba4e9f6995fcd8eb2dcfa4b75dfb78d738b1b"
+  },
+  "secondary": {
+    "aptosDigest": "0x48aa0b68ef5760d12338bae261b9a92a756c062d7717e5a9780d966754c7131a",
+    "signature": "0xfc9b5778d15c8c7e4692540d6728a373e61ae2c12e93a1bff33d95020e29b9694e84b982626b2a4624cf656d3ec837e4327d3807bc09fafbb368e7cc6ac5e1ef1b"
+  },
+  "selfPayer": {
+    "aptosDigest": "0x69e2c644af628335057e758cdce660893530eddf0bb2acd4c60945ba73aa1cad",
+    "signature": "0x554d30fe28bcee43e819e202ba5e0216c344caeede4ff309808bb8090c22d37c48903d8f259512d2f6d4c78b69509ab7d15c7fbc408eea03ca170cce4b4acb7b1c"
+  },
+  "otherPayer": {
+    "aptosDigest": "0xa3269cadc432278d26c9e0a1abf2a7286b5064c54f102c7cf83965bf895d889c",
+    "signature": "0x80adcbfc69ef0b7ec2d810a3f584015a2c8cd876ca3b7b2120db86f847127f92610119160938aa9cc0aa8bdac0b943faf42226c94f31aceb08c0d2bf02f418341b"
+  }
+}
