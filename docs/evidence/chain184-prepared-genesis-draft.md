@@ -67,6 +67,31 @@ metadata summed to 440,000 slot plus 354,480 byte rao. An independent reviewer
 predicted the same output hash and root before this run. This is a private
 TEST candidate; independent code/authority review remains open.
 
+## Vault-account binding
+
+The unified context includes the native AccountId32 of the predicted
+redemption vault. The guest derives the ExecutionSpec digest from the fixed
+profile pins plus that account and rejects a withdrawal to the same account.
+Before a private deployment, derive the account through the pinned runtime's
+`0x80c.addressMapping(address)` for the predicted vault address; pin that
+exact spec in the vault. After deployment, verify the actual address and mapped
+account match the prediction, and read back the verifier, vkey, genesis root,
+and ExecutionSpec. A caller-supplied account is not authentication: the
+immutable contract spec and the deployment checks are the binding boundary.
+At the pinned Subtensor v498 source commit `24df82f16984c684f0380344c27c3715995cb1dd`,
+[0x80c delegates to the runtime AddressMapping](https://github.com/opentensor/subtensor/blob/24df82f16984c684f0380344c27c3715995cb1dd/precompiles/src/address_mapping.rs),
+which [first looks up a registered Hashed alias, then uses the legacy mapping](https://github.com/opentensor/subtensor/blob/24df82f16984c684f0380344c27c3715995cb1dd/runtime/src/evm_origin.rs#L74-L99).
+The legacy mapping is [Blake2b-256 of `evm:` followed by the H160](https://github.com/opentensor/subtensor/blob/24df82f16984c684f0380344c27c3715995cb1dd/vendor/frontier/frame/evm/src/lib.rs#L996-L1007).
+Alias registration is not predicated on an H160 ECDSA signature: a signed
+sponsor can register a descriptor whose derived AccountId32 has that 20-byte
+prefix. The runtime's registration hook rejects an already-used address with
+EVM code, code metadata, storage, or nonce, among other checks. Thus a live
+deployed contract is protected while those checks and the runtime remain in
+force; an alias could in principle pre-exist before deployment. Check alias
+absence and mapping before deployment, address and mapping after deployment,
+and mapping again at claim. This is source analysis tied to the pinned release,
+not an independent source-to-Wasm build proof.
+
 ## Scope of the proposed private TEST profile
 
 The imported `RanvierBatchFixture` package has a compatible upgrade policy,
