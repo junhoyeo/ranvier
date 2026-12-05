@@ -2,44 +2,87 @@
 pragma solidity 0.8.28;
 
 import {ForcedQueueV3} from "../src/ForcedQueueV3.sol";
-
 interface QueueVm {
     function deal(address, uint256) external;
     function prank(address) external;
+    function roll(uint256) external;
 }
-
 contract ForcedQueueV3Test {
     QueueVm constant vm = QueueVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     ForcedQueueV3 q;
-
     function setUp() public {
         vm.deal(address(this), 1 ether);
-        q = new ForcedQueueV3(address(this), 20, 2, 1, 60, 40, 2, 30, 20, 1);
+        // work = 10 + 2 + length; half-batch caps = 30 work, 6 bytes.
+        q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 60, 12, 2, 30, 6, 1);
     }
-
-    function testAdmissionFailsClosedForOpaqueAndMalformedBytes() public {
-        bytes[4] memory inputs = [bytes(hex""), bytes(hex"00"), bytes(hex"ff"), bytes(hex"010203040506")];
-        for (uint256 i; i < inputs.length; ++i) {
-            (bool ok,) = address(q).call{value: 3}(abi.encodeCall(q.enqueue, (inputs[i])));
-            require(!ok, "admission must be disabled");
-        }
-        require(q.tail() == 0 && q.cursor() == 0 && q.feeBalance() == 0, "state changed");
-        require(q.outstandingWork() == 0 && q.outstandingBytes() == 0, "reservation changed");
-        require(address(q).balance == 0, "fee retained");
+    function add(bytes memory data) internal { q.enqueue{value: 12 + data.length}(data); }
+    function tryAdd(bytes memory data, uint256 fee) internal returns (bool ok) {
+        (ok,) = address(q).call{value: fee}(abi.encodeCall(q.enqueue, (data)));
     }
-
-    function testCursorCannotAdvanceOrBeReplayed() public {
+    function hashAt(uint256 index) internal view returns (bytes32 h) { (h,,,) = q.checkpoints(index); }
+    function testCapsAndRelease() public {
+        add(hex"0102"); add(hex"0304");
+        require(q.outstandingWork() == 28 && q.outstandingBytes() == 6, "accounting");
+        vm.roll(block.number + 1);
+        require(!tryAdd(hex"01", 13), "byte cap");
+        q.consume(0, 1, hashAt(1));
+        add(hex"0506");
+        require(q.outstandingWork() == 28 && q.outstandingBytes() == 6, "refill");
+        q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 28, 100, 10, 100, 100, 1);
+        add(hex"0102");
+        require(!tryAdd(hex"01", 13), "work cap");
+    }
+    function testBlockCapsAndNoResetOnConsume() public {
+        add(hex"01"); add(hex"02");
+        q.consume(0, 2, hashAt(2));
+        require(!tryAdd(hex"03", 13), "count cap");
+        vm.roll(block.number + 1); add(hex"03");
+        q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 100, 100, 10, 14, 100, 1);
+        add(hex"0102");
+        require(!tryAdd(hex"01", 13), "block work cap");
+        q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 100, 100, 10, 100, 3, 1);
+        add(hex"0102");
+        require(!tryAdd(hex"01", 13), "block byte cap");
+    }
+    function testFeesAndOpaqueBytes() public {
+        require(!tryAdd(hex"", 12), "empty");
+        require(!tryAdd(hex"ff", 12) && !tryAdd(hex"ff", 14), "fee");
+        add(hex"ff"); // Guest decides whether this opaque entry is valid.
+        require(q.feeBalance() == 13 && q.tail() == 1, "fee accounting");
+    }
+    function testDeadlineAndIndependentPrefix() public {
+        vm.roll(100);
+        bytes memory one = hex"abcd";
+        bytes32 seed = keccak256(abi.encode("ranvier/forced-queue/v3", block.chainid, address(q)));
+        add(one);
+        bytes32 expected = keccak256(abi.encode(seed, uint256(0), address(this), keccak256(one), uint256(7300)));
+        require(hashAt(1) == expected, "first prefix");
+        vm.roll(105);
+        bytes memory two = hex"1234"; add(two);
+        expected = keccak256(abi.encode(expected, uint256(1), address(this), keccak256(two), uint256(7305)));
+        require(hashAt(2) == expected, "second prefix");
+        (,,,uint256 first) = q.checkpoints(1);
+        (,,,uint256 second) = q.checkpoints(2);
+        require(first == 7300 && second == 7305, "deadlines");
+        vm.roll(7301);
+        require(q.cursor() == 0, "deadline is not enforcement");
+    }
+    function testCursorAuthorizationAndReplay() public {
+        add(hex"01"); add(hex"02");
+        bytes32 first = hashAt(1); bytes32 second = hashAt(2);
         vm.prank(address(0x1234));
-        (bool ok,) = address(q).call(abi.encodeCall(q.consume, (0, 1, bytes32(0))));
+        (bool ok,) = address(q).call(abi.encodeCall(q.consume, (0, 1, first)));
         require(!ok, "unauthorized");
-        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 1, bytes32(0))));
-        require(!ok, "beyond tail");
-        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 0, bytes32(0))));
-        require(!ok && q.cursor() == 0, "empty range");
-    }
-
-    function testFixedDeadlineAndHalfBatchCaps() public view {
-        require(q.DEADLINE_BLOCKS() == 7200, "deadline");
-        require(q.WORK_CAP() == 30 && q.BYTE_CAP() == 20, "caps");
+        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 2, first)));
+        require(!ok, "wrong prefix");
+        (ok,) = address(q).call(abi.encodeCall(q.consume, (1, 2, second)));
+        require(!ok, "skipped");
+        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 3, second)));
+        require(!ok, "past tail");
+        q.consume(0, 1, first);
+        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 1, first)));
+        require(!ok, "replay");
+        q.consume(1, 2, second);
+        require(q.outstandingWork() == 0 && q.outstandingBytes() == 0, "outstanding");
     }
 }
