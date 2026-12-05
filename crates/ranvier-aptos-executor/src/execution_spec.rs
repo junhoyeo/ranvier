@@ -58,6 +58,30 @@ impl ExecutionSpecV1 {
     pub fn draft_hash(&self) -> Result<[u8; 32], bcs::Error> {
         Ok(hash_canonical_bytes(&self.canonical_bytes()?))
     }
+
+    /// Check the digest against an independently trusted pin. A match alone
+    /// does not qualify the spec or authorize finalization.
+    pub fn matches_trusted_pin(&self, trusted_pin: &[u8; 32]) -> Result<bool, bcs::Error> {
+        Ok(&self.draft_hash()? == trusted_pin)
+    }
+
+    /// This draft cannot authorize finalization. Both the pin and the required
+    /// kind inventory must come from trusted code/configuration, not a witness.
+    pub fn validate_for_finalization(
+        &self,
+        trusted_pin: &[u8; 32],
+        required: &crate::proving_work_spec::RequiredKinds<'_>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(self.version == 1, "unsupported execution spec version");
+        anyhow::ensure!(
+            self.matches_trusted_pin(trusted_pin)?,
+            "execution spec pin mismatch"
+        );
+        self.proving_work
+            .validate_for_finalization(required)
+            .map_err(|e| anyhow::anyhow!("proving work is not finalizable: {e:?}"))?;
+        anyhow::bail!("execution spec finalization is not implemented")
+    }
 }
 
 fn hash_canonical_bytes(bytes: &[u8]) -> [u8; 32] {
@@ -95,6 +119,263 @@ pub struct DataAvailabilitySpecV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn draft() -> ExecutionSpecV1 {
+        ExecutionSpecV1 {
+            version: 1,
+            chain_id: Calibrated::Placeholder,
+            genesis_profile_id: Calibrated::Placeholder,
+            genesis_state_root: Calibrated::Placeholder,
+            vm_implementation_hash: Calibrated::Placeholder,
+            verifier_implementation_hash: Calibrated::Placeholder,
+            deserializer_implementation_hash: Calibrated::Placeholder,
+            native_struct_implementation_hash: Calibrated::Placeholder,
+            verifier_config_bcs: Calibrated::Placeholder,
+            gas_schedule_hash: Calibrated::Placeholder,
+            fee_policy: Calibrated::Placeholder,
+            reserved_addresses: vec![],
+            witness: WitnessLimitsV1 {
+                max_bytes: Calibrated::Placeholder,
+                max_rows: Calibrated::Placeholder,
+                max_reads: Calibrated::Placeholder,
+                max_writes: Calibrated::Placeholder,
+                max_proof_nodes: Calibrated::Placeholder,
+            },
+            proving_work: ProvingWorkSpecV1 {
+                schema_version: 1,
+                semantics_version: 1,
+                batch_fixed: Calibrated::Placeholder,
+                witness_byte: Calibrated::Placeholder,
+                witness_row: Calibrated::Placeholder,
+                witness_node: Calibrated::Placeholder,
+                transaction_intrinsic: Calibrated::Placeholder,
+                read_base: Calibrated::Placeholder,
+                read_byte: Calibrated::Placeholder,
+                write_base: Calibrated::Placeholder,
+                write_byte: Calibrated::Placeholder,
+                module_load_base: Calibrated::Placeholder,
+                module_load_byte: Calibrated::Placeholder,
+                publish_verification_fixed: Calibrated::Placeholder,
+                publish_verification_module_byte: Calibrated::Placeholder,
+                publish_verification_function: Calibrated::Placeholder,
+                publish_verification_dependency: Calibrated::Placeholder,
+                publish_verification_imported_handle: Calibrated::Placeholder,
+                allocation_unit: Calibrated::Placeholder,
+                bytecodes: vec![],
+                natives: vec![],
+                precompiles: vec![],
+                transaction_limit: Calibrated::Placeholder,
+                batch_limit: Calibrated::Placeholder,
+                transaction_allocation_bytes: Calibrated::Placeholder,
+                batch_allocation_bytes: Calibrated::Placeholder,
+            },
+            data_availability: DataAvailabilitySpecV1 {
+                envelope_codec: Calibrated::Placeholder,
+                commitment_algorithm: Calibrated::Placeholder,
+                max_batch_data_bytes: Calibrated::Placeholder,
+                forced_window_blocks: Calibrated::Placeholder,
+                escape_inactivity_blocks: Calibrated::Placeholder,
+                max_forced_tx_bytes: Calibrated::Placeholder,
+                max_forced_entries_per_block: Calibrated::Placeholder,
+                max_forced_work_per_block: Calibrated::Placeholder,
+                max_forced_bytes_per_block: Calibrated::Placeholder,
+                max_forced_outstanding_work: Calibrated::Placeholder,
+                max_forced_outstanding_bytes: Calibrated::Placeholder,
+                forced_work_per_tx: Calibrated::Placeholder,
+                forced_work_per_byte: Calibrated::Placeholder,
+                forced_fixed_work_overhead: Calibrated::Placeholder,
+                forced_fixed_bytes_overhead: Calibrated::Placeholder,
+                forced_fee_per_work: Calibrated::Placeholder,
+            },
+        }
+    }
+
+    #[test]
+    fn outer_roundtrip_binding_and_finality() {
+        let spec = draft();
+        let bytes = spec.canonical_bytes().unwrap();
+        assert_eq!(bcs::from_bytes::<ExecutionSpecV1>(&bytes).unwrap(), spec);
+        let pin = spec.draft_hash().unwrap();
+        assert!(spec.matches_trusted_pin(&pin).unwrap());
+        assert!(!spec.matches_trusted_pin(&[0; 32]).unwrap());
+        let empty = std::collections::BTreeSet::new();
+        let required = crate::proving_work_spec::RequiredKinds {
+            bytecodes: &empty,
+            natives: &empty,
+            precompiles: &empty,
+        };
+        assert!(spec.validate_for_finalization(&pin, &required).is_err());
+        macro_rules! changes_hash {
+            ($expr:expr) => {{
+                let mut modified = spec.clone();
+                $expr(&mut modified);
+                assert_ne!(modified.draft_hash().unwrap(), pin);
+            }};
+        }
+        changes_hash!(|s: &mut ExecutionSpecV1| s.version = 2);
+        changes_hash!(|s: &mut ExecutionSpecV1| s.chain_id = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_profile_id = Calibrated::Value([1; 32]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_state_root = Calibrated::Value([1; 32]));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.vm_implementation_hash = Calibrated::Value([1; 32])
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.verifier_implementation_hash = Calibrated::Value([1; 32])
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.deserializer_implementation_hash =
+                Calibrated::Value([1; 32])
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.native_struct_implementation_hash =
+                Calibrated::Value([1; 32])
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.verifier_config_bcs = Calibrated::Value(vec![1]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.gas_schedule_hash = Calibrated::Value([1; 32]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.fee_policy = Calibrated::Value(FeePolicyV1::Burn));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.reserved_addresses = vec![[1; 32]]);
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_bytes = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_rows = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_reads = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_writes = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_proof_nodes = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.batch_fixed = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.witness_byte = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.witness_row = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.witness_node = Calibrated::Value(1));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.transaction_intrinsic = Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.read_base = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.read_byte = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.write_base = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.write_byte = Calibrated::Value(1));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.module_load_base = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.module_load_byte = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.publish_verification_fixed =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.publish_verification_module_byte =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.publish_verification_function =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.publish_verification_dependency =
+                Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s
+            .proving_work
+            .publish_verification_imported_handle =
+            Calibrated::Value(1));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.allocation_unit = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.transaction_limit = Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.batch_limit = Calibrated::Value(1));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.transaction_allocation_bytes =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.batch_allocation_bytes = Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.bytecodes.push(
+            crate::proving_work_spec::KindWeight {
+                kind: 1,
+                weight: Calibrated::Value(1)
+            }
+        ));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.natives.push(
+            crate::proving_work_spec::NativeWeight {
+                kind: 1,
+                per_call: Calibrated::Value(1),
+                per_input_unit: Calibrated::Value(1)
+            }
+        ));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.precompiles.push(
+            crate::proving_work_spec::PrecompileWeight {
+                kind: 1,
+                per_call: Calibrated::Value(1),
+                max_calls_per_transaction: Calibrated::Value(1),
+                max_calls_per_batch: Calibrated::Value(1)
+            }
+        ));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.schema_version = 2);
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.semantics_version = 2);
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.envelope_codec = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.commitment_algorithm =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_batch_data_bytes =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_window_blocks =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.escape_inactivity_blocks =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_tx_bytes =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_entries_per_block =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_work_per_block =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_bytes_per_block =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_outstanding_work =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_outstanding_bytes =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_work_per_tx = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_work_per_byte =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_fixed_work_overhead =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_fixed_bytes_overhead =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_fee_per_work =
+                Calibrated::Value(1)
+        );
+    }
 
     #[test]
     fn domain_hash_vector() {
