@@ -236,6 +236,135 @@ allocator, instruction, and memory-access differences. No counterfactual
 PGU saving is claimed.
 
 
+## Transaction-start and transaction-end detail (79cb786)
+
+This section reuses the same three `TRACE_SAMPLE_RATE=100` runs, unchanged
+inputs and three-point OLS described above. The 10-payment fixture has an
+additional withdrawal and one kept abort, while the 100-payment fixture has
+one kept abort, so
+slopes are not measurements of a homogeneous extra successful payment.
+**Percentages use 5,360,900 total steps/payment**, not the enclosing phase.
+Numbers are sampled estimates, not measured optimization savings. Rows below
+are inclusive unless explicitly called self time; nested rows overlap and must
+not be added. Rollups for every symbol and caller/callee edge, including exact
+samples, are the six `batch-{1,10,100}-{prologue,epilogue}-rollup.json` files
+in the evidence directory. The success-cleanup finish/squash/conversion rows
+instead require filtering the full traces by `success_transaction_cleanup`;
+the phase rollups alone do not contain them. Full original traces remain there.
+
+### Observable Rust and native call chains
+
+The prologue is selected by stacks containing
+`AptosVM::run_prologue_with_payload`; the epilogue is selected by stacks
+containing `transaction_validation::run_epilogue`. A sample can contain
+initialization or descendants as well as the named operation. For the current
+fixtures the sampled calls include these representative, abridged *RV64 Rust*
+paths (generic types and intermediate frames omitted):
+
+```text
+batch::execute_batch -> AptosExecutor::execute -> AptosExecutor::run
+ -> AptosBlockExecutorWrapper::execute_block_on_thread_pool
+ -> BlockExecutor -> AptosExecutorTask::execute_transaction
+ -> AptosVM::execute_single_transaction
+ -> AptosVM::validate_signed_transaction -> AptosVM::run_prologue_with_payload
+ -> transaction_validation::run_script_prologue
+ -> SessionExt::execute_function_bypass_visibility
+ -> MoveVM::execute_loaded_function_with_tracing -> InterpreterImpl -> Frame::execute_code_impl
+
+batch::execute_batch -> AptosExecutor::execute -> AptosExecutor::run
+ -> AptosBlockExecutorWrapper::execute_block_on_thread_pool
+ -> BlockExecutor -> AptosExecutorTask::execute_transaction
+ -> AptosVM::execute_single_transaction -> execute_script_or_entry_function
+ -> success_transaction_cleanup -> transaction_validation::run_epilogue
+ -> SessionExt::execute_function_bypass_visibility
+ -> MoveVM::execute_loaded_function_with_tracing -> InterpreterImpl -> Frame::execute_code_impl
+```
+
+The epilogue also occurs on kept-abort cleanup, so the second path is the
+**successful** branch and does not represent every sample at N=10/100. The
+sample counts in the table are for N=1 / 10+withdrawal / 100, respectively.
+`run_epilogue` includes both success and failure paths; `success cleanup`
+excludes failure paths. Tables do not claim a subtree's inclusive cost is
+independently removable.
+
+| Phase and actual Rust subtree / self symbol | Samples 1 / 10+w / 100 | Fit steps/payment | % total | Kind |
+| --- | ---: | ---: | ---: | --- |
+| Start: `run_prologue_with_payload` | 101,315 / 179,992 / 880,038 | 783,038 | 14.61% | A, C |
+| Start → `run_script_prologue` | 91,197 / 169,841 / 869,549 | 782,662 | 14.60% | A, C |
+| Start → `SessionExt::execute_function_bypass_visibility` | 91,013 / 168,613 / 859,047 | 772,288 | 14.41% | A, C |
+| Start → `MoveVM::execute_loaded_function_with_tracing` | 81,865 / 159,116 / 846,457 | 768,827 | 14.34% | A, C |
+| Start → `Frame::execute_code_impl` (unmetered) | 9,128 / 56,050 / 473,276 | 466,707 | 8.71% | A, C |
+| Start → `MoveVmDataCache::load_resource_mut` | 7,438 / 39,582 / 325,122 | 319,423 | 5.96% | A, B, C |
+| Start → `LayoutConverter::type_to_type_layout_with_delayed_fields` | 7,343 / 26,377 / 195,729 | 189,429 | 3.53% | B, C |
+| Start → `get_resource_group_member_from_metadata` | 2,741 / 11,160 / 86,063 | 83,783 | 1.56% | A, B, C |
+| Start → `module_metadata::get_metadata` | 2,684 / 10,582 / 80,823 | 78,570 | 1.47% | B, C |
+| Start → `bcs::de::from_bytes_seed` | 546 / 6,261 / 57,025 | 56,788 | 1.06% | A, C |
+| Start self `memcmp` / `memcpy` | 5,040 / 12,322 / 77,640; 11,330 / 17,604 / 72,152 | 73,026 / 61,101 | 1.36% / 1.14% | C |
+| End: `run_epilogue`, success + failure | 12,617 / 88,503 / 765,856 | 757,510 | 14.13% | A, C |
+| End → `SessionExt::execute_function_bypass_visibility` | 12,582 / 88,156 / 762,737 | 754,409 | 14.07% | A, C |
+| End → `MoveVM::execute_loaded_function_with_tracing` | 12,517 / 87,450 / 756,317 | 748,018 | 13.95% | A, C |
+| End → `Frame::execute_code_impl` (unmetered) | 4,256 / 43,547 / 393,538 | 391,457 | 7.30% | A, C |
+| End → `MoveVmDataCache::load_resource_mut` | 2,807 / 27,660 / 249,004 | 247,571 | 4.62% | A, B, C |
+| End → `LayoutConverter::type_to_type_layout_with_delayed_fields` | 1,042 / 11,488 / 104,401 | 103,930 | 1.94% | B, C |
+| End → `get_resource_group_member_from_metadata` | 911 / 10,023 / 91,119 | 90,709 | 1.69% | A, B, C |
+| End → `module_metadata::get_metadata` | 812 / 8,916 / 81,102 | 80,738 | 1.51% | B, C |
+| End → `bcs::de::from_bytes_seed` | 567 / 6,255 / 56,781 | 56,522 | 1.05% | A, C |
+| End self `memcmp` / `memcpy` | 1,156 / 8,416 / 72,982; 1,153 / 6,869 / 58,135 | 72,223 / 57,316 | 1.35% / 1.07% | C |
+| Whole-batch `charge_change_set_and_respawn_session` (mixed IO/storage/refund and session respawn) | 277 / 2,621 / 26,111 | 26,097 | 0.49% | A, C |
+| Start-session `PrologueSession::new`, whole-batch named symbol | 164 / 1,677 / 15,167 | 15,087 | 0.28% | A, C |
+| Start-session `PrologueSession::into_user_session`, whole-batch named symbol | 335 / 3,820 / 34,847 | 34,704 | 0.65% | A, C |
+| End-session `EpilogueSession::finish`, all branches | 1,668 / 18,389 / 167,570 | 166,839 | 3.11% | A, C |
+| Success cleanup, including `run_epilogue` and finish | 14,298 / 97,993 / 925,577 | 920,100 | 17.16% | A, C |
+| Success cleanup → `EpilogueSession::finish` | 1,668 / 16,753 / 165,934 | 165,857 | 3.09% | A, C |
+| Success cleanup → `finish_with_squashed_change_set` | 1,652 / 16,587 / 164,258 | 164,180 | 3.06% | A, C |
+| Success cleanup → `VMChangeSet::squash_additional_change_set` | 48 / 506 / 5,140 | 5,146 | 0.10% | A, C |
+| Success cleanup → `WriteOpConverter::convert_resource_group_v1` | 223 / 2,197 / 21,678 | 21,661 | 0.40% | A, C |
+
+A means required per-transaction behavior, B means a candidate invariant
+or memoizable computation, and C means copying/serialization/representation
+overhead. The labels identify work present in a mixed subtree; they do not
+say the whole subtree can be eliminated, or that every value read is constant.
+In particular resource **values** can change after each transaction. Layout
+and module metadata can be reusable only under the exact authenticated module
+bytes, configuration and feature semantics. The optimizer must retain access
+and gas-accounting effects even if it reuses a derived value.
+
+### Mapping to Move framework semantics and unobservable components
+
+The SP1 profiler sees RV64 guest **Rust interpreter frames**, not names or
+call chains of the interpreted Move functions. Thus no truthful per-payment
+step count can be assigned from these traces alone to each individual
+sequence/authentication/payer/gas/refund/event operation. The following
+source map identifies what must run, not sampled function-level timing or a
+claim about which conditional feature branch was taken. The fixture's compiled
+framework source is `batch-settlement-evidence/framework/aptos-framework/sources/transaction_validation.move`;
+its module bytes must be authenticated against the fixture parent root, rather
+than assuming upstream framework bytecode.
+
+| Requested component | Source and evidence | Class / separate steps |
+| --- | --- | --- |
+| Sequence, expiry, chain ID, sender authentication | `transaction_validation.move:126-185`; sequence-number and nonce paths are distinct; the guest also enforces signed order | A; isolated Move cost **not resolved**; enclosed in the start rows above |
+| Fee-payer authentication, sponsored sender and max-gas coverage | `transaction_validation.move:187-210,762-802`; Rust `single-start-fresh/aptos-vm/src/transaction_validation.rs:107-196` chooses a feature/transaction-specific entry and serializes arguments | A; isolated Move cost **not resolved** |
+| Gas schedule and features | Full-trace `AptosGasParameters::from_on_chain_gas_schedule` samples are 10,650 / 10,650 / 10,650, a 1,065,000-step fitted fixed cost and zero fitted slope for this symbol. This does not exclude other feature/config reads or inlining. Writes to Features, GasScheduleV2, CurrentTimeMicroseconds, the deposit cursor and modules are rejected by `chain184_batch.rs:618-643`; other config writes are not generally covered by that statement. | A for correct values; B for derived immutable schedule; separate start/end access cost **not resolved** |
+| Per-tx user gas charging / metering | Local `single-start-fresh/aptos-vm/src/transaction_validation.rs:123` invokes the system prologue with `UnmeteredGasMeter`; the run-epilogue subtree likewise calls `SessionExt` with `UnmeteredGasMeter`. User-body intrinsic/execution/IO/storage charges occur elsewhere in `aptos_vm.rs`, not zero. The tiny named `charge_storage_fee` symbol is not a comprehensive measurement because generic functions can inline. | A; total metering and storage charging **not resolved** |
+| Fee statement and event emission | `aptos_vm.rs:562-574` constructs the statement; `transaction_validation.rs:590-614` conditionally dispatches emission, and `transaction_fee.move:144-146` emits the event. `transaction_validation.move:804-865` handles settlement and sequence, not emission. Guest output processing also extracts the statement. Whole-batch `TransactionOutput::try_extract_fee_statement` is 1,095 fitted steps/payment (0.02%), **only that extraction**, not event emission. | A; emission and full statement construction **not resolved** |
+| Storage fee, refunds and payer debit | `single-start-fresh/aptos-vm/src/aptos_vm.rs:1117-1169`; `transaction_validation.move:804-865` checks gross payer coverage then burns or refunds net amount. | A; isolated fee/refund calculation **not resolved** |
+| Write-set conversion, squashing, resource-group serialization | Successful cleanup's `EpilogueSession::finish`, `finish_with_squashed_change_set`, `squash_additional_change_set` and `convert_resource_group_v1` are separately sampled above. The latter two occupy separate branches below finish/squash; the conversion symbol is not the full cost of resource-group serialization. Kept-abort cleanup differs. | A and C; total conversion/serialization **not resolved** |
+| VM session creation and teardown | `single-start-fresh/aptos-vm/src/move_vm_ext/session/user_transaction_sessions/prologue.rs` and `epilogue.rs` establish fresh session/cache boundaries and squash changes. Named `PrologueSession::new`, `into_user_session`, and `EpilogueSession::finish` are measured above; they are not the complete lifecycle, and other creation/teardown costs cannot be isolated from these traces. | A for isolation/behavior; possible B/C for proven-safe reuse; total **not resolved** |
+
+All candidate caching or copy elimination requires a separate isolated A/B
+run and byte-identical outputs, per-transaction status, abort behavior,
+transaction gas, fee statement/events, write sets, old-value/operation checks
+and post roots. A snapshot/module-root keyed cache may retain derived module
+metadata or layout, but cannot memoize changing balances, sequences or auth
+keys, bypass transaction-specific checks, alter cache-related gas charges, or
+reuse mutable Move sessions without proving equivalent reset and read effects.
+Expected savings for those candidates are **not yet measured**: the inclusive
+subtree fits above are profiling targets, not predictions or numerical bounds.
+To split the unresolved Move operations, a scratch-only guest needs Move-frame
+labels or a calibrated VM tracer with identical public outputs; instrumentation
+cost and any changed allocation/trace behavior must be measured separately.
+
 ## Ranked follow-ups (no savings or PGU asserted without an A/B run)
 
 1. Profile and reduce repeated module metadata cache-key work and `memcmp`:
