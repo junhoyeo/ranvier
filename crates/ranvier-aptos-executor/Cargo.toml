@@ -47,6 +47,7 @@ name = "native_aggregator_v1"
 required-features = ["prepared-entry-reference"]
 
 [dev-dependencies]
+ranvier-v3-vm-genesis = { path = "build/v3-vm-genesis" }
 move-bytecode-verifier = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-vm = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16", features = ["testing"] }
 move-cli = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }

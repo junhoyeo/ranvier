@@ -11,7 +11,7 @@ use aptos_types::{
     },
     state_store::state_key::StateKey,
 };
-use aptos_vm_genesis::{default_gas_schedule, encode_genesis_change_set, GenesisConfiguration};
+use ranvier_v3_vm_genesis::{default_gas_schedule, encode_genesis_change_set, GenesisConfiguration};
 use ranvier_aptos_executor::{state_commitment, wire::encode_parent};
 use std::{fs, path::PathBuf};
 fn main() -> Result<()> {
@@ -181,6 +181,8 @@ fn main() -> Result<()> {
         && publisher_account.signer_capability_offer().is_none()
         && publisher_account.rotation_capability_offer().is_none(), "unexpected publisher authority");
     anyhow::ensure!(state.get_module(&"0xa11ce::exit_recipient".parse()?)?.is_some(), "missing publisher module");
+    anyhow::ensure!(state.get_module(&"0x7::test_derivable_account_abstraction_ed25519_hex".parse()?)?.is_none(),
+        "test authenticator module must not be published");
     let snapshot = state.to_btree_map();
     let root = state_commitment(&snapshot)?;
     let features_key = StateKey::on_chain_config::<Features>()?;

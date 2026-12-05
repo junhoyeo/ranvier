@@ -19,6 +19,8 @@ for patch in ("move-profiles/taocoin-combined-experiment/combined.patch",
               "move-profiles/taocoin-chain184-v3/publisher.patch"):
     subprocess.run(["git", "apply", "--no-index", str(baseline.ROOT / patch)],
                    cwd=framework, check=True)
+# The v3 host does not register this upstream test authenticator. Do not publish it.
+(framework / "aptos-experimental/sources/test_derivable_account_abstraction_ed25519_hex.move").unlink()
 package = out / "exit-recipient"
 (package / "sources").mkdir(parents=True)
 shutil.copy2(baseline.ROOT / "move/sources/exit_recipient.move", package / "sources")
