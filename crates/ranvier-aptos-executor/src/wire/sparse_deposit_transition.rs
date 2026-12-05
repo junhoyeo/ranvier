@@ -112,6 +112,23 @@ pub fn execute_chain184_genesis_deposits_sparse(
     input: &[u8],
     witness_bytes: &[u8],
 ) -> Result<SystemDepositPublicValues> {
+    execute_chain184_genesis_at_root(input, witness_bytes,
+        "0x6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26")
+}
+
+/// Separate TEST profile with preconfigured non-TAO setup and legacy genesis
+/// metadata. Its root must also be pinned by the receiving vault.
+pub fn execute_chain184_prepared_deposits_sparse(
+    input: &[u8],
+    witness_bytes: &[u8],
+) -> Result<SystemDepositPublicValues> {
+    execute_chain184_genesis_at_root(input, witness_bytes,
+        "0xae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7")
+}
+
+fn execute_chain184_genesis_at_root(
+    input: &[u8], witness_bytes: &[u8], root: &str,
+) -> Result<SystemDepositPublicValues> {
     ensure!(
         input.len() <= 329 && witness_bytes.len() <= 8 * 1024 * 1024,
         "oversized input"
@@ -121,9 +138,7 @@ pub fn execute_chain184_genesis_deposits_sparse(
     let instance = "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb"
         .parse::<AccountAddress>()?
         .into_bytes();
-    let genesis = "0x6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26"
-        .parse::<AccountAddress>()?
-        .into_bytes();
+    let genesis = root.parse::<AccountAddress>()?.into_bytes();
     ensure!(
         w.instance == instance
             && w.pre_state_root == genesis
