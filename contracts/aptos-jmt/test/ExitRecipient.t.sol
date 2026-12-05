@@ -33,6 +33,11 @@ contract ExitRecipientTest {
         h = new RecipientHarness();
         vm.mockCall(
             address(0x400),
+            hex"14715f27d7ab9aad7041a4809fbb1dc5bcd80e0c5ee58c18469f1fde7bd347e40000000000000000000000000000000000000000000000000000000000000000023f0100000000000000000000000000000000000000000000000000000000000a11ce0e657869745f726563697069656e740d45786974526563697069656e7400",
+            abi.encode(bytes32(hex"551a0ab2a8dccbb7f2a899b2b04e994e08ec387259de7c1e529187cbfc989a44"))
+        );
+        vm.mockCall(
+            address(0x400),
             hex"14715f27d7ab9aad7041a4809fbb1dc5bcd80e0c5ee58c18469f1fde7bd347e40000000000000000000000000000000000000000000000000000000000000000013f0100000000000000000000000000000000000000000000000000000000000a11ce0e657869745f726563697069656e740d45786974526563697069656e7400",
             abi.encode(bytes32(hex"a38e8810443a361e3face372baf0d0867aa007ce9a93f4952c495c87c45e7c70"))
         );
@@ -110,7 +115,7 @@ contract ExitRecipientTest {
     }
 
     function testRejectSubstitution() public {
-        (bool ok,) = address(h)
+        (bool ok, bytes memory reason) = address(h)
             .call(
                 abi.encodeCall(
                     h.prove,
@@ -122,7 +127,7 @@ contract ExitRecipientTest {
                     )
                 )
             );
-        require(!ok);
+        require(!ok && bytes4(reason) == JMT.InvalidProof.selector);
         (ok,) = address(h)
             .call(
                 abi.encodeCall(
