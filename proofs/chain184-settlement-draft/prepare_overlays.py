@@ -42,6 +42,10 @@ def main():
         run("patch", "-d", str(block), "-p1", "--batch", "--forward", "-i", str(patch))
         if graph.tree_digest(block) != expected_output:
             raise SystemExit("unexpected block executor output digest")
+        scoped_patch = HERE / "overlays/aptos-block-executor-verify-once.patch"
+        run("patch", "-d", str(block), "-p1", "--batch", "--forward", "-i", str(scoped_patch))
+        if graph.tree_digest(block) != "ed1ed35e8effdc9eff41ba4fa875cba741b09705757409fdd6e62f5274547b82":
+            raise SystemExit("unexpected scoped block executor output digest")
         metadata = HERE / "reproducible-overlays/prepare.py"
         resolver = ROOT / "proofs/signed-transition-check/host-partition/resolve-workspace-inheritance.py"
         run(sys.executable, str(metadata), sys.argv[1], str(stage / "aptos-vm"), str(resolver), str(stage / "metadata"))
