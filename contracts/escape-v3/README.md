@@ -11,7 +11,7 @@ proof-admitted settlement and immutable custody inbox, prohibit admission and
 deposits once frozen, and authenticate each deposit refund and each accepted
 outbox right. Exit verification must directly authenticate the actual Aptos JMT storage,
 full account balance, and registered native AccountId32 recipient against the
-same frozen root. The direct SHA3-256 precompile, native proof verifier,
+same frozen root and pinned version. The direct SHA3-256 precompile, native proof verifier,
 storage-key and value semantics, and recipient resource remain unqualified;
 no integration is implemented here. Nullifiers must cover every pre-freeze and post-freeze ordinary
 outbox delivery; this component cannot establish that by itself. Every debit,
