@@ -56,8 +56,30 @@ and assert zero storage deposits on every candidate key. The `c899f4e`
 candidate above predates that correction and must not be promoted. A corrected
 candidate still needs a fresh run and independent review.
 
-**Open gates:** independent verification of every exclusion and included key,
-published-package/module provenance and authority, signer semantics, and all
-storage-principal/refund liabilities. The no-refund policy must be proven on
-every admitted path. No guest vkey pins this
-candidate. Actual inbox records and GRANDPA finality remain separate work.
+## Scope of the proposed private TEST profile
+
+The imported `RanvierBatchFixture` package has a compatible upgrade policy,
+not an immutable one. The planned guest must reject every module write on
+every admitted path, and a signed upgrade transaction must be tested against
+that exact guest. The current issuance-only draft and native batch controls do
+not yet establish that end-to-end mitigation.
+
+Owner sequence 4 and provider sequence 1 are explicit genesis allocations;
+they are not claimed as executed zero-genesis history. TESTALPHA is an
+unbacked non-TAO test asset: 51 units are held in Move's
+`payment_vault::Vault<fixture_alpha::Alpha>`, not the native TAO redemption
+vault. The redemption leaf has no asset selector and the vault transfers native
+TAO only; the unified guest must prove that TESTALPHA cannot become an accepted
+TAO obligation. Required controls include payment-only zero outbox, TAO burn
+with unchanged Alpha, and type-swapped withdrawal rejection.
+
+The fixture owner and sponsor signing keys are local test keys read from
+`private-withdraw-probe-dec3/sender.key` and `sponsor.key`; provider and agent
+are deterministic public fixture keys in `examples/support/tao_genesis.rs`.
+This profile does not claim that nobody can sign or upgrade the package. Do
+not use these keys or this profile on a public or production network.
+
+**Open gates:** verify every exclusion and included key, module provenance,
+TESTALPHA/outbox isolation and module-write rejection in the actual guest.
+No guest vkey pins this candidate. Actual inbox records and GRANDPA finality
+remain separate work. Production v3 has separate, stricter requirements.
