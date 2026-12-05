@@ -22,7 +22,7 @@ expected Move result instead of panicking the guest. An unexpected Move result,
 bad record, guest panic or executor failure fails the run; these failures must
 not be reported as measured Move aborts. Guest exit zero and output mean every
 requested result was checked. At zero count, modes 0 and 1 execute no script;
-modes 2 and 3 still load and execute the generated script, with zero loop bodies.
+modes 2 through 6 still load and execute the generated script, with zero loop bodies.
 
 ## Input and output
 
@@ -31,7 +31,8 @@ and checks the first record only; it cannot establish that the host supplied no
 additional records. The record format is:
 
 - byte 0: mode, `0` for repeated successful script, `1` for repeated Move
-  abort 42, `2` for matched loop baseline, or `3` for matched loop with `Add`;
+  abort 42, `2` for zero-initialized matched `Pop` baseline, `3` for `Add`,
+  `4` for `Mul`, `5` for `Xor`, or `6` for the one-initialized `Pop` baseline;
 - bytes 1–4: repetition count as a little-endian `u32`, from 0 through 1,000.
 
 The 1,000 maximum is only a diagnostic safeguard, not a protocol limit or a
@@ -73,7 +74,7 @@ cmp "$D/one.input" "$D/one.public"
 cmp "$D/ten.input" "$D/ten.public"
 cmp "$D/abort.input" "$D/abort.public"
 # Negative controls: unsupported mode, malformed length, and count 1001.
-printf '\004\001\000\000\000' > "$D/bad-mode.input"
+printf '\007\001\000\000\000' > "$D/bad-mode.input"
 printf '\000\001' > "$D/bad-length.input"
 printf '\000\351\003\000\000' > "$D/over-cap.input"
 if "$RUNNER" "$ELF" "$D/bad-mode.public" "$D/bad-mode.input"; then exit 1; fi
@@ -85,7 +86,10 @@ test ! -e "$D/bad-mode.public" && test ! -e "$D/bad-length.public" && test ! -e 
 These were proposed controls when the harness was introduced. A later local
 run and its observed failure reasons are documented in
 [the 22d3c54 evidence](../../docs/evidence/proving-work-opcode-22d3c54.md).
-Absence of output alone does not establish the reason for failure.
+That historical guest rejected mode 02; mode 02 is now a valid matched baseline,
+and the current proposed invalid-mode control uses mode 07. The historical
+result does not qualify the current guest. Absence of output alone does not
+establish the reason for failure.
 Inspect logs to distinguish input rejection from infrastructure failures.
 
 Use a network-denied environment and appropriate actual-process resource
@@ -100,32 +104,52 @@ different cleanup. Do not compare them as isolated instruction costs.
 
 ## Matched arithmetic loop
 
-Modes 2 and 3 construct a script from the embedded fixture's metadata, replace
-its signature and code, serialize it, and check the complete deserialized
-script against the constructed one. The pinned Move loader must then verify
-and load it before execution. This is generated inside the guest, not a
-precompiled on-disk `.mv`; source and ELF identify the construction. The two
-scripts have identical instructions and operands except instruction 8: baseline
-uses `Pop` to discard `1`, while the test uses `Add` to add `1` to the
-accumulator. Both consume and restore the accumulator and perform the same
-count decrement, comparison and branch. The initial count and independently
-computed expected accumulator are serialized u64 arguments. The script checks
-the final accumulator (`0` for baseline, iteration count for Add) and aborts
-on mismatch; the guest also requires empty return values and effects. It
+Modes 2 through 6 construct a script from the embedded fixture's metadata,
+replace its signature and code, serialize it, and check the complete
+deserialized script against the constructed one. The pinned Move loader must
+then verify and load it before execution. This is generated inside the guest,
+not a precompiled on-disk `.mv`; source and ELF identify the construction.
+The compared pairs differ only at instruction 8: mode 2's `Pop` is replaced
+with `Add` in mode 3 or `Xor` in mode 5; mode 6's `Pop` is replaced with `Mul`
+in mode 4. Each body loads the accumulator and the nonzero operand 1, then
+stores the result. Both baseline scripts discard that operand with `Pop`.
+Mode 6 is necessary because the Mul pair starts with accumulator 1; the other
+pair starts with 0. The initial count and independently computed expected
+accumulator are serialized u64 arguments. The script checks that value and
+aborts on mismatch; the guest also requires empty return values and effects. It
 commits the original record only after the checks pass.
 
-For N iterations, each body executes one `Pop` or one `Add`, plus the same
-`Sub`, loads, stores and branch; the loop condition is executed N+1 times.
+| Mode | Instruction | Initial accumulator | Expected result after N iterations |
+| --- | --- | ---: | --- |
+| 2 | `Pop` baseline for Add/Xor | 0 | 0 |
+| 3 | `Add` | 0 | N |
+| 4 | `Mul` | 1 | 1 |
+| 5 | `Xor` | 0 | N modulo 2 |
+| 6 | `Pop` baseline for Mul | 1 | 1 |
+
+The bounded counter and operand choices prevent arithmetic overflow. This tests
+only multiplication by 1, and XOR with 1, not general operand distributions.
+For N=0, 1, 7 and 1000, the expected results respectively are: Add 0, 1, 7,
+1000; Mul 1, 1, 1, 1; Xor 0, 1, 1, 0; the two baselines remain 0 and 1.
+
+For N iterations, each body executes exactly one selected `Pop`, `Add`, `Mul`
+or `Xor`, plus one `Sub` and the same loads, stores and branch. The loop
+condition is executed N+1 times.
 These are static code-path counts, not independently measured dynamic traces.
 The fixed setup includes script construction, serialization, roundtrip check,
 verification/loading and result checking; these occur once per run, not once
 per iteration. Their costs can differ by opcode and must not be assumed equal.
 A subtraction also includes interpreter, gas metering and replacement-opcode
-costs: it estimates **Add relative to Pop in this loop**, not absolute Add
-cost. Larger matched suites and independent trace counting remain necessary.
-Both modes use the same diagnostic iteration cap and a 10,000,000-unit test
-meter budget; neither is a protocol or proving limit. The implementation and
-its bytecode validity have not yet been built or run.
+costs: it estimates **each selected operation relative to Pop in this loop**,
+not its absolute cost. Larger matched suites and independent trace counting
+remain necessary. Modes 2 through 6 use the same diagnostic iteration cap and a 10,000,000-unit
+test meter budget. Modes 0 and 1 use 1,000 test gas units per session. Neither
+is a protocol or proving limit. The new Mul and Xor modes and their bytecode
+validity have not been built or run. Mul and its Pop baseline both return 1 at
+every N, so output equality alone cannot establish that Mul executed. Preserve
+the generated serialized bytecode and disassembly and obtain an independent
+dynamic trace before claiming operation coverage; those artifacts and that
+qualification are not yet provided by this harness.
 
 Example additional inputs (use fresh output paths as above):
 
@@ -138,11 +162,11 @@ cmp "$D/baseline-ten.input" "$D/baseline-ten.public"
 cmp "$D/add-ten.input" "$D/add-ten.public"
 ```
 
-Compare mode 2 against mode 3 at multiple identical counts including zero and
-one. For each N, also compute the difference of differences:
-`(Add(N) - Add(0)) - (baseline(N) - baseline(0))`. This controls the measured
-zero-count difference between scripts, but does not remove all nonlinear or
-measurement effects. Preserve raw counts, records and exits. Zero executes no
+Compare mode 3 or 5 against mode 2, and mode 4 against mode 6, at multiple
+identical counts including zero and one. For each N, also compute the difference
+of differences: `(operation(N) - operation(0)) - (baseline(N) - baseline(0))`.
+This controls the measured zero-count difference between scripts, but does not
+remove all nonlinear or measurement effects. Preserve raw counts, records and exits. Zero executes no
 Add. Do not mix these observations with the repeated-session modes. The matched
 loader and execution failure messages retain the VM error's debug details,
 including its major status and any substatus, for distinguishing verifier,
