@@ -53,26 +53,40 @@ impl WitnessState {
     pub fn version(&self) -> u64 {
         self.version
     }
-    /// SHA-3 digests of every module byte row in this witness. The values are
-    /// authenticated by the pinned root, so each digest names module bytes
-    /// that were published and verified on chain before the pinned state.
-    pub fn module_row_hashes(&self) -> Result<Vec<HashValue>> {
+    /// Module identities and byte hashes from rows authenticated by this
+    /// witness. Authentication does not establish prior verifier validity.
+    pub fn authenticated_module_rows(&self) -> Vec<(move_core_types::language_storage::ModuleId, [u8; 32])> {
         use aptos_types::state_store::state_key::inner::StateKeyInner;
-        Ok(self
-            .rows
-            .iter()
-            .filter_map(|(key, row)| {
-                let value = row.value.as_ref()?;
-                match key.inner() {
-                    StateKeyInner::AccessPath(path)
-                        if path.try_get_module_id().is_some() =>
-                    {
-                        Some(HashValue::sha3_256_of(value.bytes()))
-                    }
-                    _ => None,
+        self.rows.iter().filter_map(|(key, row)| {
+            let value = row.value.as_ref()?;
+            match key.inner() {
+                StateKeyInner::AccessPath(path) => {
+                    let module_id = path.try_get_module_id()?;
+                    Some((module_id, *HashValue::sha3_256_of(value.bytes()).as_ref()))
                 }
-            })
-            .collect())
+                _ => None,
+            }
+        }).collect()
+    }
+
+    /// Hashes retained for the fixed payment profile's diagnostic checks.
+    pub fn module_row_hashes(&self) -> Result<Vec<HashValue>> {
+        Ok(self.authenticated_module_rows().into_iter().map(|(_, hash)| HashValue::new(hash)).collect())
+    }
+
+    /// Derive the effective verifier/deserializer identity from authenticated
+    /// Features and GasScheduleV2 rows for diagnostic warm execution. This
+    /// does not establish that the parent modules were ever verified under it.
+    /// Missing or malformed config is an error; callers may choose cold mode.
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+    pub fn diagnostic_verifier_identity(&self) -> Result<move_vm_runtime::VerifierIdentity> {
+        use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
+        let features = Features::fetch_config(self).ok_or_else(|| anyhow::anyhow!("missing or invalid Features"))?;
+        let gas = GasScheduleV2::fetch_config(self).ok_or_else(|| anyhow::anyhow!("missing or invalid GasScheduleV2"))?;
+        Ok(move_vm_runtime::VerifierIdentity::new(
+            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas.feature_version, &features),
+            aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&features),
+        ))
     }
 
     /// Read-access audit for the local witness exporter, not a trust claim.

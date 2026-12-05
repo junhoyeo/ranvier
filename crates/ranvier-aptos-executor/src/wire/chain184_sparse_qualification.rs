@@ -217,6 +217,23 @@ pub fn derive_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<Sp
         fixture_module_sha3: fixture,
         vault_module_sha3: vault,
     };
+    // Diagnostic only: the fixed parent state authenticates these exact
+    // feature/gas inputs, but prior module verification remains an explicit
+    // assumption until the audited genesis/spec chain is established.
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+    let transition = {
+        let gas_config: GasScheduleV2 = bcs::from_bytes(before_gas.bytes())?;
+        let verifier_config = move_vm_runtime::VerifierIdentity::new(
+            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
+                gas_config.feature_version, &feature_config,
+            ),
+            aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&feature_config),
+        );
+        chain184_sparse_alpha::execute_assuming_verified_parent(
+            witness, signed_bcs, &pins, verifier_config,
+        )?
+    };
+    #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
     let transition = chain184_sparse_alpha::execute(witness, signed_bcs, &pins)?;
     let outputs: Vec<TransactionOutput> = bcs::from_bytes(&transition.outputs_bcs)?;
     ensure!(
