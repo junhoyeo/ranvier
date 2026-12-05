@@ -104,7 +104,9 @@ fn walk(
         | AnnotatedMoveValue::Bytes(_) => {
             if path.contains("::account::Account.")
                 || path.contains("PairedFungibleAssetRefs.mint_ref_opt")
-                || path.contains("DerivableDispatchableAuthenticator.auth_functions.root.children.entries")
+                || path.contains(
+                    "DerivableDispatchableAuthenticator.auth_functions.root.children.entries",
+                )
             {
                 println!("VALUE {path} {value:?}");
             }
@@ -135,14 +137,97 @@ fn ensure_claimed(
     );
     Ok(())
 }
+fn field<'a>(value: &'a AnnotatedMoveValue, name: &str) -> Result<&'a AnnotatedMoveValue> {
+    let AnnotatedMoveValue::Struct(s) = value else {
+        bail!("expected struct for {name}")
+    };
+    s.value
+        .iter()
+        .find(|(n, _)| n.as_str() == name)
+        .map(|(_, v)| v)
+        .with_context(|| format!("missing field {name}"))
+}
+fn none(value: &AnnotatedMoveValue) -> bool {
+    matches!(value, AnnotatedMoveValue::Struct(s) if s.variant_info.as_ref().map(|(_, n)| n.as_str()) == Some("None") && s.value.is_empty())
+}
+fn v3_empty_aa(value: &AnnotatedMoveValue) -> Result<()> {
+    let map = field(value, "auth_functions")?;
+    let root = field(map, "root")?;
+    ensure!(
+        matches!(field(root, "is_leaf")?, AnnotatedMoveValue::Bool(true)),
+        "AA root not leaf"
+    );
+    ensure!(
+        matches!(field(field(root, "children")?, "entries")?, AnnotatedMoveValue::Vector(_, v) if v.is_empty()),
+        "AA registrations not empty"
+    );
+    ensure!(
+        none(field(field(map, "nodes")?, "slots")?),
+        "AA node storage not empty"
+    );
+    Ok(())
+}
+fn v3_package_policy(value: &AnnotatedMoveValue) -> Result<()> {
+    let AnnotatedMoveValue::Vector(_, packages) = field(value, "packages")? else {
+        bail!("bad package vector")
+    };
+    ensure!(packages.len() == 1, "unexpected publisher package count");
+    for package in packages {
+        ensure!(
+            matches!(field(field(package, "name")?, "bytes")?, AnnotatedMoveValue::Bytes(b) if b == b"RanvierExitRecipient"),
+            "unexpected publisher package name"
+        );
+        ensure!(
+            matches!(
+                field(field(package, "upgrade_policy")?, "policy")?,
+                AnnotatedMoveValue::U8(2)
+            ),
+            "publisher package not immutable"
+        );
+    }
+    Ok(())
+}
+fn v3_account(value: &AnnotatedMoveValue) -> Result<()> {
+    ensure!(
+        matches!(field(value, "authentication_key")?, AnnotatedMoveValue::Bytes(b) if b.as_slice() == [0; 32]),
+        "publisher auth key not zero"
+    );
+    for name in ["rotation_capability_offer", "signer_capability_offer"] {
+        ensure!(
+            none(field(field(value, name)?, "for")?),
+            "publisher {name} not empty"
+        );
+    }
+    Ok(())
+}
+fn v3_resource_index(path: &str) -> Option<usize> {
+    match path {
+        "holder=0x1 resource=0x1::account_abstraction::DerivableDispatchableAuthenticator" => Some(0),
+        "holder=0x00000000000000000000000000000000000000000000000000000000000a11ce resource=0x1::code::PackageRegistry" => Some(1),
+        "holder=0x00000000000000000000000000000000000000000000000000000000000a11ce resource=0x1::account::Account" => Some(2),
+        _ => None,
+    }
+}
 fn main() -> Result<()> {
-    let path = std::env::args_os()
-        .nth(1)
-        .context("usage: chain184_authority_inventory PARENT")?;
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let (path, expected_hash, expected_root, v3) = match args.as_slice() {
+        [path] => (
+            path,
+            "927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923",
+            "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
+            false,
+        ),
+        [profile, path] if profile == "--v3" => (
+            path,
+            "9f53737d1d81dd7171800effa9f117a1f3ccd6f9ff7efb1b1e47cca2cf2706e9",
+            "ab0969eaf6979a9ae1137c08a047dbb2bce35bb52875c31699660971b0f441f3",
+            true,
+        ),
+        _ => bail!("usage: chain184_authority_inventory [--v3] PARENT"),
+    };
     let bytes = fs::read(path)?;
     ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&bytes))
-            == "927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923",
+        format!("{:x}", HashValue::sha3_256_of(&bytes)) == expected_hash,
         "unexpected parent bytes"
     );
     let snapshot: Parent = bcs::from_bytes(&bytes)?;
@@ -151,8 +236,7 @@ fn main() -> Result<()> {
         "invalid genesis parent"
     );
     ensure!(
-        format!("{:x}", state_commitment(&snapshot.values)?)
-            == "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
+        format!("{:x}", state_commitment(&snapshot.values)?) == expected_root,
         "unexpected genesis root"
     );
     let view = View(snapshot.values);
@@ -208,12 +292,30 @@ fn main() -> Result<()> {
     let mut handles = BTreeMap::<AccountAddress, (TypeTag, TypeTag)>::new();
     let mut processed = BTreeSet::new();
     let mut values = 0usize;
+    let mut v3_checks = [false; 3];
     while let Some((path, ty, bytes)) = pending.pop_front() {
         values += 1;
         ensure!(values <= 100_000, "nested value limit exceeded");
         let value = annotator
             .view_value(&ty, &bytes)
             .with_context(|| format!("decode {path} type {ty:?}"))?;
+        if v3 {
+            match v3_resource_index(&path) {
+                Some(0) => {
+                    v3_empty_aa(&value)?;
+                    v3_checks[0] = true;
+                }
+                Some(1) => {
+                    v3_package_policy(&value)?;
+                    v3_checks[1] = true;
+                }
+                Some(2) => {
+                    v3_account(&value)?;
+                    v3_checks[2] = true;
+                }
+                _ => (),
+            }
+        }
         walk(&value, &path, &mut pending)?;
         let mut infos: Vec<MoveTableInfo> = Vec::new();
         annotator
@@ -238,6 +340,15 @@ fn main() -> Result<()> {
         }
     }
     ensure_claimed(&rows, &handles)?;
+    if v3 {
+        ensure!(
+            v3_checks == [true; 3],
+            "missing v3 account, package, or AA registry"
+        );
+        println!(
+            "V3_STATIC_CHECKS empty_global_derivable_aa_registry publisher_zero_auth_key publisher_empty_offers publisher_immutable_package"
+        );
+    }
     println!(
         "STATIC_DECODE modules={modules} typed_values={values} handles={} table_rows={}",
         handles.len(),
@@ -295,6 +406,90 @@ mod tests {
         assert!(annotator.view_value(&ty, &trailing).is_err());
         assert!(annotator.view_value(&ty, &bytes[..7]).is_err());
         assert!(walk(&any("not a type", bytes), "bad", &mut pending).is_err());
+        Ok(())
+    }
+    fn option_none() -> AnnotatedMoveValue {
+        let mut v = annotated_struct("0x1::option::Option<address>", vec![]);
+        if let AnnotatedMoveValue::Struct(s) = &mut v {
+            s.variant_info = Some((0, Identifier::new("None").unwrap()));
+        }
+        v
+    }
+    fn aa(entries: Vec<AnnotatedMoveValue>) -> AnnotatedMoveValue {
+        let children = annotated_struct(
+            "0x1::ordered_map::OrderedMap",
+            vec![("entries", AnnotatedMoveValue::Vector(TypeTag::U8, entries))],
+        );
+        let root = annotated_struct(
+            "0x1::big_ordered_map::Node",
+            vec![
+                ("is_leaf", AnnotatedMoveValue::Bool(true)),
+                ("children", children),
+            ],
+        );
+        let nodes = annotated_struct(
+            "0x1::storage_slots_allocator::StorageSlotsAllocator",
+            vec![("slots", option_none())],
+        );
+        let map = annotated_struct(
+            "0x1::big_ordered_map::BigOrderedMap",
+            vec![("root", root), ("nodes", nodes)],
+        );
+        annotated_struct(
+            "0x1::account_abstraction::DerivableDispatchableAuthenticator",
+            vec![("auth_functions", map)],
+        )
+    }
+    fn publisher_account(key: Vec<u8>, offer: AnnotatedMoveValue) -> AnnotatedMoveValue {
+        let rotation = annotated_struct(
+            "0x1::account::CapabilityOffer",
+            vec![("for", option_none())],
+        );
+        let signer = annotated_struct("0x1::account::CapabilityOffer", vec![("for", offer)]);
+        annotated_struct(
+            "0x1::account::Account",
+            vec![
+                ("authentication_key", AnnotatedMoveValue::Bytes(key)),
+                ("rotation_capability_offer", rotation),
+                ("signer_capability_offer", signer),
+            ],
+        )
+    }
+    fn package(policy: u8) -> AnnotatedMoveValue {
+        let policy = annotated_struct(
+            "0x1::code::UpgradePolicy",
+            vec![("policy", AnnotatedMoveValue::U8(policy))],
+        );
+        let name = annotated_struct(
+            "0x1::string::String",
+            vec![(
+                "bytes",
+                AnnotatedMoveValue::Bytes(b"RanvierExitRecipient".to_vec()),
+            )],
+        );
+        let package = annotated_struct(
+            "0x1::code::PackageMetadata",
+            vec![("upgrade_policy", policy), ("name", name)],
+        );
+        annotated_struct(
+            "0x1::code::PackageRegistry",
+            vec![(
+                "packages",
+                AnnotatedMoveValue::Vector(TypeTag::U8, vec![package]),
+            )],
+        )
+    }
+    #[test]
+    fn v3_rejects_changed_aa_account_and_policy() -> Result<()> {
+        assert!(v3_empty_aa(&aa(vec![])).is_ok());
+        assert!(v3_empty_aa(&aa(vec![AnnotatedMoveValue::U8(1)])).is_err());
+        assert!(v3_account(&publisher_account(vec![0; 32], option_none())).is_ok());
+        assert!(v3_account(&publisher_account(vec![1; 32], option_none())).is_err());
+        assert!(v3_account(&publisher_account(vec![0; 32], AnnotatedMoveValue::U8(1))).is_err());
+        assert!(v3_package_policy(&package(2)).is_ok());
+        assert!(v3_package_policy(&package(1)).is_err());
+        assert_eq!(v3_resource_index("holder=0x00000000000000000000000000000000000000000000000000000000000a11ce resource=0x2::account::Account"), None);
+        assert_eq!(v3_resource_index("holder=0x00000000000000000000000000000000000000000000000000000000000a11ce resource=0x2::code::PackageRegistry"), None);
         Ok(())
     }
     #[test]
