@@ -110,6 +110,47 @@ fn stricter_config_rejects_bytes_previously_accepted() {
 }
 
 #[test]
+fn direct_verifier_cannot_reuse_hash_for_different_module() {
+    use move_binary_format::file_format::basic_test_module;
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let mut config = VMConfig::default();
+    config.verifier_config.max_function_definitions = Some(0);
+    let env = RuntimeEnvironment::new_with_config(Vec::new(), config);
+    let (good, bytes, hash) = module_bytes();
+    assert!(load(&env, &good.self_id(), &bytes).unwrap().is_some());
+    assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
+    let invalid = Arc::new(basic_test_module());
+    assert!(env.build_locally_verified_module(invalid, bytes.len(), &hash).is_err());
+    assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
+}
+
+#[test]
+fn no_verification_scope_does_not_authorize_later_full_verification() {
+    use move_binary_format::file_format::basic_test_module;
+    use move_bytecode_verifier::verifier::VerificationScope;
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let module = Arc::new(basic_test_module());
+    let mut encoded = Vec::new(); module.serialize(&mut encoded).unwrap();
+    let bytes: Bytes = encoded.into();
+    let hash = sha3_256(&bytes);
+    let id = module.self_id();
+    let mut unchecked_config = VMConfig::default();
+    unchecked_config.verifier_config.max_function_definitions = Some(0);
+    unchecked_config.verifier_config.scope = VerificationScope::Nothing;
+    let mut strict_config = unchecked_config.clone();
+    strict_config.verifier_config.scope = VerificationScope::Everything;
+    let unchecked = RuntimeEnvironment::new_with_config(Vec::new(), unchecked_config);
+    assert!(load(&unchecked, &id, &bytes).unwrap().is_some());
+    assert!(load(&unchecked, &id, &bytes).unwrap().is_some());
+    assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash, hash]);
+    let strict = RuntimeEnvironment::new_with_config(Vec::new(), strict_config);
+    assert!(load(&strict, &id, &bytes).is_err());
+    assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
+}
+
+#[test]
 fn parent_hit_requires_the_requested_storage_id() {
     let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     clear();
@@ -141,7 +182,7 @@ fn publishing_locally_verifies_staged_bytes_even_when_cached() {
         clear();
         let env = fresh_environment(lazy);
         let (module, encoded, hash) = module_bytes();
-        env.build_locally_verified_module(module.clone(), encoded.len(), &hash).expect("prime ordinary cache");
+        assert!(load(&env, &module.self_id(), &encoded).unwrap().is_some());
         assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
         assert!(env.install_assumed_verified_parent(AssumedVerifiedParentModules::new(identity(&env), [(module.self_id(), hash)])));
         let storage = EmptyStorage { environment: env };

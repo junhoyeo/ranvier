@@ -6273,6 +6273,7 @@ dependencies = [
  "bytes",
  "ed25519-dalek",
  "move-binary-format",
+ "move-bytecode-verifier",
  "move-cli",
  "move-core-types",
  "move-package",
