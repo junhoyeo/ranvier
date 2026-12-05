@@ -70,7 +70,8 @@ chain, each `eth_call` returned true and a separate transaction succeeded:
 
 The derived absence is not independently exported or cross-checked by native
 Aptos code. The 256-sibling case is synthetic: it does not demonstrate a real
-state or the feasibility of grinding such a path. Harness deployment used
+state or the feasibility of grinding such a path. Its gas is not a worst-case
+bound; nonzero sibling bytes change calldata gas. Harness deployment used
 733,680 gas. Each receipt measures **one primitive**, not full balance
 resolution, recipient authorization, multiproof, withdrawal or exit cost.
 The report records artifact, creation code and runtime code hashes. The code
