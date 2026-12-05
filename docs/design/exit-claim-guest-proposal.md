@@ -10,7 +10,17 @@ The guest must bind at least the protocol and statement version, instance, froze
 
 Claim leaves bind at least the instance, frozen root and version, canonical account address, fixed native recipient, and amount. They must also bind position, or use an explicitly positional tree whose verifier binds index and count. Batch inputs must be in strictly increasing canonical account-address byte order. Reject duplicate accounts and zero amounts; build the tree deterministically. One account nullifier must cover all batches for the frozen instance, not merely one leaf position or proof. Without this, a user can present the same frozen balance in separately valid proofs.
 
-Only the previously recorded recipient may receive funds. Anyone may relay a claim. Registration after freeze is not allowed. The default recipient, if any, must use the separately specified #198 derivation and its exact eligibility conditions; absence of an arbitrary registration alone is not sufficient. The guest must authenticate both presence and absence where the rules require them. Proof verification cannot substitute for an undefined ownership rule.
+Only a recipient recorded in the frozen root may receive funds. Anyone may relay a claim. There is no default, including #198: absent registration cannot exit. A registration after freeze is not present in the frozen root and cannot authorize a claim.
+
+## Proposed guest–vault codec
+
+The guest and vault workstreams agree on the following draft v1 codec, subject to review and exact cross-language test vectors:
+
+- Public values: ASCII `ranvier/escape-batch/v1`, zero byte, instance (32 bytes), frozen root (32 bytes), frozen version (u64 big endian), claim root (32 bytes), count (u64 big endian), total (u128 big endian). The instance must uniquely bind the vault and chain.
+- Leaf: SHA-256 of ASCII `ranvier/escape-leaf/v1`, zero byte, index (u64 big endian), account (32 bytes), registered recipient (20 bytes), amount (u64 big endian). Amount is positive.
+- Empty leaf: SHA-256 of ASCII `ranvier/escape-empty/v1` followed by a zero byte. Internal node: SHA-256 of ASCII `ranvier/escape-node/v1`, zero byte, left hash (32 bytes), right hash (32 bytes). Pad the ordered leaves to the next power of two. Count is positive; a single leaf is its own root. Membership requires index less than count and exactly `ceil(log2(count))` siblings.
+
+The guest sorts or requires strictly increasing account bytes and rejects duplicates. The vault nullifies accounts across all batches. A batch total is not a cumulative supply bound. The 20-byte recipient to native payout mapping remains a blocker, not a truncation.
 
 ## Authenticated state reads
 
@@ -18,7 +28,7 @@ Use upstream Aptos `StateKey` physical encoding, `CryptoHash`, `StateValue` pers
 
 The existing `crates/ranvier-aptos-executor/src/wire/chain184_sparse_alpha.rs` balance resolver is a useful reference, not a proof that a new guest is correct. It resolves legacy `CoinStore<TaoCoin>` plus the paired primary fungible store, using the conversion map, derived object address, and object resource group. The value of `ConcurrentFungibleBalance` is used where the inline balance is zero. Derived-balance dispatch must be rejected unless specifically qualified. The full profile, mapping, metadata, and any relevant dispatch state must be authenticated or cryptographically pinned as part of the immutable execution profile. Apply checked arithmetic and match the exact Move balance semantics.
 
-Exclude contract-held balances. Do not treat an arbitrary account address or possession of a witness as proof of an externally owned account. The registration and eligibility rule must define how user-controlled accounts are distinguished from resource accounts, objects, vaults, and other contract-controlled addresses, including rotated and abstract authenticators. Contract balances, fee holdings, and refundable storage must not be reassigned to unrelated users. The resulting unclaimable collateral is not a surplus.
+Contracts and objects may opt in by registering through their own signer; there is no inferred human-versus-contract classification. An address or witness alone does not authorize a recipient. Contract balances without registration, fee holdings, and refundable storage must not be reassigned to unrelated users. The resulting unclaimable collateral is not a surplus.
 
 `proofs/pinned-state-row` already demonstrates upstream-compatible persisted table-row inclusion, including metadata, but does not establish resource-group reads, all absence cases, ownership, this claim statement, an exit proof, or an EVM verifier. Reuse its exact source pins and native fixtures where appropriate; avoid a second hand-written interpretation of Aptos hashing or proof paths.
 
@@ -26,17 +36,17 @@ Exclude contract-held balances. Do not treat an arbitrary account address or pos
 
 The accepted root and version must be frozen atomically with disabling subsequent state transitions that could spend the same supply. Define exactly how pre-freeze outbox withdrawals, unconsumed deposits and refunds are handled. The vault must bind proof public values and leaf data to the frozen instance, verify the proof using the exact immutable exit verification key, validate claim membership, and atomically set the per-account nullifier before the native transfer. Existing withdrawal and refund nullifiers and totals remain separately enforced. Failed payouts must roll back all nullifiers and accounting.
 
-Escape payouts draw down frozen supply backing. Coverage must include all successful escape payouts alongside paid withdrawals and refunds; cumulative escapes must not exceed frozen supply. Retain the separately funded existential-deposit reserve. Proving one batch’s sum is not by itself a bound across multiple batches: nullifiers and the global paid counter are required. Never count excluded contract holdings as claimable or distribute them. Underlying runtime changes can still affect an immutable vault and precompiles.
+Escape payouts draw down frozen supply backing. Coverage must include all successful escape payouts alongside paid withdrawals and refunds; cumulative escapes must not exceed frozen supply. Retain the separately funded existential-deposit reserve. Proving one batch’s sum is not by itself a bound across multiple batches: nullifiers and the global paid counter are required. Never distribute unregistered holdings to unrelated users. Underlying runtime changes can still affect an immutable vault and precompiles.
 
 ## Recipient resource proposal for review
 
-A new immutable, profile-pinned framework module could define an account-scoped `ExitRecipient` resource with a 32-byte native `AccountId32`. A Move entry function accepting `&signer` for that same account would create or replace it before freeze. The guest would derive the resource key from the proven account and the fixed module/type, then authenticate the entire resource value at the frozen root. After freeze, later L2 registration is irrelevant because the root is fixed. A zero or vault-self native destination should be rejected according to the vault's exact payout rules. This is a proposal, not a deployed layout or an authorization audit.
+The owner selected a genesis-pinned `ranvier::exit_recipient::ExitRecipient { l1: vector<u8> }`, requiring exactly 20 bytes, and `set_exit_recipient(&signer, vector<u8>)` for the signer’s own resource. The guest must derive the key from the account and pinned module/type and authenticate the resource at the frozen root. This permits contract and object signers to opt in; it does not infer whether an account is a person. No default exists.
 
-A Move signer may be created or held through contract capabilities; this design proves signer authority, not that a person controls the balance. Therefore a signer-only policy does not by itself meet an exclusion of all contract-held balances. The product must either specify and enforce a provable narrower account type, or explicitly accept the risk and change that exclusion. Until then all such claims remain disabled. An absent resource does not imply the #198 default; default derivation and its eligibility proof require a separate agreed specification.
+The exact module address, compiled code, canonical resource layout and native transfer mapping remain to be pinned and independently qualified. The resource is not yet deployed or implemented here. A 20-byte EVM recipient is not an AccountId32; the vault must use and qualify the correct conversion before native payment. Until those inputs and the exact codec are fixed, recipient resolution remains unimplemented and exits fail closed.
 
 ## Required decisions before implementation
 
-1. Specify and implement the Move resource or other authenticated source for recorded recipient and account eligibility, including exact address, resource key, BCS layout, authorization, and #198 default derivation. No such layout is assumed here.
+1. Implement and pin the selected Move recipient module and its exact address, key, BCS layout and authorization, and qualify the 20-byte-to-native destination mapping.
 2. Agree the byte-level public statement, claim leaf and Merkle tree formats with the v3 vault, including tree padding, limits, count and index.
 3. Pin a qualified execution profile, genesis, TaoCoin metadata and framework; decide whether balance dispatch state is pinned or proven.
 4. Define freeze timing, outstanding deposit/refund handling, and the vault’s shared coverage invariant.
@@ -44,6 +54,6 @@ A Move signer may be created or held through contract capabilities; this design 
 
 ## Validation plan
 
-Generate native Aptos fixtures for legacy CoinStore only, paired primary only, combined balances, inline and concurrent balance, missing resource/group/member, and metadata variants. Include valid and invalid inclusion and both non-inclusion forms, wrong root/key/value, noncanonical metadata, wrong type, dispatch, and arithmetic failure. Differentially compare guest results with the pinned native Move balance view and upstream proof verifier. Test registered and approved default recipients and all excluded account forms against the eventual Move implementation.
+Generate native Aptos fixtures for legacy CoinStore only, paired primary only, combined balances, inline and concurrent balance, missing resource/group/member, and metadata variants. Include valid and invalid inclusion and both non-inclusion forms, wrong root/key/value, noncanonical metadata, wrong type, dispatch, and arithmetic failure. Differentially compare guest results with the pinned native Move balance view and upstream proof verifier. Test required registered recipients, absent and malformed resources, and contract or object signer opt-in against the eventual Move implementation.
 
 Test deterministic ordering and total, duplicate accounts inside and across batches, forged count/index/path, wrong recipient, cross-instance and stale-root replay, and failed payout rollback. Run real SP1 execution and a genuine Groth16 proof only after resource coordination; test the exact immutable verifier and target runtime separately. No mock proof is evidence of accepted proof or safe redemption.
