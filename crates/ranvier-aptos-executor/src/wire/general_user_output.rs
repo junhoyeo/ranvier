@@ -17,6 +17,8 @@ use move_core_types::account_address::AccountAddress;
 // substitute for framework authentication or a complete governance audit.
 const CONFIGS: &[(&str, &str)] = &[
     ("features", "Features"),
+    ("features", "PendingFeatures"),
+    ("reconfiguration_state", "State"),
     ("chain_id", "ChainId"),
     ("version", "Version"),
     ("gas_schedule", "GasSchedule"),
@@ -40,6 +42,7 @@ const CONFIGS: &[(&str, &str)] = &[
 /// `additional_reserved` is authenticated spec data, not transaction input.
 /// Other module writes still require same-transaction VM publication evidence.
 pub fn check_user_output(
+    before: &impl TStateView<Key = StateKey>,
     output: &TransactionOutput,
     additional_reserved: &[AccountAddress],
 ) -> Result<()> {
@@ -55,7 +58,7 @@ pub fn check_user_output(
             );
         }
     }
-    for (key, _) in output.write_set().write_op_iter() {
+    for (key, op) in output.write_set().write_op_iter() {
         match key.inner() {
             StateKeyInner::AccessPath(access) => {
                 let path: Path = bcs::from_bytes(&access.path).context("invalid access path")?;
@@ -66,8 +69,7 @@ pub fn check_user_output(
                             "inconsistent module address"
                         );
                         ensure!(
-                            !(access.address >= AccountAddress::ONE
-                                && access.address <= AccountAddress::TEN)
+                            !access.address.is_special()
                                 && access.address != ranvier_address
                                 && !additional_reserved.contains(&access.address),
                             "reserved module write"
@@ -82,12 +84,43 @@ pub fn check_user_output(
                             });
                         ensure!(!protected, "configuration write forbidden");
                     }
-                    Path::ResourceGroup(_) => {}
+                    Path::ResourceGroup(tag) => {
+                        if access.address == AccountAddress::ONE
+                            && tag == "0x1::keyless_account::Group".parse()?
+                        {
+                            let old = before.get_state_value(key)?;
+                            check_keyless_members(
+                                old.as_ref().map(|v| v.bytes().as_ref()),
+                                op.bytes().map(|v| v.as_ref()),
+                            )?;
+                        }
+                    }
                 }
             }
             StateKeyInner::TableItem { .. } => {}
             StateKeyInner::Raw(_) => bail!("raw state key unsupported"),
         }
+    }
+    Ok(())
+}
+
+fn check_keyless_members(old: Option<&[u8]>, new: Option<&[u8]>) -> Result<()> {
+    use move_core_types::language_storage::StructTag;
+    use std::collections::BTreeMap;
+    let decode = |bytes: Option<&[u8]>| -> Result<BTreeMap<StructTag, Vec<u8>>> {
+        bytes
+            .map(bcs::from_bytes)
+            .transpose()
+            .map(|v| v.unwrap_or_default())
+            .map_err(Into::into)
+    };
+    let (old, new) = (decode(old)?, decode(new)?);
+    for name in ["Configuration", "Groth16VerificationKey"] {
+        let tag: StructTag = format!("0x1::keyless_account::{name}").parse()?;
+        ensure!(
+            old.get(&tag) == new.get(&tag),
+            "keyless configuration changed"
+        );
     }
     Ok(())
 }
@@ -126,6 +159,45 @@ fn check_delta(
     Ok(())
 }
 
+fn check_tao_pairing(state: &impl TStateView<Key = StateKey>) -> Result<()> {
+    use aptos_types::{
+        account_config::{ObjectGroupResource, TypeInfoResource},
+        state_store::table::TableHandle,
+    };
+    use move_core_types::move_resource::MoveStructType;
+    let group_key =
+        StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
+    let group_value = state
+        .get_state_value(&group_key)?
+        .context("missing TAO metadata group")?;
+    let group: ObjectGroupResource = bcs::from_bytes(group_value.bytes())?;
+    let pair = group
+        .group
+        .get(&"0x1::coin::PairedCoinType".parse()?)
+        .context("missing TAO pairing")?;
+    let pair = TypeInfoResource::try_from_bytes(pair)?;
+    ensure!(
+        pair.account_address == AccountAddress::ONE
+            && pair.module_name == b"tao_coin"
+            && pair.struct_name == b"TaoCoin",
+        "wrong TAO pairing"
+    );
+    let key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::coin::CoinConversionMap".parse()?,
+    )?;
+    let value = state
+        .get_state_value(&key)?
+        .context("missing coin conversion map")?;
+    let handle: TableHandle = bcs::from_bytes(value.bytes())?;
+    let value = state
+        .get_state_value(&StateKey::table_item(&handle, &bcs::to_bytes(&pair)?))?
+        .context("missing reverse TAO pairing")?;
+    let linked: AccountAddress = bcs::from_bytes(value.bytes())?;
+    ensure!(linked == AccountAddress::TEN, "wrong reverse TAO pairing");
+    Ok(())
+}
+
 /// Both views must be authenticated pre/post transaction views. `fee_burn` and
 /// `withdrawal` must be derived from the pinned fee profile and validated VM
 /// output/outbox, never accepted from the envelope. Issuance is separate (#205).
@@ -136,6 +208,8 @@ pub fn check_tao_supply(
     fee_burn: u128,
     withdrawal: u128,
 ) -> Result<()> {
+    check_tao_pairing(before)?;
+    check_tao_pairing(after)?;
     let old = chain184_sparse_alpha::supply(before)?;
     let new = chain184_sparse_alpha::supply(after)?;
     check_delta(&old, &new, profile, fee_burn, withdrawal)
@@ -150,6 +224,13 @@ mod tests {
     };
     use move_core_types::{identifier::Identifier, language_storage::ModuleId};
 
+    fn empty_state() -> super::super::Parent {
+        super::super::Parent {
+            tag: [0; 8],
+            version: 0,
+            values: Default::default(),
+        }
+    }
     fn output(key: StateKey) -> TransactionOutput {
         TransactionOutput::new_success_with_write_set(
             WriteSetMut::new(vec![(key, WriteOp::legacy_deletion())])
@@ -167,15 +248,27 @@ mod tests {
     #[test]
     fn reserved_modules_and_config_only() {
         let id = ModuleId::new(AccountAddress::ONE, Identifier::new("m").unwrap());
-        assert!(check_user_output(&output(StateKey::module_id(&id)), &[]).is_err());
+        assert!(check_user_output(&empty_state(), &output(StateKey::module_id(&id)), &[]).is_err());
         let id = ModuleId::new("0xa11ce".parse().unwrap(), Identifier::new("m").unwrap());
-        assert!(check_user_output(&output(StateKey::module_id(&id)), &[]).is_err());
-        let id = ModuleId::new("0xb".parse().unwrap(), Identifier::new("m").unwrap());
-        assert!(check_user_output(&output(StateKey::module_id(&id)), &[]).is_ok());
-        assert!(check_user_output(&output(StateKey::module_id(&id)), &[*id.address()]).is_err());
+        assert!(check_user_output(&empty_state(), &output(StateKey::module_id(&id)), &[]).is_err());
+        for address in ["0x0", "0xb", "0xf"] {
+            let id = ModuleId::new(address.parse().unwrap(), Identifier::new("m").unwrap());
+            assert!(
+                check_user_output(&empty_state(), &output(StateKey::module_id(&id)), &[]).is_err()
+            );
+        }
+        let id = ModuleId::new("0x10".parse().unwrap(), Identifier::new("m").unwrap());
+        assert!(check_user_output(&empty_state(), &output(StateKey::module_id(&id)), &[]).is_ok());
+        assert!(check_user_output(
+            &empty_state(),
+            &output(StateKey::module_id(&id)),
+            &[*id.address()]
+        )
+        .is_err());
         for (module, name) in CONFIGS {
             let tag = format!("0x1::{module}::{name}").parse().unwrap();
             assert!(check_user_output(
+                &empty_state(),
                 &output(StateKey::resource(&AccountAddress::ONE, &tag).unwrap()),
                 &[]
             )
@@ -187,7 +280,85 @@ mod tests {
             &[]
         )
         .is_ok());
-        assert!(check_user_output(&output(StateKey::raw(b"bad")), &[]).is_err());
+        assert!(check_user_output(&empty_state(), &output(StateKey::raw(b"bad")), &[]).is_err());
+    }
+    #[test]
+    fn tao_pairing_requires_both_directions() {
+        use aptos_types::{
+            account_config::{ObjectGroupResource, TypeInfoResource},
+            state_store::{state_value::StateValue, table::TableHandle},
+        };
+        use move_core_types::move_resource::MoveStructType;
+        let mut state = empty_state();
+        assert!(check_tao_pairing(&state).is_err());
+        let pair = TypeInfoResource {
+            account_address: AccountAddress::ONE,
+            module_name: b"tao_coin".to_vec(),
+            struct_name: b"TaoCoin".to_vec(),
+        };
+        let mut group = ObjectGroupResource::default();
+        group.insert(
+            "0x1::coin::PairedCoinType".parse().unwrap(),
+            bcs::to_bytes(&pair).unwrap(),
+        );
+        let group_key =
+            StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
+        state.values.insert(
+            group_key,
+            StateValue::new_legacy(bcs::to_bytes(&group).unwrap().into()),
+        );
+        let map_key = StateKey::resource(
+            &AccountAddress::ONE,
+            &"0x1::coin::CoinConversionMap".parse().unwrap(),
+        )
+        .unwrap();
+        let handle = TableHandle(AccountAddress::ONE);
+        state.values.insert(
+            map_key,
+            StateValue::new_legacy(bcs::to_bytes(&handle).unwrap().into()),
+        );
+        assert!(check_tao_pairing(&state).is_err());
+        let item = StateKey::table_item(&handle, &bcs::to_bytes(&pair).unwrap());
+        state.values.insert(
+            item.clone(),
+            StateValue::new_legacy(bcs::to_bytes(&AccountAddress::ONE).unwrap().into()),
+        );
+        assert!(check_tao_pairing(&state).is_err());
+        state.values.insert(
+            item,
+            StateValue::new_legacy(bcs::to_bytes(&AccountAddress::TEN).unwrap().into()),
+        );
+        assert!(check_tao_pairing(&state).is_ok());
+    }
+    #[test]
+    fn keyless_only_protects_configuration_members() {
+        use move_core_types::language_storage::StructTag;
+        use std::collections::BTreeMap;
+        let config: StructTag = "0x1::keyless_account::Configuration".parse().unwrap();
+        let vk: StructTag = "0x1::keyless_account::Groth16VerificationKey"
+            .parse()
+            .unwrap();
+        let other: StructTag = "0x1::keyless_account::Other".parse().unwrap();
+        let mut old = BTreeMap::new();
+        old.insert(config.clone(), vec![1]);
+        old.insert(vk.clone(), vec![2]);
+        let mut changed = old.clone();
+        changed.insert(other, vec![3]);
+        assert!(check_keyless_members(
+            Some(&bcs::to_bytes(&old).unwrap()),
+            Some(&bcs::to_bytes(&changed).unwrap())
+        )
+        .is_ok());
+        changed.insert(config, vec![4]);
+        assert!(check_keyless_members(
+            Some(&bcs::to_bytes(&old).unwrap()),
+            Some(&bcs::to_bytes(&changed).unwrap())
+        )
+        .is_err());
+        assert!(check_keyless_members(Some(&bcs::to_bytes(&old).unwrap()), None).is_err());
+        assert!(
+            check_keyless_members(Some(&bcs::to_bytes(&old).unwrap()), Some(b"invalid")).is_err()
+        );
     }
     #[test]
     fn both_fee_profiles_and_conversion() {
