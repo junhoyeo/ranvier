@@ -1,0 +1,27 @@
+diff --git a/src/task.rs b/src/task.rs
+index f9cdf67..5148f47 100644
+--- a/src/task.rs
++++ b/src/task.rs
+@@ -25,7 +25,7 @@ use aptos_vm_types::{
+         BlockSynchronizationKillSwitch, ResourceGroupSize, TExecutorView, TResourceGroupView,
+     },
+ };
+-use move_core_types::{value::MoveTypeLayout, vm_status::StatusCode};
++use move_core_types::{language_storage::ModuleId, value::MoveTypeLayout, vm_status::StatusCode};
+ use move_vm_runtime::execution_tracing::Trace;
+ use move_vm_types::delayed_values::delayed_field_id::DelayedFieldID;
+ use once_cell::sync::OnceCell;
+@@ -207,6 +207,13 @@ pub trait TransactionOutput: Send + Debug {
+     where
+         Self: 'a;
+ 
++    /// Attempt-local staged publish candidates, not committed certificates.
++    /// None means that this output implementation does not support the signal.
++    /// Consumers must validate status, verifier identity, and exact output writes.
++    fn publish_candidates(&self) -> Option<&[(ModuleId, [u8; 32])]> {
++        None
++    }
++
+     // Used by transaction commit listener (for sharded executor).
+     fn committed_output(&self) -> &OnceCell<TypesTransactionOutput>;
+ 

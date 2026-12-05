@@ -53,6 +53,16 @@ def main():
         for crate in ("aptos-vm", "move-vm-types"):
             (stage / "metadata" / crate).rename(stage / crate)
         (stage / "metadata").rmdir()
+        for crate, patch_name, expected in (
+            ("aptos-vm", "aptos-vm-publish-candidates.patch",
+             "7a195c1f9b04cb9b7e27b1bbe252f988ae717ba848ec4f5823c574a3460c022f"),
+            ("aptos-block-executor", "aptos-block-executor-publish-candidates.patch",
+             "30a5232ffb123672c6933bb605059bbe110ad40ec54a2cac4499eff98dc63a4c"),
+        ):
+            patch = HERE / "overlays" / patch_name
+            run("patch", "-d", str(stage / crate), "-p1", "--batch", "--forward", "--fuzz=0", "-i", str(patch))
+            if graph.tree_digest(stage / crate) != expected:
+                raise SystemExit(f"unexpected publish-candidate overlay: {crate}")
         metrics = HERE / "repro-move-vm-metrics/prepare.py"
         run(sys.executable, str(metrics), sys.argv[1], str(stage / "move-vm-metrics"))
         # The diagnostic preparer also stages its own guest and absolute

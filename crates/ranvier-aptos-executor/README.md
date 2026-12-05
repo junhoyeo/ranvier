@@ -7,6 +7,12 @@ connect the node to a database, RPC transport, or chain.
 
 ## Build and test
 
+The publish-candidate draft shares the prepared Aptos VM overlay with the
+chain-184 guest. Before running Cargo, prepare `.chain184-guest` using the
+pinned Aptos checkout and crate archives as documented in
+`proofs/chain184-settlement-draft/prepare_overlays.py`. The prepared directory
+is build output, not an authenticated production deployment.
+
 From the repository root:
 
 ```sh

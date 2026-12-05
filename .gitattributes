@@ -1,0 +1,2 @@
+# Unified patches contain single-space context lines for empty source lines.
+proofs/chain184-settlement-draft/overlays/*.patch whitespace=-blank-at-eol,-blank-at-eof

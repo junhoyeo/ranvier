@@ -45,11 +45,14 @@ implicitly publish proofs: reject module writes from them unless the proven
 transition independently verifies the exact introduced modules and their
 required relationships.
 
-The simplest initial spec forbids every verifier-configuration write in every
-output, including writes that restore the same value, and rejects module writes
-outside the proved publish path. A config or verifier upgrade requires a new
-spec and an explicitly proven migration/re-verification of the complete
-relevant module state. A final-root-only comparison cannot detect a temporary
+The v1 design fixes `S` and `G` and forbids every verifier-configuration write
+in every output, including writes that restore the same value. It rejects module
+writes outside the proved publish path. It does not add per-module certificate
+keys, synthetic certificate writes, or certificate fees. The audited genesis
+and each accepted, chained publish proof establish the invariant by induction.
+A future governed config or verifier upgrade requires a new spec and a proven
+re-verification of every module, including the framework, in metered system
+batches in dependency/SCC order before ordinary transactions resume. A final-root-only comparison cannot detect a temporary
 config or module change. Module upgrade rules must also preserve any invariant
 about dependency/link validity; a certificate for old bytes does not certify
 changed dependencies. The verified-once cache may only avoid the local
@@ -63,9 +66,11 @@ Only after all sparse witness rows are authenticated against that root may a
 qualified module-row inventory be considered for a warm set. Do not use a
 fixed package allowlist or treat an unopened/absent module as valid. Compare
 the exact bytes loaded by the VM, including built-in overrides, against the
-qualified module identity and content digest. Newly staged bytes and overlay
-writes have no parent-state authority; force the full verifier even if they
-are byte-identical to an authenticated parent module. Failed or aborted
+qualified module identity and content digest. Newly staged bytes have no parent-state authority; force the full verifier even
+if they are byte-identical to an authenticated parent module. At the sequential
+commit for transaction N, the proof must match every module write to evidence
+from that successful execution under `G`. Only then may the exact committed
+module be used by transaction N+1 within the same proof. Failed or aborted
 publishes never confer authority on subsequent executions.
 
 Bind warm entries to `G` and an individual execution/environment. Do not use
@@ -73,13 +78,11 @@ a process-global, flush-resistant, hash-only set. A cache flush, new runtime,
 config change or execution end invalidates its entries. Any reinstatement must
 be derived again from the still-authenticated parent and exact spec/config;
 no warm authority flows into a staged environment. The normal cache must not
-inherit warm assertions in a way that survives their scope. A mismatch or
-missing/unqualified provenance takes the normal full-verification path, never
-a warm hit. If a statement claims execution under the fixed `G` but the
-actual runtime uses `H`, cold verification under `H` does not prove execution
-under `G`: reject that statement, or use a different spec that explicitly
-permits cold `H`. A cold fallback must not create a `G` certificate for modules
-published under `H`.
+inherit warm assertions in a way that survives their scope. In the intended v1 path, a missing or mismatched authenticated identity or
+provenance rejects the transition; ordinary module loads must not silently fall
+back to cold verification. If a statement claims execution under fixed `G` but
+the actual runtime uses `H`, reject it. The existing diagnostic assumption API
+still has cold fallback and is not an implementation of this v1 policy.
 
 ## Current code and work remaining
 
