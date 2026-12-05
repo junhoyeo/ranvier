@@ -22,8 +22,9 @@ def run(*args):
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         raise SystemExit(__doc__)
+    ranvier = Path(sys.argv[3]).resolve() if len(sys.argv) == 4 else ROOT
     if OUTPUT.exists():
         raise SystemExit(f"output already exists: {OUTPUT}")
     spec = importlib.util.spec_from_file_location("guest_graph", BASELINE)
@@ -31,7 +32,7 @@ def main():
     spec.loader.exec_module(graph)
     with tempfile.TemporaryDirectory(prefix=".chain184-prepare-", dir=ROOT) as temporary:
         stage = Path(temporary) / "stage"
-        run(sys.executable, str(BASELINE), sys.argv[1], sys.argv[2], str(ROOT), str(stage), "--verify")
+        run(sys.executable, str(BASELINE), sys.argv[1], sys.argv[2], str(ranvier), str(stage), "--verify")
         block = stage / "aptos-block-executor"
         expected_input = "4fa02d993cc80c128ca1b5482e7cdc9728dcbd317d2132fc37c026be730d8739"
         expected_output = "4109db9f192204c2be5f5a792d85cf6ad61247633ddd4c1d461656e84172429f"

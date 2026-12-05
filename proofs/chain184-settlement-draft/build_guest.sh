@@ -1,30 +1,25 @@
 #!/bin/sh
-# Build the payment guest with stable Rust source paths in panic metadata.
+# Build committed sources at one canonical absolute path on this Mac.
 set -eu
-if [ "$#" -ne 1 ]; then
-    echo "usage: $0 /path/to/sp1-toolchain/bin/rustc" >&2
+if [ "$#" -ne 3 ]; then
+    echo "usage: $0 APTOS_CHECKOUT REGISTRY_CACHE SP1_RUSTC" >&2
     exit 2
 fi
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd -P)
-CARGO_HOME=$(CDPATH= cd -- "${CARGO_HOME:-$HOME/.cargo}" && pwd -P)
-RUSTC=$1
-SYSROOT=$("$RUSTC" --print sysroot)
-export RUSTC CARGO_INCREMENTAL=0 CARGO_NET_OFFLINE=true CARGO_PROFILE_RELEASE_DEBUG=0
-export CC_riscv64im_succinct_zkvm_elf=riscv64-unknown-elf-gcc
-export CFLAGS_riscv64im_succinct_zkvm_elf='-march=rv64im -mabi=lp64'
-export AR=riscv64-unknown-elf-ar RANLIB=riscv64-unknown-elf-ranlib
-export AR_riscv64im_succinct_zkvm_elf=$AR RANLIB_riscv64im_succinct_zkvm_elf=$RANLIB
-unset RUSTFLAGS
-CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037' \
-    "--remap-path-prefix=$ROOT=/ranvier" "--remap-path-prefix=$CARGO_HOME=/cargo" \
-    "--remap-path-prefix=$SYSROOT=/toolchain" -C passes=lower-atomic \
-    -C link-arg=--image-base=2013265920 -C panic=abort \
-    --cfg 'getrandom_backend="custom"' \
-    -C llvm-args=-misched-prera-direction=bottomup \
-    -C llvm-args=-misched-postra-direction=bottomup --cfg tokio_unstable)
-# Remove the trailing separator: an empty rustc argument is not a flag.
-CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS%?}
-export CARGO_ENCODED_RUSTFLAGS
-cd "$HERE"
-exec cargo build --release --offline --locked --target riscv64im-succinct-zkvm-elf
+APTOS=$(CDPATH= cd -- "$1" && pwd -P)
+ARCHIVES=$(CDPATH= cd -- "$2" && pwd -P)
+RUSTC=$3
+# Never silently build stale committed source in place of tracked edits.
+git -C "$ROOT" diff --quiet && git -C "$ROOT" diff --cached --quiet || {
+    echo "commit tracked changes before building" >&2; exit 1;
+}
+STAGE=/tmp/ranvier-chain184-guest-build
+if ! mkdir "$STAGE"; then
+    echo "canonical stage already exists: $STAGE" >&2; exit 1
+fi
+trap 'rm -rf "$STAGE"' EXIT HUP INT TERM
+git -C "$ROOT" archive HEAD | tar -xf - -C "$STAGE"
+python3 "$STAGE/proofs/chain184-settlement-draft/prepare_overlays.py" \
+    "$APTOS" "$ARCHIVES" "$ROOT"
+"$STAGE/proofs/chain184-settlement-draft/build_guest_inner.sh" "$RUSTC"
