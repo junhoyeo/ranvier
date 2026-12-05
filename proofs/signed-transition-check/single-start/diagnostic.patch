@@ -1,0 +1,38 @@
+--- a/aptos-vm/src/aptos_vm.rs
++++ b/aptos-vm/src/aptos_vm.rs
+@@ -2913,0 +2914 @@
++                #[cfg(not(target_os = "zkvm"))]
+--- a/aptos-vm/src/block_executor/mod.rs
++++ b/aptos-vm/src/block_executor/mod.rs
+@@ -528,0 +529 @@
++        #[cfg(not(target_os = "zkvm"))]
+--- a/aptos-block-executor/src/limit_processor.rs
++++ b/aptos-block-executor/src/limit_processor.rs
+@@ -32,0 +33 @@
++    #[cfg(not(target_os = "zkvm"))]
+@@ -55,0 +57 @@
++            #[cfg(not(target_os = "zkvm"))]
+@@ -224,0 +227 @@
++        #[cfg(not(target_os = "zkvm"))]
+--- a/aptos-block-executor/src/code_cache.rs
++++ b/aptos-block-executor/src/code_cache.rs
+@@ -164,0 +165 @@
++                #[cfg(not(target_os = "zkvm"))]
+@@ -181,0 +183 @@
++                #[cfg(not(target_os = "zkvm"))]
+--- a/aptos-block-executor/src/executor.rs
++++ b/aptos-block-executor/src/executor.rs
+@@ -2197,0 +2198 @@
++        #[cfg(not(target_os = "zkvm"))]
+@@ -2200,0 +2202 @@
++        #[cfg(not(target_os = "zkvm"))]
+@@ -2555,0 +2558 @@
++        #[cfg(not(target_os = "zkvm"))]
+--- a/aptos-block-executor/src/executor_utilities.rs
++++ b/aptos-block-executor/src/executor_utilities.rs
+@@ -194,2 +194,3 @@
+-pub(crate) fn gen_id_start_value(_sequential: bool) -> u32 {
+-    panic!("diagnostic only: delayed-field entropy unavailable")
++pub(crate) fn gen_id_start_value(sequential: bool) -> u32 {
++    assert!(sequential, "NO-PUBLIC-OUTPUT diagnostic requires sequential execution");
++    1_000_000
