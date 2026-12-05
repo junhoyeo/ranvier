@@ -84,6 +84,11 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          (cd tools/clmm-reference && python3 -m unittest -v)
+          python3 tools/clmm-reference/generate.py --seeds 1,2,3 --steps 18 --output "$RUNNER_TEMP/clmm-vectors.json"
+          cmp "$RUNNER_TEMP/clmm-vectors.json" tools/clmm-reference/vectors.json
+          python3 tools/clmm-fuzz/emit_move.py tools/clmm-reference/vectors.json "$RUNNER_TEMP/clmm-fuzz-vectors.move"
+          cmp "$RUNNER_TEMP/clmm-fuzz-vectors.move" move-packages/ranvier-clmm/sources/fuzz_vectors.move
           "$aptos" move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-packages/ranvier-clmm --skip-fetch-latest-git-deps --save-metadata
       - name: Export signed A/B payments and independent serial oracle

@@ -486,7 +486,9 @@ module flowx_clmm::fixture_tests {
         let before_x = primary_fungible_store::balance(signer::address_of(&user), fixture_x());
         let before_y = primary_fungible_store::balance(signer::address_of(&user), fixture_y());
         router::increase_liquidity(&user, p, position, 1000000, 1000000, 1000000, q, q, 0);
+        pool::test_invariants(p, vector[position], vector[i32::neg_from(60), i32::from(60)]);
         router::decrease_liquidity(&user, p, position, 1000000, 0, 0, 0);
+        pool::test_invariants(p, vector[position], vector[i32::neg_from(60), i32::from(60)]);
         router::collect(&user, p, position, 1, 0, 0);
         assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_x()) == before_x - 2995, 2);
         assert!(primary_fungible_store::balance(signer::address_of(&user), fixture_y()) == before_y - 2996, 3);

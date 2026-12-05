@@ -27,6 +27,11 @@ module flowx_clmm::position_accounting {
         State { liquidity: 0, fee_growth_inside_x_last: 0, fee_growth_inside_y_last: 0,
             coins_owed_x: 0, coins_owed_y: 0, reward_infos: vector::empty() }
     }
+    #[test_only]
+    public fun test_checkpoint(self: &State): (u128, u128, u64, u64) {
+        (self.fee_growth_inside_x_last, self.fee_growth_inside_y_last, self.coins_owed_x, self.coins_owed_y)
+    }
+
     public fun liquidity(self: &State): u128 { self.liquidity }
     public fun coins_owed(self: &State): (u64, u64) { (self.coins_owed_x, self.coins_owed_y) }
 

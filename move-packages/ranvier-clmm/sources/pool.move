@@ -351,6 +351,120 @@ module flowx_clmm::pool {
         borrow_global<Pool>(object::object_address(&pool)).tick
     }
 
+    #[test_only]
+    public fun test_pool_state(pool: Object<Pool>): (u128, I32, u128, u128, u128) acquires Pool {
+        let state = borrow_global<Pool>(object::object_address(&pool));
+        (state.sqrt_price, state.tick, state.liquidity, state.fee_growth_x, state.fee_growth_y)
+    }
+
+    #[test_only]
+    public fun test_position_state(position: Object<Position>): (u128, u128, u128, u64, u64) acquires Position {
+        let pos = borrow_global<Position>(object::object_address(&position));
+        let (growth_x, growth_y, owed_x, owed_y) = position_accounting::test_checkpoint(&pos.accounting);
+        (position_accounting::liquidity(&pos.accounting), growth_x, growth_y, owed_x, owed_y)
+    }
+
+    #[test_only]
+    public fun test_tick_state(pool: Object<Pool>, tick_index: I32): (bool, u128, i128::I128, u128, u128) acquires Pool {
+        let state = borrow_global<Pool>(object::object_address(&pool));
+        let (outside_x, outside_y, _) = tick::get_fee_and_reward_growths_outside(&state.ticks, tick_index);
+        (tick::is_initialized(&state.ticks, tick_index), tick::get_liquidity_gross(&state.ticks, tick_index), tick::get_liquidity_net(&state.ticks, tick_index), outside_x, outside_y)
+    }
+
+    #[test_only]
+    public fun test_invariants(pool: Object<Pool>, positions: vector<Object<Position>>, candidates: vector<I32>) acquires Pool, Position {
+        let address = object::object_address(&pool);
+        let state = borrow_global<Pool>(address);
+        assert!(state.sqrt_price >= tick_math::min_sqrt_price() && state.sqrt_price < tick_math::max_sqrt_price(), 100);
+        let price_tick = tick_math::get_tick_at_sqrt_price(state.sqrt_price);
+        assert!(i32::eq(state.tick, price_tick) ||
+            (i32::eq(state.tick, i32::sub(price_tick, i32::from(1))) && state.sqrt_price == tick_math::get_sqrt_price_at_tick(price_tick)), 111);
+        let active = 0u128;
+        let total_owed_x = 0u256;
+        let total_owed_y = 0u256;
+        let i = 0;
+        while (i < vector::length(&positions)) {
+            let pos = borrow_global<Position>(object::object_address(vector::borrow(&positions, i)));
+            assert!(pos.pool == address, 101);
+            let liquidity = position_accounting::liquidity(&pos.accounting);
+            let (last_x, last_y, owed_x, owed_y) = position_accounting::test_checkpoint(&pos.accounting);
+            total_owed_x = total_owed_x + (owed_x as u256);
+            total_owed_y = total_owed_y + (owed_y as u256);
+            if (liquidity > 0) {
+                let (principal_x, principal_y) = liquidity_math::get_amounts_for_liquidity(
+                    state.sqrt_price, tick_math::get_sqrt_price_at_tick(pos.lower),
+                    tick_math::get_sqrt_price_at_tick(pos.upper), liquidity, false,
+                );
+                total_owed_x = total_owed_x + (principal_x as u256);
+                total_owed_y = total_owed_y + (principal_y as u256);
+                let (growth_x, growth_y, _) = tick::get_fee_and_reward_growths_inside(
+                    &state.ticks, pos.lower, pos.upper, state.tick, state.fee_growth_x, state.fee_growth_y, vector::empty(),
+                );
+                total_owed_x = total_owed_x + (full_math_u128::mul_div_floor(full_math_u128::wrapping_sub(growth_x, last_x), liquidity, constants::get_q64()) as u256);
+                total_owed_y = total_owed_y + (full_math_u128::mul_div_floor(full_math_u128::wrapping_sub(growth_y, last_y), liquidity, constants::get_q64()) as u256);
+                if (i32::gte(state.tick, pos.lower) && i32::lt(state.tick, pos.upper)) { active = active + liquidity; };
+            };
+            i = i + 1;
+        };
+        assert!(active == state.liquidity, 102);
+        assert!((primary_fungible_store::balance(address, state.asset_x) as u256) >= total_owed_x, 103);
+        assert!((primary_fungible_store::balance(address, state.asset_y) as u256) >= total_owed_y, 104);
+        let net = i128::zero();
+        let checked_words = vector::empty<I32>();
+        let j = 0;
+        while (j < vector::length(&candidates)) {
+            let index = *vector::borrow(&candidates, j);
+            let exists = tick::is_initialized(&state.ticks, index);
+            let (nearest, initialized) = tick_bitmap::next_initialized_tick_within_one_word(&state.bitmap, index, state.tick_spacing, true);
+            assert!(exists == (initialized && i32::eq(nearest, index)), 105);
+            let expected_gross = 0u128;
+            let expected_net = i128::zero();
+            let k = 0;
+            while (k < vector::length(&positions)) {
+                let pos = borrow_global<Position>(object::object_address(vector::borrow(&positions, k)));
+                let liquidity = position_accounting::liquidity(&pos.accounting);
+                if (i32::eq(pos.lower, index)) {
+                    expected_gross = expected_gross + liquidity;
+                    expected_net = i128::add(expected_net, i128::from(liquidity));
+                };
+                if (i32::eq(pos.upper, index)) {
+                    expected_gross = expected_gross + liquidity;
+                    expected_net = i128::sub(expected_net, i128::from(liquidity));
+                };
+                k = k + 1;
+            };
+            assert!(exists == (expected_gross > 0), 107);
+            assert!(tick::get_liquidity_gross(&state.ticks, index) == expected_gross, 108);
+            assert!(i128::eq(tick::get_liquidity_net(&state.ticks, index), expected_net), 109);
+            let (word, _) = tick_bitmap::test_word_position(index, state.tick_spacing);
+            let expected_word = 0u256;
+            let n = 0;
+            while (n < vector::length(&candidates)) {
+                let other = *vector::borrow(&candidates, n);
+                let (other_word, bit) = tick_bitmap::test_word_position(other, state.tick_spacing);
+                if (i32::eq(word, other_word) && tick::is_initialized(&state.ticks, other)) {
+                    expected_word = expected_word | (1u256 << bit);
+                };
+                n = n + 1;
+            };
+            assert!(tick_bitmap::test_word(&state.bitmap, word) == expected_word, 110);
+            if (!vector::contains(&checked_words, &word)) {
+                vector::push_back(&mut checked_words, word);
+                let slot = 0u32;
+                while (slot < 256) {
+                    let compressed = i32::add(i32::shl(word, 8), i32::from(slot));
+                    let index = i32::mul(compressed, i32::from(state.tick_spacing));
+                    let bit_set = (expected_word & (1u256 << (slot as u8))) != 0;
+                    assert!(tick::is_initialized(&state.ticks, index) == bit_set, 112);
+                    slot = slot + 1;
+                };
+            };
+            if (exists) { net = i128::add(net, tick::get_liquidity_net(&state.ticks, index)); };
+            j = j + 1;
+        };
+        assert!(i128::eq(net, i128::zero()), 106);
+    }
+
     public fun sqrt_price(pool: Object<Pool>): u128 acquires Pool {
         borrow_global<Pool>(object::object_address(&pool)).sqrt_price
     }

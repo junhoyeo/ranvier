@@ -135,6 +135,16 @@ module flowx_clmm::tick_bitmap {
     }
 
     #[test_only]
+    public fun test_word_position(tick: I32, tick_spacing: u32): (I32, u8) {
+        position(i32::div(tick, i32::from(tick_spacing)))
+    }
+
+    #[test_only]
+    public fun test_word(self: &Table<I32, u256>, word_pos: I32): u256 {
+        try_get_tick_word(self, word_pos)
+    }
+
+    #[test_only]
     public fun is_initialized(
         tick_bitmap: &Table<I32, u256>,
         tick_index: I32
