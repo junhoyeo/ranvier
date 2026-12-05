@@ -139,6 +139,8 @@ pub fn execute_signed(witness_bytes: &[u8], signed: &[u8], context: UnifiedConte
     let observation = super::chain184_batch::execute_batch(&witness, signed, &pins,
         &super::chain184_batch::BatchContext { instance, epoch: c.epoch, height: c.height })?;
     ensure!(observation.capability_expirations.iter().all(|expiry| *expiry >= stamp), "expired capability");
+    ensure!(observation.alpha_total_supply.iter().all(Option::is_none),
+        "unexpected TESTALPHA supply representation");
     ensure!(observation.withdrawal.as_ref().map_or(true, |w| w.beneficiary != vault_native_account),
         "withdrawal beneficiary is vault account");
     let before = observation.tao_supply.first().context("missing pre supply")?.total.context("untracked pre supply")?;

@@ -569,39 +569,63 @@ fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
 fn reject_tao_authority_writes(
     state: &impl TStateView<Key = StateKey>,
     output: &TransactionOutput,
+    expected_burn: u64,
 ) -> Result<()> {
     use aptos_types::{account_config::ObjectGroupResource, state_store::state_key::inner::StateKeyInner,
         write_set::TransactionWrite};
     use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
     let denied: Vec<StructTag> = [
-        "0x1::tao_deposit::Mint",
-        "0x1::tao_coin::MintCapStore",
-        "0x1::tao_coin::Delegations",
-        "0x1::stake::AptosCoinCapabilities",
-        "0x1::transaction_fee::AptosCoinCapabilities",
+        "0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
+        "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
         "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
-        "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>",
-        "0x1::coin::PairedFungibleAssetRefs",
+        "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs",
     ].iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
     let metadata_key = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
+    let alpha_addr: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
+    let alpha_key = StateKey::resource_group(&alpha_addr, &ObjectGroupResource::struct_tag());
     let refs: StructTag = "0x1::coin::PairedFungibleAssetRefs".parse()?;
+    let supply: StructTag = "0x1::fungible_asset::ConcurrentSupply".parse()?;
+    let core: StructTag = "0x1::object::ObjectCore".parse()?;
+    let metadata: StructTag = "0x1::fungible_asset::Metadata".parse()?;
+    let forbidden: Vec<StructTag> = ["0x1::fungible_asset::DispatchFunctionStore",
+        "0x1::fungible_asset::DeriveSupply", "0x1::dispatchable_fungible_asset::TransferRefStore"]
+        .iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
+    let mut saw_tao_supply = false;
     for (key, op) in output.write_set().write_op_iter() {
         if let StateKeyInner::AccessPath(path) = key.inner() {
             if let Some(tag) = path.get_struct_tag() {
                 ensure!(!denied.contains(&tag), "TAO authority or CoinInfo write");
             }
         }
-        if key == &metadata_key {
-            ensure!(op.is_modification(), "TAO metadata group creation or deletion");
-            let before = state.get_state_value(key)?.context("missing TAO metadata group")?;
-            ensure!(before.metadata() == op.metadata(), "TAO metadata slot metadata changed");
-            let old: ObjectGroupResource = bcs::from_bytes(before.bytes())?;
-            let new: ObjectGroupResource = bcs::from_bytes(op.bytes().context("missing TAO metadata write")?)?;
-            let old_refs = old.group.get(&refs).context("old paired refs absent")?;
-            let new_refs = new.group.get(&refs).context("new paired refs absent")?;
-            ensure!(old_refs == new_refs, "TAO paired authority member changed");
+        if key == &metadata_key || key == &alpha_key {
+            ensure!(op.is_modification(), "asset metadata group creation or deletion");
+            let before = state.get_state_value(key)?.context("missing asset metadata group")?;
+            ensure!(before.metadata().slot_deposit() == op.metadata().slot_deposit()
+                && before.metadata().bytes_deposit() == op.metadata().bytes_deposit(),
+                "asset metadata slot liability changed");
+            let mut old: ObjectGroupResource = bcs::from_bytes(before.bytes())?;
+            let mut new: ObjectGroupResource = bcs::from_bytes(op.bytes().context("missing asset metadata write")?)?;
+            for tag in [&core, &metadata] {
+                ensure!(old.group.get(tag).is_some() && old.group.get(tag) == new.group.get(tag),
+                    "asset object core or metadata changed");
+            }
+            for tag in &forbidden {
+                ensure!(!new.group.contains_key(tag), "unsupported asset dispatch authority");
+            }
+            if key == &metadata_key {
+                ensure!(old.group.get(&refs).is_some() && old.group.get(&refs) == new.group.get(&refs),
+                    "TAO paired authority member changed");
+                let old_bytes = old.group.remove(&supply).context("old TAO supply missing")?;
+                let new_bytes = new.group.remove(&supply).context("new TAO supply missing")?;
+                let (before, old_max): (u128,u128) = bcs::from_bytes(&old_bytes)?;
+                let (after, new_max): (u128,u128) = bcs::from_bytes(&new_bytes)?;
+                ensure!(before.checked_sub(u128::from(expected_burn)) == Some(after)
+                    && old_max == new_max && old == new, "unexpected TAO metadata or supply change");
+                saw_tao_supply = true;
+            }
         }
     }
+    ensure!(expected_burn == 0 || saw_tao_supply, "missing TAO burn supply write");
     Ok(())
 }
 
@@ -797,7 +821,11 @@ fn execute_batch_inner(
         alpha_metadata(&state, pins.owner)?.context("Alpha metadata absent")?;
     let mut withdrawal = None;
     for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
-        reject_tao_authority_writes(&state, output)?;
+        let expected_burn = if withdrawal_index == Some(index) {
+            let TransactionPayload::EntryFunction(entry) = tx.payload() else { unreachable!() };
+            bcs::from_bytes::<u64>(&entry.args()[1])?
+        } else { 0 };
+        reject_tao_authority_writes(&state, output, expected_burn)?;
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
         capability_expirations.push(before.expiry);
@@ -1149,46 +1177,81 @@ mod tao_authority_guard_tests {
     use aptos_transaction_simulation::InMemoryStateStore;
     use aptos_types::{account_config::ObjectGroupResource, state_store::state_value::StateValue,
         write_set::{WriteOp, WriteSet}};
-    use move_core_types::move_resource::MoveStructType;
+    use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
 
     fn output(key: StateKey, op: WriteOp) -> TransactionOutput {
         TransactionOutput::new_success_with_write_set(WriteSet::new(vec![(key, op)]).unwrap())
     }
+    fn tag(s: &str) -> StructTag { s.parse().unwrap() }
+    fn group() -> ObjectGroupResource {
+        let mut g = ObjectGroupResource::default();
+        g.group.insert(tag("0x1::object::ObjectCore"), vec![1]);
+        g.group.insert(tag("0x1::fungible_asset::Metadata"), vec![2]);
+        g.group.insert(tag("0x1::coin::PairedFungibleAssetRefs"), vec![3]);
+        g.group.insert(tag("0x1::fungible_asset::ConcurrentSupply"), bcs::to_bytes(&(10u128,100u128)).unwrap());
+        g
+    }
+    fn state_and_key(address: AccountAddress) -> (InMemoryStateStore, StateKey) {
+        let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
+        let mut values = StateSnapshot::new();
+        values.insert(key.clone(), StateValue::new_legacy(bcs::to_bytes(&group()).unwrap().into()));
+        (InMemoryStateStore::new_with_state_values(values), key)
+    }
+    fn modify(g: &ObjectGroupResource) -> WriteOp { WriteOp::legacy_modification(bcs::to_bytes(g).unwrap().into()) }
 
     #[test]
     fn every_authority_resource_rejects_create_modify_delete_at_any_address() {
         let state = InMemoryStateStore::new_with_state_values(StateSnapshot::new());
-        for tag in ["0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
+        for name in ["0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
             "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
             "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
             "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs"] {
-            let key = StateKey::resource(&AccountAddress::new([9;32]), &tag.parse().unwrap()).unwrap();
+            let key = StateKey::resource(&AccountAddress::new([9;32]), &tag(name)).unwrap();
             for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()),
                 WriteOp::legacy_deletion()] {
-                assert!(reject_tao_authority_writes(&state, &output(key.clone(), op)).is_err(), "{tag}");
+                assert!(reject_tao_authority_writes(&state, &output(key.clone(), op), 0).is_err(), "{name}");
             }
         }
     }
 
     #[test]
-    fn paired_refs_in_metadata_group_must_be_preserved() {
-        let refs: move_core_types::language_storage::StructTag = "0x1::coin::PairedFungibleAssetRefs".parse().unwrap();
-        let other: move_core_types::language_storage::StructTag = "0x1::fungible_asset::ConcurrentSupply".parse().unwrap();
-        let key = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
-        let mut old = ObjectGroupResource::default();
-        old.group.insert(refs.clone(), vec![1]); old.group.insert(other.clone(), vec![2]);
-        let mut values = StateSnapshot::new();
-        values.insert(key.clone(), StateValue::new_legacy(bcs::to_bytes(&old).unwrap().into()));
-        let state = InMemoryStateStore::new_with_state_values(values);
-        let mut new = ObjectGroupResource::default();
-        new.group.insert(refs.clone(), vec![1]); new.group.insert(other, vec![3]);
-        let encode = |g: &ObjectGroupResource| WriteOp::legacy_modification(bcs::to_bytes(g).unwrap().into());
-        assert!(reject_tao_authority_writes(&state, &output(key.clone(), encode(&new))).is_ok());
-        new.group.insert(refs.clone(), vec![4]);
-        assert!(reject_tao_authority_writes(&state, &output(key.clone(), encode(&new))).is_err());
-        new.group.remove(&refs);
-        assert!(reject_tao_authority_writes(&state, &output(key.clone(), encode(&new))).is_err());
-        assert!(reject_tao_authority_writes(&state, &output(key.clone(), WriteOp::legacy_deletion())).is_err());
-        assert!(reject_tao_authority_writes(&state, &output(key, WriteOp::legacy_creation(vec![1].into()))).is_err());
+    fn tao_group_only_exact_burn_supply_change_is_allowed() {
+        let (state,key) = state_and_key(AccountAddress::TEN);
+        let supply = tag("0x1::fungible_asset::ConcurrentSupply");
+        let mut valid = group();
+        valid.group.insert(supply.clone(), bcs::to_bytes(&(5u128,100u128)).unwrap());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5).is_ok());
+        valid.group.insert(supply.clone(), bcs::to_bytes(&(5u128,101u128)).unwrap());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5).is_err());
+        valid.group.insert(supply, bcs::to_bytes(&(6u128,100u128)).unwrap());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5).is_err());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),WriteOp::legacy_deletion()),0).is_err());
+        assert!(reject_tao_authority_writes(&state,&output(key,WriteOp::legacy_creation(vec![1].into())),0).is_err());
+    }
+
+    #[test]
+    fn both_asset_groups_reject_core_metadata_and_dispatch_authority_changes() {
+        let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse().unwrap();
+        for address in [AccountAddress::TEN, alpha] {
+            let (state,key) = state_and_key(address);
+            for name in ["0x1::object::ObjectCore", "0x1::fungible_asset::Metadata"] {
+                let mut changed = group(); changed.group.insert(tag(name), vec![99]);
+                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0).is_err(), "{name} modify");
+                let mut removed = group(); removed.group.remove(&tag(name));
+                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&removed)),0).is_err(), "{name} delete");
+            }
+            for name in ["0x1::fungible_asset::DispatchFunctionStore", "0x1::fungible_asset::DeriveSupply",
+                "0x1::dispatchable_fungible_asset::TransferRefStore"] {
+                let mut changed = group(); changed.group.insert(tag(name), vec![99]);
+                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0).is_err(), "{name} create");
+            }
+        }
+    }
+
+    #[test]
+    fn paired_refs_cannot_change() {
+        let (state,key) = state_and_key(AccountAddress::TEN);
+        let mut changed = group(); changed.group.insert(tag("0x1::coin::PairedFungibleAssetRefs"), vec![9]);
+        assert!(reject_tao_authority_writes(&state,&output(key,modify(&changed)),0).is_err());
     }
 }
