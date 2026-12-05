@@ -43,9 +43,16 @@ gas, emits one `0x1::fungible_asset::Deposit` event, and writes four keys:
 the `Consumed` resource, the `0xa` object group, a recipient object group,
 and one shared table item. This describes these two outputs only.
 
-**Unresolved:** an enforced typed event and write-key allowlist, verified against
-both actual outputs, is needed to characterize withdrawal or refund
-obligations and Alpha effects. Zero net TAO supply discrepancy and a pinned
+`execute_chain184_genesis_deposits_sparse` now invokes a narrow typed guard:
+one matched deposit event, exactly four identified writes with expected operation
+kinds, authenticated CoinInfo supply key, unchanged unrelated metadata-group
+members, and a new receiver object containing only the expected two resource
+kinds with the expected owner and TAO metadata. At frozen commit `957b9af`,
+the retained sparse fixture and receiver/amount/supply-key mutations passed
+one focused test each. This is a diagnostic path, not yet the unified guest.
+
+**Unresolved:** the guard's coverage and code authority must be independently
+reviewed before it can characterize all withdrawal/refund and Alpha effects. Zero net TAO supply discrepancy and a pinned
 output hash alone do not exclude intra-session mint/burn, other asset effects,
 or hidden obligations. Any empty outbox/Alpha statement needs a complete
 verified code and event/write authority audit, not an identifier search. The

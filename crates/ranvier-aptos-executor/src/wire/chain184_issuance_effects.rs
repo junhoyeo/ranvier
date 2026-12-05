@@ -49,6 +49,13 @@ pub fn check_issuance_output(
     Ok(())
 }
 
+fn check_metadata_members(mut old: ObjectGroupResource, mut new: ObjectGroupResource) -> Result<()> {
+    let supply = ConcurrentSupplyResource::struct_tag();
+    ensure!(old.group.remove(&supply).is_some() && new.group.remove(&supply).is_some()
+        && old == new, "unrelated metadata member changed");
+    Ok(())
+}
+
 /// A resource-group write can otherwise conceal changes to unrelated members.
 /// Restrict the metadata group to its supply member and a new recipient group
 /// to exactly ObjectCore and FungibleStore. The enclosing execution additionally
@@ -62,7 +69,7 @@ pub fn check_issuance_groups(
     let metadata = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
     let recipient = StateKey::resource_group(&store, &ObjectGroupResource::struct_tag());
     let before = state.get_state_value(&metadata)?.ok_or_else(|| anyhow::anyhow!("missing metadata group"))?;
-    let mut old: ObjectGroupResource = bcs::from_bytes(before.bytes())?;
+    let old: ObjectGroupResource = bcs::from_bytes(before.bytes())?;
     ensure!(state.get_state_value(&recipient)?.is_none(), "recipient store must be new");
     let mut after_meta = None;
     let mut after_recipient = None;
@@ -70,10 +77,8 @@ pub fn check_issuance_groups(
         if key == &metadata { after_meta = op.bytes(); }
         if key == &recipient { after_recipient = op.bytes(); }
     }
-    let mut new: ObjectGroupResource = bcs::from_bytes(after_meta.ok_or_else(|| anyhow::anyhow!("missing metadata write"))?)?;
-    let supply = ConcurrentSupplyResource::struct_tag();
-    ensure!(old.group.remove(&supply).is_some() && new.group.remove(&supply).is_some()
-        && old == new, "unrelated metadata member changed");
+    let new: ObjectGroupResource = bcs::from_bytes(after_meta.ok_or_else(|| anyhow::anyhow!("missing metadata write"))?)?;
+    check_metadata_members(old, new)?;
     let group: ObjectGroupResource = bcs::from_bytes(after_recipient.ok_or_else(|| anyhow::anyhow!("missing recipient write"))?)?;
     ensure!(group.group.len() == 2, "unexpected recipient group members");
     let core: ObjectCoreResource = bcs::from_bytes(group.group.get(&ObjectCoreResource::struct_tag())
@@ -89,6 +94,24 @@ mod tests {
     use super::*;
     use aptos_types::state_store::state_key::inner::StateKeyInner;
     use ranvier_core::tao_deposit_witness::DepositWitness;
+
+    #[test]
+    fn metadata_member_mutations_reject() {
+        let supply = ConcurrentSupplyResource::struct_tag();
+        let unrelated = ObjectCoreResource::struct_tag();
+        let mut old = ObjectGroupResource::default();
+        old.group.insert(supply.clone(), vec![1]);
+        old.group.insert(unrelated.clone(), vec![2]);
+        let mut valid = ObjectGroupResource::default();
+        valid.group.insert(supply.clone(), vec![3]);
+        valid.group.insert(unrelated.clone(), vec![2]);
+        let decode = |g: &ObjectGroupResource| bcs::from_bytes(&bcs::to_bytes(g).unwrap()).unwrap();
+        assert!(check_metadata_members(decode(&old), decode(&valid)).is_ok());
+        valid.group.insert(unrelated, vec![4]);
+        assert!(check_metadata_members(decode(&old), decode(&valid)).is_err());
+        valid.group.remove(&supply);
+        assert!(check_metadata_members(decode(&old), valid).is_err());
+    }
 
     #[test]
     fn retained_outputs_match_and_mutated_context_rejects() {
@@ -110,6 +133,14 @@ mod tests {
             assert!(check_issuance_output(output, AccountAddress::ONE, deposit.amount_rao, table).is_err());
             let wrong = StateKey::resource_group(&AccountAddress::ONE, &ObjectGroupResource::struct_tag());
             assert!(check_issuance_output(output, receiver, deposit.amount_rao, &wrong).is_err());
+            let no_events = TransactionOutput::new(output.write_set().clone(), vec![], 0,
+                TransactionStatus::Keep(ExecutionStatus::Success), Default::default());
+            assert!(check_issuance_output(&no_events, receiver, deposit.amount_rao, table).is_err());
+            let mut writes: Vec<_> = output.write_set().clone().into_write_op_iter().collect();
+            writes.pop();
+            let missing_write = TransactionOutput::new(aptos_types::write_set::WriteSet::new(writes).unwrap(),
+                output.events().to_vec(), 0, TransactionStatus::Keep(ExecutionStatus::Success), Default::default());
+            assert!(check_issuance_output(&missing_write, receiver, deposit.amount_rao, table).is_err());
         }
     }
 }
