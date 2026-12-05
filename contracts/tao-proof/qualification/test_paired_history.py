@@ -16,6 +16,8 @@ class Node:
         data = request["data"]
         if target == 6:
             return [{"error": {"data": "0x"}}]
+        if target == 8 and data == "0x":
+            return [{"result": "0x" + (1).to_bytes(32, "big").hex()}]
         if target == 8 and len(data) == 2 + 192 * 2:
             return [self.pairing]
         if target == 8 and len(data) == 2 + 160 * 2:
@@ -40,7 +42,7 @@ class PairingProbe(unittest.TestCase):
         p.mapping_probes(Node(valid), report)
         self.assertIn("pairing_0x08_identity_pair", report["precompile_probes"])
         for bad in ({"error": {"message": "failed"}}, {"result": "0x01"}, {"result": "0x" + bytes(32).hex()}):
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "identity pairing mismatch"):
                 p.mapping_probes(Node(bad), {})
 
 

@@ -42,8 +42,8 @@ required by the redemption constructor's born-pinned inbox pass-through). The hi
 bytes of unoptimized creation code, exceeding the 49,152-byte target limit,
 and deployed with 28,565 bytes under the optimizer. These sizes do not describe
 the current pair; remeasure its initcode including constructor arguments.
-with `storageLayout` requested as extra output for the qualification capture
-tooling. The 498 vault pins the adapted runtime below; the recorded paired
+The profile requests `storageLayout` as extra output for the qualification
+capture tooling. The 498 vault pins the adapted runtime below; the recorded paired
 run predates this pin and deployed the stock runtime. The two builds are not
 interchangeable:
 
