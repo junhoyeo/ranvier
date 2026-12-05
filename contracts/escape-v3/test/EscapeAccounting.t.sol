@@ -7,7 +7,10 @@ contract UnsafeHarness is EscapeAccounting {
     function accept() external { _acceptedHead(); }
     function freeze() external { _freeze(bytes32(uint256(12)), 5, 2, 4, 30, 100, 20, 10); }
     function escape(bytes32 a, uint64 n) external { _recordEscape(a, address(1), n, ""); }
-    function _authorizeEscape(bytes32, address, uint64, bytes memory) internal pure override {}
+    function _authorizeEscape(bytes32, address, uint64, bytes memory proof) internal pure override {
+        if (proof.length != 0) revert Invalid();
+    }
+    function rejectedEscape(bytes32 a, uint64 n) external { _recordEscape(a, address(1), n, hex"01"); }
     function refund(uint64 i, uint64 n) external { _recordUnconsumedRefund(i, n); }
     function outbox(uint64 h, uint64 i, bytes32 intent, uint8 k, uint64 n) external { _recordOutbox(h, i, intent, k, n); }
     function prepay(uint64 h, uint64 i, bytes32 intent) external { _markOutbox(h, i, intent); }
@@ -40,6 +43,14 @@ contract EscapeAccountingTest {
         h.outbox(3, 0, bytes32(uint256(3)), 1, 10);
         require(h.required() == 50);
         h.escape(bytes32(uint256(8)), 40); h.refund(3, 10); require(h.required() == 0);
+    }
+    function testRejectedProofLeavesAccountAndSupplyUnchanged() public {
+        ready();
+        bytes32 account = bytes32(uint256(9));
+        vm.expectRevert(EscapeAccounting.Invalid.selector); h.rejectedEscape(account, 5);
+        require(!h.escapedAccount(account) && h.remainingSupply() == 100 && h.required() == 160);
+        h.escape(account, 5);
+        require(h.escapedAccount(account) && h.remainingSupply() == 95);
     }
     function testNotFrozen() public {
         vm.expectRevert(EscapeAccounting.NotFrozen.selector); h.escape(bytes32(uint256(1)), 1);
