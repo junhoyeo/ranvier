@@ -86,21 +86,18 @@ python3 proofs/signer-native-factory/prepare.py /path/to/aptos-core
 python3 proofs/hash-native-bench/prepare.py /path/to/aptos-core
 ```
 
-There is intentionally no lockfile yet. Resolve and inspect one in the
-isolated worktree, pin and retain it before using `--locked`; this requires a
-populated offline cache and has not been performed. Do not claim a reproducible
-build until the exact lockfile and resulting source graph are independently
-reviewed. The full stdlib originally had unsupported RV64 dependencies; these
-ports were previously checked for signer resolution, not hash invocation.
+The committed lockfile was resolved offline from the prepared sources at
+Ranvier revision `12138b2`. Preparation and lock resolution do not establish a
+reproducible build. The full stdlib originally had unsupported RV64 dependencies;
+these ports were previously checked for signer resolution, not hash invocation.
+Review the lock and input-source hashes before compiling. Set `SP1_RUSTC` to
+the pinned RV64 rustc; see `proofs/keccak-qualification/README.md`.
 
 ```sh
-cargo +1.97.1 generate-lockfile --offline --manifest-path proofs/hash-native-bench/Cargo.toml
-# Review the generated lock and input-source hashes, then freeze them.
-# Set SP1_RUSTC to the pinned RV64 rustc; see proofs/keccak-qualification/README.md.
-export RUSTC="$SP1_RUSTC" CARGO_BUILD_JOBS=1
+export RUSTC="$SP1_RUSTC" CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
 export CARGO_TARGET_DIR=/absolute/path/to/isolated-rv64-target
 export RUSTFLAGS='-C passes=lower-atomic -C link-arg=--image-base=2013265920 -C panic=abort --cfg getrandom_backend="custom" -C llvm-args=-misched-prera-direction=bottomup -C llvm-args=-misched-postra-direction=bottomup'
-cargo +1.97.1 build --offline --locked --release --manifest-path proofs/hash-native-bench/Cargo.toml --target riscv64im-succinct-zkvm-elf
+nice -n 10 cargo +1.97.1 build --offline --locked --release --manifest-path proofs/hash-native-bench/Cargo.toml --target riscv64im-succinct-zkvm-elf
 ```
 
 Build the existing SP1 6.10 `proofs/execute-host` independently with native
