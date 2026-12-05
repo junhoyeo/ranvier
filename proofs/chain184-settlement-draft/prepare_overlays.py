@@ -50,6 +50,12 @@ def main():
         (stage / "metadata").rmdir()
         metrics = HERE / "repro-move-vm-metrics/prepare.py"
         run(sys.executable, str(metrics), sys.argv[1], str(stage / "move-vm-metrics"))
+        # The diagnostic preparer also stages its own guest and absolute
+        # workspace symlinks. They are not dependencies of this guest.
+        for name in ("Cargo.toml", "crates"):
+            (stage / name).unlink()
+        for name in ("adapter", "guest", "proofs"):
+            shutil.rmtree(stage / name)
         stage.rename(OUTPUT)
     print(f"chain184 overlays ready: {OUTPUT}")
 
