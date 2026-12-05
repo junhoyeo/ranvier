@@ -64,6 +64,80 @@ impl TStateView for RecordingView<'_> {
     }
 }
 
+fn verify_build_provenance(source: &Path, publisher: &AccountAddress) -> Result<()> {
+    let info: serde_json::Value =
+        serde_json::from_slice(&fs::read(source.join("source-info.json"))?)?;
+    let address: AccountAddress = info["publisher"]
+        .as_str()
+        .context("missing source publisher")?
+        .parse()?;
+    ensure!(address == *publisher, "compiled source publisher mismatch");
+    let staging = fs::read(source.join("staging/sources/large_packages.move"))?;
+    ensure!(
+        ranvier_core::sha256::sha256_hex(&staging)
+            == "442da1dbe4c71c641501afdc34fb295785279e15795eeb8bb0e2a9d01d2fdfae",
+        "staging source mismatch"
+    );
+    let build: serde_json::Value =
+        serde_json::from_slice(&fs::read(source.join("compiler.json"))?)?;
+    let expected = "d1455419676e22e8df3a13021f56f774f5abf40cad6642892f8d322449ed1ba1";
+    ensure!(
+        build["version"] == "aptos 7.11.1" && build["compiler_sha256"] == expected,
+        "wrong compiler provenance"
+    );
+    let compiler = Path::new(
+        build["compiler"]
+            .as_str()
+            .context("missing compiler path")?,
+    );
+    ensure!(
+        compiler.is_absolute()
+            && ranvier_core::sha256::sha256_hex(&fs::read(compiler)?) == expected,
+        "compiler bytes differ from pinned compiler"
+    );
+    let artifacts = build["artifacts_sha256"]
+        .as_object()
+        .context("missing artifact hashes")?;
+    for package in [
+        "assets",
+        "clmm",
+        "staging",
+        "fixture",
+        "upgrade",
+        "incompatible",
+    ] {
+        ensure!(
+            artifacts
+                .keys()
+                .any(|name| name.starts_with(&format!("{package}/build/"))
+                    && name.ends_with("/package-metadata.bcs")),
+            "missing {package} metadata hash"
+        );
+        ensure!(
+            artifacts
+                .keys()
+                .any(|name| name.starts_with(&format!("{package}/build/"))
+                    && name.contains("/bytecode_modules/")
+                    && name.ends_with(".mv")),
+            "missing {package} module hash"
+        );
+    }
+    for (name, expected_hash) in artifacts {
+        let path = Path::new(name);
+        ensure!(
+            path.components()
+                .all(|p| matches!(p, std::path::Component::Normal(_))),
+            "invalid artifact path"
+        );
+        let hash = ranvier_core::sha256::sha256_hex(&fs::read(source.join(path))?);
+        ensure!(
+            Some(hash.as_str()) == expected_hash.as_str(),
+            "artifact changed: {name}"
+        );
+    }
+    Ok(())
+}
+
 fn accounts() -> (Account, Account) {
     let mut keys = aptos_keygen::KeyGen::from_seed(SEED);
     (
@@ -337,7 +411,13 @@ fn main() -> Result<()> {
     );
     let source = PathBuf::from(&args[0]);
     let dir = PathBuf::from(&args[1]);
+    verify_build_provenance(&source, publisher.address())?;
     fs::create_dir(&dir)?;
+    fs::copy(
+        source.join("source-info.json"),
+        dir.join("source-info.json"),
+    )?;
+    fs::copy(source.join("compiler.json"), dir.join("compiler.json"))?;
     ensure!(
         publisher.address() != caller.address() && *publisher.address() > AccountAddress::TEN,
         "invalid account identities"
@@ -576,6 +656,35 @@ fn main() -> Result<()> {
         &before,
         &snapshot(&state, &fixture, publisher.address(), caller.address())?,
     )?;
+    call(
+        &vm,
+        &state,
+        &caller,
+        &mut cseq,
+        fixture.clone(),
+        "assert_pool_version",
+        vec![bcs::to_bytes(&1u64)?],
+        &mut txns,
+        &mut outputs,
+        &mut roots,
+    )?;
+    let pool_key = StateKey::module(publisher.address(), &Identifier::new("pool")?);
+    let old_pool = fs::read(source.join("clmm/build/RanvierCLMM/bytecode_modules/pool.mv"))?;
+    let new_pool = fs::read(source.join("upgrade/build/RanvierCLMM/bytecode_modules/pool.mv"))?;
+    ensure!(
+        old_pool != new_pool,
+        "upgrade must change pool module bytes"
+    );
+    ensure!(
+        state
+            .to_btree_map()
+            .get(&pool_key)
+            .context("initial pool module missing")?
+            .bytes()
+            .as_ref()
+            == old_pool,
+        "initial pool module bytes mismatch"
+    );
     staged(
         &vm,
         &state,
@@ -583,6 +692,28 @@ fn main() -> Result<()> {
         &mut pseq,
         &source.join("upgrade/build/RanvierCLMM"),
         &staging,
+        &mut txns,
+        &mut outputs,
+        &mut roots,
+    )?;
+    ensure!(
+        state
+            .to_btree_map()
+            .get(&pool_key)
+            .context("upgraded pool module missing")?
+            .bytes()
+            .as_ref()
+            == new_pool,
+        "upgraded pool module bytes mismatch"
+    );
+    call(
+        &vm,
+        &state,
+        &caller,
+        &mut cseq,
+        fixture.clone(),
+        "assert_pool_version",
+        vec![bcs::to_bytes(&2u64)?],
         &mut txns,
         &mut outputs,
         &mut roots,
