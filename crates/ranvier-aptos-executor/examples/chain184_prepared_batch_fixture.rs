@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Private TEST-profile prepared-genesis diagnostic, not an L1 proof.
+//! Executes the supplied provisional deposits, then one payment and withdrawal.
+use anyhow::{bail, ensure, Context, Result};
+use aptos_crypto::{
+    ed25519::{Ed25519PrivateKey, Ed25519PublicKey},
+    HashValue,
+};
+use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
+use aptos_types::{
+    account_address::create_resource_address,
+    account_config::AccountResource,
+    chain_id::ChainId,
+    transaction::{EntryFunction, ExecutionStatus, SignedTransaction, TransactionStatus},
+};
+use move_core_types::{
+    account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
+};
+#[path = "support/tao_genesis.rs"]
+mod tao_genesis;
+use ranvier_aptos_executor::{
+    state_commitment,
+    tao_system_dispatch::{dispatch, Deposit},
+    wire::encode_parent,
+    AptosExecutor, ExecutionSettings, StateSnapshot,
+};
+use ranvier_core::Mode;
+use serde::{Deserialize, Serialize};
+use std::{env, fs, path::Path};
+
+const GENESIS_SHA3: &str = "0a471cf349af5907d95a600769ec7a1ab6b4c03dae5bc50fadedced353bf5647";
+const FRAMEWORK_DIGEST: &str = "1f6d96bafcb1d187fd16239cfe130f5cd7f3743cef08a96c89d65f6f6f91bebf";
+const INSTANCE: &str = "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb";
+const PAYMENT_AMOUNT: u64 = 17;
+
+#[derive(Deserialize, Serialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: StateSnapshot,
+}
+
+fn account(path: &Path) -> Result<Account> {
+    let bytes = fs::read(path)?;
+    let private = Ed25519PrivateKey::try_from(bytes.as_slice())
+        .map_err(|_| anyhow::anyhow!("invalid local fixture key"))?;
+    let public = Ed25519PublicKey::from(&private);
+    Ok(Account::with_keypair(private, public))
+}
+
+fn sequence(state: &InMemoryStateStore, who: &Account) -> Result<u64> {
+    if let Some(resource) = state.get_resource::<AccountResource>(*who.address())? {
+        return Ok(resource.sequence_number());
+    }
+    ensure!(
+        state
+            .get_features()?
+            .is_enabled(aptos_types::on_chain_config::FeatureFlag::DEFAULT_ACCOUNT_RESOURCE)
+            && who.auth_key() == who.address().to_vec(),
+        "missing explicit account"
+    );
+    Ok(0)
+}
+
+fn main() -> Result<()> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let [genesis_path, deposit_path, setup_tx_path, sender_key, sponsor_key, out_dir, count, abort_index, withdraw_arg] =
+        args.as_slice()
+    else {
+        bail!(
+            "usage: chain184_batch_fixture GENESIS DEPOSIT_INPUT SETUP_TXS SENDER_KEY SPONSOR_KEY OUT_DIR COUNT ABORT_INDEX(-1 for none) WITHDRAW(0 to disable)"
+        );
+    };
+    let count: usize = count.parse().context("bad COUNT")?;
+    let abort_index: i64 = abort_index.parse().context("bad ABORT_INDEX")?;
+    let withdraw: u64 = withdraw_arg.parse().context("bad WITHDRAW")?;
+    ensure!(
+        count >= 1 && count <= ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS,
+        "COUNT out of prototype bounds"
+    );
+    ensure!(
+        abort_index < 0 || (abort_index as usize) < count,
+        "ABORT_INDEX out of range"
+    );
+    // One optional direct fee-payer withdrawal appended after the payments:
+    // the same 0x1::tao_withdraw::withdraw shape as the retained lineage.
+    let withdraw_amount = 40_000u64;
+    let withdraw_beneficiary = vec![1u8; 32];
+    let genesis_bytes = fs::read(genesis_path)?;
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(&genesis_bytes)) == GENESIS_SHA3,
+        "unexpected genesis bytes"
+    );
+    let genesis: Parent = bcs::from_bytes(&genesis_bytes)?;
+    ensure!(
+        genesis.tag == *b"RVAPAR01"
+            && genesis.version == 0
+            && bcs::to_bytes(&genesis)? == genesis_bytes,
+        "invalid genesis"
+    );
+    let state = InMemoryStateStore::new_with_state_values(genesis.values);
+    ensure!(
+        state.get_chain_id()?.id() == 184
+            && !state
+                .get_features()?
+                .is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+        "wrong local chain or features"
+    );
+    ensure!(
+        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())? == FRAMEWORK_DIGEST,
+        "wrong local framework identity"
+    );
+    let sender = account(Path::new(sender_key))?;
+    let sponsor = account(Path::new(sponsor_key))?;
+    ensure!(
+        sender.address().to_hex_literal()
+            == "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+            && sponsor.address().to_hex_literal()
+                == "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+        "wrong local signers"
+    );
+    // Agent and provider use the deterministic tao_genesis fixture keys, as in
+    // the retained chain184 lineage.
+    let (_, _, agent, provider) = tao_genesis::actors();
+    let instance: AccountAddress = INSTANCE.parse()?;
+    let holder = create_resource_address(AccountAddress::ONE, b"ranvier fee holding");
+    let mut trace = Vec::new();
+    // Input records here are diagnostics only; they do not authenticate L1.
+    let input = fs::read(deposit_path)?;
+    let deposits = ranvier_core::tao_deposit_witness::DepositWitness::decode(&input)
+        .map_err(|e| anyhow::anyhow!("invalid deposit input: {e:?}"))?;
+    ensure!(deposits.encode() == input && deposits.verifies_fold()
+        && deposits.pre_state_root == *state_commitment(&state.to_btree_map())?.as_ref()
+        && deposits.old == Default::default() && deposits.records.len() == 2,
+        "wrong deposit anchor");
+    for (index, record) in deposits.records.iter().enumerate() {
+        let output = dispatch(&state, &Deposit { instance: instance.into_bytes(),
+            receiver: AccountAddress::new(record.move_receiver),
+            refund: AccountAddress::new(record.native_refund_account),
+            index: index as u64, rao: record.amount_rao })?;
+        ensure!(output.status() == &TransactionStatus::Keep(ExecutionStatus::Success), "deposit failed");
+        state.apply_write_set(output.write_set())?;
+        trace.push(serde_json::json!({"kind":"provisional-system-issuance", "version":index+1,
+            "state_root":format!("{:x}", state_commitment(&state.to_btree_map())?)}));
+    }
+    let budget = PAYMENT_AMOUNT * (count as u64 + 2);
+    ensure!(count == 1 && abort_index < 0 && withdraw > 0, "only retained prepared-profile batch supported");
+    let entry = |m: ModuleId, name: &str, types: Vec<move_core_types::language_storage::TypeTag>, args|
+        -> Result<EntryFunction> { Ok(EntryFunction::new(m, Identifier::new(name)?, types, args)) };
+    let sign = |sender: &Account, seq, payload, sponsor: &Account| {
+        let builder = sender.transaction().sequence_number(seq).chain_id(ChainId::new(184))
+            .gas_unit_price(100).entry_function(payload);
+        if sender.address() == sponsor.address() { builder.sign() }
+        else { builder.fee_payer(sponsor.clone()).sign_fee_payer() }
+    };
+    let vm = AptosExecutor::new(ExecutionSettings { concurrency_level: 1, ..Default::default() })?;
+    let setup_txs: Vec<SignedTransaction> = bcs::from_bytes(&fs::read(setup_tx_path)?)?;
+    let aptos_types::transaction::TransactionPayload::EntryFunction(upgrade) = setup_txs[0].payload() else {
+        bail!("setup publish transaction missing")
+    };
+    let upgrade = sign(&sender, sequence(&state, &sender)?, upgrade.clone(), &sponsor);
+    upgrade.verify_signature()?;
+    let invalid_withdrawal = entry("0x1::tao_withdraw".parse()?, "withdraw",
+        vec![format!("{}::fixture_alpha::Alpha", sender.address().to_hex_literal()).parse()?],
+        vec![bcs::to_bytes(&0u64)?, bcs::to_bytes(&withdraw_amount)?, bcs::to_bytes(&withdraw_beneficiary)?])?;
+    let invalid_withdrawal = sign(&sender, sequence(&state, &sender)?, invalid_withdrawal, &sponsor);
+    invalid_withdrawal.verify_signature()?;
+    let parent = state.to_btree_map();
+    let root = state_commitment(&parent)?;
+    let version = deposits.records.len() as u64;
+    // Sign the batch: every position pays a fresh nonce; the designated index
+    // requests the whole budget so it aborts with E_BUDGET_EXCEEDED (204),
+    // is kept, pays its fee, and the batch continues.
+    let fixture = ModuleId::new(*sender.address(), Identifier::new("fixture_alpha")?);
+    let agent_seq = sequence(&state, &agent)?;
+    let mut txns = Vec::with_capacity(count);
+    for index in 0..count {
+        let amount = if abort_index >= 0 && index as i64 == abort_index {
+            budget
+        } else {
+            PAYMENT_AMOUNT
+        };
+        let tx = sign(
+            &agent,
+            agent_seq + index as u64,
+            entry(
+                fixture.clone(),
+                "pay",
+                vec![],
+                vec![
+                    bcs::to_bytes(sender.address())?,
+                    bcs::to_bytes(&(index as u64))?,
+                    bcs::to_bytes(provider.address())?,
+                    bcs::to_bytes(&amount)?,
+                ],
+            )?,
+            &sponsor,
+        );
+        tx.verify_signature()?;
+        txns.push(tx);
+    }
+    if withdraw > 0 {
+        let owner_seq = sequence(&state, &sender)?;
+        let entry = EntryFunction::new(
+            "0x1::tao_withdraw".parse()?,
+            Identifier::new("withdraw")?,
+            vec![],
+            vec![
+                bcs::to_bytes(&0u64)?,
+                bcs::to_bytes(&withdraw_amount)?,
+                bcs::to_bytes(&withdraw_beneficiary)?,
+            ],
+        );
+        let tx = sign(&sender, owner_seq, entry, &sponsor);
+        tx.verify_signature()?;
+        txns.push(tx);
+    }
+    let outputs = vm.execute(&state, txns.clone(), Mode::SequentialOnly)?;
+    ensure!(outputs.len() == txns.len(), "VM output count");
+    let withdrawal_event_type: move_core_types::language_storage::TypeTag =
+        "0x1::tao_withdraw::WithdrawalRequested".parse()?;
+    let mut statuses = Vec::with_capacity(outputs.len());
+    for (index, output) in outputs.iter().enumerate() {
+        let expected_abort = abort_index >= 0 && index as i64 == abort_index;
+        let is_withdrawal = withdraw > 0 && index == txns.len() - 1;
+        match output.status() {
+            TransactionStatus::Keep(ExecutionStatus::Success) => {
+                ensure!(!expected_abort, "abort position unexpectedly succeeded");
+                if is_withdrawal {
+                    let events: Vec<_> = output
+                        .events()
+                        .iter()
+                        .filter(|event| event.type_tag() == &withdrawal_event_type)
+                        .collect();
+                    ensure!(events.len() == 1, "unexpected withdrawal request count");
+                    // Local diagnostic: the exact event allowlist for the
+                    // withdrawal output, for the batch module's checks.
+                    let tags: Vec<String> = output
+                        .events()
+                        .iter()
+                        .map(|event| format!("{:?}", event.type_tag()))
+                        .collect();
+                    statuses.push(serde_json::json!({"index":index,"status":"withdrawal","events":tags}));
+                } else {
+                    statuses.push(serde_json::json!({"index":index,"status":"success"}));
+                }
+            }
+            TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 204, .. }) => {
+                ensure!(expected_abort, "unexpected abort at {index}");
+                statuses.push(serde_json::json!({"index":index,"status":"kept_abort","abort_code":204}));
+            }
+            other => bail!("unexpected status at {index}: {other:?}"),
+        }
+        let fee = output
+            .try_extract_fee_statement()?
+            .context("missing fee statement")?;
+        state.apply_write_set(output.write_set())?;
+        trace.push(serde_json::json!({"kind":"payment","index":index,"version":version+1+index as u64,"gas_used":output.gas_used(),"storage_fee":fee.storage_fee_used(),"state_root":format!("{:x}", state_commitment(&state.to_btree_map())?)}));
+    }
+    // A failing transaction is recorded with its fee; the batch still reaches
+    // its post state with every later payment applied.
+    let final_state = state.to_btree_map();
+    let final_root = state_commitment(&final_state)?;
+    ensure!(final_root != root, "batch changed nothing");
+    let out = Path::new(out_dir);
+    fs::create_dir(out)?;
+    fs::write(out.join("upgrade-transaction.bcs"), bcs::to_bytes(&upgrade)?)?;
+    fs::write(out.join("type-swapped-withdrawal.bcs"), bcs::to_bytes(&invalid_withdrawal)?)?;
+    fs::write(out.join("parent.bcs"), encode_parent(version, parent)?)?;
+    fs::write(out.join("transactions.bcs"), bcs::to_bytes(&txns)?)?;
+    fs::write(out.join("outputs.bcs"), bcs::to_bytes(&outputs)?)?;
+    fs::write(
+        out.join("poststate.bcs"),
+        encode_parent(version + txns.len() as u64, final_state)?,
+    )?;
+    let pins = serde_json::json!({
+        "diagnostic_only": true,
+        "chain_id": 184,
+        "count": count,
+        "abort_index": abort_index,
+        "withdraw": if withdraw > 0 { withdraw_amount } else { 0 },
+        "payment_amount": PAYMENT_AMOUNT,
+        "budget": budget,
+        "parent_version": version,
+        "parent_root": format!("{root:x}"),
+        "post_root": format!("{final_root:x}"),
+        "final_version": version + txns.len() as u64,
+        "owner": sender.address().to_hex_literal(),
+        "agent": agent.address().to_hex_literal(),
+        "payer": sponsor.address().to_hex_literal(),
+        "provider": provider.address().to_hex_literal(),
+        "fee_holding": holder.to_hex_literal(),
+        "transactions_sha3": format!("{:x}", HashValue::sha3_256_of(&bcs::to_bytes(&txns)?)),
+        "statuses": statuses,
+        "trace": trace,
+    });
+    fs::write(out.join("readback.json"), serde_json::to_vec_pretty(&pins)?)?;
+    println!("{}", serde_json::to_string_pretty(&pins)?);
+    Ok(())
+}
