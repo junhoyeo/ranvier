@@ -20,12 +20,13 @@ fn boundary(w: &DepositWitness, old: bool) -> BoundaryInput {
         issued_deposit_refunds:0, fee_account_transferred:0, escrow_deposited:0, escrow_refunded:0 }
 }
 fn context(w: &DepositWitness, input: &[u8], old: bool, root:[u8;32], version:u64,
-    predecessor:[u8;32], height:u64, timestamp:u64, count:u64) -> Context {
-    Context { vkey:[7;32], predecessor, height, epoch:7, mode:0, pre_root:root, pre_version:version,
+    predecessor:[u8;32], height:u64, timestamp:u64, count:u64) -> chain184_unified::UnifiedContext {
+    chain184_unified::UnifiedContext { vault_native_account:[8;32], statement:Context {
+        vkey:[7;32], predecessor, height, epoch:7, mode:0, pre_root:root, pre_version:version,
         old:boundary(w,old), publication:Publication { chain_id:fixed(42), inbox:[5;20],
         ordered_inputs:*HashValue::sha3_256_of(input).as_ref(), input_count:count, predecessor,
         epoch:7, mode:0, visible_count:2, eligible_count:2,
-        height:fixed(20), timestamp:fixed(timestamp), cutoff:fixed(18) } }
+        height:fixed(20), timestamp:fixed(timestamp), cutoff:fixed(18) } } }
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -70,25 +71,38 @@ fn main() -> Result<()> {
         && payment.statement.outputs == *HashValue::sha3_256_of(&payment_outputs).as_ref(),
         "payment-only outbox or native parity mismatch");
     let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
-    wrong.publication.ordered_inputs[0] ^= 1;
+    wrong.statement.publication.ordered_inputs[0] ^= 1;
     ensure!(chain184_unified::execute_signed(&batch_witness,&signed,wrong).is_err(), "wrong ordered input accepted");
     let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
-    wrong.pre_root[0] ^= 1;
+    wrong.statement.pre_root[0] ^= 1;
     ensure!(chain184_unified::execute_signed(&batch_witness,&signed,wrong).is_err(), "wrong parent root accepted");
     let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
-    wrong.old.deposits_digest[0] ^= 1;
+    wrong.statement.old.deposits_digest[0] ^= 1;
     ensure!(chain184_unified::execute_signed(&batch_witness,&signed,wrong).is_err(), "wrong prefix accepted");
     let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
-    wrong.vkey[0] ^= 1;
+    wrong.statement.vkey[0] ^= 1;
     let changed = chain184_unified::execute_signed(&batch_witness,&signed,wrong)?;
     ensure!(changed.public != b.public, "vkey did not bind public values");
+    let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
+    wrong.statement.publication.visible_count += 1;
+    wrong.statement.publication.eligible_count += 1;
+    let error = chain184_unified::execute_signed(&batch_witness,&signed,wrong)
+        .err().context("later eligible deposit accepted")?;
+    ensure!(format!("{error:#}").contains("later deposits unsupported by closed TEST profile"),
+        "later-deposit control did not reach compatibility guard: {error:#}");
+    let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
+    wrong.vault_native_account = leaf.beneficiary;
+    let error = chain184_unified::execute_signed(&batch_witness,&signed,wrong)
+        .err().context("vault-self beneficiary accepted")?;
+    ensure!(format!("{error:#}").contains("withdrawal beneficiary is vault account"),
+        "self-beneficiary control did not reach recipient guard: {error:#}");
     let mut rows: Vec<ranvier_aptos_executor::authenticated_state::WitnessRow> = bcs::from_bytes(&batch_witness)?;
     let owner: move_core_types::account_address::AccountAddress = "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse()?;
     let module = aptos_types::state_store::state_key::StateKey::module(&owner, move_core_types::ident_str!("fixture_alpha"));
     rows.iter_mut().find(|row| row.key == module).context("module witness missing")?.value = None;
     ensure!(chain184_unified::execute_signed(&bcs::to_bytes(&rows)?,&signed,
         context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2)).is_err(), "altered module opening accepted");
-    for name in ["upgrade-transaction.bcs", "type-swapped-withdrawal.bcs"] {
+    for name in ["upgrade-transaction.bcs", "type-swapped-withdrawal.bcs", "disallowed-entry.bcs"] {
         let tx: SignedTransaction = bcs::from_bytes(&fs::read(dir.join(name))?)?;
         tx.clone().verify_signature()?;
         let bad = bcs::to_bytes(&vec![tx])?;
@@ -97,7 +111,9 @@ fn main() -> Result<()> {
             .err().context("invalid control accepted")?;
         let expected = if name == "upgrade-transaction.bcs" {
             "unsupported replay protector or wrong sender sequence"
-        } else { "unsupported withdrawal entry" };
+        } else if name == "type-swapped-withdrawal.bcs" {
+            "unsupported withdrawal entry"
+        } else { "unsupported entry" };
         ensure!(format!("{error:#}").contains(expected),
             "control did not reach expected transaction guard: {error:#}");
     }

@@ -13,9 +13,9 @@ pub fn main() {
     assert!(witness.len() <= 8 * 1024 * 1024 && !envelope.is_empty()
         && envelope.len() <= 4 * 1024 * 1024 && context_bytes.len() <= 4096,
         "oversized or invalid inputs");
-    let context: ranvier_aptos_executor::wire::chain184_settlement::Context =
+    let context: ranvier_aptos_executor::wire::chain184_unified::UnifiedContext =
         bcs::from_bytes(&context_bytes).expect("invalid context BCS");
-    let public = if context.height == 1 {
+    let public = if context.statement.height == 1 {
         ranvier_aptos_executor::wire::chain184_unified::execute_issuance(
             &envelope, &witness, context).expect("issuance derivation rejected")
     } else {

@@ -75,6 +75,21 @@ every admitted path, and a signed upgrade transaction must be tested against
 that exact guest. The current issuance-only draft and native batch controls do
 not yet establish that end-to-end mitigation.
 
+This is a closed two-stage private fixture. A consumes exactly two visible,
+eligible deposits. B consumes no deposits and requires that no later records
+are visible. The guest rejects later heights and any additional pending or
+eligible deposit; operators must not send further deposits to this pair.
+A payment-only B has an empty outbox but still consumes height 2; submitting
+it would permanently preclude this fixture's withdrawal. Run it as a control,
+not as the settlement B. Supporting continuing deposits or additional signed
+batches requires a separately qualified successor.
+Inbox block maturity selects eligible records; it is not GRANDPA finality.
+
+The signed batch also checks the Alpha grant expiry when processing a direct
+TAO withdrawal. Thus an expired Alpha grant can block an otherwise valid TAO
+withdrawal. The prepared fixture uses an expiry of `u64::MAX`; this is a
+private-profile availability limitation, not an asset-conversion rule.
+
 Owner sequence 4 and provider sequence 1 are explicit genesis allocations;
 they are not claimed as executed zero-genesis history. TESTALPHA is an
 unbacked non-TAO test asset: 51 units are held in Move's

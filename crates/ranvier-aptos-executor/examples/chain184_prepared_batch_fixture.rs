@@ -173,6 +173,10 @@ fn main() -> Result<()> {
     // is kept, pays its fee, and the batch continues.
     let fixture = ModuleId::new(*sender.address(), Identifier::new("fixture_alpha")?);
     let agent_seq = sequence(&state, &agent)?;
+    // Valid signature, signer, sequence and fee payer: only the entry is disallowed.
+    let disallowed_entry = entry(fixture.clone(), "disallowed_control", vec![], vec![])?;
+    let disallowed = sign(&agent, agent_seq, disallowed_entry, &sponsor);
+    disallowed.verify_signature()?;
     let mut txns = Vec::with_capacity(count);
     for index in 0..count {
         let amount = if abort_index >= 0 && index as i64 == abort_index {
@@ -266,6 +270,7 @@ fn main() -> Result<()> {
     ensure!(final_root != root, "batch changed nothing");
     let out = Path::new(out_dir);
     fs::create_dir(out)?;
+    fs::write(out.join("disallowed-entry.bcs"), bcs::to_bytes(&disallowed)?)?;
     fs::write(out.join("upgrade-transaction.bcs"), bcs::to_bytes(&upgrade)?)?;
     fs::write(out.join("type-swapped-withdrawal.bcs"), bcs::to_bytes(&invalid_withdrawal)?)?;
     fs::write(out.join("parent.bcs"), encode_parent(version, parent)?)?;

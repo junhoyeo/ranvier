@@ -15,10 +15,20 @@ const ALPHA_MODULE: &str = "636a4b6dc78035598db6a98826057fc1320d229d004c18837786
 const VAULT_MODULE: &str = "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb";
 
 fn fixed_digest(value: &str) -> Result<[u8; 32]> { Ok(*HashValue::from_hex(value)?.as_ref()) }
-/// Draft identity binds the prepared root and application/framework module set.
-pub fn execution_spec() -> Result<[u8; 32]> {
+/// The vault account is authenticated by the vault's immutable ExecutionSpec,
+/// which deployment derives from the actual predicted address and 0x80c map.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct UnifiedContext {
+    pub statement: Context,
+    pub vault_native_account: [u8; 32],
+}
+
+/// Draft identity binds the prepared root, module set and mapped vault account.
+pub fn execution_spec(vault_native_account: &[u8; 32]) -> Result<[u8; 32]> {
+    ensure!(*vault_native_account != [0; 32], "zero vault account");
     let mut encoded = SPEC_DOMAIN.to_vec();
     for value in [GENESIS, FRAMEWORK, ALPHA_MODULE, VAULT_MODULE] { encoded.extend(fixed_digest(value)?); }
+    encoded.extend(vault_native_account);
     Ok(sha256(&encoded))
 }
 const PUBLIC_DOMAIN: &[u8] = b"ranvier/tao-proof/publication/v2\0";
@@ -26,7 +36,9 @@ const PUBLIC_DOMAIN: &[u8] = b"ranvier/tao-proof/publication/v2\0";
 /// Derive a genesis deposit-only statement. The vault authenticates the
 /// publication, predecessor, old/new prefix and context upon submission;
 /// this function itself is neither L1 finality nor authority evidence.
-pub fn execute_issuance(input: &[u8], witness: &[u8], c: Context) -> Result<Vec<u8>> {
+pub fn execute_issuance(input: &[u8], witness: &[u8], context: UnifiedContext) -> Result<Vec<u8>> {
+    let UnifiedContext { statement: c, vault_native_account } = context;
+    let spec = execution_spec(&vault_native_account)?;
     let values = sparse_deposit_transition::execute_chain184_prepared_deposits_sparse(input, witness)?;
     let ordered = *HashValue::sha3_256_of(input).as_ref();
     let old: TaoBoundary = c.old.into();
@@ -36,8 +48,8 @@ pub fn execute_issuance(input: &[u8], witness: &[u8], c: Context) -> Result<Vec<
         && c.pre_version == values.pre_version && c.height == 1 && c.predecessor == [0; 32]
         && c.mode == 0 && p.mode == c.mode && p.epoch == c.epoch
         && p.predecessor == c.predecessor && p.ordered_inputs == ordered
-        && p.input_count == count && p.eligible_count >= count
-        && p.visible_count >= p.eligible_count, "issuance context mismatch");
+        && count == 2 && p.input_count == count && p.eligible_count == count
+        && p.visible_count == count, "issuance context mismatch");
     let mut new = old;
     new.deposits_count = values.end.count;
     new.deposits_digest = values.end.digest;
@@ -47,7 +59,7 @@ pub fn execute_issuance(input: &[u8], witness: &[u8], c: Context) -> Result<Vec<
         &ordered, &values.outputs_sha3, &values.pre_state_root, &values.post_state_root, &[]);
     let mut statement = Statement {
         instance: values.instance, vkey: c.vkey, proof_system: sp1_groth16_v61(),
-        execution_spec: execution_spec()?,
+        execution_spec: spec,
         fee_policy: *HashValue::from_hex(super::chain184_envelope::FEE_POLICY)?.as_ref(),
         predecessor: c.predecessor, height: c.height, epoch: c.epoch, mode: c.mode,
         input_count: count, kept_count: count, ordered_inputs: ordered, outputs: values.outputs_sha3,
@@ -74,7 +86,7 @@ pub struct SignedResult {
 /// Derive a signed TEST-profile continuation. Contract admission authenticates
 /// the predecessor root/version and old boundary; the guest fixes all module,
 /// chain, actor, gas and feature pins instead of taking them from the caller.
-pub fn execute_signed(witness_bytes: &[u8], signed: &[u8], c: Context) -> Result<SignedResult> {
+pub fn execute_signed(witness_bytes: &[u8], signed: &[u8], context: UnifiedContext) -> Result<SignedResult> {
     use anyhow::Context as _;
     use aptos_types::{on_chain_config::{CurrentTimeMicroseconds, FeatureFlag, Features, GasScheduleV2, OnChainConfig},
         state_store::{state_key::StateKey, TStateView}, transaction::SignedTransaction};
@@ -82,13 +94,15 @@ pub fn execute_signed(witness_bytes: &[u8], signed: &[u8], c: Context) -> Result
     use crate::authenticated_state::WitnessState;
     use move_core_types::account_address::AccountAddress;
 
+    let UnifiedContext { statement: c, vault_native_account } = context;
+    let spec = execution_spec(&vault_native_account)?;
     let root = HashValue::from_slice(&c.pre_root)?;
     let witness = WitnessState::new(root, c.pre_version, witness_bytes)?;
     let txs: Vec<SignedTransaction> = bcs::from_bytes(signed)?;
     ensure!(!txs.is_empty() && txs.len() <= 2 && bcs::to_bytes(&txs)? == signed, "invalid signed vector");
     let ordered = *HashValue::sha3_256_of(signed).as_ref();
     let p = &c.publication;
-    ensure!(c.height > 1 && c.predecessor != [0; 32] && c.mode == 0
+    ensure!(c.height == 2 && c.predecessor != [0; 32] && c.mode == 0
         && p.ordered_inputs == ordered && p.input_count == txs.len() as u64
         && p.predecessor == c.predecessor && p.epoch == c.epoch && p.mode == c.mode
         && p.visible_count >= p.eligible_count, "signed publication mismatch");
@@ -110,6 +124,8 @@ pub fn execute_signed(witness_bytes: &[u8], signed: &[u8], c: Context) -> Result
     ensure!(old.deposits_count == prefix.count && old.deposits_digest == prefix.digest
         && old.deposits_cumulative == prefix.cumulative_rao && old.escrow_refunded <= old.escrow_deposited,
         "old boundary mismatch");
+    ensure!(p.visible_count == old.deposits_count && p.eligible_count == old.deposits_count,
+        "later deposits unsupported by closed TEST profile");
     let pins = TrustedPins {
         parent_version: c.pre_version, parent_root: root, framework_digest: FRAMEWORK.to_owned(),
         owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse::<AccountAddress>()?,
@@ -123,6 +139,8 @@ pub fn execute_signed(witness_bytes: &[u8], signed: &[u8], c: Context) -> Result
     let observation = super::chain184_batch::execute_batch(&witness, signed, &pins,
         &super::chain184_batch::BatchContext { instance, epoch: c.epoch, height: c.height })?;
     ensure!(observation.capability_expirations.iter().all(|expiry| *expiry >= stamp), "expired capability");
+    ensure!(observation.withdrawal.as_ref().map_or(true, |w| w.beneficiary != vault_native_account),
+        "withdrawal beneficiary is vault account");
     let before = observation.tao_supply.first().context("missing pre supply")?.total.context("untracked pre supply")?;
     let after = observation.tao_supply.last().context("missing post supply")?.total.context("untracked post supply")?;
     ensure!(before == old.supply && before.checked_sub(observation.withdrawn_rao) == Some(after), "signed supply mismatch");
@@ -137,7 +155,7 @@ pub fn execute_signed(witness_bytes: &[u8], signed: &[u8], c: Context) -> Result
     let alpha = alpha_effects::digest(&instance, c.epoch, c.height, &ordered, &output,
         &c.pre_root, &post_root, &observation.alpha_effects);
     let mut statement = Statement {
-        instance, vkey: c.vkey, proof_system: sp1_groth16_v61(), execution_spec: execution_spec()?,
+        instance, vkey: c.vkey, proof_system: sp1_groth16_v61(), execution_spec: spec,
         fee_policy: fixed_digest(super::chain184_envelope::FEE_POLICY)?, predecessor:c.predecessor,
         height:c.height, epoch:c.epoch, mode:c.mode, input_count:count, kept_count:count,
         ordered_inputs:ordered, outputs:output, tao_effects:[0; 32], alpha_effects:alpha,
@@ -159,9 +177,9 @@ mod tests {
     use super::super::chain184_settlement::{BoundaryInput, Publication};
     use ranvier_core::tao_deposit_witness::DepositWitness;
 
-    fn context(input: &[u8]) -> Context {
+    fn context(input: &[u8]) -> UnifiedContext {
         let w = DepositWitness::decode(input).unwrap();
-        Context {
+        UnifiedContext { vault_native_account: [8; 32], statement: Context {
             vkey: [7; 32], predecessor: [0; 32], height: 1, epoch: 7, mode: 0,
             pre_root: w.pre_state_root, pre_version: 0,
             old: BoundaryInput { deposits_count: 0, deposits_digest: [0; 32],
@@ -172,7 +190,7 @@ mod tests {
                 ordered_inputs: *HashValue::sha3_256_of(input).as_ref(), input_count: 2,
                 predecessor: [0; 32], epoch: 7, mode: 0, visible_count: 2, eligible_count: 2,
                 height: [0; 32], timestamp: [0; 32], cutoff: [0; 32] },
-        }
+        } }
     }
 
     #[test]
@@ -182,15 +200,19 @@ mod tests {
         let public = execute_issuance(input, witness, context(input)).unwrap();
         assert_eq!(public.len(), 873);
         assert!(public.starts_with(PUBLIC_DOMAIN));
-        let mut c = context(input); c.predecessor[0] = 1;
+        let mut c = context(input); c.statement.predecessor[0] = 1;
         assert!(execute_issuance(input, witness, c).is_err());
-        let mut c = context(input); c.old.supply = 1;
+        let mut c = context(input); c.statement.old.supply = 1;
         assert!(execute_issuance(input, witness, c).is_err());
-        let mut c = context(input); c.publication.ordered_inputs[0] ^= 1;
+        let mut c = context(input); c.statement.publication.ordered_inputs[0] ^= 1;
         assert!(execute_issuance(input, witness, c).is_err());
-        let mut c = context(input); c.publication.inbox[0] ^= 1;
+        let mut c = context(input); c.statement.publication.inbox[0] ^= 1;
         assert_ne!(execute_issuance(input, witness, c).unwrap(), public);
-        let mut c = context(input); c.vkey[0] ^= 1;
+        let mut c = context(input); c.statement.vkey[0] ^= 1;
         assert_ne!(execute_issuance(input, witness, c).unwrap(), public);
+        let mut c = context(input); c.vault_native_account[0] ^= 1;
+        assert_ne!(execute_issuance(input, witness, c).unwrap(), public);
+        let mut c = context(input); c.vault_native_account = [0;32];
+        assert!(execute_issuance(input, witness, c).is_err());
     }
 }
