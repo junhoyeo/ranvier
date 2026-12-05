@@ -93,7 +93,12 @@ abstract contract EscapeAccounting {
     }
 
     /// Use for every authenticated ordinary outbox payout before freeze too.
-    function _markOutbox(uint64 height, uint64 index, bytes32 intent) internal {
+    function _recordPreFreezeOutbox(uint64 height, uint64 index, bytes32 intent) internal {
+        if (frozen) revert Frozen();
+        _markOutbox(height, index, intent);
+    }
+
+    function _markOutbox(uint64 height, uint64 index, bytes32 intent) private {
         if (height == 0 || intent == bytes32(0) || paidOutboxPosition[height][index]
             || paidOutboxIntent[intent]) revert Invalid();
         paidOutboxPosition[height][index] = true;
