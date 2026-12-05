@@ -33,13 +33,13 @@ jobs:
           python -m venv "$RUNNER_TEMP/parity-venv"
           # Fetch only third-party wheels here. Never execute the checkout's build backend online.
           "$RUNNER_TEMP/parity-venv/bin/python" -m pip download --only-binary=:all: \
-            --dest "$RUNNER_TEMP/wheels" 'setuptools>=68' wheel 'pytest>=8' 'cryptography>=41' 'bittensor==11.3.7'
+            --dest "$RUNNER_TEMP/wheels" 'setuptools>=77' wheel 'pytest>=8' 'cryptography>=41' 'bittensor==11.3.7'
       - name: Check committed goldens, Rust tests and Python tests
         shell: bash .github/ci/loopback-only {0}
         run: |
           py="$RUNNER_TEMP/parity-venv/bin/python"
           export PIP_NO_INDEX=1 PIP_FIND_LINKS="$RUNNER_TEMP/wheels"
-          "$py" -m pip install 'setuptools>=68' wheel
+          "$py" -m pip install 'setuptools>=77' wheel
           "$py" -m pip install --no-build-isolation -e './python[dev,bittensor]'
           "$py" -m pip check
           "$py" -c 'import bittensor.sp_core'
