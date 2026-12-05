@@ -28,6 +28,6 @@ A failed run can leave a partial output directory; use a new path to retry.
 | Staged `src/lib.rs` | `f1efc40360ccc9340d0212c5e180a42d34f2fa13efc14eef858d409854b5db3e` |
 
 The output digests were compared with both files of the historical
-`single-start-fresh/move-vm-metrics` tree. The settlement Cargo manifest still
-uses the old path until the full staging integration is available. Native and
-RV64 builds and public output/cycle comparisons remain required under #197.
+`single-start-fresh/move-vm-metrics` tree. The complete settlement preparer
+calls this script and uses its output. Native and RV64 builds and public
+output/cycle comparisons remain required under #197.

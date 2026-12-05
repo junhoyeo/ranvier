@@ -1,6 +1,6 @@
 # Reconstruct the #188 metadata overlays
 
-These layers reproduce the two checked-in #188 snapshot trees, not the full
+These layers reproduce the two former #188 snapshot trees, not the full
 chain184 guest. They are based on Aptos commit
 `e33e3c1b9e8c4780b488df66fed58ee990de8b16` and the verified #163 diagnostic
 `aptos-vm` overlay. The latter already contains the #163 layers. The additional
@@ -23,8 +23,8 @@ The output has `aptos-vm` and `move-vm-types` directories. The helper path
 in `aptos-vm/Cargo.toml` remains `../../crates/ranvier-module-metadata-cache`,
 exactly as in the original snapshot. The caller must place the output in a
 layout where that resolves to the intended helper, or adjust the path as a
-separate verified transformation. No Cargo guest manifest or lockfile is
-modified here. Existing snapshots remain unchanged.
+separate verified transformation. The complete settlement preparer places
+these outputs under `.chain184-guest`, where that helper path resolves.
 
 The tool checks HEAD, archives the pinned root manifest, LICENSE and Move types
 from git rather than the checkout's working tree, checks the root manifest,
@@ -42,5 +42,5 @@ excluding `.DS_Store`.
 | #188 move-vm-types output | `7b2613d3045dce23d1e73872b5fd490ee3937366d0e0de7121d7eb681fe9150c` |
 
 The exact output tree equality does not establish proof eligibility or guest
-behavior. The full guest still requires the other #197 overlays, reviewed
-integration, native and RV64 builds and differential qualification.
+behavior. The full guest still requires native and RV64 builds and
+differential qualification.

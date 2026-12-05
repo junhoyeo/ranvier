@@ -359,7 +359,9 @@ positive run. Input `read_vec` allocates before the guest length check.
 From a clean clone, supply an Aptos git checkout at commit
 `e33e3c1b9e8c4780b488df66fed58ee990de8b16` and a Cargo registry cache
 containing the four archive files listed in
-`../signed-transition-check/guest-graph/README.md`. The preparer archives
+`../signed-transition-check/guest-graph/README.md`. The Ranvier clone must
+contain adapter commit `334fcf49f0b3ff0da02819908cfed9bdc5eab214`; use a
+full clone or fetch that commit before preparing. The preparer archives
 pinned Git trees, verifies registry and tree digests, and applies the
 chain184-specific layers. It refuses to overwrite an existing output.
 The generated `.chain184-guest/` directory is not checked in.
