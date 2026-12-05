@@ -123,13 +123,158 @@ mod tests {
     };
     use move_core_types::{account_address::AccountAddress, ident_str};
 
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Observation {
+        timestamp_s: u64,
+        tick_cumulative: u64,
+        seconds_per_liquidity: [u8; 32],
+        initialized: bool,
+    }
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct PoolState {
+        signer_ref: AccountAddress,
+        asset_x: AccountAddress,
+        asset_y: AccountAddress,
+        fee_rate: u64,
+        tick_spacing: u32,
+        max_liquidity_per_tick: u128,
+        sqrt_price: u128,
+        tick: u32,
+        liquidity: u128,
+        fee_growth_x: u128,
+        fee_growth_y: u128,
+        ticks: AccountAddress,
+        bitmap: AccountAddress,
+        observations: Vec<Observation>,
+        observation_index: u64,
+        observation_cardinality: u64,
+        observation_cardinality_next: u64,
+    }
+
+    // Full-state observation overlay records every base read through the same
+    // tracing view used by execution. Sparse postchecks use CumulativeOverlay.
+    struct FullOverlay<'a, V> {
+        base: &'a V,
+        writes: std::collections::BTreeMap<StateKey, Option<StateValue>>,
+    }
+    impl<V: TStateView<Key = StateKey>> TStateView for FullOverlay<'_, V> {
+        type Key = StateKey;
+        fn next_version(&self) -> u64 {
+            self.base.next_version()
+        }
+        fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+            self.base.get_usage()
+        }
+        fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+            match self.writes.get(key) {
+                Some(value) => Ok(StateSlot::from_db_get(
+                    value.clone().map(|v| (self.base.next_version() - 1, v)),
+                )),
+                None => self.base.get_state_slot(key),
+            }
+        }
+    }
+    impl<V> FullOverlay<'_, V> {
+        fn apply(&mut self, out: &TransactionOutput) {
+            use aptos_types::write_set::TransactionWrite;
+            for (key, op) in out.write_set().write_op_iter() {
+                self.writes.insert(key.clone(), op.as_state_value());
+            }
+        }
+    }
+    type Snapshot = (Vec<Vec<u8>>, u128);
+    fn snapshot<S: TStateView<Key = StateKey>>(
+        state: &S,
+        publisher: AccountAddress,
+        caller: AccountAddress,
+        gas: u64,
+    ) -> Result<Snapshot> {
+        use anyhow::{ensure, Context};
+        use move_core_types::{
+            identifier::Identifier,
+            language_storage::{ModuleId, StructTag},
+        };
+        let fixture = ModuleId::new(publisher, Identifier::new("fixture")?);
+        let values = aptos_vm::AptosVM::execute_view_function(
+            state,
+            fixture,
+            Identifier::new("snapshot")?,
+            vec![],
+            vec![bcs::to_bytes(&caller)?],
+            gas,
+        )
+        .values
+        .map_err(|err| anyhow::anyhow!("snapshot view: {err:?}"))?;
+        ensure!(values.len() == 5, "snapshot arity");
+        let pool: AccountAddress = bcs::from_bytes(&values[0])?;
+        let tag: StructTag = format!("{}::pool::Pool", publisher.to_hex_literal()).parse()?;
+        let key = StateKey::resource(&pool, &tag)?;
+        let value = state
+            .get_state_value(&key)?
+            .context("missing pool resource")?;
+        let pool: PoolState = bcs::from_bytes(value.bytes())?;
+        Ok((values, pool.sqrt_price))
+    }
+    fn observe<O, F>(
+        overlay: &mut O,
+        outputs: &[TransactionOutput],
+        swaps: [usize; 2],
+        publisher: AccountAddress,
+        caller: AccountAddress,
+        gas: u64,
+        mut apply: F,
+    ) -> Result<(Vec<(Snapshot, Snapshot)>, Option<StateValue>)>
+    where
+        O: TStateView<Key = StateKey>,
+        F: FnMut(&mut O, &TransactionOutput) -> Result<()>,
+    {
+        let mut observations = Vec::new();
+        for (i, out) in outputs.iter().enumerate() {
+            let before = if swaps.contains(&i) {
+                Some(snapshot(overlay, publisher, caller, gas)?)
+            } else {
+                None
+            };
+            apply(overlay, out)?;
+            if let Some(before) = before {
+                observations.push((before, snapshot(overlay, publisher, caller, gas)?));
+            }
+        }
+        let probe = StateKey::module(&publisher, ident_str!("upgrade_probe"));
+        Ok((observations, overlay.get_state_value(&probe)?))
+    }
+    fn check_swap(before: &Snapshot, after: &Snapshot) -> Result<()> {
+        use anyhow::{ensure, Context};
+        let balances = |v: &[Vec<u8>]| -> Result<[u64; 4]> {
+            Ok([
+                bcs::from_bytes(&v[1])?,
+                bcs::from_bytes(&v[2])?,
+                bcs::from_bytes(&v[3])?,
+                bcs::from_bytes(&v[4])?,
+            ])
+        };
+        ensure!(before.0[0] == after.0[0], "pool changed");
+        let [px0, py0, ux0, uy0] = balances(&before.0)?;
+        let [px1, py1, ux1, uy1] = balances(&after.0)?;
+        ensure!(
+            px1.checked_sub(px0) == Some(100) && ux0.checked_sub(ux1) == Some(100),
+            "wrong X movement"
+        );
+        let y = py0.checked_sub(py1).context("pool Y increased")?;
+        ensure!(y > 0 && uy1.checked_sub(uy0) == Some(y), "wrong Y movement");
+        ensure!(after.1 < before.1, "pool price did not decrease");
+        Ok(())
+    }
+
     fn check_amm_corpus(
         signed: &[u8],
         outputs: &[u8],
         count: usize,
         publisher: AccountAddress,
         caller: AccountAddress,
-    ) -> Result<()> {
+    ) -> Result<[usize; 2]> {
         use anyhow::{ensure, Context};
         use aptos_types::{
             state_store::state_key::inner::StateKeyInner,
@@ -204,6 +349,21 @@ mod tests {
             has_published_module(&outs[initial]) && has_published_module(&outs[first_stage]),
             "initial publication missing module writes"
         );
+        let pool_module = StateKey::module(&publisher, ident_str!("pool"));
+        ensure!(
+            outs[first_stage]
+                .write_set()
+                .write_op_iter()
+                .any(|(key, op)| key == &pool_module && op.is_creation()),
+            "initial staged publish did not create the CLMM pool module"
+        );
+        ensure!(
+            outs[upgrade]
+                .write_set()
+                .write_op_iter()
+                .any(|(key, op)| key == &pool_module && op.is_modification()),
+            "staged upgrade did not update the same CLMM pool module"
+        );
         let probe = StateKey::module(&publisher, ident_str!("upgrade_probe"));
         ensure!(
             outs[upgrade]
@@ -212,7 +372,7 @@ mod tests {
                 .any(|(key, op)| key == &probe && op.as_state_value().is_some()),
             "upgrade probe missing from staged publication"
         );
-        Ok(())
+        Ok([swaps[0], swaps[1]])
     }
 
     /// Explicitly pinned inputs are supplied by the diagnostic operator. The
@@ -236,6 +396,7 @@ mod tests {
         let version: u64 = env::var("RANVIER_AMM_PARENT_VERSION")?.parse()?;
         let chain: u8 = env::var("RANVIER_AMM_CHAIN_ID")?.parse()?;
         let max_gas: u64 = env::var("RANVIER_AMM_BLOCK_GAS")?.parse()?;
+        let view_gas: u64 = env::var("RANVIER_AMM_VIEW_GAS")?.parse()?;
         let max_transactions: usize = env::var("RANVIER_AMM_MAX_TRANSACTIONS")?.parse()?;
         let count: usize = env::var("RANVIER_AMM_TRANSACTION_COUNT")?.parse()?;
         let publisher: AccountAddress = env::var("RANVIER_AMM_PUBLISHER")?.parse()?;
@@ -287,7 +448,24 @@ mod tests {
         let signed = read_pinned("transactions.bcs", "RANVIER_AMM_TRANSACTIONS_SHA3")?;
         let expected_outputs = read_pinned("outputs.bcs", "RANVIER_AMM_OUTPUTS_SHA3")?;
         let manifest_bytes = read_pinned("manifest.json", "RANVIER_AMM_MANIFEST_SHA3")?;
-        check_amm_corpus(&signed, &expected_outputs, count, publisher, caller)?;
+        let swaps = check_amm_corpus(&signed, &expected_outputs, count, publisher, caller)?;
+        let final_parent = read_pinned("final-parent.bcs", "RANVIER_AMM_FINAL_PARENT_SHA3")?;
+        let final_rows = crate::wire::decode_snapshot(&final_parent)?;
+        ensure!(
+            final_rows.version
+                == version
+                    .checked_add(count.try_into()?)
+                    .context("version overflow")?,
+            "oracle final version mismatch"
+        );
+        let probe_key = StateKey::module(&publisher, ident_str!("upgrade_probe"));
+        let probe_bcs = bcs::to_bytes(&probe_key)?;
+        let final_probe = final_rows
+            .entries
+            .iter()
+            .find(|(key, _)| key == &probe_bcs)
+            .context("oracle missing upgraded probe")?;
+        let final_probe: StateValue = bcs::from_bytes(&final_probe.1)?;
         let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)?;
         let oracle_roots: Vec<HashValue> = manifest["roots_after"]
             .as_array()
@@ -301,8 +479,30 @@ mod tests {
             max_rows: crate::authenticated_state::MAX_WITNESS_ROWS,
             max_bytes: crate::authenticated_state::MAX_WITNESS_BYTES,
         };
+        let mut full_observations = None;
         let captured = capture(&parent, root, version, limits, |view, inventory| {
-            execute_on_assumed_parent(&context, view, inventory, &signed)
+            let outputs = execute_on_assumed_parent(&context, view, inventory, &signed)?;
+            ensure!(
+                bcs::to_bytes(&outputs)? == expected_outputs,
+                "full outputs differ from oracle"
+            );
+            let mut overlay = FullOverlay {
+                base: view,
+                writes: Default::default(),
+            };
+            full_observations = Some(observe(
+                &mut overlay,
+                &outputs,
+                swaps,
+                publisher,
+                caller,
+                view_gas,
+                |overlay, out| {
+                    overlay.apply(out);
+                    Ok(())
+                },
+            )?);
+            Ok(outputs)
         })?;
         ensure!(
             bcs::to_bytes(&captured.outputs)? == expected_outputs,
@@ -322,6 +522,37 @@ mod tests {
             replay.roots == captured.roots,
             "sparse roots differ from full execution"
         );
+        ensure!(
+            captured.roots.last().map(|root| format!("{root:x}")) == Some(final_rows.root),
+            "oracle final state root mismatch"
+        );
+        let mut sparse_overlay = crate::authenticated_state::CumulativeOverlay::new(&witness);
+        let sparse_observations = observe(
+            &mut sparse_overlay,
+            &replay.outputs,
+            swaps,
+            publisher,
+            caller,
+            view_gas,
+            |overlay, out| overlay.apply(out),
+        )?;
+        let full_observations = full_observations.context("missing full observations")?;
+        ensure!(
+            full_observations == sparse_observations,
+            "sparse AMM observations differ"
+        );
+        ensure!(
+            sparse_observations.0.len() == 2,
+            "missing swap observations"
+        );
+        for (before, after) in &sparse_observations.0 {
+            check_swap(before, after)?;
+        }
+        ensure!(
+            sparse_observations.1 == Some(final_probe),
+            "upgraded module differs from pinned final state"
+        );
+        // The observation view makes additional reads. Closure must be checked last.
         witness.ensure_no_extra()?;
         let mut output = OpenOptions::new()
             .write(true)
