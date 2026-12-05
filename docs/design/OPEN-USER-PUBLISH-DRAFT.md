@@ -21,6 +21,12 @@ falling back to verification. Newly staged modules always receive full
 verification, including byte-identical republishes. No per-module certificate
 state or synthetic certificate write is proposed.
 
+The current integration seam is compiled only for crate unit tests and the
+RV64 guest. This preserves the legacy root workspace and node dependency graph.
+A production native adapter must separately integrate and test the paired VM,
+VM-types, and block-executor overlays at the root workspace; the test-only
+native driver does not establish that integration.
+
 Remaining work includes strict VM/cache scope and lock behavior, full output
 policy integration, a calibrated proving-work policy, bounded witness decoding,
 immutable spec and guest-key binding, audit and native/RV64 output-root parity.
