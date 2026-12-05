@@ -47,3 +47,11 @@ uv run --offline --script sha3_498.py /absolute/path/to/subtensor.wasm /absolute
 
 The output path must not exist. The script starts and stops its own disposable
 container; it accepts no remote RPC endpoint or operator key.
+
+`finney-sha3-readonly.json` records a separate read-only public Finney RPC
+observation, not the isolated local run. At the endpoint-reported finalized
+Substrate block 9,658,364, the runtime reported spec 498 and a `:code` storage
+hash matching the BLAKE2b-256 hash of the pinned local Wasm. At the corresponding
+EVM height, `eth_call` at `0x0400` matched the same three SHA3-256 vectors. This
+is one endpoint's report, not an independently verified finality proof or a
+production transaction receipt. Runtime upgrades may change the result.
