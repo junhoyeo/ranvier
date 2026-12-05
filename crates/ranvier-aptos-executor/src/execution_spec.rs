@@ -385,36 +385,71 @@ mod tests {
 
     #[test]
     fn representative_wire_and_digest_vector() {
+        // Synthetic test values only; none qualify a production profile.
         let mut spec = draft();
         spec.chain_id = Calibrated::Value(7);
         spec.genesis_profile_id = Calibrated::Value([0x11; 32]);
         spec.genesis_state_root = Calibrated::Value([0x22; 32]);
+        spec.vm_implementation_hash = Calibrated::Value([0x41; 32]);
+        spec.verifier_implementation_hash = Calibrated::Value([0x42; 32]);
+        spec.deserializer_implementation_hash = Calibrated::Value([0x43; 32]);
+        spec.native_struct_implementation_hash = Calibrated::Value([0x44; 32]);
         spec.verifier_config_bcs = Calibrated::Value(vec![0xaa, 0xbb]);
         spec.gas_schedule_hash = Calibrated::Value([0x33; 32]);
         spec.fee_policy = Calibrated::Value(FeePolicyV1::TransferToHolder);
-        spec.reserved_addresses = vec![[0x44; 32]];
+        spec.reserved_addresses = vec![[0x55; 32]];
+        spec.witness.max_bytes = Calibrated::Value(21);
+        spec.witness.max_rows = Calibrated::Value(22);
+        spec.witness.max_reads = Calibrated::Value(23);
+        spec.witness.max_writes = Calibrated::Value(24);
+        spec.witness.max_proof_nodes = Calibrated::Value(25);
         spec.proving_work.batch_fixed = Calibrated::Value(5);
-        spec.data_availability.envelope_codec = Calibrated::Value(3);
-        spec.data_availability.forced_fee_per_work = Calibrated::Value(9);
+        spec.data_availability.envelope_codec = Calibrated::Value(31);
+        spec.data_availability.commitment_algorithm = Calibrated::Value(32);
+        spec.data_availability.max_batch_data_bytes = Calibrated::Value(33);
+        spec.data_availability.forced_window_blocks = Calibrated::Value(34);
+        spec.data_availability.escape_inactivity_blocks = Calibrated::Value(35);
+        spec.data_availability.max_forced_tx_bytes = Calibrated::Value(36);
+        spec.data_availability.max_forced_entries_per_block = Calibrated::Value(37);
+        spec.data_availability.max_forced_work_per_block = Calibrated::Value(38);
+        spec.data_availability.max_forced_bytes_per_block = Calibrated::Value(39);
+        spec.data_availability.max_forced_outstanding_work = Calibrated::Value(40);
+        spec.data_availability.max_forced_outstanding_bytes = Calibrated::Value(41);
+        spec.data_availability.forced_work_per_tx = Calibrated::Value(42);
+        spec.data_availability.forced_work_per_byte = Calibrated::Value(43);
+        spec.data_availability.forced_fixed_work_overhead = Calibrated::Value(44);
+        spec.data_availability.forced_fixed_bytes_overhead = Calibrated::Value(45);
+        spec.data_availability.forced_fee_per_work = Calibrated::Value(46);
         // Independently assembled from BCS primitives in field order.
         let expected: &[u8] = &[
             1, 0, 0, 0, 1, 7, 1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
             17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 1, 34, 34, 34, 34, 34,
             34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34,
-            34, 34, 34, 34, 34, 0, 0, 0, 0, 1, 2, 170, 187, 1, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 1, 1, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
-            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1,
-            0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 9, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            34, 34, 34, 34, 34, 1, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65,
+            65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 1, 66, 66, 66, 66, 66,
+            66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66,
+            66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67,
+            67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 1, 68, 68, 68, 68, 68,
+            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
+            68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
+            51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 1, 1,
+            1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0,
+            0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0,
+            0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0,
+            0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0,
+            1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1,
+            40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43,
+            0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                39, 115, 182, 82, 38, 167, 56, 16, 186, 147, 153, 60, 188, 163, 140, 223, 244, 142,
-                246, 241, 50, 91, 74, 7, 52, 173, 107, 90, 199, 53, 101, 40
+                5, 87, 164, 228, 163, 130, 193, 171, 245, 15, 85, 59, 81, 96, 10, 146, 241, 15,
+                182, 8, 212, 5, 94, 100, 67, 87, 167, 33, 41, 24, 210, 244
             ]
         );
     }
