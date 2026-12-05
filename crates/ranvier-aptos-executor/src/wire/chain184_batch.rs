@@ -30,6 +30,26 @@ use move_core_types::{
     account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
 };
 
+/// Batch guest execution profile: the Move VM struct type-layout cache is on
+/// in the RV64 guest and off everywhere else. This is a compile-time property
+/// of the guest program (and therefore of its verification key), not a
+/// runtime or environment switch. Native execution keeps the upstream default
+/// (off): parallel Block-STM safety of this cache is not established.
+pub const GUEST_LAYOUT_CACHES: bool = cfg!(all(target_os = "zkvm", target_arch = "riscv64"));
+
+/// Fix the process-wide layout-cache setting to the profile constant before
+/// the VM environment is built, and fail closed if it was already fixed to a
+/// different value.
+#[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
+fn pin_guest_layout_caches() -> Result<()> {
+    aptos_vm_environment::prod_configs::set_layout_caches(GUEST_LAYOUT_CACHES);
+    ensure!(
+        aptos_vm_environment::prod_configs::get_layout_caches() == GUEST_LAYOUT_CACHES,
+        "layout cache setting differs from the guest profile"
+    );
+    Ok(())
+}
+
 /// Upper bound on batch size for this prototype. A real range cap is sequencer
 /// policy; this constant only keeps the batch a fixed-size in-memory input.
 pub const MAX_BATCH_TXNS: usize = 1024;
@@ -710,6 +730,8 @@ fn execute_batch_inner(
         }
         checked.push(CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
+    #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
+    pin_guest_layout_caches()?;
     // One executor, one VM/module cache, one gas schedule for the whole batch.
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
