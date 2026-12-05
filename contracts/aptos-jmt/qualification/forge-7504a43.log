@@ -1,4 +1,5 @@
 Detached commit 7504a43; forge fmt --check then forge test --offline; FIPS responses mocked.
+The trailing `False` is the REPL printout of the bash handle's `running` flag, not Forge output.
 
 Preparing worktree (detached HEAD 7504a43)
 HEAD is now at 7504a43 test: verify sparse proof boundary failures
