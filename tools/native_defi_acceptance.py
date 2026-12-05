@@ -8,6 +8,9 @@ import json
 import tempfile
 from pathlib import Path
 
+if not __debug__:
+    raise RuntimeError("native DeFi acceptance requires Python assertions; do not use -O or PYTHONOPTIMIZE")
+
 from native_http_acceptance import distinct_ports, read, run, service
 
 

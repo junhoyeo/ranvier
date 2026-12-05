@@ -4,6 +4,8 @@ The native HTTP and durable ledger payment acceptance fixtures start after the
 payment module has been published. They do not show whether an ordinary account
 can publish a DeFi package and call it through these interfaces.
 
+This test uses the upstream Aptos non-mainnet genesis and `BATCH_V1`, not the Ranvier test TaoCoin framework or `TEST_TAO_BATCH_V1`. It establishes no result for Ranvier TAO-profile deployment.
+
 The generic native batch decoder checks the parent, chain, execution profile,
 and canonical signed transaction encoding; it does not itself restrict payloads
 to the fixture payment entry. The VM and profile checks remain authoritative.
@@ -17,7 +19,7 @@ execution does not establish public deployment, settlement, or proof support.
 
 ## Local acceptance
 
-First build the four CLMM artifacts as described in the [CLMM execution profile](../evidence/clmm-execution-profile/README.md#reproduction). The staging helper and test accounts are local fixtures, not production deployment tooling. The publisher is provisioned directly into the synthetic parent at the fixed compiled address with a deterministic non-genesis key; the swap caller has a distinct, key-derived address. This does not test on-chain account creation. With a fresh, nonexistent export directory, run the same example with `RANVIER_CLMM_EXPORT` set and the four build-directory arguments shown there. The export starts before the first publication and contains the signed transactions, the independently executed output for each transaction, and every expected head. The exporter rejects any failed transaction and checks that the swap changes the observed pool state and balances.
+First build the four CLMM artifacts as described in the [CLMM execution profile](../evidence/clmm-execution-profile/README.md#reproduction). The staging helper and test accounts are local fixtures, not production deployment tooling. The publisher is provisioned directly into the synthetic parent at the fixed compiled address with a deterministic non-genesis key; the swap caller has a distinct, key-derived address. This does not test on-chain account creation. With a fresh, nonexistent export directory, run the same example with `RANVIER_CLMM_EXPORT` set and the four build-directory arguments shown there. The export starts before the first publication and contains the signed transactions, the independently executed output for each transaction, and every expected head. The publication exporter requires successful transactions. It checks the exact X debit and credit, a positive and conserved Y transfer, and a decrease in pool square-root price for each swap.
 
 ```sh
 RANVIER_CLMM_EXPORT=/absolute/path/to/new-export \

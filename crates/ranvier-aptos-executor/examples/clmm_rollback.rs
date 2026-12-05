@@ -400,6 +400,43 @@ struct PoolState {
     observation_cardinality_next: u64,
 }
 
+fn check_exported_swap(
+    before: &(Vec<Vec<u8>>, Vec<u8>),
+    after: &(Vec<Vec<u8>>, Vec<u8>),
+) -> Result<()> {
+    let balances = |values: &[Vec<u8>]| -> Result<[u64; 4]> {
+        ensure!(values.len() == 5, "snapshot arity");
+        Ok([
+            bcs::from_bytes(&values[1])?,
+            bcs::from_bytes(&values[2])?,
+            bcs::from_bytes(&values[3])?,
+            bcs::from_bytes(&values[4])?,
+        ])
+    };
+    ensure!(before.0[0] == after.0[0], "pool address changed");
+    let [pool_x_before, pool_y_before, user_x_before, user_y_before] = balances(&before.0)?;
+    let [pool_x_after, pool_y_after, user_x_after, user_y_after] = balances(&after.0)?;
+    ensure!(
+        pool_x_after.checked_sub(pool_x_before) == Some(100)
+            && user_x_before.checked_sub(user_x_after) == Some(100),
+        "wrong x movement"
+    );
+    let y_out = pool_y_before
+        .checked_sub(pool_y_after)
+        .context("pool y increased")?;
+    ensure!(
+        y_out > 0 && user_y_after.checked_sub(user_y_before) == Some(y_out),
+        "wrong y movement"
+    );
+    let old_pool: PoolState = bcs::from_bytes(&before.1)?;
+    let new_pool: PoolState = bcs::from_bytes(&after.1)?;
+    ensure!(
+        new_pool.sqrt_price < old_pool.sqrt_price,
+        "swap did not lower pool price"
+    );
+    Ok(())
+}
+
 // Capture full resource bytes and every row in both pool tables, not only the
 // pool's table handles. Position resources are independent state keys.
 fn application_rows(
@@ -987,10 +1024,7 @@ fn main() -> Result<()> {
             &run(&vm, &state, &user, 1, "0xf17::fixture", "swap", vec![])?,
             "swap",
         )?;
-        ensure!(
-            snapshot(&state, *user.address())? != before,
-            "swap made no state change"
-        );
+        check_exported_swap(&before, &snapshot(&state, *user.address())?)?;
         if paths.len() == 6 {
             let compatible = Path::new(&paths[4]);
             let incompatible = Path::new(&paths[5]);
@@ -1024,10 +1058,7 @@ fn main() -> Result<()> {
                 &run(&vm, &state, &user, 2, "0xf17::fixture", "swap", vec![])?,
                 "post-upgrade swap",
             )?;
-            ensure!(
-                snapshot(&state, *user.address())? != before,
-                "post-upgrade swap made no change"
-            );
+            check_exported_swap(&before, &snapshot(&state, *user.address())?)?;
         }
         EXPORT
             .lock()
