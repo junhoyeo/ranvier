@@ -351,6 +351,8 @@ serial and parallel replay both verify the same receipt.
 
 ## License
 
-Original Ranvier code is licensed under the MIT License. Upstream execution
-components keep the Apache License, Version 2.0, pinned to the commit recorded in
-THIRD_PARTY_NOTICES.md.
+Copyright (C) 2026 Junho Yeo. Original Ranvier code is licensed under the GNU
+Affero General Public License, version 3 or (at your option) any later version
+(AGPL-3.0-or-later). See [LICENSE](LICENSE). Section 13 applies to modified
+versions offered for interaction over a network. Third-party components retain
+their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
