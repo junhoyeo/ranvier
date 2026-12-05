@@ -58,7 +58,7 @@ The work section must fix field order and widths and include:
 * Every current `Weights` scalar: fixed batch, witness byte/row/node,
   transaction intrinsic, read and write base/byte, module load base/byte,
   publish verification fixed/module-byte/function/dependency/imported-handle,
-  and allocation unit.
+  and allocation-byte coefficient.
 * Every bytecode and native kind and its weight; every precompile kind, its
   per-call cost and both per-transaction and per-batch call caps. Include the
   transaction and batch work limits. Kind IDs are stable `u32`; values and
