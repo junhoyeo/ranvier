@@ -123,6 +123,107 @@ mod tests {
     };
     use move_core_types::{account_address::AccountAddress, ident_str};
 
+    /// Explicitly pinned inputs are supplied by the diagnostic operator. The
+    /// fixture manifest is used only to compare the oracle's per-tx roots.
+    #[test]
+    #[ignore = "requires trusted AMM diagnostic artifacts and the scoped publish gate"]
+    fn amm_fixture_captures_and_replays_through_shared_lab_core() -> Result<()> {
+        use crate::lab_publish_batch::{
+            execute_on_assumed_parent, execute_on_assumed_witness, LabBatchContext,
+        };
+        use anyhow::{ensure, Context};
+        use aptos_types::on_chain_config::{Features, GasScheduleV2};
+        use std::{
+            env,
+            fs::{self, OpenOptions},
+            io::Write,
+            path::PathBuf,
+        };
+
+        let dir = PathBuf::from(env::var("RANVIER_AMM_FIXTURE")?);
+        let root = HashValue::from_hex(&env::var("RANVIER_AMM_PARENT_ROOT")?)?;
+        let version: u64 = env::var("RANVIER_AMM_PARENT_VERSION")?.parse()?;
+        let chain: u8 = env::var("RANVIER_AMM_CHAIN_ID")?.parse()?;
+        let max_gas: u64 = env::var("RANVIER_AMM_BLOCK_GAS")?.parse()?;
+        let max_transactions: usize = env::var("RANVIER_AMM_MAX_TRANSACTIONS")?.parse()?;
+        let features_bytes = fs::read(dir.join("features.bcs"))?;
+        let gas_bytes = fs::read(dir.join("gas-v2.bcs"))?;
+        ensure!(
+            HashValue::sha3_256_of(&features_bytes)
+                == HashValue::from_hex(&env::var("RANVIER_AMM_FEATURES_SHA3")?)?,
+            "feature pin mismatch"
+        );
+        ensure!(
+            HashValue::sha3_256_of(&gas_bytes)
+                == HashValue::from_hex(&env::var("RANVIER_AMM_GAS_V2_SHA3")?)?,
+            "gas pin mismatch"
+        );
+        let features: Features = bcs::from_bytes(&features_bytes)?;
+        let gas: GasScheduleV2 = bcs::from_bytes(&gas_bytes)?;
+        ensure!(
+            bcs::to_bytes(&features)? == features_bytes && bcs::to_bytes(&gas)? == gas_bytes,
+            "noncanonical config"
+        );
+        let expected_verifier_identity = move_vm_runtime::VerifierIdentity::new(
+            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
+                gas.feature_version,
+                &features,
+            ),
+            aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&features),
+        );
+        let context = LabBatchContext {
+            expected_chain_id: chain,
+            expected_verifier_identity,
+            max_transactions,
+            max_gas_per_block: max_gas,
+        };
+        let parent = fs::read(dir.join("parent.bcs"))?;
+        let signed = fs::read(dir.join("transactions.bcs"))?;
+        let expected_outputs = fs::read(dir.join("outputs.bcs"))?;
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
+        let oracle_roots: Vec<HashValue> = manifest["roots_after"]
+            .as_array()
+            .context("missing oracle roots")?
+            .iter()
+            .map(|v| {
+                HashValue::from_hex(v.as_str().context("invalid oracle root")?).map_err(Into::into)
+            })
+            .collect::<Result<_>>()?;
+        let limits = CaptureLimits {
+            max_rows: crate::authenticated_state::MAX_WITNESS_ROWS,
+            max_bytes: crate::authenticated_state::MAX_WITNESS_BYTES,
+        };
+        let captured = capture(&parent, root, version, limits, |view, inventory| {
+            execute_on_assumed_parent(&context, view, inventory, &signed)
+        })?;
+        ensure!(
+            bcs::to_bytes(&captured.outputs)? == expected_outputs,
+            "full execution differs from oracle"
+        );
+        ensure!(
+            captured.roots == oracle_roots,
+            "full roots differ from oracle"
+        );
+        let witness = WitnessState::new(root, version, &captured.witness)?;
+        let replay = execute_on_assumed_witness(&context, root, version, &witness, &signed)?;
+        ensure!(
+            bcs::to_bytes(&replay.outputs)? == expected_outputs,
+            "sparse outputs differ from oracle"
+        );
+        ensure!(
+            replay.roots == captured.roots,
+            "sparse roots differ from full execution"
+        );
+        witness.ensure_no_extra()?;
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(env::var("RANVIER_AMM_WITNESS_OUT")?)?;
+        output.write_all(&captured.witness)?;
+        Ok(())
+    }
+
     #[test]
     fn traces_absent_reads_and_unread_writes_against_pinned_parent() -> Result<()> {
         let present = StateKey::module(&AccountAddress::ONE, ident_str!("present"));
