@@ -564,12 +564,51 @@ fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
     Ok(())
 }
 
+/// Validate both conversion directions and hook absence on each state boundary.
+/// Returned table keys are then forbidden in each output write set.
+fn checked_conversion_keys(state: &impl TStateView<Key = StateKey>, owner: AccountAddress) -> Result<[StateKey;2]> {
+    use aptos_types::{account_config::{ObjectGroupResource, TypeInfoResource}, state_store::table::TableHandle};
+    use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
+    let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
+    ensure!(super::chain184_sparse_alpha::paired_metadata(state, &AccountAddress::ONE, "tao_coin", "TaoCoin")?
+        == Some(AccountAddress::TEN), "TAO conversion mapping changed");
+    ensure!(super::chain184_sparse_alpha::paired_metadata(state, &owner, "fixture_alpha", "Alpha")?
+        == Some(alpha), "Alpha conversion mapping changed");
+    let map_key = StateKey::resource(&AccountAddress::ONE, &"0x1::coin::CoinConversionMap".parse()?)?;
+    let map = state.get_state_value(&map_key)?.context("conversion map missing")?;
+    let handle: TableHandle = bcs::from_bytes(map.bytes())?;
+    let infos = [
+        TypeInfoResource { account_address:AccountAddress::ONE, module_name:b"tao_coin".to_vec(), struct_name:b"TaoCoin".to_vec() },
+        TypeInfoResource { account_address:owner, module_name:b"fixture_alpha".to_vec(), struct_name:b"Alpha".to_vec() },
+    ];
+    let paired: StructTag = "0x1::coin::PairedCoinType".parse()?;
+    let refs: StructTag = "0x1::coin::PairedFungibleAssetRefs".parse()?;
+    let core: StructTag = "0x1::object::ObjectCore".parse()?;
+    let metadata: StructTag = "0x1::fungible_asset::Metadata".parse()?;
+    let forbidden: Vec<StructTag> = ["0x1::fungible_asset::DispatchFunctionStore",
+        "0x1::fungible_asset::DeriveSupply", "0x1::dispatchable_fungible_asset::TransferRefStore"]
+        .iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
+    for (address, expected) in [(AccountAddress::TEN, &infos[0]), (alpha, &infos[1])] {
+        let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
+        let value = state.get_state_value(&key)?.context("asset metadata group missing")?;
+        let group: ObjectGroupResource = bcs::from_bytes(value.bytes())?;
+        let actual: TypeInfoResource = bcs::from_bytes(group.group.get(&paired).context("paired type missing")?)?;
+        ensure!(&actual == expected && group.group.contains_key(&refs)
+            && group.group.contains_key(&core) && group.group.contains_key(&metadata)
+            && forbidden.iter().all(|tag| !group.group.contains_key(tag)), "asset pairing or hook state invalid");
+    }
+    Ok([StateKey::table_item(&handle, &bcs::to_bytes(&infos[0])?),
+        StateKey::table_item(&handle, &bcs::to_bytes(&infos[1])?)])
+}
+
 /// Reject direct authority-resource writes and mutation of the paired FA
 /// authority member. This guards every intermediate output, not just the end.
 fn reject_tao_authority_writes(
     state: &impl TStateView<Key = StateKey>,
     output: &TransactionOutput,
     expected_burn: u64,
+    expected_alpha_increase: u64,
+    conversion_keys: &[StateKey],
 ) -> Result<()> {
     use aptos_types::{account_config::ObjectGroupResource, state_store::state_key::inner::StateKeyInner,
         write_set::TransactionWrite};
@@ -579,6 +618,7 @@ fn reject_tao_authority_writes(
         "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
         "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
         "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs",
+        "0x1::coin::CoinConversionMap", "0x1::coin::PairedCoinType",
     ].iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
     let metadata_key = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
     let alpha_addr: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
@@ -591,7 +631,9 @@ fn reject_tao_authority_writes(
         "0x1::fungible_asset::DeriveSupply", "0x1::dispatchable_fungible_asset::TransferRefStore"]
         .iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
     let mut saw_tao_supply = false;
+    let mut saw_alpha_supply = false;
     for (key, op) in output.write_set().write_op_iter() {
+        ensure!(!conversion_keys.contains(key), "TAO or Alpha conversion row write");
         if let StateKeyInner::AccessPath(path) = key.inner() {
             if let Some(tag) = path.get_struct_tag() {
                 ensure!(!denied.contains(&tag), "TAO authority or CoinInfo write");
@@ -622,10 +664,21 @@ fn reject_tao_authority_writes(
                 ensure!(before.checked_sub(u128::from(expected_burn)) == Some(after)
                     && old_max == new_max && old == new, "unexpected TAO metadata or supply change");
                 saw_tao_supply = true;
+            } else {
+                // The fixture transfers coin-backed Alpha into a paired FA
+                // store; its FA component rises by exactly the paid amount.
+                let old_bytes = old.group.remove(&supply).context("old Alpha supply missing")?;
+                let new_bytes = new.group.remove(&supply).context("new Alpha supply missing")?;
+                let (before, old_max): (u128,u128) = bcs::from_bytes(&old_bytes)?;
+                let (after, new_max): (u128,u128) = bcs::from_bytes(&new_bytes)?;
+                ensure!(before.checked_add(u128::from(expected_alpha_increase)) == Some(after)
+                    && old_max == new_max && old == new, "unexpected Alpha metadata or supply change");
+                saw_alpha_supply = true;
             }
         }
     }
     ensure!(expected_burn == 0 || saw_tao_supply, "missing TAO burn supply write");
+    ensure!(expected_alpha_increase == 0 || saw_alpha_supply, "missing Alpha conversion supply write");
     Ok(())
 }
 
@@ -807,6 +860,7 @@ fn execute_batch_inner(
     reject_profile_writes(&outputs)?;
     let roots = witness.roots_after(&outputs)?;
     let mut state = CumulativeOverlay::new(witness);
+    let conversion_keys = checked_conversion_keys(&state, pins.owner)?;
     let mut fees = Vec::with_capacity(txns.len());
     let mut alpha_effects = Vec::with_capacity(txns.len());
     let mut capability_expirations = Vec::with_capacity(txns.len());
@@ -825,7 +879,12 @@ fn execute_batch_inner(
             let TransactionPayload::EntryFunction(entry) = tx.payload() else { unreachable!() };
             bcs::from_bytes::<u64>(&entry.args()[1])?
         } else { 0 };
-        reject_tao_authority_writes(&state, output, expected_burn)?;
+        let expected_alpha_increase = if withdrawal_index != Some(index)
+            && matches!(statuses[index], BatchTxStatus::Success) {
+            let TransactionPayload::EntryFunction(entry) = tx.payload() else { unreachable!() };
+            bcs::from_bytes::<u64>(&entry.args()[3])?
+        } else { 0 };
+        reject_tao_authority_writes(&state, output, expected_burn, expected_alpha_increase, &conversion_keys)?;
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
         capability_expirations.push(before.expiry);
@@ -850,6 +909,7 @@ fn execute_batch_inner(
                 &mut holding_balances,
                 &mut withdrawal,
             )?;
+            ensure!(checked_conversion_keys(&state, pins.owner)? == conversion_keys, "conversion keys changed");
             continue;
         }
         let events: Vec<_> = output
@@ -979,6 +1039,7 @@ fn execute_batch_inner(
             principal,
         });
         state.apply(output)?;
+        ensure!(checked_conversion_keys(&state, pins.owner)? == conversion_keys, "conversion keys changed");
         payment_states.push(payment_state(&state, pins)?);
         let after = typed_grant(&state, pins, &payment_states[index + 1])?;
         ensure!(
@@ -1205,11 +1266,12 @@ mod tao_authority_guard_tests {
         for name in ["0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
             "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
             "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
-            "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs"] {
+            "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs",
+            "0x1::coin::CoinConversionMap", "0x1::coin::PairedCoinType"] {
             let key = StateKey::resource(&AccountAddress::new([9;32]), &tag(name)).unwrap();
             for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()),
                 WriteOp::legacy_deletion()] {
-                assert!(reject_tao_authority_writes(&state, &output(key.clone(), op), 0).is_err(), "{name}");
+                assert!(reject_tao_authority_writes(&state, &output(key.clone(), op), 0, 0, &[]).is_err(), "{name}");
             }
         }
     }
@@ -1220,13 +1282,13 @@ mod tao_authority_guard_tests {
         let supply = tag("0x1::fungible_asset::ConcurrentSupply");
         let mut valid = group();
         valid.group.insert(supply.clone(), bcs::to_bytes(&(5u128,100u128)).unwrap());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5).is_ok());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5,0,&[]).is_ok());
         valid.group.insert(supply.clone(), bcs::to_bytes(&(5u128,101u128)).unwrap());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5).is_err());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5,0,&[]).is_err());
         valid.group.insert(supply, bcs::to_bytes(&(6u128,100u128)).unwrap());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5).is_err());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),WriteOp::legacy_deletion()),0).is_err());
-        assert!(reject_tao_authority_writes(&state,&output(key,WriteOp::legacy_creation(vec![1].into())),0).is_err());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5,0,&[]).is_err());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),WriteOp::legacy_deletion()),0,0,&[]).is_err());
+        assert!(reject_tao_authority_writes(&state,&output(key,WriteOp::legacy_creation(vec![1].into())),0,0,&[]).is_err());
     }
 
     #[test]
@@ -1236,22 +1298,97 @@ mod tao_authority_guard_tests {
             let (state,key) = state_and_key(address);
             for name in ["0x1::object::ObjectCore", "0x1::fungible_asset::Metadata"] {
                 let mut changed = group(); changed.group.insert(tag(name), vec![99]);
-                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0).is_err(), "{name} modify");
+                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0,0,&[]).is_err(), "{name} modify");
                 let mut removed = group(); removed.group.remove(&tag(name));
-                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&removed)),0).is_err(), "{name} delete");
+                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&removed)),0,0,&[]).is_err(), "{name} delete");
             }
             for name in ["0x1::fungible_asset::DispatchFunctionStore", "0x1::fungible_asset::DeriveSupply",
                 "0x1::dispatchable_fungible_asset::TransferRefStore"] {
                 let mut changed = group(); changed.group.insert(tag(name), vec![99]);
-                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0).is_err(), "{name} create");
+                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0,0,&[]).is_err(), "{name} create");
             }
         }
+    }
+
+    #[test]
+    fn conversion_mapping_and_preexisting_hook_mutations_reject() {
+        use aptos_types::{account_config::TypeInfoResource, state_store::table::TableHandle};
+        let owner = AccountAddress::new([7;32]);
+        let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse().unwrap();
+        let handle = TableHandle(AccountAddress::new([3;32]));
+        let map_key = StateKey::resource(&AccountAddress::ONE, &tag("0x1::coin::CoinConversionMap")).unwrap();
+        let infos = [
+            TypeInfoResource { account_address:AccountAddress::ONE, module_name:b"tao_coin".to_vec(), struct_name:b"TaoCoin".to_vec() },
+            TypeInfoResource { account_address:owner, module_name:b"fixture_alpha".to_vec(), struct_name:b"Alpha".to_vec() },
+        ];
+        let mut values = StateSnapshot::new();
+        values.insert(map_key, StateValue::new_legacy(bcs::to_bytes(&handle).unwrap().into()));
+        for (address, info) in [(AccountAddress::TEN, &infos[0]), (alpha, &infos[1])] {
+            let mut g = group(); g.group.insert(tag("0x1::coin::PairedCoinType"), bcs::to_bytes(info).unwrap());
+            let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
+            values.insert(key, StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()));
+            values.insert(StateKey::table_item(&handle, &bcs::to_bytes(info).unwrap()),
+                StateValue::new_legacy(bcs::to_bytes(&address).unwrap().into()));
+        }
+        let check = |values: StateSnapshot| checked_conversion_keys(&InMemoryStateStore::new_with_state_values(values),owner);
+        assert!(check(values.clone()).is_ok());
+        for info in &infos {
+            let mut changed = values.clone();
+            changed.insert(StateKey::table_item(&handle,&bcs::to_bytes(info).unwrap()),
+                StateValue::new_legacy(bcs::to_bytes(&AccountAddress::new([9;32])).unwrap().into()));
+            assert!(check(changed).is_err());
+        }
+        for address in [AccountAddress::TEN,alpha] {
+            let mut changed = values.clone();
+            let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
+            let mut g: ObjectGroupResource = bcs::from_bytes(changed.get(&key).unwrap().bytes()).unwrap();
+            g.group.insert(tag("0x1::fungible_asset::DispatchFunctionStore"), vec![1]);
+            changed.insert(key,StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()));
+            assert!(check(changed).is_err());
+        }
+    }
+
+    #[test]
+    fn both_conversion_rows_reject_all_write_kinds() {
+        use aptos_types::state_store::table::TableHandle;
+        let handle = TableHandle(AccountAddress::new([3;32]));
+        let keys = [StateKey::table_item(&handle, b"tao"), StateKey::table_item(&handle, b"alpha")];
+        let state = InMemoryStateStore::new_with_state_values(StateSnapshot::new());
+        for key in &keys {
+            for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()), WriteOp::legacy_deletion()] {
+                assert!(reject_tao_authority_writes(&state,&output(key.clone(),op),0,0,&keys).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn alpha_group_rejects_non_supply_and_supply_changes() {
+        let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse().unwrap();
+        let (state,key) = state_and_key(alpha);
+        for name in ["0x1::coin::PairedCoinType", "0x1::coin::PairedFungibleAssetRefs", "0x1::fungible_asset::ConcurrentSupply"] {
+            let mut changed = group(); changed.group.insert(tag(name), vec![9]);
+            assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0,0,&[]).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn alpha_fa_delta_must_equal_payment_and_preserve_maximum() {
+        let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse().unwrap();
+        let (state,key) = state_and_key(alpha);
+        let supply = tag("0x1::fungible_asset::ConcurrentSupply");
+        let mut after = group();
+        after.group.insert(supply.clone(),bcs::to_bytes(&(15u128,100u128)).unwrap());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&after)),0,5,&[]).is_ok());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&after)),0,4,&[]).is_err());
+        after.group.insert(supply,bcs::to_bytes(&(15u128,101u128)).unwrap());
+        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&after)),0,5,&[]).is_err());
+        assert!(reject_tao_authority_writes(&state,&TransactionOutput::new_empty_success(),0,5,&[]).is_err());
     }
 
     #[test]
     fn paired_refs_cannot_change() {
         let (state,key) = state_and_key(AccountAddress::TEN);
         let mut changed = group(); changed.group.insert(tag("0x1::coin::PairedFungibleAssetRefs"), vec![9]);
-        assert!(reject_tao_authority_writes(&state,&output(key,modify(&changed)),0).is_err());
+        assert!(reject_tao_authority_writes(&state,&output(key,modify(&changed)),0,0,&[]).is_err());
     }
 }
