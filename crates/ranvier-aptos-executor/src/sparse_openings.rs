@@ -17,20 +17,7 @@ pub(crate) type Leaf = (HashValue, HashValue);
 fn children(leaves: &[Leaf], depth: usize) -> (&[Leaf], &[Leaf]) {
     leaves.split_at(leaves.partition_point(|(k, _)| !k.bit(depth)))
 }
-fn subtree_hash(leaves: &[Leaf], depth: usize) -> HashValue {
-    match leaves {
-        [] => *SPARSE_MERKLE_PLACEHOLDER_HASH,
-        [(k, v)] => SparseMerkleLeafNode::new(*k, *v).hash(),
-        _ => {
-            let (left, right) = children(leaves, depth);
-            SparseMerkleInternalNode::new(
-                subtree_hash(left, depth + 1),
-                subtree_hash(right, depth + 1),
-            )
-            .hash()
-        }
-    }
-}
+
 pub(crate) fn leaves(snapshot: &StateSnapshot) -> Result<Vec<Leaf>> {
     let mut result: Vec<_> = snapshot.iter().map(|(k, v)| (k.hash(), v.hash())).collect();
     result.sort_unstable_by_key(|(k, _)| *k);
@@ -40,51 +27,110 @@ pub(crate) fn leaves(snapshot: &StateSnapshot) -> Result<Vec<Leaf>> {
     );
     Ok(result)
 }
-pub(crate) fn opening(
-    snapshot: &StateSnapshot,
-    leaves: &[Leaf],
-    root: HashValue,
-    key: StateKey,
-) -> Result<WitnessRow> {
-    let key_hash = key.hash();
-    let mut path = leaves;
-    let mut siblings = Vec::new();
-    let mut internal_children = Vec::new();
-    while path.len() > 1 {
-        let depth = siblings.len();
-        ensure!(depth < 256, "invalid duplicate key hashes");
-        let (left, right) = children(path, depth);
-        let (next, sibling) = if key_hash.bit(depth) {
-            (right, left)
-        } else {
-            (left, right)
-        };
-        let (node, sidecar) = match sibling {
-            [] => (NodeInProof::Other(*SPARSE_MERKLE_PLACEHOLDER_HASH), None),
-            [(k, v)] => (NodeInProof::Leaf(SparseMerkleLeafNode::new(*k, *v)), None),
+
+// A range and depth identify a subtree in this immutable sorted snapshot.
+// Hash each subtree at most once across all requested openings.
+struct ProofTree {
+    leaves: Vec<Leaf>,
+    hashes: std::collections::HashMap<(usize, usize, usize), HashValue>,
+}
+impl ProofTree {
+    fn split(&self, start: usize, end: usize, depth: usize) -> usize {
+        start + children(&self.leaves[start..end], depth).0.len()
+    }
+    fn hash(&mut self, start: usize, end: usize, depth: usize) -> HashValue {
+        if let Some(hash) = self.hashes.get(&(start, end, depth)) {
+            return *hash;
+        }
+        let hash = match end - start {
+            0 => *SPARSE_MERKLE_PLACEHOLDER_HASH,
+            1 => {
+                let (k, v) = self.leaves[start];
+                SparseMerkleLeafNode::new(k, v).hash()
+            }
             _ => {
-                let (l, r) = children(sibling, depth + 1);
-                let (lh, rh) = (subtree_hash(l, depth + 2), subtree_hash(r, depth + 2));
-                (
-                    NodeInProof::Other(SparseMerkleInternalNode::new(lh, rh).hash()),
-                    Some((lh, rh)),
-                )
+                let mid = self.split(start, end, depth);
+                let left = self.hash(start, mid, depth + 1);
+                let right = self.hash(mid, end, depth + 1);
+                SparseMerkleInternalNode::new(left, right).hash()
             }
         };
-        siblings.push(node);
-        internal_children.push(sidecar);
-        path = next;
+        self.hashes.insert((start, end, depth), hash);
+        hash
     }
-    let leaf = path.first().map(|(k, v)| SparseMerkleLeafNode::new(*k, *v));
-    let proof = SparseMerkleProofExt::new(leaf, siblings);
-    let value = snapshot.get(&key).cloned();
-    proof.verify(root, key_hash, value.as_ref())?;
-    Ok(WitnessRow {
-        key,
-        value,
-        proof,
-        internal_children,
-    })
+    fn opening(
+        &mut self,
+        snapshot: &StateSnapshot,
+        root: HashValue,
+        key: StateKey,
+    ) -> Result<WitnessRow> {
+        let key_hash = key.hash();
+        let (mut start, mut end) = (0, self.leaves.len());
+        let mut siblings = Vec::new();
+        let mut internal_children = Vec::new();
+        while end - start > 1 {
+            let depth = siblings.len();
+            ensure!(depth < 256, "invalid duplicate key hashes");
+            let mid = self.split(start, end, depth);
+            let (next, sibling) = if key_hash.bit(depth) {
+                ((mid, end), (start, mid))
+            } else {
+                ((start, mid), (mid, end))
+            };
+            let (node, sidecar) = match sibling.1 - sibling.0 {
+                0 => (NodeInProof::Other(*SPARSE_MERKLE_PLACEHOLDER_HASH), None),
+                1 => {
+                    let (k, v) = self.leaves[sibling.0];
+                    (NodeInProof::Leaf(SparseMerkleLeafNode::new(k, v)), None)
+                }
+                _ => {
+                    let mid = self.split(sibling.0, sibling.1, depth + 1);
+                    let left = self.hash(sibling.0, mid, depth + 2);
+                    let right = self.hash(mid, sibling.1, depth + 2);
+                    (
+                        NodeInProof::Other(SparseMerkleInternalNode::new(left, right).hash()),
+                        Some((left, right)),
+                    )
+                }
+            };
+            siblings.push(node);
+            internal_children.push(sidecar);
+            (start, end) = next;
+        }
+        let leaf = (start < end).then(|| {
+            let (k, v) = self.leaves[start];
+            SparseMerkleLeafNode::new(k, v)
+        });
+        let proof = SparseMerkleProofExt::new(leaf, siblings);
+        let value = snapshot.get(&key).cloned();
+        proof.verify(root, key_hash, value.as_ref())?;
+        Ok(WitnessRow {
+            key,
+            value,
+            proof,
+            internal_children,
+        })
+    }
+}
+
+struct BoundedWriter {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+impl std::io::Write for BoundedWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.limit - self.bytes.len() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "oversized capture",
+            ));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 use aptos_types::{
@@ -176,12 +222,29 @@ pub fn export(
         !reads.is_empty() && reads.len() <= limits.max_rows,
         "invalid capture row count"
     );
-    let sorted = leaves(snapshot)?;
-    let rows = reads
-        .into_iter()
-        .map(|key| opening(snapshot, &sorted, root, key))
-        .collect::<Result<Vec<_>>>()?;
-    let bytes = bcs::to_bytes(&rows)?;
-    ensure!(bytes.len() <= limits.max_bytes, "oversized capture");
-    Ok(bytes)
+    use std::io::Write;
+    let mut tree = ProofTree {
+        leaves: leaves(snapshot)?,
+        hashes: Default::default(),
+    };
+    let mut out = BoundedWriter {
+        bytes: Vec::with_capacity(limits.max_bytes),
+        limit: limits.max_bytes,
+    };
+    // BCS sequence length is canonical unsigned LEB128. Rows are then serialized
+    // one at a time, so neither a vector of rows nor an oversized output is built.
+    let mut count = reads.len();
+    loop {
+        let low = (count & 0x7f) as u8;
+        count >>= 7;
+        out.write_all(&[low | if count == 0 { 0 } else { 0x80 }])?;
+        if count == 0 {
+            break;
+        }
+    }
+    for key in reads {
+        let row = tree.opening(snapshot, root, key)?;
+        bcs::serialize_into(&mut out, &row)?;
+    }
+    Ok(out.bytes)
 }

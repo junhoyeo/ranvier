@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#[path = "../examples/support/sparse_openings.rs"]
+mod reference_openings;
+
 use anyhow::Result;
 use aptos_crypto::HashValue;
 use aptos_types::{
@@ -102,5 +105,55 @@ fn captures_present_absent_and_unread_write_keys() -> Result<()> {
     )
     .is_err());
     assert!(WitnessState::new(HashValue::zero(), 0, &bytes).is_err());
+    Ok(())
+}
+
+#[test]
+fn cached_streaming_export_matches_reference_proofs() -> Result<()> {
+    let limits = CaptureLimits {
+        max_rows: 4096,
+        max_bytes: 8 * 1024 * 1024,
+    };
+    for size in [0u8, 1, 2, 7, 32, 127] {
+        let snapshot: StateSnapshot = (0..size)
+            .map(|n| (key(n), StateValue::new_legacy(vec![n; 4].into())))
+            .collect();
+        let root = state_commitment(&snapshot)?;
+        let keys: std::collections::BTreeSet<_> = (0..200).map(key).collect();
+        let leaves = reference_openings::leaves(&snapshot)?;
+        let rows = keys
+            .iter()
+            .cloned()
+            .map(|key| reference_openings::opening(&snapshot, &leaves, root, key))
+            .collect::<Result<Vec<_>>>()?;
+        let expected = bcs::to_bytes(&rows)?;
+        let actual = export(&snapshot, root, keys.clone(), &[], limits)?;
+        assert_eq!(actual, expected, "snapshot size {size}");
+        WitnessState::new(root, 0, &actual)?;
+        assert!(export(
+            &snapshot,
+            root,
+            keys.clone(),
+            &[],
+            CaptureLimits {
+                max_bytes: expected.len() - 1,
+                ..limits
+            }
+        )
+        .is_err());
+        assert_eq!(
+            export(
+                &snapshot,
+                root,
+                keys,
+                &[],
+                CaptureLimits {
+                    max_bytes: expected.len(),
+                    ..limits
+                }
+            )?,
+            expected
+        );
+    }
     Ok(())
 }
