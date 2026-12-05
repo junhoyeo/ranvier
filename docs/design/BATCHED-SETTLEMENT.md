@@ -250,6 +250,24 @@ fixtures, one mid-batch kept abort in the N=10 and N=100 batches:
 | All nine optimizations (base 79cb786) | 10 + 1 withdrawal | 86,122,682 | 7,829,335 | 71 rows / 198,607 B | 1.876 s |
 | All nine optimizations (base 79cb786) | 100 | 564,511,888 | 5,645,119 | 156 rows / 266,534 B | 14.315 s |
 | All nine optimizations (base 79cb786) | 1 + 1 withdrawal | 39,644,410 | 19,822,205 | 63 rows / 191,739 B | 0.629 s |
+| Checked signatures + metadata cache (base 1d71844) | 1 | 33,443,816 | 33,443,816 | 59 rows / 186,874 B | 0.455 s |
+| Checked signatures + metadata cache (base 1d71844) | 10 + 1 withdrawal | 82,548,156 | 7,504,378 | 71 rows / 198,607 B | 1.431 s |
+| Checked signatures + metadata cache (base 1d71844) | 100 | 531,798,910 | 5,317,989 | 157 rows / 267,555 B | 10.795 s |
+| Checked signatures + metadata cache (base 1d71844) | 1 + 1 withdrawal | 38,947,670 | 19,473,835 | 63 rows / 191,739 B | 0.650 s |
+
+The final 1d71844-based guest's normalized SP1 6.10 `report.gas()` values
+are 40,087,685 / 87,001,382 / 517,613,171 / 45,416,962 PGU for the four
+rows above, respectively. It reuses early signature-checked tokens and the
+module metadata cache. Its ELF SHA-256 is
+`4488324115a86d464b6709ad24acae6aafc8e317e791e7b435f8b8f3ad2ea6a0`.
+All four 256-byte draft public values match the prior guest, and their post
+roots and output digests match the full-state reference. All four host sparse
+replays matched the full output bytes and post roots. The exact N=1 and N=100
+profile inputs were 59 and 157 rows, respectively, as listed above; witness
+sizes in earlier rows are retained as originally reported and may reflect
+different captures. Full fixture hashes and logs are in
+`batch-settlement-evidence/final-batch-1d71844/`. The PGU numbers are local
+executor estimates, not proof measurements or proof costs.
 
 The 79cb786 guest includes the SP1 Ed25519 strict-verification patch,
 Keccak paths, aligned/unrolled memcmp, BCS fast path, and previous changes.
@@ -332,7 +350,7 @@ from the executor profile.
 | --- | ---: | ---: | ---: | --- |
 | 1 block | 43,200 | ~interval + proving time | 100% each | smallest |
 | 10 blocks | 4,320 | ~10 blocks + proving | ~1/10 per tx | small |
-| 100 blocks | 432 | ~100 blocks + proving | ~1/100 per tx | 156 measured rows |
+| 100 blocks | 432 | ~100 blocks + proving | ~1/100 per tx | 157 rows in the final local fixture |
 | 1,000 blocks | 43.2 | depends on block time + proving | ~1/1000 per tx | not measured |
 
 The interval is a product decision on one axis: **withdrawal payout latency
