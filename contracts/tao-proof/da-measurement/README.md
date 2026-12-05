@@ -30,8 +30,8 @@ cost comparison in this experiment.
 ## Isolated SHA3-256 precompile check
 
 `sha3-498-evidence.json` records the separate `sha3_498.py` run at pushed
-commit `7e031c0` against a disposable network-none local spec-498 development
-chain. `eth_call` at `0x0400` returned the SHA3-256 known answers for the empty
+commit `6342f9d` against a disposable network-none local spec-498 development
+chain. Its latest local EVM block reported a 75,000,000 gas limit. `eth_call` at `0x0400` returned the SHA3-256 known answers for the empty
 message, `abc` and 200 bytes of `0xa3`. Separate direct transactions succeeded;
 their receipt gas was 21,060, 21,120 and 24,344 respectively. These are whole
 transaction receipts, including base and calldata, not precompile-only gas.
