@@ -305,6 +305,26 @@ Coin supply. This remains conditional on the relevant pairing, supply,
 native/VM semantics and accepted-state preservation. It is not a full audit
 of fee, hook, or native paths.
 
+An exploratory direct-call walk from the rooted TEST pay and withdrawal
+entries also reaches `coin::ensure_paired_metadata`, which can call named or
+sticky object creation when a pairing is absent, and primary-store
+`ensure_primary_store_exists`, which can call
+`object::create_user_derived_object` for a derived store. A constructor for a
+store is not automatically a constructor for its metadata object; equality,
+pairing preservation and hash/address assumptions still need verification.
+This exploratory walk is not a coverage proof: the temporary parser matched
+module names without full addresses. In a separate reviewer replay, the
+checked-in decoder parsed 162 of 164 modules and rejected two empty
+`function_defs` modules (`bls12381_algebra` and `bn254_algebra`); module-name
+collision groups were `token` and `property_map` at both `0x3` and `0x4`
+(four files). These are measured limits of that replay. The exploratory
+walk also omitted dynamic/closure/native
+edges and did not include all prologue/epilogue paths. Pinned
+`aptos-move/aptos-vm/src/transaction_validation.rs:192–228,290–307,494–577`
+selects prologue/epilogue functions according to transaction and feature
+state. Resolve the actual configuration and these rooted callees before
+claiming the permitted transitions preserve hook state.
+
 ## Deserialization and `Any`: open construction paths
 
 In all three extracted profiles, the following rooted module hashes match:
