@@ -13,7 +13,7 @@ fn main() -> Result<()> {
         anyhow::bail!("usage: chain184_fresh_envelope SIGNED NEW_ENVELOPE")
     };
     let signed = fs::read(input)?;
-    let envelope = chain184_envelope::encode_payment(&signed)?;
+    let envelope = chain184_envelope::encode_payment_sparse(&signed)?;
     ensure!(envelope.len() == 989, "unexpected envelope length");
     OpenOptions::new()
         .write(true)
