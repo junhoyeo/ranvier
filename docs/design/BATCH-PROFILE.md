@@ -20,11 +20,14 @@ Sample counts are 337,827 / 861,226 / 5,645,118. For every function or edge,
 fit `steps = fixed + slope * N` by ordinary least squares using N=1,10,100;
 steps are 100 times sample count. The extra withdrawal contaminates the middle
 point, and fixed overhead/withdrawals need not be linear. An intercept or
-slope can be negative due to sampling and model mismatch. The overall
+slope can be negative due to sampling and model mismatch; the fixed intercept
+is an extrapolation, not directly measured once-per-batch work. The overall
 three-point fit is 30,467,700 fixed +
 5,342,468 steps/payment; the denominator
 below is the independent endpoint slope `(564,511,888 - 33,782,791)/99 =
-5,360,900` steps/payment. Percentages are that denominator, not percentages
+5,360,900` steps/payment. The N=100 endpoint contains one kept abort whereas N=1 does
+not, so all endpoint differences also include that composition and fixture
+effect, not just 99 identical payments. Percentages are that denominator, not percentages
 of each run. Fixed percentages mean a one-time fixed cost divided by the
 per-payment denominator, **not** a per-payment share. Inclusive paths overlap;
 self-time and immediate-edge tables are different views, never additive.
@@ -65,12 +68,12 @@ cost of the caller. This partitions sampled self time by immediate call chain.
 | `<std[1b48957683e4edc]::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&move_core_types::language_storage::ModuleId> → <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write` | 2,120 / 18,597 / 170,626 | 99,706 | 169,686 | 3.17% |
 | `<&mut bcs::de::Deserializer as serde_core::de::Deserializer>::deserialize_tuple::<serde_core::de::impls::ArrayVisitor<[u8; 32usize]>> → <bcs::de::SeqDeserializer as serde_core::de::SeqAccess>::next_element::<u8>` | 4,262 / 19,012 / 150,907 | 349,006 | 147,487 | 2.75% |
 | `ranvier_ed25519_core::challenge → sha2::sha512::compress512` | 959 / 10,568 / 95,987 | 48,417 | 95,551 | 1.78% |
-| `<move_vm_runtime::interpreter::InterpreterImpl<move_vm_runtime::storage::loader::lazy::LazyLoader<aptos_block_executor::view::LatestVi… → <move_vm_runtime::frame::Frame>::execute_code_impl::<move_vm_runtime::runtime_type_checks::UntrustedOnlyRuntimeTypeCheck, move_vm_runt…` | 1,008 / 9,999 / 91,044 | 50,150 | 90,582 | 1.69% |
+| `<move_vm_runtime::interpreter::InterpreterImpl<move_vm_runtime::storage::loader::lazy::LazyLoader<aptos_block_executor::view::LatestVi… → <move_vm_runtime::frame::Frame>::execute_code_impl::<move_vm_runtime::runtime_type_checks::UntrustedOnlyRuntimeTypeCheck, move_vm_runt… [UnmeteredGasMeter]` | 1,008 / 9,999 / 91,044 | 50,150 | 90,582 | 1.69% |
 | `<curve25519_dalek[78ba48ecd991953]::backend::serial::u64::field::FieldElement51>::pow22501 → <curve25519_dalek[78ba48ecd991953]::backend::serial::u64::field::FieldElement51>::pow2k` | 681 / 7,479 / 67,891 | 34,611 | 67,579 | 1.26% |
 | `<aptos_types::state_store::state_key::StateKey as core::cmp::Ord>::cmp → memcmp` | 2,199 / 7,877 / 68,485 | 135,544 | 67,112 | 1.25% |
 | `<curve25519_dalek::edwards::EdwardsPoint>::vartime_double_scalar_mul_basepoint → curve25519_dalek::backend::vartime_double_base_mul` | 615 / 6,706 / 61,374 | 28,500 | 61,117 | 1.14% |
 | `<move_vm_types::loaded_data::runtime_types::TypeBuilder>::create_ty_with_subst → <move_vm_types::loaded_data::runtime_types::TypeBuilder>::apply_subst::<<move_vm_types::loaded_data::runtime_types::TypeBuilder>::subs…` | 732 / 6,401 / 60,670 | 23,661 | 60,444 | 1.13% |
-| `<move_vm_runtime::interpreter::InterpreterImpl<move_vm_runtime::storage::loader::lazy::LazyLoader<aptos_block_executor::view::LatestVi… → <move_vm_runtime::frame::Frame>::execute_code_impl::<move_vm_runtime::runtime_type_checks::UntrustedOnlyRuntimeTypeCheck, move_vm_runt…` | 935 / 6,470 / 59,526 | 44,744 | 59,089 | 1.10% |
+| `<move_vm_runtime::interpreter::InterpreterImpl<move_vm_runtime::storage::loader::lazy::LazyLoader<aptos_block_executor::view::LatestVi… → <move_vm_runtime::frame::Frame>::execute_code_impl::<move_vm_runtime::runtime_type_checks::UntrustedOnlyRuntimeTypeCheck, move_vm_runt… [MemoryTrackedGasMeter<StandardGasMeter>]` | 935 / 6,470 / 59,526 | 44,744 | 59,089 | 1.10% |
 | `<bcs::de::SeqDeserializer as serde_core::de::SeqAccess>::next_element::<u8> → <bcs::de::Deserializer>::parse_u8` | 1,555 / 6,941 / 54,960 | 128,106 | 53,705 | 1.00% |
 | `<&mut bcs::de::Deserializer as serde_core::de::Deserializer>::deserialize_map::<<alloc::collections::btree::map::BTreeMap<_, _> as ser… → <&mut bcs::de::Deserializer as serde_core::de::Deserializer>::deserialize_seq::<<alloc::vec::Vec<_> as serde_core::de::Deserialize>::d…` | 886 / 6,071 / 52,053 | 63,589 | 51,444 | 0.96% |
 | `<alloc::boxed::Box<str> as core::clone::Clone>::clone → memcpy` | 1,705 / 6,439 / 49,489 | 141,733 | 48,091 | 0.90% |
@@ -101,19 +104,24 @@ and its old values, applies each output's update at line 198 and records its
 root at line 199. Therefore the tree is updated and a root recorded after
 **every transaction**, not just once per batch. The inclusive sampled fitted
 slope for `roots_after` is **294,667 steps/payment (5.50%)**. Of that, samples
-with a Keccak/SHA3/CryptoHash or sparse-Merkle node hash ancestor amount to
-**54,294 steps/payment (1.01%)**; this name-based classification is a lower
-bound and misses precompile costs. `batch_update` inclusive is 234,560
+matching `keccak`, `sha3`, `cryptohash`, `sparsemerkleinternalnode` or
+`sparsemerkleleafnode` in a stack amount to **54,294 steps/payment (1.01%)**.
+This narrow name-matched estimate misses paths such as
+`aptos_scratchpad::sparse_merkle::node::InternalNode::calc_hash` and excludes
+precompile costs; its fitted slope is not a mathematical bound on total hashing.
+A wider predicate that also matches `InternalNode::calc_hash` yields 79,074
+steps/payment (1.48%), likewise an incomplete sampled estimate. `batch_update` inclusive is 234,560
 steps/payment (4.38%). These categories overlap.
 
 A final-only root requires an implementation that folds writes while preserving
 per-write creation/modification/deletion validation and checks against the
 original authenticated openings. It must still compute the final root.
-Consequently 294,667 is an inclusive upper bound on the work potentially
-removable, **not** an estimated achievable saving; no optimized run measures
+Consequently 294,667 is an inclusive fitted baseline estimate, **not** a bound
+on achievable savings; no optimized run measures
 the actual difference or PGU. `docs/design/BATCHED-SETTLEMENT.md` explicitly
 leaves a per-block root digest as an open question, and per-transaction roots
-are retained in the prototype. Final-only computation precludes recovering
+are retained in the prototype observation, while the measurement guest commits
+only the final root and output digest. Final-only computation precludes recovering
 intermediate roots without reconstructing them; it cannot be adopted if the
 chosen protocol commits those roots. Capture, negative controls and output
 parity must be requalified.
@@ -136,8 +144,8 @@ calls.
 
 The fitted decompressor-path samples are 85,952 steps/payment in the legacy
 public-key parse path and 22,801 in the patched strict verifier path. The
-latter mixes A and R, so **108,753 (2.03%) is a loose inclusive upper bound**
-on their combined decompression work, not the savings of an A-only cache.
+latter mixes A and R. Their combined **108,753 (2.03%)** is a sampled fitted
+estimate, not an upper bound or a prediction of A-only cache savings.
 A byte-keyed per-batch cache would need to preserve the original encodings in
 the signed hash, failed decompressions, small-order rejection, canonical S,
 noncanonical point behavior, sender/payer role handling, and bounded memory.
@@ -158,13 +166,15 @@ additional instrumentation. Do not infer a total by adding these paths.
 
 ## SP1 report.gas and allocator comparison
 
-The SP1 6.10 SDK local **execution** path was invoked with
-`calculate_gas(true)`; `report.gas()` is normalized SP1 gas (PGU), not a paid
-service or proof. SDK `ExecutionReport::gas()` computes `raw_gas * 10 / 191`
+The SP1 6.10 SDK local **execution** path was invoked through the lightweight
+mock client with `calculate_gas(true)`; this executes the real gas estimator,
+not a mock proof or proof generation. `report.gas()` is normalized SP1 gas
+(PGU), not a paid service or proof. SDK `ExecutionReport::gas()` computes `raw_gas * 10 / 191`
 using integer arithmetic. `total_instruction_count()` matched the cycle profiler.
-TLSF comparison is an isolated guest that differs only by using SP1's default
-embedded allocator instead of the bump feature; its memcmp, Ed25519, BCS and
-Keccak paths are the same. TLSF ELF SHA-256
+TLSF comparison is an isolated guest using SP1's default embedded allocator
+instead of bump. It uses the same guest source and memcmp, Ed25519, BCS and
+Keccak paths but a different package name and build, so binary layout can
+also differ. TLSF ELF SHA-256
 `66fbb308455b02af605c0938c7131d24d048374aff56d88750cdc9c18cdffcf7`.
 For each input its entire public value matched bump byte-for-byte.
 
@@ -176,7 +186,8 @@ For each input its entire public value matched bump byte-for-byte.
 
 Cursor is the separately instrumented monotonic bump allocation cursor after
 public-value commit, relative to `_end`; it includes alignment and input
-buffers and excludes any later allocations. The endpoint growth is
+buffers and excludes any later allocations. This is a separate diagnostic ELF;
+at N=100 it runs 564,519,993 steps versus 564,511,888 for the measured ELF. The endpoint growth is
 `(90,151,728 - 9,711,873)/99 = 812,524` bytes/payment.
 The endpoint PGU slopes are 5,198,386 bump versus 5,972,343 TLSF per payment;
 this is an observed comparison for these two fixtures, not a general model.
@@ -237,8 +248,8 @@ PGU saving is claimed.
    (3.82%); it includes verification work, not a demonstrated elimination
    saving. Preserve both fee-payer signed-message modes and all rejection
    semantics. PGU delta unmeasured.
-3. Test a batch-scoped public-key cache, preserving strict semantics. All
-   decompression paths total at most the sampled 108,753 steps/payment (2.03%)
+3. Test a batch-scoped public-key cache, preserving strict semantics. The
+   sampled decompression-path fit is 108,753 steps/payment (2.03%)
    before cache cost; actual A-only saving is unknown. PGU delta unmeasured.
 4. Prototype final-only root folding with full validation. All current root
    processing is 294,667 steps/payment (5.50%) inclusive, but the final root
