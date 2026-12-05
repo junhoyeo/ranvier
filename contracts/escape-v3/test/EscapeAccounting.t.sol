@@ -13,7 +13,7 @@ contract UnsafeHarness is EscapeAccounting {
     function rejectedEscape(bytes32 a, uint64 n) external { _recordEscape(a, address(1), n, hex"01"); }
     function refund(uint64 i, uint64 n) external { _recordUnconsumedRefund(i, n); }
     function outbox(uint64 h, uint64 i, bytes32 intent, uint8 k, uint64 n) external { _recordOutbox(h, i, intent, k, n); }
-    function prepay(uint64 h, uint64 i, bytes32 intent) external { _markOutbox(h, i, intent); }
+    function prepay(uint64 h, uint64 i, bytes32 intent) external { _recordPreFreezeOutbox(h, i, intent); }
     function required() external view returns (uint256) { return _requiredPrincipal(); }
 }
 contract EscapeAccountingTest {
@@ -27,6 +27,7 @@ contract EscapeAccountingTest {
         require(h.frozen() && h.frozenVersion() == 5 && h.frozenConsumedCount() == 2);
         vm.expectRevert(EscapeAccounting.Frozen.selector); h.accept();
         vm.expectRevert(EscapeAccounting.Frozen.selector); h.freeze();
+        vm.expectRevert(EscapeAccounting.Frozen.selector); h.prepay(1, 0, bytes32(uint256(1)));
     }
     function testReplayAndDisjointReserve() public {
         h.prepay(1, 0, bytes32(uint256(1))); ready(); require(h.required() == 160);
