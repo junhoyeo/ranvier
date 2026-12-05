@@ -219,7 +219,7 @@ fn main() -> Result<()> {
                 && matches!(error.location(), Location::Module(id) if id == &"0x1::tao_withdraw".parse()?);
             anyhow::ensure!(zero_guard == zero, "unexpected withdrawal guard result: {error:?}");
         }
-        println!("v3 withdrawal: zero recipient rejected; nonzero control reached a later check");
+        println!("v3 withdrawal: zero recipient rejected; nonzero control did not produce the zero-recipient abort");
     }
     let registry_key = StateKey::resource(&publisher, &"0x1::code::PackageRegistry".parse()?)?;
     let registry = snapshot.get(&registry_key).ok_or_else(|| anyhow::anyhow!("missing publisher package registry"))?;
