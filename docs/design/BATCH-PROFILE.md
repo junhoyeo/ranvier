@@ -446,18 +446,45 @@ An immutable-module/type-layout/feature-derived cache is a candidate, not a
 measured saving; it must preserve exact VM results and gas accounting. No
 production code or guest behavior was changed by this diagnostic.
 
+## Signature-check reuse remeasurement (base c1a37c4)
+
+This diagnostic compares the original 79cb786 guest, a batch guest rebased
+on c1a37c4 **without changing the batch caller** (inherited-only), and the
+same batch with `CheckedForExecution` collected at the existing early
+signature check and passed to `execute_checked` (adapted). The checks remain
+ordered after the existing admission/payload gates and retain the
+`invalid signature` context. No Move prologue/epilogue behavior is changed.
+All guest profile and gas executions exited 0, and all 256 measurement-guest
+public bytes matched across variants for each fixture. `report.gas()` is the
+normalized SP1 6.10 local execution estimate, not proof or prover cost.
+
+| Fixture | 79cb786 cycles / PGU | c1a37c4 inherited-only cycles / PGU | c1a37c4 batch-adapted cycles / PGU |
+| --- | ---: | ---: | ---: |
+| 1 payment | 33,782,791 / 40,483,770 | 33,858,653 / 40,537,714 | 33,577,699 / 40,236,159 |
+| 10 payments + withdrawal | 86,122,682 / 91,114,250 | 86,208,133 / 91,175,488 | 83,847,659 / 88,253,702 |
+| 100 payments | 564,511,888 / 555,124,021 | 564,648,886 / 555,220,186 | 543,803,595 / 529,011,402 |
+
+Against its own inherited-only baseline the adapted 100-payment guest saves
+20,845,291 cycles (3.69%) and 26,208,784 PGU (4.72%); this fixture includes
+one kept abort. The 10-payment row also has an appended withdrawal. This
+A/B comparison cannot attribute the savings equally to every transaction or
+predict prover latency. The inherited-only ELF SHA-256 is
+`fe7fb70012f93db23588cdbd0e709c24cf65781e4381b677b0f7424a14fb3e9d`;
+the adapted ELF SHA-256 is
+`25046f290bb90c37812dd6b220674eab7363cb2c4ecdf6e8f7a4aab6c0703a4e`.
+The independent code audit found no blocker. Current-tip host full-state
+replays and test gates are pending.
+
 ## Ranked follow-ups (no savings or PGU asserted without an A/B run)
 
 1. Profile and reduce repeated module metadata cache-key work and `memcmp`:
    the largest immediate edge is 234,986 steps/payment (4.38%), and total
    `memcmp` self time is 459,196 (8.57%). Avoid changing module identity,
    cache validity or equality; profile before and after. PGU delta unmeasured.
-2. Remove redundant signature verification only if the existing verified
-   transaction object can be safely passed through without weakening admission.
-   `SignedTransaction::verify_signature` inclusive is 204,692 steps/payment
-   (3.82%); it includes verification work, not a demonstrated elimination
-   saving. Preserve both fee-payer signed-message modes and all rejection
-   semantics. PGU delta unmeasured.
+2. Reuse the signature-checked token without weakening admission. The measured
+   c1a37c4 A/B above saves 20,845,291 cycles and 26,208,784 PGU at N=100 for
+   this fixture. Preserve both fee-payer signed-message modes, early rejection,
+   transaction identity and order, and all rejection semantics.
 3. Test a batch-scoped public-key cache, preserving strict semantics. The
    sampled decompression-path fit is 108,753 steps/payment (2.03%)
    before cache cost; actual A-only saving is unknown. PGU delta unmeasured.
