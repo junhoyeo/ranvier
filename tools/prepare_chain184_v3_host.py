@@ -39,11 +39,16 @@ def main():
         lib = temp / "aptos-move/vm-genesis/src/lib.rs"
         if hashlib.sha256(lib.read_bytes()).hexdigest() != PATCHED:
             raise ValueError("patched genesis host digest mismatch")
+        # The tracked shim supplies this crate attribute before including the source.
+        source = lib.read_text()
+        attribute = "#![forbid(unsafe_code)]\n"
+        if source.count(attribute) != 1:
+            raise ValueError("unexpected upstream crate attribute")
+        lib.write_text(source.replace(attribute, "", 1))
         generated = temp / "v3-vm-genesis"
         generated.mkdir()
         shutil.copytree(lib.parent, generated / "src")
         shutil.copy2(temp / "LICENSE", generated / "LICENSE")
-        shutil.copy2(HOST / "Cargo.toml", generated / "Cargo.toml")
         OUT.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(generated, OUT)
     print(f"prepared v3-only patched genesis host: {OUT}")

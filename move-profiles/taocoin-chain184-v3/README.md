@@ -32,7 +32,7 @@ python3 tools/materialize_chain184_v3.py --upstream /path/to/pinned-aptos-core -
 python3 tools/prepare_chain184_v3_host.py --upstream /path/to/pinned-aptos-core
 cd crates/ranvier-aptos-executor
 cargo +1.90.0 run --locked --offline --example chain184_v3_framework_build -- /path/to/new-source
-cargo +1.90.0 run --locked --offline --example chain184_v3_genesis_candidate -- /path/to/new-source/ranvier-chain184-v3.mrb /path/to/new-genesis
+cargo +1.90.0 run --locked --offline --features v3-genesis --example chain184_v3_genesis_candidate -- /path/to/new-source/ranvier-chain184-v3.mrb /path/to/new-genesis
 ```
 
 Two builds from independently materialized source at commit `f2c30c9`
