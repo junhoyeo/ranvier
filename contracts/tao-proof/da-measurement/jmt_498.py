@@ -94,6 +94,14 @@ def main():
             receipt = node.tx(contract, data, True, "native 14-sibling membership")
             report.update(fixture_sha256=hashlib.sha256(witness).hexdigest(), sibling_count=14,
                           calldata=data, call_result=result, receipt=receipt, contract=contract)
+            absence_key = physical_key + bytes.fromhex("ad7e0000")
+            absence_args = [root, absence_key, False, b"", (True, witness[20:52], witness[52:84], siblings)]
+            absence_data = "0x" + (keccak(text=signature)[:4] + encode(["bytes32", "bytes", "bool", "bytes", "(bool,bytes32,bytes32,bytes32[])"], absence_args)).hex()
+            absence_result = node.rpc("eth_call", {"from": run.ALITH.address, "to": contract, "data": absence_data}, "latest")
+            run.check(int(absence_result, 16) == 1, "derived absence failed")
+            absence_receipt = node.tx(contract, absence_data, True, "derived neighbor absence")
+            report["derived_neighbor_absence"] = {"calldata": absence_data, "call_result": absence_result,
+                                                   "receipt": absence_receipt}
             block = node.rpc("eth_getBlockByNumber", "latest", False)
             report["latest_evm_block"] = {"hash": block["hash"], "number": block["number"],
                                           "gas_limit": int(block["gasLimit"], 16)}
