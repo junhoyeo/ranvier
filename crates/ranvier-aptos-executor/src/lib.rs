@@ -15,7 +15,7 @@ pub mod authenticated_state;
 mod fast_witness;
 pub mod profile;
 mod snapshot;
-mod sparse_openings;
+pub mod sparse_openings;
 pub mod storage_principal;
 pub mod tao_system_dispatch;
 pub mod fee_allocation;

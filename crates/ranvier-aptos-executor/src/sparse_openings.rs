@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Native sparse Merkle opening exporter for complete snapshots.
+use crate::{authenticated_state::WitnessRow, StateSnapshot};
 use anyhow::{ensure, Result};
 use aptos_crypto::{
     hash::{CryptoHash, SPARSE_MERKLE_PLACEHOLDER_HASH},
@@ -12,7 +13,6 @@ use aptos_types::{
     },
     state_store::state_key::StateKey,
 };
-use crate::{authenticated_state::WitnessRow, StateSnapshot};
 pub(crate) type Leaf = (HashValue, HashValue);
 fn children(leaves: &[Leaf], depth: usize) -> (&[Leaf], &[Leaf]) {
     leaves.split_at(leaves.partition_point(|(k, _)| !k.bit(depth)))
@@ -85,4 +85,82 @@ pub(crate) fn opening(
         proof,
         internal_children,
     })
+}
+
+use aptos_types::{
+    state_store::{
+        errors::StateViewError, state_slot::StateSlot, state_storage_usage::StateStorageUsage,
+        StateViewResult, TStateView,
+    },
+    transaction::TransactionOutput,
+};
+use std::{collections::BTreeSet, sync::Mutex};
+
+/// Records accesses to the exact base view used by execution, including misses.
+pub struct RecordingView<'a, V> {
+    inner: &'a V,
+    reads: Mutex<BTreeSet<StateKey>>,
+}
+
+impl<'a, V> RecordingView<'a, V> {
+    pub fn new(inner: &'a V) -> Self {
+        Self {
+            inner,
+            reads: Mutex::new(BTreeSet::new()),
+        }
+    }
+
+    pub fn accessed_keys(&self) -> Result<BTreeSet<StateKey>> {
+        Ok(self
+            .reads
+            .lock()
+            .map_err(|_| anyhow::anyhow!("poisoned read set"))?
+            .clone())
+    }
+}
+
+impl<V: TStateView<Key = StateKey>> TStateView for RecordingView<'_, V> {
+    type Key = StateKey;
+
+    fn next_version(&self) -> u64 {
+        self.inner.next_version()
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        self.inner.get_usage()
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        self.reads
+            .lock()
+            .map_err(|_| StateViewError::Other("poisoned read set".into()))?
+            .insert(key.clone());
+        self.inner.get_state_slot(key)
+    }
+}
+
+/// Export canonical openings for all traced reads and old values of all writes.
+/// The caller must ensure `reads` came from executing against this exact snapshot.
+pub fn export(
+    snapshot: &StateSnapshot,
+    root: HashValue,
+    mut reads: BTreeSet<StateKey>,
+    outputs: &[TransactionOutput],
+) -> Result<Vec<u8>> {
+    ensure!(
+        crate::state_commitment(snapshot)? == root,
+        "snapshot root mismatch"
+    );
+    for output in outputs {
+        reads.extend(
+            output
+                .write_set()
+                .write_op_iter()
+                .map(|(key, _)| key.clone()),
+        );
+    }
+    let sorted = leaves(snapshot)?;
+    let rows = reads
+        .into_iter()
+        .map(|key| opening(snapshot, &sorted, root, key))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(bcs::to_bytes(&rows)?)
 }
