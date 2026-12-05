@@ -29,8 +29,8 @@ fn context(w: &DepositWitness, input: &[u8], old: bool, root:[u8;32], version:u6
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [deposit_path, issuance_witness_path, batch_dir, batch_witness_path] = args.as_slice() else {
-        anyhow::bail!("usage: chain184_unified_native_check DEPOSIT_INPUT ISSUANCE_WITNESS BATCH_DIR BATCH_WITNESS")
+    let [deposit_path, issuance_witness_path, batch_dir, batch_witness_path, payment_witness_path] = args.as_slice() else {
+        anyhow::bail!("usage: chain184_unified_native_check DEPOSIT_INPUT ISSUANCE_WITNESS BATCH_DIR BATCH_WITNESS PAYMENT_WITNESS")
     };
     let input = fs::read(deposit_path)?; let issuance_witness = fs::read(issuance_witness_path)?;
     let w = DepositWitness::decode(&input).map_err(|e| anyhow::anyhow!("invalid deposit witness: {e:?}"))?;
@@ -58,6 +58,17 @@ fn main() -> Result<()> {
     ensure!(leaf.index == 0 && leaf.amount == 40_000 && b.statement.outbox_count == 1
         && verify_inclusion(&b.statement.outbox_root,1,&leaf,&Inclusion {count:1,index:0,siblings:vec![]}),
         "invalid withdrawal inclusion");
+    let payment_signed = fs::read(dir.join("payment-only-transactions.bcs"))?;
+    let payment_witness = fs::read(payment_witness_path)?;
+    let payment = chain184_unified::execute_signed(&payment_witness,&payment_signed,
+        context(&w,&payment_signed,false,root,parent.version,predecessor,2,timestamp,1))?;
+    let payment_post: Parent = bcs::from_bytes(&fs::read(dir.join("payment-only-poststate.bcs"))?)?;
+    let payment_outputs = fs::read(dir.join("payment-only-outputs.bcs"))?;
+    ensure!(payment.statement.outbox_count == 0 && payment.statement.outbox_root == [0; 32]
+        && payment.withdrawal.is_none()
+        && payment.statement.post_state_root == *state_commitment(&payment_post.values)?.as_ref()
+        && payment.statement.outputs == *HashValue::sha3_256_of(&payment_outputs).as_ref(),
+        "payment-only outbox or native parity mismatch");
     for name in ["upgrade-transaction.bcs", "type-swapped-withdrawal.bcs"] {
         let tx: SignedTransaction = bcs::from_bytes(&fs::read(dir.join(name))?)?;
         tx.clone().verify_signature()?;
@@ -71,7 +82,7 @@ fn main() -> Result<()> {
         ensure!(format!("{error:#}").contains(expected),
             "control did not reach expected transaction guard: {error:#}");
     }
-    println!("native parity and signed upgrade/type-swap rejection passed; A={} B={} withdrawal={}",
+    println!("native parity, empty payment outbox, and signed upgrade/type-swap rejection passed; A={} B={} withdrawal={}",
         ranvier_core::sha256::hex(&sha256(&a)),ranvier_core::sha256::hex(&sha256(&b.public)),leaf.amount);
     Ok(())
 }
