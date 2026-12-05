@@ -8,6 +8,13 @@ root `11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1`,
 chain 184 and version zero. The historical candidate and its four AA
 registrations are described in [the historical report](chain184-genesis-authority-inventory-draft.md).
 
+The later #222 `790c40a` candidate's reported output parent and input bundle
+were independently hashed and match the bytes used by these diagnostics:
+parent SHA3 above and bundle SHA3
+`60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1`.
+These static observations apply to identical bytes under the hash assumptions.
+They do not attest the later builder's provenance or its additional checks.
+
 A local locked/offline run counted 162 module keys and the pinned Aptos static
 value annotator decoded 94 typed payloads, including five table rows and nested
 standard Any values, with eight discovered table handles. No unclaimed rows,
