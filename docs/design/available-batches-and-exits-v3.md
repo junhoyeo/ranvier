@@ -109,7 +109,10 @@ future protocol rights.
 ## Authority and migration
 
 The successor vault, inbox, verifier, verification key, and execution spec are
-born pinned and have no upgrade authority or proxy path. A new deployment is a
+born pinned and have no upgrade authority or proxy path. The vault exposes its
+immutable genesis root, genesis version, and execution-spec hash separately
+from the advancing accepted root, and emits all three in its constructor event.
+A new deployment is a
 new instance; it cannot alter the old vault or spend its reserves. If an
 upgrade path is ever introduced, its enforceable delay must exceed both the
 escape activation threshold and an explicit sufficient claim period; users
