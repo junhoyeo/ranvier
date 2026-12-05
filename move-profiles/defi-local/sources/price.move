@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 module defi_local::price {
     const E_ZERO_PRICE: u64 = 1;
     struct Price has copy, drop, store { value: u64, decimals: u8, last_update: u64 }

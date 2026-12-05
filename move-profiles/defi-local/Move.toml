@@ -1,6 +1,7 @@
 [package]
 name = "RanvierDefiLocal"
 version = "0.1.0"
+license = "AGPL-3.0-or-later"
 authors = ["Junho Yeo <i@junho.io>"]
 
 [addresses]

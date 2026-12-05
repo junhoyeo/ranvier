@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Local DeFi fixtures
 
 This package is for local and private testing only. tUSDC and tBTC are

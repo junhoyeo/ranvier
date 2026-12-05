@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 module defi_local::local_oracle {
     use std::signer;
     use aptos_std::table::{Self, Table};
