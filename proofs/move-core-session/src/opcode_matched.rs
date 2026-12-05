@@ -27,11 +27,8 @@ pub enum Operation {
     MulBaseline,
 }
 
-/// One script is loaded and verified, then executes `iterations` loop bodies.
-pub fn run(iterations: u32, operation: Operation) -> Result<(), String> {
-    if iterations > super::MAX_REPETITIONS {
-        return Err("diagnostic iteration limit exceeded".into());
-    }
+/// Construct the exact script consumed by `run` for the selected operation.
+pub fn script_bytes(operation: Operation) -> Result<Vec<u8>, String> {
     let mut script = CompiledScript::deserialize(include_bytes!("../fixture/check.mv"))
         .map_err(|_| "fixture deserialization failed")?;
     // Two u64 arguments (remaining count and independently expected result),
@@ -89,6 +86,15 @@ pub fn run(iterations: u32, operation: Operation) -> Result<(), String> {
     if decoded != script {
         return Err("script roundtrip mismatch".into());
     }
+    Ok(bytes)
+}
+
+/// One script is loaded and verified, then executes `iterations` loop bodies.
+pub fn run(iterations: u32, operation: Operation) -> Result<(), String> {
+    if iterations > super::MAX_REPETITIONS {
+        return Err("diagnostic iteration limit exceeded".into());
+    }
+    let bytes = script_bytes(operation)?;
     let storage = InMemoryStorage::new();
     let code = storage.as_unsync_code_storage();
     let mut cache = TransactionDataCache::empty();
