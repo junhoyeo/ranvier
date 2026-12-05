@@ -54,7 +54,35 @@ values are local measurements, not an independent audit or ancestry evidence:
 The builder now asserts these values before writing `parent.bcs`. A subsequent
 local rebuild and run passed those assertions; this is not an independent audit.
 
-## Module verification diagnostic
+## Production-feature module diagnostic
+
+The separate `tools/genesis-module-audit` Cargo graph was checked locally with
+`cargo +1.90.0 tree --locked --offline -e normal,build,features -i aptos-vm`;
+the output showed no `testing` feature. The JSON report does not attest the
+build graph. The diagnostic uses pinned genesis and post-genesis verifier
+configurations, checks module
+bytes against the release bundle, direct verification, dependency and friend
+graphs, native-name membership, ordered package staging and effective loader
+bytes. It checks the hash of each verifier config and runs three narrow
+negative controls. `evidence/chain184-production-module-audit-draft.json`
+records a local run over 162 modules, including the exact configuration bytes
+and module hashes. The process intentionally exits nonzero after producing
+that diagnostic; it is not a certificate or admission gate. Run from the
+repository root with the exact candidate inputs:
+
+```sh
+cd tools/genesis-module-audit
+cargo +1.90.0 run --locked --offline -- /absolute/path/to/parent.bcs /absolute/path/to/guarded-release-bundle.bcs
+```
+
+The missing-dependency control exercises the local pre-link resolver, not the
+upstream linker. Native-name membership is not ABI or behavioral verification.
+Package staging does not reproduce initialization or every publication write.
+The executable hash and source revision in the report are observations, not a
+reproducible-build attestation. Production native implementation identity,
+loader parity and independent build/source verification remain open.
+
+## Test-feature module verification diagnostic
 
 `draft_genesis_module_audit` is an experimental, deliberately non-certifying
 check. It pins the exact parent and bundle bytes and emits a diagnostic module
