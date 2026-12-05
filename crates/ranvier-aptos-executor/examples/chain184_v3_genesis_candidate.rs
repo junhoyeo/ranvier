@@ -185,6 +185,39 @@ fn main() -> Result<()> {
     anyhow::ensure!(state.get_module(&"0x7::test_derivable_account_abstraction_ed25519_hex".parse()?)?.is_none(),
         "test authenticator module must not be published");
     let snapshot = state.to_btree_map();
+    // Exercise the installed withdrawal module against this genesis, without
+    // committing the direct VM session or claiming signed-transaction behavior.
+    {
+        use aptos_vm::{data_cache::AsMoveResolver, move_vm_ext::SessionId, AptosVM};
+        use aptos_vm_environment::environment::AptosEnvironment;
+        use aptos_vm_types::module_and_script_storage::AsAptosCodeStorage;
+        use move_binary_format::errors::Location;
+        use move_core_types::{ident_str, value::MoveValue, vm_status::StatusCode};
+        use move_vm_runtime::module_traversal::{TraversalContext, TraversalStorage};
+        use move_vm_types::gas::UnmeteredGasMeter;
+        let parent = Parent { values: snapshot.clone() };
+        let env = AptosEnvironment::new(&parent);
+        let vm = AptosVM::new(&env, &parent);
+        let modules = parent.as_aptos_code_storage(&env);
+        let resolver = parent.as_move_resolver();
+        for zero in [true, false] {
+            let mut recipient = vec![0u8; 32];
+            if !zero { recipient[31] = 1; }
+            let mut session = vm.new_session(&resolver, SessionId::Void, None);
+            let result = session.execute_function_bypass_visibility(
+                &"0x1::tao_withdraw".parse()?, ident_str!("withdraw"), vec![],
+                vec![MoveValue::Signer("0x123".parse()?).simple_serialize().unwrap(),
+                     bcs::to_bytes(&0u64)?, bcs::to_bytes(&1u64)?, bcs::to_bytes(&recipient)?],
+                &mut UnmeteredGasMeter,
+                &mut TraversalContext::new(&TraversalStorage::new()), &modules,
+            );
+            let error = result.expect_err("unfunded withdrawal unexpectedly succeeded");
+            let zero_guard = error.major_status() == StatusCode::ABORTED && error.sub_status() == Some(3)
+                && matches!(error.location(), Location::Module(id) if id == &"0x1::tao_withdraw".parse()?);
+            anyhow::ensure!(zero_guard == zero, "unexpected withdrawal guard result: {error:?}");
+        }
+        println!("v3 withdrawal: zero recipient rejected; nonzero control reached a later check");
+    }
     let registry_key = StateKey::resource(&publisher, &"0x1::code::PackageRegistry".parse()?)?;
     let registry = snapshot.get(&registry_key).ok_or_else(|| anyhow::anyhow!("missing publisher package registry"))?;
     let registry: aptos_framework::natives::code::PackageRegistry = bcs::from_bytes(registry.bytes())?;
@@ -277,4 +310,32 @@ fn main() -> Result<()> {
         HashValue::sha3_256_of(&parent)
     );
     Ok(())
+}
+
+struct Parent {
+    values: ranvier_aptos_executor::StateSnapshot,
+}
+impl aptos_types::state_store::TStateView for Parent {
+    type Key = aptos_types::state_store::state_key::StateKey;
+    fn next_version(&self) -> u64 {
+        1
+    }
+    fn get_usage(
+        &self,
+    ) -> aptos_types::state_store::StateViewResult<
+        aptos_types::state_store::state_storage_usage::StateStorageUsage,
+    > {
+        Ok(aptos_types::state_store::state_storage_usage::StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(
+        &self,
+        key: &Self::Key,
+    ) -> aptos_types::state_store::StateViewResult<aptos_types::state_store::state_slot::StateSlot>
+    {
+        Ok(
+            aptos_types::state_store::state_slot::StateSlot::from_db_get(
+                self.values.get(key).cloned().map(|v| (0, v)),
+            ),
+        )
+    }
 }
