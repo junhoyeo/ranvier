@@ -1,0 +1,20 @@
+--- a/src/block_executor/mod.rs
++++ b/src/block_executor/mod.rs
+@@ -75,6 +75,17 @@
+ }
+ 
+ fn matched_publish_candidates(output: &VMOutput) -> Option<Vec<(ModuleId, [u8; 32])>> {
++    // Module-shaped keys must never be smuggled through another write-set
++    // category: only ModuleWriteSet participates in publish evidence.
++    let hidden_module_write = output.resource_write_set().keys()
++        .chain(output.aggregator_v1_write_set().keys())
++        .chain(output.aggregator_v1_delta_set().keys())
++        .any(|key| matches!(key.inner(),
++            aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path)
++                if path.try_get_module_id().is_some()));
++    if hidden_module_write {
++        return None;
++    }
+     let candidates = output.publish_candidates();
+     let writes = output.module_write_set();
+     if candidates.is_empty() && writes.is_empty() {

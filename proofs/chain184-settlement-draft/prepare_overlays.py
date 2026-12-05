@@ -57,12 +57,16 @@ def main():
             ("aptos-vm", "aptos-vm-publish-candidates.patch",
              "7a195c1f9b04cb9b7e27b1bbe252f988ae717ba848ec4f5823c574a3460c022f"),
             ("aptos-block-executor", "aptos-block-executor-publish-candidates.patch",
-             "0ebb247cf548e47ccb4063b36d994bf93c73e432190e7cd86df71cdcef449946"),
+             "9e7a65518d3a7af1babaef1b3428d61cfe62e318f9384dce9ca3a29225c0f314"),
         ):
             patch = HERE / "overlays" / patch_name
             run("patch", "-d", str(stage / crate), "-p1", "--batch", "--forward", "--fuzz=0", "-i", str(patch))
             if graph.tree_digest(stage / crate) != expected:
                 raise SystemExit(f"unexpected publish-candidate overlay: {crate}")
+        hidden_code_patch = HERE / "overlays/aptos-vm-reject-hidden-code-writes.patch"
+        run("patch", "-d", str(stage / "aptos-vm"), "-p1", "--batch", "--forward", "--fuzz=0", "-i", str(hidden_code_patch))
+        if graph.tree_digest(stage / "aptos-vm") != "92f517fbb86cf59d5e6b3284764f157b0982c56f5649fbfffb7d913721e3d8b4":
+            raise SystemExit("unexpected hidden-code write guard overlay")
         metrics = HERE / "repro-move-vm-metrics/prepare.py"
         run(sys.executable, str(metrics), sys.argv[1], str(stage / "move-vm-metrics"))
         # The diagnostic preparer also stages its own guest and absolute

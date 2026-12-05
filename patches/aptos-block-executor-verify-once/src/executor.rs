@@ -94,6 +94,20 @@ pub fn validate_scoped_execution_mode(
     Ok(())
 }
 
+/// Reject code writes to protocol-reserved addresses before applying output.
+pub fn validate_publish_destinations(
+    candidates: &[(ModuleId, [u8; 32])],
+) -> Result<(), PanicError> {
+    let ranvier = move_core_types::account_address::AccountAddress::from_hex_literal("0xa11ce")
+        .expect("fixed reserved address");
+    for (id, _) in candidates {
+        if id.address().is_special() || id.address() == &ranvier {
+            return Err(code_invariant_error("module write targets a reserved address"));
+        }
+    }
+    Ok(())
+}
+
 // Candidate evidence is attempt-local. This check does not establish the
 // trusted genesis or fixed verifier identity required for production use.
 pub fn validate_publish_bijection(
@@ -129,6 +143,16 @@ mod publish_bijection_tests {
         assert!(validate_scoped_execution_mode(true, 1, true, false).is_err());
         assert!(validate_scoped_execution_mode(true, 1, false, true).is_err());
         assert!(validate_scoped_execution_mode(false, 2, true, true).is_ok());
+    }
+
+    #[test]
+    fn reserved_publish_addresses_are_rejected() {
+        for id in ["0x0::m", "0xf::m", "0xa11ce::m"] {
+            assert!(validate_publish_destinations(&[(id.parse().unwrap(), [1; 32])]).is_err());
+        }
+        for id in ["0x10::m", "0xa11cf::m"] {
+            assert!(validate_publish_destinations(&[(id.parse().unwrap(), [1; 32])]).is_ok());
+        }
     }
 
     #[test]
@@ -2349,8 +2373,12 @@ where
                 ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
                     let output_before_guard = output.before_materialization()?;
                     if runtime_environment.has_assumed_verified_parent() {
+                        let candidates = output.publish_candidates().ok_or_else(|| {
+                            code_invariant_error("publish candidates unavailable or invalid")
+                        })?;
+                        validate_publish_destinations(candidates)?;
                         validate_publish_bijection(
-                            output.publish_candidates(),
+                            Some(candidates),
                             output_before_guard.module_write_set().values().map(|write| {
                                 (
                                     write.module_id().clone(),

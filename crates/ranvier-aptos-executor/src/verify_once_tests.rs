@@ -270,7 +270,7 @@ fn manager_guard_revokes_assumption_and_reuse_is_rejected() {
 
 #[test]
 fn scoped_publish_bijection_and_fallback_controls() {
-    use aptos_block_executor::executor::{validate_publish_bijection, validate_scoped_execution_mode};
+    use aptos_block_executor::executor::{validate_publish_bijection, validate_publish_destinations, validate_scoped_execution_mode};
     let first: ModuleId = "0x1::first".parse().unwrap();
     let second: ModuleId = "0x1::second".parse().unwrap();
     let candidates = vec![(first.clone(), [1; 32]), (second.clone(), [2; 32])];
@@ -282,6 +282,12 @@ fn scoped_publish_bijection_and_fallback_controls() {
     assert!(validate_publish_bijection(Some(&candidates), vec![(first.clone(), None)]).is_err());
     let duplicates = vec![(first.clone(), [1; 32]), (first, [1; 32])];
     assert!(validate_publish_bijection(Some(&duplicates), writes).is_err());
+    for id in ["0x0::m", "0xf::m", "0xa11ce::m"] {
+        assert!(validate_publish_destinations(&[(id.parse().unwrap(), [1; 32])]).is_err());
+    }
+    for id in ["0x10::m", "0xa11cf::m"] {
+        assert!(validate_publish_destinations(&[(id.parse().unwrap(), [1; 32])]).is_ok());
+    }
     assert!(validate_scoped_execution_mode(true, 1, false, false).is_ok());
     assert!(validate_scoped_execution_mode(true, 2, false, false).is_err());
     assert!(validate_scoped_execution_mode(true, 1, true, false).is_err());
@@ -309,4 +315,27 @@ fn scoped_committed_candidate_warms_and_uncommitted_remains_cold() {
     assert_eq!(move_vm_runtime::take_verified_module_cache_misses(), vec![hash]);
     clear();
     assert!(!env.record_assumed_verified_publish(&[(id, hash)]));
+}
+
+#[test]
+fn scoped_hidden_module_writes_have_no_candidate_authority() {
+    use aptos_types::{fee_statement::FeeStatement, transaction::{ExecutionStatus, TransactionStatus}, write_set::WriteOp};
+    use aptos_vm::block_executor::AptosTransactionOutput;
+    use aptos_vm_types::{abstract_write_op::AbstractResourceWriteOp, change_set::VMChangeSet, module_write_set::ModuleWriteSet, output::VMOutput};
+    use std::collections::BTreeMap;
+    let id: ModuleId = "0x10::hidden".parse().unwrap();
+    let key = StateKey::module_id(&id);
+    let op = WriteOp::legacy_creation(vec![1, 2, 3].into());
+    let resource = VMChangeSet::new(
+        BTreeMap::from([(key.clone(), AbstractResourceWriteOp::Write(op.clone()))]),
+        vec![], BTreeMap::new(), BTreeMap::new(), BTreeMap::new(),
+    );
+    let aggregator = VMChangeSet::new(
+        BTreeMap::new(), vec![], BTreeMap::new(),
+        BTreeMap::from([(key, op)]), BTreeMap::new(),
+    );
+    for changes in [resource, aggregator] {
+        let output = VMOutput::new(changes, ModuleWriteSet::empty(), FeeStatement::zero(), TransactionStatus::Keep(ExecutionStatus::Success));
+        assert!(AptosTransactionOutput::new(output).publish_candidates().is_none());
+    }
 }

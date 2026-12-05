@@ -72,10 +72,10 @@ index dc13495..9f071a4 100644
      fn test_try_lock_inner_single_thread() {
          let manager = AptosModuleCacheManager::new();
 diff --git a/src/executor.rs b/src/executor.rs
-index 25fb792..50893d7 100644
+index 25fb792..569c8fb 100644
 --- a/src/executor.rs
 +++ b/src/executor.rs
-@@ -80,6 +80,73 @@ use std::{
+@@ -80,6 +80,97 @@ use std::{
  };
  use triomphe::Arc as TriompheArc;
  
@@ -89,6 +89,20 @@ index 25fb792..50893d7 100644
 +) -> Result<(), PanicError> {
 +    if scoped && (concurrency_level != 1 || allow_fallback || discard_failed_blocks) {
 +        return Err(code_invariant_error("scoped execution requires sequential mode without fallback or failed-block discard"));
++    }
++    Ok(())
++}
++
++/// Reject code writes to protocol-reserved addresses before applying output.
++pub fn validate_publish_destinations(
++    candidates: &[(ModuleId, [u8; 32])],
++) -> Result<(), PanicError> {
++    let ranvier = move_core_types::account_address::AccountAddress::from_hex_literal("0xa11ce")
++        .expect("fixed reserved address");
++    for (id, _) in candidates {
++        if id.address().is_special() || id.address() == &ranvier {
++            return Err(code_invariant_error("module write targets a reserved address"));
++        }
 +    }
 +    Ok(())
 +}
@@ -131,6 +145,16 @@ index 25fb792..50893d7 100644
 +    }
 +
 +    #[test]
++    fn reserved_publish_addresses_are_rejected() {
++        for id in ["0x0::m", "0xf::m", "0xa11ce::m"] {
++            assert!(validate_publish_destinations(&[(id.parse().unwrap(), [1; 32])]).is_err());
++        }
++        for id in ["0x10::m", "0xa11cf::m"] {
++            assert!(validate_publish_destinations(&[(id.parse().unwrap(), [1; 32])]).is_ok());
++        }
++    }
++
++    #[test]
 +    fn requires_exact_unique_candidates_for_every_write() {
 +        let first: ModuleId = "0x1::first".parse().unwrap();
 +        let second: ModuleId = "0x1::second".parse().unwrap();
@@ -149,13 +173,17 @@ index 25fb792..50893d7 100644
  struct SharedSyncParams<'a, T, E, S>
  where
      T: BlockExecutableTransaction,
-@@ -2281,6 +2348,17 @@ where
+@@ -2281,6 +2372,21 @@ where
                  },
                  ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
                      let output_before_guard = output.before_materialization()?;
 +                    if runtime_environment.has_assumed_verified_parent() {
++                        let candidates = output.publish_candidates().ok_or_else(|| {
++                            code_invariant_error("publish candidates unavailable or invalid")
++                        })?;
++                        validate_publish_destinations(candidates)?;
 +                        validate_publish_bijection(
-+                            output.publish_candidates(),
++                            Some(candidates),
 +                            output_before_guard.module_write_set().values().map(|write| {
 +                                (
 +                                    write.module_id().clone(),
@@ -167,7 +195,7 @@ index 25fb792..50893d7 100644
                      #[cfg(target_os = "zkvm")]
                      assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
                      // Calculating the accumulated gas costs of the committed txns.
-@@ -2506,6 +2584,18 @@ where
+@@ -2506,6 +2612,18 @@ where
                          );
                      }
  
@@ -186,7 +214,7 @@ index 25fb792..50893d7 100644
                      if let Some(commit_hook) = &self.transaction_commit_hook {
                          commit_hook
                              .on_transaction_committed(idx as TxnIndex, output.committed_output());
-@@ -2573,6 +2663,12 @@ where
+@@ -2573,6 +2691,12 @@ where
  
          #[cfg(target_os = "zkvm")]
          assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");
