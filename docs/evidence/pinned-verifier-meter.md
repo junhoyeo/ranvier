@@ -53,9 +53,12 @@ The revised policy is a non-refundable precharge before verification: a fixed
 worst-case per-module charge based on the pinned effective
 `max_per_fun_meter_units`, plus spec-defined per-byte, per-function,
 per-dependency, and per-handle terms. No verifier patch or actual-used-unit
-refund is proposed. This policy is not implemented by the inert
-`crates/ranvier-core/src/proving_work.rs` meter and is not a measured proving
-cost. Its integration needs the following safeguards and decisions:
+refund is proposed. The inert `crates/ranvier-core/src/proving_work.rs` meter now
+models a caller-supplied `PublishVerification` arithmetic event and applies its
+transaction and batch caps. It does not enforce recording before verification,
+attribute events, bind the spec to the actual verifier configuration, or handle
+rollback of external work. The coefficients are uncalibrated and do not measure
+proving cost. Integration needs the following safeguards and decisions:
 
 1. Bind the coefficients and both limits to an externally approved, versioned
    spec and the actual runtime verifier configuration. Require finite,

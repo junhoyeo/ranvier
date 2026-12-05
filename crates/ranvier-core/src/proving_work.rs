@@ -5,14 +5,21 @@
 //! caller must version its spec and kind identifiers, emit deterministic event
 //! cardinalities, and coordinate meter changes atomically with measured work.
 //! A rejected event does not change the meter, but cannot undo external work.
-//! Refunds require a sound state machine and are not provided. Verification
-//! reservations and settlement are not modeled; governance-wide re-verification
-//! is a future transition, not a transaction event. Fixed and intrinsic events
+//! Refunds are not provided. Publish verification is a structural charge, not
+//! a measurement of actual verifier work. The caller must bound input before
+//! parsing, derive counts by bounded, authenticated parsing, and record the
+//! charge before invoking the verifier. The caller must validate the pinned
+//! verifier configuration: limits must be finite and representable, and
+//! per-function limits must not exceed per-module limits. Full verification is
+//! required. This module neither enforces these obligations nor validates the
+//! caller-supplied fixed cost. Once accepted, the full charge remains whether
+//! verification succeeds or fails. Governance-wide re-verification is a future
+//! transition, not a transaction event. Fixed and intrinsic events
 //! are caller-supplied and can be omitted or duplicated; this API enforces
 //! neither their presence nor their cardinality. A failed charge retains all
 //! previously accepted charges. Batch splitting therefore requires the caller
 //! to preflight, replay, or stage the meter and work together. Dynamic native
-//! complexity, verifier cost, and an allocation cap are not modeled.
+//! complexity, actual verifier work, and an allocation cap are not modeled.
 
 use std::collections::BTreeMap;
 
@@ -42,6 +49,11 @@ pub struct Weights {
     pub write_byte: u64,
     pub module_load_base: u64,
     pub module_load_byte: u64,
+    pub publish_verification_fixed: u64,
+    pub publish_verification_module_byte: u64,
+    pub publish_verification_function: u64,
+    pub publish_verification_dependency: u64,
+    pub publish_verification_imported_handle: u64,
     pub bytecodes: BTreeMap<KindId, u64>,
     pub natives: BTreeMap<KindId, u64>,
     pub precompiles: BTreeMap<KindId, PrecompileSpec>,
@@ -74,12 +86,35 @@ pub enum BatchEvent {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransactionEvent {
     Intrinsic,
-    Read { bytes: u64 },
-    Write { bytes: u64 },
-    ModuleLoad { bytes: u64 },
-    Bytecode { kind: KindId, count: u64 },
-    Native { kind: KindId, count: u64 },
-    Precompile { kind: KindId, calls: u64 },
+    Read {
+        bytes: u64,
+    },
+    Write {
+        bytes: u64,
+    },
+    ModuleLoad {
+        bytes: u64,
+    },
+    Bytecode {
+        kind: KindId,
+        count: u64,
+    },
+    Native {
+        kind: KindId,
+        count: u64,
+    },
+    Precompile {
+        kind: KindId,
+        calls: u64,
+    },
+    /// One attempted module. The caller records this before verification and
+    /// retains the full charge regardless of whether verification succeeds.
+    PublishVerification {
+        module_bytes: u64,
+        functions: u64,
+        dependencies: u64,
+        imported_handles: u64,
+    },
     AllocationUnits(u64),
 }
 
@@ -203,6 +238,23 @@ impl Meter {
                 pending_calls = Some((kind, total, batch_total));
                 mul(calls, config.cost_per_call)?
             }
+            TransactionEvent::PublishVerification {
+                module_bytes,
+                functions,
+                dependencies,
+                imported_handles,
+            } => {
+                let cost = add(
+                    w.publish_verification_fixed,
+                    mul(module_bytes, w.publish_verification_module_byte)?,
+                )?;
+                let cost = add(cost, mul(functions, w.publish_verification_function)?)?;
+                let cost = add(cost, mul(dependencies, w.publish_verification_dependency)?)?;
+                add(
+                    cost,
+                    mul(imported_handles, w.publish_verification_imported_handle)?,
+                )?
+            }
             TransactionEvent::AllocationUnits(n) => mul(n, w.allocation_unit)?,
         };
         let transaction = add(used, cost)?;
@@ -260,6 +312,11 @@ mod tests {
                 )]
                 .into_iter()
                 .collect(),
+                publish_verification_fixed: 1,
+                publish_verification_module_byte: 2,
+                publish_verification_function: 3,
+                publish_verification_dependency: 4,
+                publish_verification_imported_handle: 5,
                 allocation_unit: 8,
             },
             limits: Limits {
@@ -473,5 +530,84 @@ mod tests {
         assert_eq!(m.batch_precompile_calls.get(&other), Some(&1));
         assert_eq!(m.precompile_calls.get(&K), Some(&2));
         assert_eq!(m.precompile_calls.get(&other), None);
+    }
+
+    #[test]
+    fn publish_verification_charges_structure_at_exact_limits() {
+        let mut s = spec();
+        s.limits = Limits {
+            batch: 56,
+            transaction: 55,
+        };
+        let mut m = Meter::new(s);
+        m.record_batch(BatchEvent::Fixed).unwrap();
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::PublishVerification {
+            module_bytes: 2,
+            functions: 3,
+            dependencies: 4,
+            imported_handles: 5,
+        })
+        .unwrap();
+        assert_eq!(m.transaction_used(), Some(55));
+        assert_eq!(m.finish_transaction(), Ok(55));
+        assert_eq!(m.finish_batch(), Ok(56));
+    }
+
+    #[test]
+    fn publish_verification_rejection_is_atomic() {
+        let event = TransactionEvent::PublishVerification {
+            module_bytes: 2,
+            functions: 3,
+            dependencies: 4,
+            imported_handles: 5,
+        };
+        let mut s = spec();
+        s.limits = Limits {
+            batch: 100,
+            transaction: 59,
+        };
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::Intrinsic).unwrap();
+        assert_eq!(
+            m.record_transaction(event),
+            Err(MeterError::TransactionLimitExceeded)
+        );
+        assert_eq!((m.batch_used(), m.transaction_used()), (5, Some(5)));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::PublishVerification {
+                module_bytes: u64::MAX,
+                functions: 0,
+                dependencies: 0,
+                imported_handles: 0,
+            }),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!((m.batch_used(), m.transaction_used()), (5, Some(5)));
+
+        let mut s = spec();
+        s.weights.publish_verification_fixed = u64::MAX;
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(event),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!((m.batch_used(), m.transaction_used()), (0, Some(0)));
+
+        let mut s = spec();
+        s.limits = Limits {
+            batch: 59,
+            transaction: 100,
+        };
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::Intrinsic).unwrap();
+        assert_eq!(
+            m.record_transaction(event),
+            Err(MeterError::BatchLimitExceeded)
+        );
+        assert_eq!((m.batch_used(), m.transaction_used()), (5, Some(5)));
     }
 }
