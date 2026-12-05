@@ -148,6 +148,61 @@ fn check_replay_sequence(parent: Option<u64>, index: usize, replay: ReplayProtec
 mod replay_sequence_tests {
     use super::*;
     #[test]
+    fn every_intermediate_profile_and_module_write_is_rejected() {
+        use aptos_types::{on_chain_config::{Features, GasSchedule, GasScheduleV2}, write_set::{WriteOp, WriteSetMut}};
+        let write = |key| TransactionOutput::new_success_with_write_set(
+            WriteSetMut::new(vec![(key, WriteOp::legacy_modification(vec![1].into()))]).freeze().unwrap(),
+        );
+        let module = StateKey::module(&AccountAddress::ONE, Identifier::new("example").unwrap().as_ident_str());
+        for key in [module, StateKey::on_chain_config::<Features>().unwrap(),
+            StateKey::on_chain_config::<GasSchedule>().unwrap(), StateKey::on_chain_config::<GasScheduleV2>().unwrap()] {
+            let ordinary = StateKey::raw(b"ordinary");
+            assert!(reject_profile_writes(&[write(key.clone()), write(ordinary.clone())]).is_err());
+            assert!(reject_profile_writes(&[write(ordinary), write(key)]).is_err());
+        }
+        assert!(reject_profile_writes(&[write(StateKey::raw(b"ordinary"))]).is_ok());
+    }
+
+    #[test]
+    fn captured_batch_cold_and_assumed_warm_match() {
+        let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc").unwrap();
+        let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
+        let signed = include_bytes!("../../fixtures/chain184-batch-warm/transactions.bcs");
+        let make_state = || WitnessState::new(root, 7, bytes).unwrap();
+        let pins = TrustedPins {
+            parent_version: 7, parent_root: root, framework_digest: String::new(),
+            owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse().unwrap(),
+            agent: "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83".parse().unwrap(),
+            payer: "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6".parse().unwrap(),
+            provider: "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68".parse().unwrap(),
+            fee_holding: "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse().unwrap(),
+            fixture_module_sha3: HashValue::from_hex("636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21").unwrap(),
+            vault_module_sha3: HashValue::from_hex("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb").unwrap(),
+        };
+        let context = BatchContext { instance: [0; 32], epoch: 0, height: 1 };
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let _ = move_vm_runtime::take_verified_module_cache_misses();
+        let cold_state = make_state();
+        let cold = execute_batch(&cold_state, signed, &pins, &context).unwrap();
+        assert!(!move_vm_runtime::take_verified_module_cache_misses().is_empty());
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let _ = move_vm_runtime::take_verified_module_cache_misses();
+        let warm_state = make_state();
+        let identity = warm_state.diagnostic_verifier_identity().unwrap();
+        let warm = execute_batch_assuming_verified_parent(&warm_state, signed, &pins, &context, identity).unwrap();
+        assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
+        assert_eq!(cold.outputs_bcs, warm.outputs_bcs);
+        assert_eq!(cold.statuses, warm.statuses);
+        assert_eq!(cold.tx_roots, warm.tx_roots);
+        assert_eq!(cold.final_root, warm.final_root);
+        assert_eq!(cold.final_version, warm.final_version);
+        assert_eq!(cold.outbox_root, warm.outbox_root);
+        cold_state.ensure_no_extra().expect("cold witness closure");
+        warm_state.ensure_no_extra().expect("warm witness closure");
+    }
+
+    #[test]
     fn every_index_requires_its_consecutive_sequence() {
         assert!(check_replay_sequence(None, 0, ReplayProtector::SequenceNumber(0)).is_ok());
         assert!(check_replay_sequence(None, 5, ReplayProtector::SequenceNumber(5)).is_ok());
@@ -476,11 +531,68 @@ fn observe_withdrawal(
     Ok(())
 }
 
+fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
+    let feature_key = StateKey::on_chain_config::<
+        aptos_types::on_chain_config::Features,
+    >()?;
+    let gas_v1_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasSchedule>()?;
+    let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
+    let clock_key =
+        StateKey::on_chain_config::<aptos_types::on_chain_config::CurrentTimeMicroseconds>()?;
+    let cursor_key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::tao_deposit::Consumed".parse()?,
+    )?;
+    for output in outputs {
+        for (key, _) in output.write_set().write_op_iter() {
+            ensure!(
+                key != &feature_key && key != &gas_v1_key && key != &gas_key && key != &clock_key && key != &cursor_key,
+                "profile, cursor or clock write"
+            );
+            if let aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) =
+                key.inner()
+            {
+                ensure!(path.try_get_module_id().is_none(), "module write");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Execute the batch without assuming prior verification of parent modules.
 pub fn execute_batch(
     witness: &WitnessState,
     signed_bcs: &[u8],
     pins: &TrustedPins,
     context: &BatchContext,
+) -> Result<BatchObservation> {
+    execute_batch_inner(witness, signed_bcs, pins, context, None)
+}
+
+/// Diagnostic only: the caller assumes authenticated parent modules passed
+/// verification under `identity`. A state root does not establish that fact.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub fn execute_batch_assuming_verified_parent(
+    witness: &WitnessState,
+    signed_bcs: &[u8],
+    pins: &TrustedPins,
+    context: &BatchContext,
+    identity: move_vm_runtime::VerifierIdentity,
+) -> Result<BatchObservation> {
+    execute_batch_inner(witness, signed_bcs, pins, context, Some(identity))
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+type DiagnosticIdentity = move_vm_runtime::VerifierIdentity;
+#[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
+type DiagnosticIdentity = ();
+
+fn execute_batch_inner(
+    witness: &WitnessState,
+    signed_bcs: &[u8],
+    pins: &TrustedPins,
+    context: &BatchContext,
+    assumption: Option<DiagnosticIdentity>,
 ) -> Result<BatchObservation> {
     ensure!(
         witness.version() == pins.parent_version && witness.root() == pins.parent_root,
@@ -598,18 +710,6 @@ pub fn execute_batch(
         }
         checked.push(CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
-    // Guest and unit-test warm-up assumes parent modules were previously
-    // verified; the authenticated root alone does not establish that fact.
-    // Native consumers use the upstream cold path (see guest README).
-    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-    {
-        move_vm_runtime::mark_module_hashes_verified(
-            witness
-                .module_row_hashes()?
-                .into_iter()
-                .map(|digest| *digest.as_ref()),
-        );
-    }
     // One executor, one VM/module cache, one gas schedule for the whole batch.
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
@@ -617,7 +717,15 @@ pub fn execute_batch(
             .checked_mul(2_000_000)
             .context("block gas cap overflow")?,
     })?;
-    let outputs = executor.execute_checked(witness, checked, Mode::SequentialOnly)?;
+    let outputs = match assumption {
+        #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+        Some(identity) => executor.execute_checked_assuming_verified_parent(
+            witness, checked, Mode::SequentialOnly, identity,
+        )?,
+        #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
+        Some(()) => unreachable!("diagnostic assumption is unavailable on this target"),
+        None => executor.execute_checked(witness, checked, Mode::SequentialOnly)?,
+    };
     ensure!(outputs.len() == txns.len(), "VM output count");
     let statuses = outputs
         .iter()
@@ -626,29 +734,7 @@ pub fn execute_batch(
     // No transaction in the range may change the execution profile, the
     // deposit cursor, the clock or any module; a kept abort that touched them
     // is a protocol violation, not a payment failure.
-    let feature_key = StateKey::on_chain_config::<
-        aptos_types::on_chain_config::Features,
-    >()?;
-    let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
-    let clock_key =
-        StateKey::on_chain_config::<aptos_types::on_chain_config::CurrentTimeMicroseconds>()?;
-    let cursor_key = StateKey::resource(
-        &AccountAddress::ONE,
-        &"0x1::tao_deposit::Consumed".parse()?,
-    )?;
-    for output in &outputs {
-        for (key, _) in output.write_set().write_op_iter() {
-            ensure!(
-                key != &feature_key && key != &gas_key && key != &clock_key && key != &cursor_key,
-                "profile, cursor or clock write"
-            );
-            if let aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) =
-                key.inner()
-            {
-                ensure!(path.try_get_module_id().is_none(), "module write");
-            }
-        }
-    }
+    reject_profile_writes(&outputs)?;
     let roots = witness.roots_after(&outputs)?;
     let mut state = CumulativeOverlay::new(witness);
     let mut fees = Vec::with_capacity(txns.len());
