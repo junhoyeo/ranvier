@@ -10,9 +10,10 @@ publish = false
 edition = "2021"
 
 # Standalone copy of third_party/move/move-vm/runtime at aptos-core rev
-# e33e3c1b9e8c4780b488df66fed58ee990de8b16. The only change is the public verified-module-cache warm-up API
-# used by the chain184 sparse guest (see src/storage/verified_module_cache.rs).
-# Dependency versions mirror the aptos-core workspace so resolution is unchanged.
+# e33e3c1b9e8c4780b488df66fed58ee990de8b16. Local changes are the verified
+# module-cache warm-up API and a guest-only module-aware resource resolver
+# call, paired with the move-vm-types guest patch. Dependency versions mirror
+# the aptos-core workspace so resolution is unchanged.
 
 [dependencies]
 ambassador = "0.4.1"

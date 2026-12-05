@@ -286,12 +286,24 @@ impl TransactionDataCache {
 
             // If we need to process delayed fields, we pass type layout to remote storage. Remote
             // storage, in turn ensures that all delayed field values are pre-processed.
-            resource_resolver.get_resource_bytes_with_metadata_and_layout(
-                addr,
-                &struct_tag,
-                &module.metadata,
-                layout_with_delayed_fields.layout_when_contains_delayed_fields(),
-            )?
+            #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
+            {
+                resource_resolver.get_resource_bytes_with_module_and_layout(
+                    addr,
+                    &struct_tag,
+                    &module,
+                    layout_with_delayed_fields.layout_when_contains_delayed_fields(),
+                )?
+            }
+            #[cfg(not(all(target_os = "zkvm", target_arch = "riscv64")))]
+            {
+                resource_resolver.get_resource_bytes_with_metadata_and_layout(
+                    addr,
+                    &struct_tag,
+                    &module.metadata,
+                    layout_with_delayed_fields.layout_when_contains_delayed_fields(),
+                )?
+            }
         };
 
         let function_value_extension = FunctionValueExtensionAdapter { module_storage };

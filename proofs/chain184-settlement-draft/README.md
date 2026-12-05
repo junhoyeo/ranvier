@@ -119,6 +119,21 @@ does not build or qualify the RV64 guest, prove execution, or authenticate L1
 finality. The actual publication context and ELF-derived vkey must be supplied
 and checked separately.
 
+## SP1 resource metadata memo
+
+The SP1 resource resolver may reuse parsed metadata for the same live,
+immutable `Arc<CompiledModule>`. A bounded per-adapter table checks both a
+successful `Weak` upgrade and exact `Arc` identity; collisions or dropped
+owners fall back to Aptos's original content-keyed lookup. The module is
+still loaded under the caller's existing metering policy, and the original
+metadata-slice resolver remains for other callers. See `metadata-cache.md`
+for the source-purity argument, overlay inventory, tests and measurement
+limits.
+
+On the pinned two-payment capture this measured 38,596,533 global clocks and
+45,444,218 PGU, versus 38,799,993 and 45,655,685 before the change, with all
+873 public bytes unchanged. This is local execution, not proof generation.
+
 ## Reusing checked payment signatures
 
 The fixed sparse payment path checks each transaction at its existing early
