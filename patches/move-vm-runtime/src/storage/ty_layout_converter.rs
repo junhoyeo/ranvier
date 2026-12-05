@@ -86,7 +86,12 @@ where
         check_option_type: bool,
     ) -> PartialVMResult<LayoutWithDelayedFields> {
         let ty_pool = self.runtime_environment().ty_pool();
-        if self.vm_config().enable_layout_caches {
+        // Ranvier: the cache key (struct name index and type arguments) does
+        // not include `check_option_type`, so a layout computed for one value
+        // of that argument must never answer a call made with the other. A
+        // checked call neither reads nor fills the cache. Unchecked calls are
+        // the only cache users, so every entry was built unchecked.
+        if self.vm_config().enable_layout_caches && !check_option_type {
             let key = match ty {
                 Type::Struct { idx, .. } => {
                     let ty_args_id = ty_pool.intern_ty_args(&[]);
