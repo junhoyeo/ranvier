@@ -76,6 +76,8 @@ contract EscapeAccountingTest {
         h.expectClaim(account, bytes32(uint256(0x1234)), 5, hex"abcd");
         vm.expectRevert(EscapeAccounting.Invalid.selector); h.claim(bytes32(uint256(8)), bytes32(uint256(0x1234)), 5, hex"abcd");
         vm.expectRevert(EscapeAccounting.Invalid.selector); h.claim(account, bytes32(uint256(0x1235)), 5, hex"abcd");
+        vm.expectRevert(EscapeAccounting.Invalid.selector);
+        h.claim(account, bytes32((uint256(1) << 200) | uint256(0x1234)), 5, hex"abcd");
         vm.expectRevert(EscapeAccounting.Invalid.selector); h.claim(account, bytes32(uint256(0x1234)), 6, hex"abcd");
         vm.expectRevert(EscapeAccounting.Invalid.selector); h.claim(account, bytes32(uint256(0x1234)), 5, hex"abce");
         require(!h.escapedAccount(account) && !h.escapedAccount(bytes32(uint256(8))));
