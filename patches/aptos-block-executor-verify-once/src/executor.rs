@@ -2619,6 +2619,11 @@ where
                     }
 
                     if enforce_scoped_gate {
+                        if !runtime_environment.has_assumed_verified_parent()
+                            || runtime_environment.has_scoped_provenance_violation()
+                        {
+                            return Err(code_invariant_error("verified parent scope lost or module unqualified during materialization").into());
+                        }
                         let candidates = output.publish_candidates().ok_or_else(|| {
                             code_invariant_error("publish candidates unavailable at commit")
                         })?;

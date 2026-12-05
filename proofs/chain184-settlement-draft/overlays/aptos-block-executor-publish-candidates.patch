@@ -72,7 +72,7 @@ index dc13495..9f071a4 100644
      fn test_try_lock_inner_single_thread() {
          let manager = AptosModuleCacheManager::new();
 diff --git a/src/executor.rs b/src/executor.rs
-index 25fb792..166659e 100644
+index 25fb792..8235214 100644
 --- a/src/executor.rs
 +++ b/src/executor.rs
 @@ -80,6 +80,97 @@ use std::{
@@ -215,11 +215,16 @@ index 25fb792..166659e 100644
                      #[cfg(target_os = "zkvm")]
                      assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
                      // Calculating the accumulated gas costs of the committed txns.
-@@ -2506,6 +2618,18 @@ where
+@@ -2506,6 +2618,23 @@ where
                          );
                      }
  
 +                    if enforce_scoped_gate {
++                        if !runtime_environment.has_assumed_verified_parent()
++                            || runtime_environment.has_scoped_provenance_violation()
++                        {
++                            return Err(code_invariant_error("verified parent scope lost or module unqualified during materialization").into());
++                        }
 +                        let candidates = output.publish_candidates().ok_or_else(|| {
 +                            code_invariant_error("publish candidates unavailable at commit")
 +                        })?;
@@ -234,7 +239,7 @@ index 25fb792..166659e 100644
                      if let Some(commit_hook) = &self.transaction_commit_hook {
                          commit_hook
                              .on_transaction_committed(idx as TxnIndex, output.committed_output());
-@@ -2573,6 +2697,12 @@ where
+@@ -2573,6 +2702,12 @@ where
  
          #[cfg(target_os = "zkvm")]
          assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");
