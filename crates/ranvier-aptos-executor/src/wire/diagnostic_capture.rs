@@ -132,7 +132,6 @@ mod tests {
             execute_on_assumed_parent, execute_on_assumed_witness, LabBatchContext,
         };
         use anyhow::{ensure, Context};
-        use aptos_types::on_chain_config::{Features, GasScheduleV2};
         use std::{
             env,
             fs::{self, OpenOptions},
@@ -158,22 +157,22 @@ mod tests {
                 == HashValue::from_hex(&env::var("RANVIER_AMM_GAS_V2_SHA3")?)?,
             "gas pin mismatch"
         );
-        let features: Features = bcs::from_bytes(&features_bytes)?;
-        let gas: GasScheduleV2 = bcs::from_bytes(&gas_bytes)?;
-        ensure!(
-            bcs::to_bytes(&features)? == features_bytes && bcs::to_bytes(&gas)? == gas_bytes,
-            "noncanonical config"
-        );
-        let expected_verifier_identity = move_vm_runtime::VerifierIdentity::new(
-            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
-                gas.feature_version,
-                &features,
-            ),
-            aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&features),
-        );
+        let gas_v1_pin = env::var("RANVIER_AMM_GAS_V1_SHA3")?;
+        let gas_v1_bytes = if gas_v1_pin == "absent" {
+            None
+        } else {
+            let bytes = fs::read(dir.join("gas-v1.bcs"))?;
+            ensure!(
+                HashValue::sha3_256_of(&bytes) == HashValue::from_hex(&gas_v1_pin)?,
+                "gas v1 pin mismatch"
+            );
+            Some(bytes)
+        };
         let context = LabBatchContext {
             expected_chain_id: chain,
-            expected_verifier_identity,
+            fixed_features_bcs: features_bytes,
+            fixed_gas_v2_bcs: gas_bytes,
+            fixed_gas_v1_bcs: gas_v1_bytes,
             max_transactions,
             max_gas_per_block: max_gas,
         };
