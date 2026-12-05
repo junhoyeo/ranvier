@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Offline trie check only. The supplied state root is NOT authenticated here.
 use sp_core::{hashing::{blake2_128, twox_128}, Blake2Hasher, H256};
 use sp_trie::{read_trie_value, LayoutV1, StorageProof};
