@@ -75,8 +75,8 @@ abstract contract EscapeAccounting {
     /// position and intent nullifiers with the ordinary claim path.
     function _recordOutbox(uint64 height, uint64 index, bytes32 intent, uint8 kind, uint64 amount) internal {
         if (!frozen) revert NotFrozen();
-        if (height == 0 || intent == bytes32(0) || amount == 0 || paidOutboxPosition[height][index]
-            || paidOutboxIntent[intent]) revert Invalid();
+        _markOutbox(height, index, intent);
+        if (amount == 0) revert Invalid();
         if (kind == 0) {
             if (amount > remainingWithdrawals) revert Invalid();
             remainingWithdrawals -= amount;
@@ -84,6 +84,12 @@ abstract contract EscapeAccounting {
             if (amount > remainingIssuedRefunds) revert Invalid();
             remainingIssuedRefunds -= amount;
         } else revert Invalid();
+    }
+
+    /// Use for every authenticated ordinary outbox payout before freeze too.
+    function _markOutbox(uint64 height, uint64 index, bytes32 intent) internal {
+        if (height == 0 || intent == bytes32(0) || paidOutboxPosition[height][index]
+            || paidOutboxIntent[intent]) revert Invalid();
         paidOutboxPosition[height][index] = true;
         paidOutboxIntent[intent] = true;
     }
