@@ -27,7 +27,7 @@ move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33
 bcs = { path = "../../patches/bcs" }
 
 [patch."https://github.com/aptos-labs/aptos-core"]
-"aptos-vm" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-vm" }
+"aptos-vm" = { path = "../../patches/aptos-vm-guest" }
 "aptos-block-executor" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/no-namespace-hardened-vq9yuj_w/stage/aptos-block-executor" }
 "aptos-crypto" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-crypto" }
 "aptos-storage-interface" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-storage-interface" }
@@ -41,5 +41,5 @@ bcs = { path = "../../patches/bcs" }
 "aptos-scratchpad" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-scratchpad" }
 "aptos-experimental-layered-map" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/aptos-experimental-layered-map" }
 "move-vm-metrics" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/single-start-fresh/move-vm-metrics" }
-"move-vm-types" = { path = "/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/no-namespace-hardened-vq9yuj_w/stage/move-vm-types" }
+"move-vm-types" = { path = "../../patches/move-vm-types-guest" }
 "move-vm-runtime" = { path = "../../patches/move-vm-runtime" }
