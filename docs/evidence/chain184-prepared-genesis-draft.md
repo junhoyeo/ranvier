@@ -48,10 +48,13 @@ Two runs on the same machine and build produced byte-identical candidate bytes;
 this is not cross-machine reproducibility.
 
 **Blocking audit finding:** an independent review found 11 copied setup slots
-carry 793,520 rao of storage deposits (440,000 slot and 353,520 bytes), while
-the projection restores the fee-holder balance to zero. Do not promote this
-candidate without a separately reviewed resolution of those liabilities and
-their refundability across every admitted path.
+carry 794,480 rao of storage deposits in the current full-state decode, while
+the projection restores the fee-holder balance to zero. The owner directed a
+source-level correction: reconstruct every candidate value with genesis-style
+no metadata, compare non-excluded value bytes exactly, list all normalized keys,
+and assert zero storage deposits on every candidate key. The `c899f4e`
+candidate above predates that correction and must not be promoted. A corrected
+candidate still needs a fresh run and independent review.
 
 **Open gates:** independent verification of every exclusion and included key,
 published-package/module provenance and authority, signer semantics, and all
