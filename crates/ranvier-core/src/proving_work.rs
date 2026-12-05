@@ -18,8 +18,12 @@
 //! are caller-supplied and can be omitted or duplicated; this API enforces
 //! neither their presence nor their cardinality. A failed charge retains all
 //! previously accepted charges. Batch splitting therefore requires the caller
-//! to preflight, replay, or stage the meter and work together. Dynamic native
-//! complexity, actual verifier work, and an allocation cap are not modeled.
+//! to preflight, replay, or stage the meter and work together. Native input
+//! units and allocation bytes are caller-defined logical quantities, not actual
+//! allocator or verifier measurements. The caller must conservatively attribute
+//! batch allocations, including setup, witness decoding, and finalization. No
+//! actual guest allocation bound, production bounds, or calibration are
+//! established; finalization must remain disabled until integration and calibration.
 
 use std::collections::BTreeMap;
 
@@ -33,6 +37,14 @@ pub struct PrecompileSpec {
     pub cost_per_call: u64,
     pub max_calls_per_transaction: u64,
     pub max_calls_per_batch: u64,
+}
+
+/// Pricing for a native kind; input units aggregate over all reported calls.
+/// The caller defines the input unit for each kind.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NativeSpec {
+    pub per_call: u64,
+    pub per_input_unit: u64,
 }
 
 /// Units charged per event or logical unit. No coefficients are implied.
@@ -55,15 +67,17 @@ pub struct Weights {
     pub publish_verification_dependency: u64,
     pub publish_verification_imported_handle: u64,
     pub bytecodes: BTreeMap<KindId, u64>,
-    pub natives: BTreeMap<KindId, u64>,
+    pub natives: BTreeMap<KindId, NativeSpec>,
     pub precompiles: BTreeMap<KindId, PrecompileSpec>,
-    pub allocation_unit: u64,
+    pub allocation_byte: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
     pub batch: u64,
     pub transaction: u64,
+    pub batch_allocation_bytes: u64,
+    pub transaction_allocation_bytes: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -79,6 +93,8 @@ pub enum BatchEvent {
     WitnessBytes(u64),
     WitnessRows(u64),
     WitnessNodes(u64),
+    /// Logical bytes allocated outside a transaction, charged to the batch.
+    AllocationBytes(u64),
 }
 
 /// Transaction-scoped events can be recorded only during a transaction.
@@ -99,9 +115,11 @@ pub enum TransactionEvent {
         kind: KindId,
         count: u64,
     },
+    /// `input_units` is the caller-defined aggregate across these calls.
     Native {
         kind: KindId,
-        count: u64,
+        calls: u64,
+        input_units: u64,
     },
     Precompile {
         kind: KindId,
@@ -115,7 +133,7 @@ pub enum TransactionEvent {
         dependencies: u64,
         imported_handles: u64,
     },
-    AllocationUnits(u64),
+    AllocationBytes(u64),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -127,6 +145,8 @@ pub enum MeterError {
     BatchPrecompileCapExceeded,
     TransactionLimitExceeded,
     BatchLimitExceeded,
+    TransactionAllocationLimitExceeded,
+    BatchAllocationLimitExceeded,
 }
 
 /// A single batch with sequential transactions. Finishing a transaction keeps
@@ -136,6 +156,8 @@ pub struct Meter {
     spec: Spec,
     batch_used: u64,
     transaction_used: Option<u64>,
+    transaction_allocation_bytes: u64,
+    batch_allocation_bytes: u64,
     precompile_calls: BTreeMap<KindId, u64>,
     batch_precompile_calls: BTreeMap<KindId, u64>,
     finished: bool,
@@ -147,6 +169,8 @@ impl Meter {
             spec,
             batch_used: 0,
             transaction_used: None,
+            transaction_allocation_bytes: 0,
+            batch_allocation_bytes: 0,
             precompile_calls: BTreeMap::new(),
             batch_precompile_calls: BTreeMap::new(),
             finished: false,
@@ -160,11 +184,20 @@ impl Meter {
         self.transaction_used
     }
 
+    pub fn batch_allocation_bytes(&self) -> u64 {
+        self.batch_allocation_bytes
+    }
+    pub fn transaction_allocation_bytes(&self) -> Option<u64> {
+        self.transaction_used
+            .map(|_| self.transaction_allocation_bytes)
+    }
+
     pub fn begin_transaction(&mut self) -> Result<(), MeterError> {
         if self.finished || self.transaction_used.is_some() {
             return Err(MeterError::InvalidState);
         }
         self.precompile_calls.clear();
+        self.transaction_allocation_bytes = 0;
         self.transaction_used = Some(0);
         Ok(())
     }
@@ -189,15 +222,27 @@ impl Meter {
             return Err(MeterError::InvalidState);
         }
         let w = &self.spec.weights;
+        let mut pending_allocation = None;
         let (count, weight) = match event {
             BatchEvent::Fixed => (1, w.batch_fixed),
             BatchEvent::WitnessBytes(n) => (n, w.witness_byte),
             BatchEvent::WitnessRows(n) => (n, w.witness_row),
             BatchEvent::WitnessNodes(n) => (n, w.witness_node),
+            BatchEvent::AllocationBytes(n) => {
+                let total = add(self.batch_allocation_bytes, n)?;
+                if total > self.spec.limits.batch_allocation_bytes {
+                    return Err(MeterError::BatchAllocationLimitExceeded);
+                }
+                pending_allocation = Some(total);
+                (n, w.allocation_byte)
+            }
         };
         let batch = add(self.batch_used, mul(count, weight)?)?;
         if batch > self.spec.limits.batch {
             return Err(MeterError::BatchLimitExceeded);
+        }
+        if let Some(total) = pending_allocation {
+            self.batch_allocation_bytes = total;
         }
         self.batch_used = batch;
         Ok(())
@@ -210,6 +255,7 @@ impl Meter {
             .ok_or(MeterError::InvalidState)?;
         let w = &self.spec.weights;
         let mut pending_calls = None;
+        let mut pending_allocation = None;
         let cost = match event {
             TransactionEvent::Intrinsic => w.transaction_intrinsic,
             TransactionEvent::Read { bytes } => add(w.read_base, mul(bytes, w.read_byte)?)?,
@@ -221,8 +267,16 @@ impl Meter {
                 count,
                 *w.bytecodes.get(&kind).ok_or(MeterError::UnknownKind)?,
             )?,
-            TransactionEvent::Native { kind, count } => {
-                mul(count, *w.natives.get(&kind).ok_or(MeterError::UnknownKind)?)?
+            TransactionEvent::Native {
+                kind,
+                calls,
+                input_units,
+            } => {
+                let native = w.natives.get(&kind).ok_or(MeterError::UnknownKind)?;
+                add(
+                    mul(calls, native.per_call)?,
+                    mul(input_units, native.per_input_unit)?,
+                )?
             }
             TransactionEvent::Precompile { kind, calls } => {
                 let config = w.precompiles.get(&kind).ok_or(MeterError::UnknownKind)?;
@@ -255,7 +309,18 @@ impl Meter {
                     mul(imported_handles, w.publish_verification_imported_handle)?,
                 )?
             }
-            TransactionEvent::AllocationUnits(n) => mul(n, w.allocation_unit)?,
+            TransactionEvent::AllocationBytes(n) => {
+                let transaction_bytes = add(self.transaction_allocation_bytes, n)?;
+                let batch_bytes = add(self.batch_allocation_bytes, n)?;
+                if transaction_bytes > self.spec.limits.transaction_allocation_bytes {
+                    return Err(MeterError::TransactionAllocationLimitExceeded);
+                }
+                if batch_bytes > self.spec.limits.batch_allocation_bytes {
+                    return Err(MeterError::BatchAllocationLimitExceeded);
+                }
+                pending_allocation = Some((transaction_bytes, batch_bytes));
+                mul(n, w.allocation_byte)?
+            }
         };
         let transaction = add(used, cost)?;
         let batch = add(self.batch_used, cost)?;
@@ -264,6 +329,10 @@ impl Meter {
         }
         if batch > self.spec.limits.batch {
             return Err(MeterError::BatchLimitExceeded);
+        }
+        if let Some((transaction_bytes, batch_bytes)) = pending_allocation {
+            self.transaction_allocation_bytes = transaction_bytes;
+            self.batch_allocation_bytes = batch_bytes;
         }
         if let Some((kind, calls, batch_calls)) = pending_calls {
             self.precompile_calls.insert(kind, calls);
@@ -301,7 +370,15 @@ mod tests {
                 module_load_base: 3,
                 module_load_byte: 4,
                 bytecodes: [(K, 5)].into_iter().collect(),
-                natives: [(K, 6)].into_iter().collect(),
+                natives: [(
+                    K,
+                    NativeSpec {
+                        per_call: 6,
+                        per_input_unit: 3,
+                    },
+                )]
+                .into_iter()
+                .collect(),
                 precompiles: [(
                     K,
                     PrecompileSpec {
@@ -317,11 +394,13 @@ mod tests {
                 publish_verification_function: 3,
                 publish_verification_dependency: 4,
                 publish_verification_imported_handle: 5,
-                allocation_unit: 8,
+                allocation_byte: 8,
             },
             limits: Limits {
                 batch: 1000,
                 transaction: 500,
+                batch_allocation_bytes: 1000,
+                transaction_allocation_bytes: 500,
             },
         }
     }
@@ -354,9 +433,13 @@ mod tests {
             TransactionEvent::Write { bytes: 1 },
             TransactionEvent::ModuleLoad { bytes: 1 },
             TransactionEvent::Bytecode { kind: K, count: 1 },
-            TransactionEvent::Native { kind: K, count: 1 },
+            TransactionEvent::Native {
+                kind: K,
+                calls: 1,
+                input_units: 0,
+            },
             TransactionEvent::Precompile { kind: K, calls: 1 },
-            TransactionEvent::AllocationUnits(1),
+            TransactionEvent::AllocationBytes(1),
         ] {
             m.record_transaction(e).unwrap();
         }
@@ -406,6 +489,7 @@ mod tests {
         s.limits = Limits {
             batch: 12,
             transaction: 10,
+            ..spec().limits
         };
         let mut m = Meter::new(s);
         m.record_batch(BatchEvent::Fixed).unwrap();
@@ -439,6 +523,7 @@ mod tests {
         s.limits = Limits {
             batch: 15,
             transaction: 14,
+            ..spec().limits
         };
         let mut m = Meter::new(s);
         m.record_batch(BatchEvent::Fixed).unwrap();
@@ -538,6 +623,7 @@ mod tests {
         s.limits = Limits {
             batch: 56,
             transaction: 55,
+            ..spec().limits
         };
         let mut m = Meter::new(s);
         m.record_batch(BatchEvent::Fixed).unwrap();
@@ -566,6 +652,7 @@ mod tests {
         s.limits = Limits {
             batch: 100,
             transaction: 59,
+            ..spec().limits
         };
         let mut m = Meter::new(s);
         m.begin_transaction().unwrap();
@@ -600,6 +687,7 @@ mod tests {
         s.limits = Limits {
             batch: 59,
             transaction: 100,
+            ..spec().limits
         };
         let mut m = Meter::new(s);
         m.begin_transaction().unwrap();
@@ -609,5 +697,196 @@ mod tests {
             Err(MeterError::BatchLimitExceeded)
         );
         assert_eq!((m.batch_used(), m.transaction_used()), (5, Some(5)));
+    }
+
+    #[test]
+    fn native_prices_calls_and_aggregate_input_with_checked_arithmetic() {
+        let mut m = Meter::new(spec());
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::Native {
+            kind: K,
+            calls: 2,
+            input_units: 3,
+        })
+        .unwrap();
+        assert_eq!(m.transaction_used(), Some(21));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Native {
+                kind: KindId(99),
+                calls: 0,
+                input_units: 0
+            }),
+            Err(MeterError::UnknownKind)
+        );
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Native {
+                kind: K,
+                calls: 0,
+                input_units: u64::MAX
+            }),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!((m.batch_used(), m.transaction_used()), (21, Some(21)));
+
+        let mut s = spec();
+        s.weights.natives.insert(
+            K,
+            NativeSpec {
+                per_call: u64::MAX,
+                per_input_unit: 1,
+            },
+        );
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::Native {
+                kind: K,
+                calls: 1,
+                input_units: 1
+            }),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!((m.batch_used(), m.transaction_used()), (0, Some(0)));
+    }
+
+    #[test]
+    fn allocation_caps_accumulate_independently_across_transactions() {
+        let mut s = spec();
+        s.limits.transaction_allocation_bytes = 3;
+        s.limits.batch_allocation_bytes = 5;
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::AllocationBytes(3))
+            .unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::AllocationBytes(1)),
+            Err(MeterError::TransactionAllocationLimitExceeded)
+        );
+        assert_eq!(
+            (m.transaction_allocation_bytes(), m.batch_allocation_bytes()),
+            (Some(3), 3)
+        );
+        m.finish_transaction().unwrap();
+        assert_eq!(m.transaction_allocation_bytes(), None);
+        m.begin_transaction().unwrap();
+        assert_eq!(m.transaction_allocation_bytes(), Some(0));
+        m.record_transaction(TransactionEvent::AllocationBytes(2))
+            .unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::AllocationBytes(1)),
+            Err(MeterError::BatchAllocationLimitExceeded)
+        );
+        assert_eq!(
+            (m.transaction_allocation_bytes(), m.batch_allocation_bytes()),
+            (Some(2), 5)
+        );
+        assert_eq!((m.transaction_used(), m.batch_used()), (Some(16), 40));
+    }
+
+    #[test]
+    fn allocation_failed_work_charge_and_count_overflow_are_atomic() {
+        let mut s = spec();
+        s.limits.transaction = 7;
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::AllocationBytes(1)),
+            Err(MeterError::TransactionLimitExceeded)
+        );
+        assert_eq!(
+            (m.transaction_allocation_bytes(), m.batch_allocation_bytes()),
+            (Some(0), 0)
+        );
+        assert_eq!((m.transaction_used(), m.batch_used()), (Some(0), 0));
+
+        let mut s = spec();
+        s.weights.allocation_byte = 0;
+        s.limits.transaction_allocation_bytes = u64::MAX;
+        s.limits.batch_allocation_bytes = u64::MAX;
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::AllocationBytes(u64::MAX))
+            .unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::AllocationBytes(1)),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!(
+            (m.transaction_allocation_bytes(), m.batch_allocation_bytes()),
+            (Some(u64::MAX), u64::MAX)
+        );
+        m.finish_transaction().unwrap();
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::AllocationBytes(1)),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!(
+            (m.transaction_allocation_bytes(), m.batch_allocation_bytes()),
+            (Some(0), u64::MAX)
+        );
+        assert_eq!((m.transaction_used(), m.batch_used()), (Some(0), 0));
+    }
+
+    #[test]
+    fn batch_and_transaction_allocations_share_batch_cap() {
+        let mut s = spec();
+        s.limits.batch_allocation_bytes = 6;
+        s.limits.transaction_allocation_bytes = 2;
+        let mut m = Meter::new(s);
+        m.record_batch(BatchEvent::AllocationBytes(1)).unwrap();
+        m.begin_transaction().unwrap();
+        assert_eq!(m.transaction_allocation_bytes(), Some(0));
+        m.record_transaction(TransactionEvent::AllocationBytes(2))
+            .unwrap();
+        m.finish_transaction().unwrap();
+        m.record_batch(BatchEvent::AllocationBytes(1)).unwrap();
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::AllocationBytes(1))
+            .unwrap();
+        m.finish_transaction().unwrap();
+        m.record_batch(BatchEvent::AllocationBytes(1)).unwrap();
+        assert_eq!((m.batch_allocation_bytes(), m.batch_used()), (6, 48));
+        assert_eq!(
+            m.record_batch(BatchEvent::AllocationBytes(1)),
+            Err(MeterError::BatchAllocationLimitExceeded)
+        );
+        assert_eq!((m.batch_allocation_bytes(), m.batch_used()), (6, 48));
+    }
+
+    #[test]
+    fn batch_allocation_failures_do_not_mutate_totals() {
+        let mut s = spec();
+        s.limits.batch = 7;
+        let mut m = Meter::new(s);
+        assert_eq!(
+            m.record_batch(BatchEvent::AllocationBytes(1)),
+            Err(MeterError::BatchLimitExceeded)
+        );
+        assert_eq!((m.batch_allocation_bytes(), m.batch_used()), (0, 0));
+        assert_eq!(
+            m.record_batch(BatchEvent::AllocationBytes(u64::MAX)),
+            Err(MeterError::BatchAllocationLimitExceeded)
+        );
+        assert_eq!((m.batch_allocation_bytes(), m.batch_used()), (0, 0));
+        let mut s = spec();
+        s.limits.batch_allocation_bytes = u64::MAX;
+        let mut m = Meter::new(s);
+        assert_eq!(
+            m.record_batch(BatchEvent::AllocationBytes(u64::MAX)),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!((m.batch_allocation_bytes(), m.batch_used()), (0, 0));
+        let mut s = spec();
+        s.weights.allocation_byte = 0;
+        s.limits.batch_allocation_bytes = u64::MAX;
+        let mut m = Meter::new(s);
+        m.record_batch(BatchEvent::AllocationBytes(u64::MAX))
+            .unwrap();
+        assert_eq!(
+            m.record_batch(BatchEvent::AllocationBytes(1)),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!((m.batch_allocation_bytes(), m.batch_used()), (u64::MAX, 0));
     }
 }

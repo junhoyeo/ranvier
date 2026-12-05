@@ -3,8 +3,10 @@
 //!
 //! This type does not authenticate, decode with resource bounds, or enforce
 //! the spec. Inventories must come from trusted configuration, never a witness.
-//! Runtime conversion is intentionally unavailable until core implements every
-//! represented charge and limit. No production coefficients are selected here.
+//! Runtime conversion remains unavailable until execution hooks, authenticated
+//! conversion, calibration and complete coverage are qualified. Arithmetic
+//! support alone does not establish readiness. No production coefficients are
+//! selected here.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -59,7 +61,7 @@ pub struct ProvingWorkSpecV1 {
     pub publish_verification_function: Calibrated<u64>,
     pub publish_verification_dependency: Calibrated<u64>,
     pub publish_verification_imported_handle: Calibrated<u64>,
-    pub allocation_unit: Calibrated<u64>,
+    pub allocation_byte: Calibrated<u64>,
     pub bytecodes: Vec<KindWeight>,
     pub natives: Vec<NativeWeight>,
     pub precompiles: Vec<PrecompileWeight>,
@@ -131,7 +133,7 @@ impl ProvingWorkSpecV1 {
         value(&self.publish_verification_function)?;
         value(&self.publish_verification_dependency)?;
         value(&self.publish_verification_imported_handle)?;
-        value(&self.allocation_unit)?;
+        value(&self.allocation_byte)?;
         for entry in &self.bytecodes {
             value(&entry.weight)?;
         }
@@ -164,7 +166,7 @@ impl ProvingWorkSpecV1 {
     }
 
     /// Structural success is not readiness: finalization remains unavailable
-    /// until core enforces dynamic native units and allocation byte caps.
+    /// until hooks, authenticated conversion, calibration and coverage qualify.
     pub fn validate_for_finalization(&self, required: &RequiredKinds<'_>) -> Result<(), SpecError> {
         self.validate_structure(required)?;
         Err(SpecError::CoreSemanticsUnavailable)
@@ -205,7 +207,7 @@ mod tests {
             publish_verification_function: Value(1),
             publish_verification_dependency: Value(1),
             publish_verification_imported_handle: Value(1),
-            allocation_unit: Value(1),
+            allocation_byte: Value(1),
             bytecodes: vec![
                 KindWeight {
                     kind: 1,
@@ -296,7 +298,7 @@ mod tests {
         spec.publish_verification_function = Value(14);
         spec.publish_verification_dependency = Value(15);
         spec.publish_verification_imported_handle = Value(16);
-        spec.allocation_unit = Value(17);
+        spec.allocation_byte = Value(17);
         // Independently assemble the BCS primitives in documented field order:
         // u32 little endian, enum variant 1, u64 little endian, then vector
         // lengths (single-byte ULEB128 here) and their entries.
