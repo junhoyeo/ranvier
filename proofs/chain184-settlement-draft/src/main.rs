@@ -10,10 +10,17 @@ pub fn main() {
     let witness = sp1_zkvm::io::read_vec();
     let envelope = sp1_zkvm::io::read_vec();
     let context_bytes = sp1_zkvm::io::read_vec();
-    assert!(witness.len() <= 8 * 1024 * 1024 && envelope.len() == 989
-        && context_bytes.len() <= 4096, "oversized or invalid inputs");
-    let context = bcs::from_bytes(&context_bytes).expect("invalid context BCS");
-    let public = ranvier_aptos_executor::wire::chain184_settlement::execute(
-        &witness, &envelope, context).expect("settlement derivation rejected");
+    assert!(witness.len() <= 8 * 1024 * 1024 && !envelope.is_empty()
+        && envelope.len() <= 4 * 1024 * 1024 && context_bytes.len() <= 4096,
+        "oversized or invalid inputs");
+    let context: ranvier_aptos_executor::wire::chain184_settlement::Context =
+        bcs::from_bytes(&context_bytes).expect("invalid context BCS");
+    let public = if context.height == 1 {
+        ranvier_aptos_executor::wire::chain184_unified::execute_issuance(
+            &envelope, &witness, context).expect("issuance derivation rejected")
+    } else {
+        ranvier_aptos_executor::wire::chain184_unified::execute_signed(
+            &witness, &envelope, context).expect("signed derivation rejected").public
+    };
     sp1_zkvm::io::commit_slice(&public);
 }
