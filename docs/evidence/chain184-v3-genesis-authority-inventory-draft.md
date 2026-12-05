@@ -1,7 +1,9 @@
 # Chain 184 v3 genesis: static authority inventory draft
 
 This is a diagnostic of the candidate built from source `f2c30c9`, not a
-production qualification or a proof of authority unreachability. The `--v3`
+production qualification or a proof of authority unreachability. That candidate
+was superseded by #222 source `68c1c76`; these results must not be transferred
+to the newer bundle or state. The `--v3`
 profile separately pins parent BCS SHA3-256
 `9f53737d1d81dd7171800effa9f117a1f3ccd6f9ff7efb1b1e47cca2cf2706e9`,
 root `ab0969eaf6979a9ae1137c08a047dbb2bce35bb52875c31699660971b0f441f3`,
