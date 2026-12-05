@@ -1,3 +1,93 @@
+diff --git a/src/executor.rs b/src/executor.rs
+index 25fb792..4671a26 100644
+--- a/src/executor.rs
++++ b/src/executor.rs
+@@ -80,6 +80,50 @@ use std::{
+ };
+ use triomphe::Arc as TriompheArc;
+ 
++// Candidate evidence is attempt-local. This check does not establish the
++// trusted genesis or fixed verifier identity required for production use.
++fn validate_publish_bijection(
++    candidates: Option<&[(ModuleId, [u8; 32])]>,
++    writes: impl IntoIterator<Item = (ModuleId, Option<[u8; 32]>)>,
++) -> Result<(), PanicError> {
++    let candidates = candidates.ok_or_else(|| code_invariant_error("publish candidates unavailable or invalid"))?;
++    let mut remaining = BTreeMap::new();
++    for (id, hash) in candidates {
++        if remaining.insert(id.clone(), *hash).is_some() {
++            return Err(code_invariant_error("duplicate publish candidate"));
++        }
++    }
++    for (id, hash) in writes {
++        if hash.is_none() || remaining.remove(&id) != hash {
++            return Err(code_invariant_error("module write lacks matching publish candidate"));
++        }
++    }
++    if !remaining.is_empty() {
++        return Err(code_invariant_error("publish candidate lacks matching module write"));
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod publish_bijection_tests {
++    use super::*;
++
++    #[test]
++    fn requires_exact_unique_candidates_for_every_write() {
++        let first: ModuleId = "0x1::first".parse().unwrap();
++        let second: ModuleId = "0x1::second".parse().unwrap();
++        let candidates = vec![(first.clone(), [1; 32]), (second.clone(), [2; 32])];
++        let writes = vec![(first.clone(), Some([1; 32])), (second.clone(), Some([2; 32]))];
++        assert!(validate_publish_bijection(Some(&candidates), writes.clone()).is_ok());
++        assert!(validate_publish_bijection(None, writes.clone()).is_err());
++        assert!(validate_publish_bijection(Some(&candidates), vec![(first.clone(), Some([1; 32]))]).is_err());
++        assert!(validate_publish_bijection(Some(&candidates), vec![(first.clone(), Some([7; 32]))]).is_err());
++        assert!(validate_publish_bijection(Some(&candidates), vec![(first.clone(), None)]).is_err());
++        let duplicates = vec![(first.clone(), [1; 32]), (first.clone(), [1; 32])];
++        assert!(validate_publish_bijection(Some(&duplicates), writes).is_err());
++    }
++}
++
+ struct SharedSyncParams<'a, T, E, S>
+ where
+     T: BlockExecutableTransaction,
+@@ -2281,6 +2325,17 @@ where
+                 },
+                 ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
+                     let output_before_guard = output.before_materialization()?;
++                    if runtime_environment.has_assumed_verified_parent() {
++                        validate_publish_bijection(
++                            output.publish_candidates(),
++                            output_before_guard.module_write_set().values().map(|write| {
++                                (
++                                    write.module_id().clone(),
++                                    write.write_op().bytes().map(|bytes| move_vm_types::sha3_256(bytes)),
++                                )
++                            }),
++                        )?;
++                    }
+                     #[cfg(target_os = "zkvm")]
+                     assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
+                     // Calculating the accumulated gas costs of the committed txns.
+@@ -2506,6 +2561,16 @@ where
+                         );
+                     }
+ 
++                    if runtime_environment.has_assumed_verified_parent() {
++                        let candidates = output.publish_candidates().ok_or_else(|| {
++                            code_invariant_error("publish candidates unavailable at commit")
++                        })?;
++                        if !candidates.is_empty()
++                            && !runtime_environment.record_assumed_verified_publish(candidates)
++                        {
++                            return Err(code_invariant_error("publish qualification scope changed").into());
++                        }
++                    }
+                     if let Some(commit_hook) = &self.transaction_commit_hook {
+                         commit_hook
+                             .on_transaction_committed(idx as TxnIndex, output.committed_output());
 diff --git a/src/task.rs b/src/task.rs
 index f9cdf67..5148f47 100644
 --- a/src/task.rs

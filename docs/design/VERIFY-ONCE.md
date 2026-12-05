@@ -112,6 +112,11 @@ additionally verifies submitted raw bytes; this is not a proof of their
 linkage. The cold default retains upstream override behavior. The assumed
 parent execution API rejects module and verifier-config writes in all outputs;
 publish-in-proof acceptance stays blocked until those cases are qualified.
+The draft sequential diagnostic executor additionally compares attempt-local
+publish candidates with module writes before applying output and records
+accepted candidates in the execution-local scope for the next transaction.
+This is not production authorization: the output wrapper still rejects module
+writes, and the scoped parent assumption is not proven genesis/spec binding.
 Other independent zkVM composition roots must select the paired runtime and
 block-executor overlays explicitly. Do not treat this diagnostic API or a
 guest-supplied config as authorization to activate general verify-once.
