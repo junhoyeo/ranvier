@@ -13,6 +13,15 @@ pub fn main() {
         "expected mode byte and little-endian u32 count"
     );
     let repetitions = u32::from_le_bytes(input[1..5].try_into().unwrap());
+    if input[0] == 7 {
+        assert_eq!(repetitions, 0, "script export requires zero count");
+        let bytes = ranvier_sp1_move_core_session::opcode_bench::matched::script_bytes(
+            ranvier_sp1_move_core_session::opcode_bench::matched::Operation::Mul,
+        )
+        .expect("script export failed");
+        sp1_zkvm::io::commit_slice(&bytes);
+        return;
+    }
     match input[0] {
         0 | 1 => ranvier_sp1_move_core_session::opcode_bench::run(repetitions, input[0] == 1)
             .map_err(|err| err.to_string()),

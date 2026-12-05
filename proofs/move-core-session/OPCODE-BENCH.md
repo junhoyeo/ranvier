@@ -32,14 +32,16 @@ additional records. The record format is:
 
 - byte 0: mode, `0` for repeated successful script, `1` for repeated Move
   abort 42, `2` for zero-initialized matched `Pop` baseline, `3` for `Add`,
-  `4` for `Mul`, `5` for `Xor`, or `6` for the one-initialized `Pop` baseline;
+  `4` for `Mul`, `5` for `Xor`, `6` for the one-initialized `Pop` baseline,
+  or `7` to export the serialized Mul script with count zero;
 - bytes 1–4: repetition count as a little-endian `u32`, from 0 through 1,000.
 
 The 1,000 maximum is only a diagnostic safeguard, not a protocol limit or a
 proving resource bound. The host must bound input record size **before** passing
 it to the guest: `read_vec` allocates before the guest checks the length. On
-success the guest commits those same five bytes after checking all repetitions.
-This output is a diagnostic receipt, not an authenticated transaction result.
+success, modes 0 through 6 commit those same five bytes after checking all
+repetitions. Mode 7 instead commits the serialized Mul script and requires a
+zero count. These outputs are diagnostics, not authenticated transaction results.
 The host runner must supply a fresh output path; it writes no output after a
 nonzero guest exit. Invalid mode, size or repetition count fails closed.
 
@@ -74,7 +76,7 @@ cmp "$D/one.input" "$D/one.public"
 cmp "$D/ten.input" "$D/ten.public"
 cmp "$D/abort.input" "$D/abort.public"
 # Negative controls: unsupported mode, malformed length, and count 1001.
-printf '\007\001\000\000\000' > "$D/bad-mode.input"
+printf '\010\001\000\000\000' > "$D/bad-mode.input"
 printf '\000\001' > "$D/bad-length.input"
 printf '\000\351\003\000\000' > "$D/over-cap.input"
 if "$RUNNER" "$ELF" "$D/bad-mode.public" "$D/bad-mode.input"; then exit 1; fi
@@ -87,7 +89,7 @@ These were proposed controls when the harness was introduced. A later local
 run and its observed failure reasons are documented in
 [the 22d3c54 evidence](../../docs/evidence/proving-work-opcode-22d3c54.md).
 That historical guest rejected mode 02; mode 02 is now a valid matched baseline,
-and the current proposed invalid-mode control uses mode 07. The historical
+and the current proposed invalid-mode control uses mode 08. The historical
 result does not qualify the current guest. Absence of output alone does not
 establish the reason for failure.
 Inspect logs to distinguish input rejection from infrastructure failures.
@@ -146,10 +148,27 @@ remain necessary. Modes 2 through 6 use the same diagnostic iteration cap and a 
 test meter budget. Modes 0 and 1 use 1,000 test gas units per session. Neither
 is a protocol or proving limit. The new Mul and Xor modes and their bytecode
 validity have not been built or run. Mul and its Pop baseline both return 1 at
-every N, so output equality alone cannot establish that Mul executed. Preserve
-the generated serialized bytecode and disassembly and obtain an independent
-dynamic trace before claiming operation coverage; those artifacts and that
-qualification are not yet provided by this harness.
+every N, so output equality alone cannot establish that Mul executed. Mode 7
+exports the exact serialized bytes from the same constructor that mode 4 calls,
+for independent host disassembly. It does not load, verify or execute the script
+and is not a measurement or a dynamic trace. Preserve the emitted bytes and
+independently inspect their disassembly; obtain a dynamic trace before claiming
+executed-operation coverage. The export mode and trace remain unverified.
+
+To capture the Mul script using the same trusted ELF and runner (the count must
+be zero), and then independently disassemble `$D/mul-script.mv` using a tool
+for the pinned Move binary format:
+
+```sh
+printf '\007\000\000\000\000' > "$D/mul-export.input"
+"$RUNNER" "$ELF" "$D/mul-script.mv" "$D/mul-export.input"
+shasum -a 256 "$D/mul-script.mv"
+```
+
+Check the script parameters, locals, loop control and opcode 8, not merely a
+substring in the byte stream. No disassembler invocation or observation is
+claimed here. A mode-7 output is script bytes, not an echo receipt. The source
+change adds a new ELF and is not evidence of byte identity with any older ELF.
 
 Example additional inputs (use fresh output paths as above):
 
