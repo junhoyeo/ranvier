@@ -12,6 +12,8 @@ The test profile and legacy AptosCoin fixture are different native genesis state
 
 ## Implementation status
 
+See [current status and draft work](docs/STATUS.md) for settlement measurements, DeFi proposals, verification limits, and open settlement items.
+
 | Component | What the implementation does | What this does not establish |
 | --- | --- | --- |
 | Native ledger and services | The native build executes signed Aptos transactions in process. The coordinator compares miner, validator, and local VM results before it commits state, receipt, ordered batch and head in one SQLite transaction. | The configured local coordinator chooses the head. There is no public consensus or L1 validity proof. |
@@ -351,6 +353,8 @@ serial and parallel replay both verify the same receipt.
 
 ## License
 
-Original Ranvier code is licensed under the MIT License. Upstream execution
-components keep the Apache License, Version 2.0, pinned to the commit recorded in
-THIRD_PARTY_NOTICES.md.
+Copyright (C) 2026 Junho Yeo. Original Ranvier code is licensed under the GNU
+Affero General Public License, version 3 or (at your option) any later version
+(AGPL-3.0-or-later). See [LICENSE](LICENSE). Section 13 applies to modified
+versions offered for interaction over a network. Third-party components retain
+their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

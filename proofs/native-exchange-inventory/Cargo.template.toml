@@ -4,7 +4,7 @@ name = "native-exchange-inventory"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.90"
-license = "MIT"
+license = "AGPL-3.0-or-later"
 authors = ["Junho Yeo <i@junho.io>"]
 publish = false
 

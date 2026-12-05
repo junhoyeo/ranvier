@@ -6,6 +6,8 @@
 //! See this crate's README for the native build instructions.
 
 pub mod authenticated_state;
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+mod fast_witness;
 pub mod profile;
 mod snapshot;
 pub mod storage_principal;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-or-later
 pragma solidity 0.8.30;
 
 import {NativePublicationSettlement as Settlement} from "../src/NativePublicationSettlement.sol";
@@ -6,7 +6,8 @@ import {TaoProofSettlement} from "../src/TaoProofSettlement.sol";
 import {TaoProofStatement as S} from "../src/TaoProofStatement.sol";
 import {NativePublicationFixture as Fixture} from "./NativePublicationFixture.sol";
 import {FixtureMappingControl, FixtureBalanceControl} from "./NativePublicationBoundary.t.sol";
-import {SP1Verifier} from "../upstream/src/v6.1.0/SP1VerifierGroth16.sol";
+import {SP1Verifier} from "../upstream/src/v6.1.0-498/SP1VerifierGroth16.sol";
+import {SP1Verifier as StockV61} from "../upstream/src/v6.1.0/SP1VerifierGroth16.sol";
 import {SP1Verifier as V60} from "../upstream/src/v6.0.0/SP1VerifierGroth16.sol";
 
 interface VmNativeSettlement {
@@ -132,6 +133,12 @@ contract NativePublicationSettlementTest {
             bytes32(uint256(6)),
             0
         );
+        StockV61 stock = new StockV61();
+        vm.expectRevert(TaoProofSettlement.UnpinnedVerifier.selector);
+        new Settlement(
+            INSTANCE, KEY, proofSystem, bytes32(uint256(4)), bytes32(uint256(5)),
+            address(stock), address(stock).codehash, address(fixture), sourceHash, bytes32(uint256(6)), 0
+        );
         bytes32 v60Tag = S.sp1Groth16V6();
         vm.expectRevert(TaoProofSettlement.WrongProofSystem.selector);
         new Settlement(
@@ -178,6 +185,7 @@ contract NativePublicationSettlementTest {
     }
 
     function testPinnedSourceAndMaturePrefix() public {
+        require(settlement.VERIFIER_CODEHASH_498() == keccak256(type(SP1Verifier).runtimeCode));
         require(address(settlement.publications()) == address(fixture));
         require(address(settlement.depositRecords()) == address(fixture));
         require(fixture.instance() == settlement.instance());

@@ -1,0 +1,24 @@
+--- a/aptos-framework/sources/genesis.move
++++ b/aptos-framework/sources/genesis.move
+@@ -95,15 +95,16 @@
+             b"multi_agent_script_prologue",
+             b"epilogue",
+         );
+-        // Give the decentralized on-chain governance control over the core framework account.
+-        aptos_governance::store_signer_cap(&aptos_framework_account, @aptos_framework, aptos_framework_signer_cap);
+-
+-        // put reserved framework reserved accounts under aptos governance
++        // Do not retain governance control over reserved accounts.
++        // Drop the capability; genesis retains the signer only for initialization.
++        let _ = aptos_framework_signer_cap;
++
++        // Create reserved accounts without retaining their signer capabilities.
+         let framework_reserved_addresses = vector<address>[@0x2, @0x3, @0x4, @0x5, @0x6, @0x7, @0x8, @0x9, @0xa];
+         while (!vector::is_empty(&framework_reserved_addresses)) {
+             let address = vector::pop_back<address>(&mut framework_reserved_addresses);
+             let (_, framework_signer_cap) = account::create_framework_reserved_account(address);
+-            aptos_governance::store_signer_cap(&aptos_framework_account, address, framework_signer_cap);
++            let _ = framework_signer_cap;
+         };
+ 
+         consensus_config::initialize(&aptos_framework_account, consensus_config);

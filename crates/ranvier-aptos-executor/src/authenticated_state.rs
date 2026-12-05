@@ -1,3 +1,4 @@
+//! Adapted from #174 commit be869a0; source-only extension is unverified.
 //! Authenticated sparse state for the private chain-83 deposit experiment.
 //! Not a general Aptos ledger view or proof admission. The committed state root
 //! authenticates keys and values, not value-version, hotness, or storage usage.
@@ -46,10 +47,57 @@ pub struct WitnessState {
     missing: Mutex<BTreeSet<StateKey>>,
 }
 impl WitnessState {
+    pub fn root(&self) -> HashValue {
+        self.root
+    }
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+    /// SHA-3 digests of every module byte row in this witness. The values are
+    /// authenticated by the pinned root, so each digest names module bytes
+    /// that were published and verified on chain before the pinned state.
+    pub fn module_row_hashes(&self) -> Result<Vec<HashValue>> {
+        use aptos_types::state_store::state_key::inner::StateKeyInner;
+        Ok(self
+            .rows
+            .iter()
+            .filter_map(|(key, row)| {
+                let value = row.value.as_ref()?;
+                match key.inner() {
+                    StateKeyInner::AccessPath(path)
+                        if path.try_get_module_id().is_some() =>
+                    {
+                        Some(HashValue::sha3_256_of(value.bytes()))
+                    }
+                    _ => None,
+                }
+            })
+            .collect())
+    }
+
+    /// Read-access audit for the local witness exporter, not a trust claim.
+    pub fn accessed_keys(&self) -> Result<BTreeSet<StateKey>> {
+        Ok(self
+            .used
+            .lock()
+            .map_err(|_| anyhow::anyhow!("poisoned access set"))?
+            .clone())
+    }
+    /// Missing opens are recorded even when the VM returns an error.
+    pub fn missing_keys(&self) -> Result<BTreeSet<StateKey>> {
+        Ok(self
+            .missing
+            .lock()
+            .map_err(|_| anyhow::anyhow!("poisoned missing set"))?
+            .clone())
+    }
     /// Parse canonical bounded bytes, verify every row and authenticate sibling types.
     pub fn new(root: HashValue, version: u64, bytes: &[u8]) -> Result<Self> {
         ensure!(version < u64::MAX, "exhausted version");
         ensure!(bytes.len() <= 8 * 1024 * 1024, "oversized state witness");
+        #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
+        let witness = crate::fast_witness::decode(bytes)?;
+        #[cfg(not(all(target_os = "zkvm", target_arch = "riscv64")))]
         let witness: Vec<WitnessRow> = bcs::from_bytes(bytes)?;
         ensure!(
             !witness.is_empty() && witness.len() <= 4096,
@@ -126,10 +174,13 @@ impl WitnessState {
             let mut seen = BTreeSet::new();
             for (key, op) in output.write_set().write_op_iter() {
                 ensure!(seen.insert(key.clone()), "duplicate write key");
-                let row = self
-                    .rows
-                    .get(key)
-                    .ok_or_else(|| anyhow::anyhow!("write key lacks old proof"))?;
+                let Some(row) = self.rows.get(key) else {
+                    self.missing
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("poisoned missing set"))?
+                        .insert(key.clone());
+                    anyhow::bail!("write key lacks old proof");
+                };
                 let old = changed.get(key).unwrap_or(&row.value);
                 ensure!(
                     (op.is_creation() && old.is_none())
@@ -197,6 +248,57 @@ impl TStateView for WitnessState {
         Ok(StateSlot::from_db_get(
             row.value.clone().map(|value| (self.version, value)),
         ))
+    }
+}
+
+/// Sequential overlay for VM-derived outputs over the authenticated parent.
+/// Every untouched read falls through to the verified witness and fails closed
+/// if the opening is absent. The overlay itself does not authenticate outputs;
+/// callers must obtain them from the actual VM and validate roots_after.
+pub struct CumulativeOverlay<'a> {
+    base: &'a WitnessState,
+    writes: BTreeMap<StateKey, Option<StateValue>>,
+}
+impl<'a> CumulativeOverlay<'a> {
+    pub fn new(base: &'a WitnessState) -> Self {
+        Self {
+            base,
+            writes: BTreeMap::new(),
+        }
+    }
+    pub fn apply(&mut self, output: &TransactionOutput) -> Result<()> {
+        ensure!(
+            matches!(output.status(), TransactionStatus::Keep(_)) && !output.has_new_epoch_event(),
+            "unsupported output"
+        );
+        let mut seen = BTreeSet::new();
+        for (key, op) in output.write_set().write_op_iter() {
+            ensure!(seen.insert(key.clone()), "duplicate write key");
+            // Require an authenticated parent opening, including for creation.
+            // roots_after performs the old-value/operation checks separately.
+            self.base.get_state_slot(key)?;
+            self.writes.insert(key.clone(), op.as_state_value());
+        }
+        Ok(())
+    }
+}
+impl TStateView for CumulativeOverlay<'_> {
+    type Key = StateKey;
+    // Match the existing #173 observation Parent, which fixes the view version
+    // at the original parent while applying successive output writes.
+    fn next_version(&self) -> u64 {
+        self.base.version + 1
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        Ok(StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        match self.writes.get(key) {
+            Some(value) => Ok(StateSlot::from_db_get(
+                value.clone().map(|v| (self.base.version, v)),
+            )),
+            None => self.base.get_state_slot(key),
+        }
     }
 }
 

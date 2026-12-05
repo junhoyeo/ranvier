@@ -1,0 +1,17 @@
+[workspace]
+[package]
+license = "AGPL-3.0-or-later"
+name="ranvier-ed25519-aptos-ref"
+version="0.1.0"
+edition="2021"
+default-run = "ranvier-ed25519-aptos-ref"
+[dependencies]
+curve25519-dalek = "=3.2.0"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+ranvier-ed25519-core = { path = "../../../../patches/ed25519-verify" }
+[patch."crates-io"]
+"keccak" = { path = "../../../../patches/keccak" }
+"tiny-keccak" = { path = "../../../../patches/tiny-keccak" }
+"merlin" = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }

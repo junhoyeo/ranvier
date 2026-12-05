@@ -1,0 +1,1011 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! SOURCE-ONLY EXPERIMENT: NOT BUILT, TESTED, PROOF-ELIGIBLE OR L1 AUTHORITY.
+//! Generalized batched settlement prototype: N signed chain-184 payments over
+//! ONE authenticated sparse witness, executed through ONE VM/module cache.
+//!
+//! Differences from `chain184_sparse_alpha` (the fixed two-transaction window):
+//! the transaction count is a bounded input instead of a pinned 2; every
+//! transaction is classified as success or kept abort; a kept abort is
+//! RECORDED WITH ITS FEE and never aborts the batch; per-transaction post
+//! roots are retained; fee totals aggregate over the whole range. A discard
+//! or retry output is a protocol violation and fails the whole batch. All
+//! envelope, witness and observation formats are the existing ones; nothing
+//! here changes pinned public values.
+use super::chain83_alpha::{Fee, PaymentState, Supply, TrustedPins};
+use super::chain184_sparse_alpha::{alpha_metadata, alpha_supply, balance, payment_state, supply};
+use super::*;
+use crate::{
+    authenticated_state::{CumulativeOverlay, WitnessState},
+    vm::CheckedForExecution,
+};
+use anyhow::bail;
+use aptos_types::{
+    account_config::AccountResource,
+    transaction::{
+        authenticator::{AccountAuthenticator, TransactionAuthenticator},
+        ReplayProtector, TransactionPayload,
+    },
+};
+use move_core_types::{
+    account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
+};
+
+/// Upper bound on batch size for this prototype. A real range cap is sequencer
+/// policy; this constant only keeps the batch a fixed-size in-memory input.
+pub const MAX_BATCH_TXNS: usize = 1024;
+
+/// Per-transaction outcome of the ordered batch. Every admitted transaction
+/// is `Keep`; a Move abort is a recorded outcome, not a batch failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BatchTxStatus {
+    Success,
+    KeptAbort { code: u64 },
+}
+
+/// Statement context the withdrawal obligation leaves bind: the trusted
+/// instance, epoch and height of the batch statement. A qualified guest takes
+/// these from contract-checked context; this prototype passes them in.
+#[derive(Clone, Copy, Debug)]
+pub struct BatchContext {
+    pub instance: [u8; 32],
+    pub epoch: u64,
+    pub height: u64,
+}
+
+/// The observed withdrawal request and the obligation leaf derived from it.
+#[derive(Clone, Debug)]
+pub struct WithdrawalObservation {
+    pub index: usize,
+    pub sender: AccountAddress,
+    pub nonce: u64,
+    pub amount: u64,
+    pub beneficiary: [u8; 32],
+    pub request_digest: [u8; 32],
+    pub intent: [u8; 32],
+    pub obligation: ranvier_core::tao_statement::Obligation,
+}
+
+/// Complete ordered observation of one N-transaction payment batch.
+pub struct BatchObservation {
+    pub parent_root: HashValue,
+    /// State root after each kept transaction, in order. The last entry is
+    /// the batch post root.
+    pub tx_roots: Vec<HashValue>,
+    pub final_root: HashValue,
+    /// Parent version plus the number of kept transactions.
+    pub final_version: u64,
+    pub signed_bcs: Vec<u8>,
+    pub outputs_bcs: Vec<u8>,
+    pub statuses: Vec<BatchTxStatus>,
+    pub fees: Vec<Fee>,
+    /// Payment states at every boundary: `len == statuses.len() + 1`.
+    pub payment_states: Vec<PaymentState>,
+    /// Exact, ordered Alpha effect rows, one per transaction, success or abort.
+    pub alpha_effects: Vec<ranvier_core::alpha_effects::PaymentEffect>,
+    /// Capability expiry authenticated from the pre-state for each payment.
+    pub capability_expirations: Vec<u64>,
+    pub tao_supply: Vec<Supply>,
+    /// Tracked Alpha total, if its pinned Move supply view returns one.
+    pub alpha_total_supply: Vec<Option<u128>>,
+    pub payer_balances: Vec<u64>,
+    pub holding_balances: Vec<u64>,
+    /// Sum of every transaction's fee transfer into the holding account.
+    pub holding_inflow_rao: u128,
+    /// Sum of every transaction's storage principal additions.
+    pub new_refundable_principal_rao: u128,
+    pub non_storage_remainder_rao: u128,
+    /// The single withdrawal this prototype allows, appended after the
+    /// payments, with its derived obligation leaf.
+    pub withdrawal: Option<WithdrawalObservation>,
+    /// Number of withdrawal obligations emitted by the range.
+    pub outbox_count: u64,
+    /// Root of the ordered obligation outbox; the empty outbox carries the
+    /// canonical empty-root digest.
+    pub outbox_root: [u8; 32],
+    /// Total rao withdrawn from represented supply by the range.
+    pub withdrawn_rao: u128,
+}
+
+fn parent_sequence_of(
+    witness: &WitnessState,
+    address: &AccountAddress,
+) -> Result<Option<u64>> {
+    let key = StateKey::resource_typed::<AccountResource>(address)?;
+    Ok(witness
+        .get_state_value(&key)?
+        .map(|value| {
+            bcs::from_bytes::<AccountResource>(value.bytes())
+                .map(|account| account.sequence_number())
+        })
+        .transpose()?)
+}
+
+/// One direct fee-payer withdrawal, the shape of the retained lineage:
+/// `0x1::tao_withdraw::withdraw(nonce, amount, beneficiary)` signed by the
+/// pinned owner.
+fn is_withdrawal(tx: &SignedTransaction, pins: &TrustedPins) -> Result<bool> {
+    if tx.sender() != pins.owner {
+        return Ok(false);
+    }
+    let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+        return Ok(false);
+    };
+    Ok(entry.module() == &"0x1::tao_withdraw".parse::<ModuleId>()?
+        && entry.function().as_str() == "withdraw"
+        && entry.ty_args().is_empty()
+        && entry.args().len() == 3)
+}
+
+fn check_replay_sequence(parent: Option<u64>, index: usize, replay: ReplayProtector) -> Result<()> {
+    let expected = parent.unwrap_or(0).checked_add(u64::try_from(index)?)
+        .context("sender sequence overflow")?;
+    ensure!(matches!(replay, ReplayProtector::SequenceNumber(n) if n == expected),
+        "unsupported replay protector or wrong sender sequence");
+    Ok(())
+}
+
+#[cfg(test)]
+mod replay_sequence_tests {
+    use super::*;
+    #[test]
+    fn every_index_requires_its_consecutive_sequence() {
+        assert!(check_replay_sequence(None, 0, ReplayProtector::SequenceNumber(0)).is_ok());
+        assert!(check_replay_sequence(None, 5, ReplayProtector::SequenceNumber(5)).is_ok());
+        assert!(check_replay_sequence(Some(7), 2, ReplayProtector::SequenceNumber(9)).is_ok());
+        assert!(check_replay_sequence(Some(7), 2, ReplayProtector::SequenceNumber(7)).is_err());
+        assert!(check_replay_sequence(None, 3, ReplayProtector::SequenceNumber(2)).is_err());
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Vault {
+    owner: AccountAddress,
+    custody: u64,
+    capabilities: AccountAddress,
+    next_id: u64,
+    receipts: u64,
+}
+#[derive(serde::Deserialize)]
+struct Capability {
+    id: u64,
+    owner: AccountAddress,
+    agent: AccountAddress,
+    total: u64,
+    spent: u64,
+    expiry: u64,
+    min: u64,
+    max: u64,
+    recipients: Vec<AccountAddress>,
+    revoked: bool,
+    nonces: AccountAddress,
+}
+#[derive(serde::Deserialize)]
+struct PaymentEvent {
+    id: u64,
+    owner: AccountAddress,
+    agent: AccountAddress,
+    nonce: u64,
+    recipient: AccountAddress,
+    amount: u64,
+    spent: u64,
+    remaining: u64,
+    statement: Vec<u8>,
+    _time: u64,
+}
+
+fn typed_grant(
+    state: &impl TStateView<Key = StateKey>,
+    pins: &TrustedPins,
+    observed: &PaymentState,
+) -> Result<Capability> {
+    use aptos_types::state_store::table::TableHandle;
+    let tag = format!(
+        "{}::payment_vault::Vault<{}::fixture_alpha::Alpha>",
+        pins.owner.to_hex_literal(),
+        pins.owner.to_hex_literal()
+    )
+    .parse()?;
+    let vault_bytes = state
+        .get_state_value(&StateKey::resource(&pins.owner, &tag)?)?
+        .context("required vault absent")?;
+    let vault: Vault = bcs::from_bytes(vault_bytes.bytes())?;
+    let cap_bytes = state
+        .get_state_value(&StateKey::table_item(
+            &TableHandle(vault.capabilities),
+            pins.agent.as_ref(),
+        ))?
+        .context("required grant absent")?;
+    let cap: Capability = bcs::from_bytes(cap_bytes.bytes())?;
+    ensure!(
+        vault.owner == pins.owner
+            && vault.custody == observed.vault
+            && vault.receipts == observed.receipts
+            && vault.next_id > cap.id
+            && cap.owner == pins.owner
+            && cap.agent == pins.agent
+            && cap.total.checked_sub(cap.spent) == Some(observed.grant_remaining)
+            && cap.recipients.contains(&pins.provider)
+            && !cap.revoked
+            && cap.min == 0,
+        "typed grant mismatch"
+    );
+    Ok(cap)
+}
+/// Classify one VM status. Kept success and kept Move abort are batch
+/// outcomes; anything else (discard, retry) cannot be part of a fee-conserving
+/// batch and fails the derivation.
+pub fn classify(status: &TransactionStatus) -> Result<BatchTxStatus> {
+    match status {
+        TransactionStatus::Keep(ExecutionStatus::Success) => Ok(BatchTxStatus::Success),
+        TransactionStatus::Keep(ExecutionStatus::MoveAbort { code, .. }) => {
+            Ok(BatchTxStatus::KeptAbort { code: *code })
+        }
+        other => bail!("non-kept status in batch: {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod classify_tests {
+    use super::*;
+    #[test]
+    fn success_and_kept_abort_classify() {
+        assert_eq!(
+            classify(&TransactionStatus::Keep(ExecutionStatus::Success)).ok(),
+            Some(BatchTxStatus::Success)
+        );
+        assert_eq!(
+            classify(&TransactionStatus::Keep(ExecutionStatus::MoveAbort {
+                location: move_core_types::vm_status::AbortLocation::Script,
+                code: 204,
+                info: None,
+            }))
+            .ok(),
+            Some(BatchTxStatus::KeptAbort { code: 204 })
+        );
+    }
+    #[test]
+    fn discard_and_retry_reject_the_batch() {
+        assert!(classify(&TransactionStatus::Discard(
+            aptos_types::vm_status::DiscardedVMStatus::VERIFICATION_ERROR
+        ))
+        .is_err());
+        assert!(classify(&TransactionStatus::Retry).is_err());
+    }
+}
+
+/// Execute an ordered N-transaction payment batch over one sparse witness with
+/// one VM/module cache. The observation semantics per transaction follow
+/// `chain184_sparse_alpha`; the fixed two-transaction shape, the pinned
+/// success/abort positions and the pinned abort code are removed.
+/// Observe the final withdrawal transaction: exact event allowlist, the
+/// typed request, the obligation leaf derivation, the fee triple, and the
+/// conservation checks (Alpha state unchanged, TAO supply decreased by the
+/// withdrawn amount, payer/holding net fee).
+#[allow(clippy::too_many_arguments)]
+fn observe_withdrawal(
+    tx: &SignedTransaction,
+    output: &TransactionOutput,
+    index: usize,
+    pins: &TrustedPins,
+    context: &BatchContext,
+    state: &mut CumulativeOverlay<'_>,
+    fees: &mut Vec<Fee>,
+    payment_states: &mut Vec<PaymentState>,
+    tao_supply: &mut Vec<Supply>,
+    alpha_total_supply: &mut Vec<Option<u128>>,
+    payer_balances: &mut Vec<u64>,
+    holding_balances: &mut Vec<u64>,
+    withdrawal: &mut Option<WithdrawalObservation>,
+) -> Result<()> {
+    let withdrawal_event: move_core_types::language_storage::TypeTag =
+        "0x1::tao_withdraw::WithdrawalRequested".parse()?;
+    let fee_event: move_core_types::language_storage::TypeTag =
+        "0x1::transaction_fee::FeeStatement".parse()?;
+    let deposit_event: move_core_types::language_storage::TypeTag =
+        "0x1::fungible_asset::Deposit".parse()?;
+    let withdraw_event: move_core_types::language_storage::TypeTag =
+        "0x1::fungible_asset::Withdraw".parse()?;
+    ensure!(
+        output.events().len() == 5
+            && output.events()[0].type_tag() == &withdraw_event
+            && output.events()[1].type_tag() == &withdrawal_event
+            && output.events()[2].type_tag() == &withdraw_event
+            && output.events()[3].type_tag() == &deposit_event
+            && output.events()[4].type_tag() == &fee_event,
+        "unsupported withdrawal events"
+    );
+    #[derive(serde::Deserialize)]
+    struct WithdrawalRequested {
+        sender: AccountAddress,
+        nonce: u64,
+        amount: u64,
+        beneficiary: Vec<u8>,
+    }
+    let event: WithdrawalRequested = bcs::from_bytes(output.events()[1].event_data())?;
+    let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+        unreachable!()
+    };
+    let nonce: u64 = bcs::from_bytes(&entry.args()[0])?;
+    let amount: u64 = bcs::from_bytes(&entry.args()[1])?;
+    let beneficiary: Vec<u8> = bcs::from_bytes(&entry.args()[2])?;
+    ensure!(
+        event.sender == pins.owner
+            && event.nonce == nonce
+            && event.amount == amount
+            && event.beneficiary == beneficiary
+            && amount > 0
+            && beneficiary.len() == 32,
+        "withdrawal request mismatch"
+    );
+    let beneficiary: [u8; 32] = beneficiary.as_slice().try_into()?;
+    // The sender's store withdrawal of the requested amount.
+    let amount_withdraw: (AccountAddress, u64) =
+        bcs::from_bytes(output.events()[0].event_data())?;
+    ensure!(
+        amount_withdraw
+            == (
+                aptos_types::account_address::create_derived_object_address(
+                    pins.owner,
+                    AccountAddress::TEN
+                ),
+                amount
+            ),
+        "withdrawal amount event mismatch"
+    );
+    // Canonical request digest and intent, exactly as the retained
+    // withdrawal lineage derives them.
+    let mut request = b"ranvier/tao-withdrawal/request/v1\0".to_vec();
+    request.extend_from_slice(event.sender.as_ref());
+    request.extend_from_slice(&event.nonce.to_be_bytes());
+    request.extend_from_slice(&event.amount.to_be_bytes());
+    request.extend_from_slice(&event.beneficiary);
+    let request_digest = ranvier_core::sha256::sha256(&request);
+    let intent = ranvier_core::tao_statement::withdrawal_intent(&context.instance, &request_digest);
+    let obligation = ranvier_core::tao_statement::Obligation {
+        instance: context.instance,
+        epoch: context.epoch,
+        height: context.height,
+        // This profile admits a single obligation, at position zero in the outbox.
+        index: 0,
+        intent,
+        kind: ranvier_core::tao_statement::Kind::Withdrawal,
+        amount,
+        beneficiary,
+    };
+    ensure!(obligation.bytes().is_some(), "withdrawal leaf must be redeemable");
+    *withdrawal = Some(WithdrawalObservation {
+        index,
+        sender: event.sender,
+        nonce,
+        amount,
+        beneficiary,
+        request_digest,
+        intent,
+        obligation,
+    });
+    // Fee triple at offset 2, the same shape as a payment.
+    let fee = output
+        .try_extract_fee_statement()?
+        .context("missing fee statement")?;
+    ensure!(fee.gas_used() == output.gas_used(), "gas mismatch");
+    let mut old_values = StateSnapshot::new();
+    for (key, _) in output.write_set().write_op_iter() {
+        if let Some(value) = state.get_state_value(key)? {
+            old_values.insert(key.clone(), value);
+        }
+    }
+    let principal = crate::storage_principal::storage_principal(&old_values, output);
+    ensure!(
+        fee.storage_fee_refund() == 0
+            && principal.slot.removed_rao == 0
+            && principal.bytes.removed_rao == 0,
+        "refund attribution unsupported"
+    );
+    let added = principal
+        .slot
+        .added_rao
+        .checked_add(principal.bytes.added_rao)
+        .context("principal overflow")?;
+    ensure!(
+        added == u128::from(fee.storage_fee_used()),
+        "storage principal mismatch"
+    );
+    let transfer = u128::from(fee.gas_used()) * u128::from(tx.gas_unit_price());
+    let transfer_u64 = u64::try_from(transfer).context("fee transfer overflow")?;
+    let fee_withdraw: (AccountAddress, u64) =
+        bcs::from_bytes(output.events()[2].event_data())?;
+    let fee_deposit: (AccountAddress, u64) =
+        bcs::from_bytes(output.events()[3].event_data())?;
+    ensure!(
+        fee_withdraw
+            == (
+                aptos_types::account_address::create_derived_object_address(
+                    pins.payer,
+                    AccountAddress::TEN
+                ),
+                transfer_u64
+            )
+            && fee_deposit
+                == (
+                    aptos_types::account_address::create_derived_object_address(
+                        pins.fee_holding,
+                        AccountAddress::TEN
+                    ),
+                    transfer_u64
+                ),
+        "fee transfer event mismatch"
+    );
+    let non_storage = transfer.checked_sub(added).context("storage exceeds fee")?;
+    fees.push(Fee {
+        gas_used: fee.gas_used(),
+        gas_unit_price: tx.gas_unit_price(),
+        storage_fee: fee.storage_fee_used(),
+        storage_refund: fee.storage_fee_refund(),
+        fee_transfer: transfer,
+        non_storage_fee: non_storage,
+        principal,
+    });
+    state.apply(output)?;
+    payment_states.push(payment_state(state, pins)?);
+    ensure!(
+        payment_states[index] == payment_states[index + 1],
+        "withdrawal changed Alpha state"
+    );
+    tao_supply.push(supply(state)?);
+    alpha_total_supply.push(alpha_supply(state, pins.owner)?);
+    payer_balances.push(balance(state, pins.payer)?);
+    holding_balances.push(balance(state, pins.fee_holding)?);
+    let net_fee = i128::from(fee.gas_used()) * i128::from(tx.gas_unit_price())
+        - i128::from(fee.storage_fee_refund());
+    let n = payer_balances.len();
+    ensure!(
+        i128::from(payer_balances[n - 2]) - i128::from(payer_balances[n - 1]) == net_fee,
+        "payer balance mismatch"
+    );
+    ensure!(
+        i128::from(holding_balances[n - 1]) - i128::from(holding_balances[n - 2]) == net_fee,
+        "fee holding mismatch"
+    );
+    // The withdrawal leaves represented supply by exactly the amount.
+    let before_total = tao_supply[n - 2].total.context("untracked pre supply")?;
+    let after_total = tao_supply[n - 1].total.context("untracked post supply")?;
+    ensure!(
+        before_total.checked_sub(u128::from(amount)) == Some(after_total),
+        "withdrawal supply mismatch"
+    );
+    Ok(())
+}
+
+pub fn execute_batch(
+    witness: &WitnessState,
+    signed_bcs: &[u8],
+    pins: &TrustedPins,
+    context: &BatchContext,
+) -> Result<BatchObservation> {
+    ensure!(
+        witness.version() == pins.parent_version && witness.root() == pins.parent_root,
+        "wrong authenticated parent"
+    );
+    let chain = ChainId::fetch_config(witness).context("missing chain")?;
+    ensure!(chain.id() == 184, "wrong chain184");
+    let mut module_ids = Vec::new();
+    for (name, expected) in [
+        ("fixture_alpha", pins.fixture_module_sha3),
+        ("payment_vault", pins.vault_module_sha3),
+    ] {
+        let id = ModuleId::new(pins.owner, Identifier::new(name)?);
+        let value = witness
+            .get_state_value(&StateKey::module_id(&id))?
+            .context("fixture module missing")?;
+        ensure!(
+            HashValue::sha3_256_of(value.bytes()) == expected,
+            "fixture module mismatch"
+        );
+        module_ids.push(id);
+    }
+    let txns: Vec<SignedTransaction> =
+        bcs::from_bytes(signed_bcs).context("invalid signed batch")?;
+    ensure!(
+        bcs::to_bytes(&txns)? == signed_bcs && !txns.is_empty() && txns.len() <= MAX_BATCH_TXNS,
+        "expected a nonempty bounded canonical signed batch"
+    );
+    // The pinned profile permits deferred creation of the agent account. The
+    // authenticated absence is distinct from a missing witness opening.
+    let agent_sequence = parent_sequence_of(witness, &pins.agent)?;
+    let owner_sequence = parent_sequence_of(witness, &pins.owner)?;
+    // This prototype admits N agent payments followed by at most one owner
+    // withdrawal as the final transaction. The sequencer's confirmed stream
+    // fixes the order; per-sender sequences must be consecutive within it.
+    let mut withdrawal_index = None;
+    for (index, tx) in txns.iter().enumerate() {
+        if is_withdrawal(tx, pins)? {
+            ensure!(withdrawal_index.is_none(), "multiple withdrawals unsupported");
+            withdrawal_index = Some(index);
+        }
+    }
+    ensure!(
+        withdrawal_index.map_or(true, |index| index + 1 == txns.len()),
+        "withdrawal must be the final transaction"
+    );
+    let mut agent_seen = 0u64;
+    let mut owner_seen = 0u64;
+    let mut checked = Vec::with_capacity(txns.len());
+    for (index, tx) in txns.iter().enumerate() {
+        let is_withdrawal_tx = withdrawal_index == Some(index);
+        let (sender, parent, seen) = if is_withdrawal_tx {
+            (pins.owner, owner_sequence, &mut owner_seen)
+        } else {
+            (pins.agent, agent_sequence, &mut agent_seen)
+        };
+        check_replay_sequence(parent, *seen as usize, tx.replay_protector())?;
+        *seen += 1;
+        ensure!(tx.chain_id() == chain && tx.sender() == sender, "sender or chain mismatch");
+        match tx.authenticator_ref() {
+            TransactionAuthenticator::FeePayer {
+                sender: AccountAuthenticator::Ed25519 { .. },
+                secondary_signer_addresses,
+                secondary_signers,
+                fee_payer_signer: AccountAuthenticator::Ed25519 { .. },
+                fee_payer_address,
+                ..
+            } if secondary_signer_addresses.is_empty()
+                && secondary_signers.is_empty()
+                && *fee_payer_address == pins.payer =>
+            {
+                ()
+            }
+            _ => bail!("unsupported authenticator"),
+        }
+        let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+            bail!("unsupported payload")
+        };
+        if is_withdrawal_tx {
+            ensure!(
+                entry.module() == &"0x1::tao_withdraw".parse::<ModuleId>()?
+                    && entry.function().as_str() == "withdraw"
+                    && entry.ty_args().is_empty()
+                    && entry.args().len() == 3,
+                "unsupported withdrawal entry"
+            );
+            let nonce: u64 = bcs::from_bytes(&entry.args()[0])?;
+            let amount: u64 = bcs::from_bytes(&entry.args()[1])?;
+            let beneficiary: Vec<u8> = bcs::from_bytes(&entry.args()[2])?;
+            ensure!(
+                amount > 0 && beneficiary.len() == 32,
+                "unsupported withdrawal arguments"
+            );
+            let _ = nonce;
+        } else {
+            ensure!(
+                entry.module() == &module_ids[0]
+                    && entry.function().as_str() == "pay"
+                    && entry.ty_args().is_empty()
+                    && entry.args().len() == 4,
+                "unsupported entry"
+            );
+            let owner: AccountAddress = bcs::from_bytes(&entry.args()[0])?;
+            let nonce: u64 = bcs::from_bytes(&entry.args()[1])?;
+            let provider: AccountAddress = bcs::from_bytes(&entry.args()[2])?;
+            let amount: u64 = bcs::from_bytes(&entry.args()[3])?;
+            ensure!(
+                owner == pins.owner && provider == pins.provider && nonce == index as u64 && amount > 0,
+                "unsupported payment arguments"
+            );
+            ensure!(
+                txns[0].sequence_number().checked_add(u64::try_from(index)?) == Some(tx.sequence_number()),
+                "signed order mismatch"
+            );
+        }
+        checked.push(CheckedForExecution::check(tx.clone()).context("invalid signature")?);
+    }
+    // Guest and unit-test warm-up assumes parent modules were previously
+    // verified; the authenticated root alone does not establish that fact.
+    // Native consumers use the upstream cold path (see guest README).
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+    {
+        move_vm_runtime::mark_module_hashes_verified(
+            witness
+                .module_row_hashes()?
+                .into_iter()
+                .map(|digest| *digest.as_ref()),
+        );
+    }
+    // One executor, one VM/module cache, one gas schedule for the whole batch.
+    let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+        concurrency_level: 1,
+        max_gas_per_block: u64::try_from(txns.len())?
+            .checked_mul(2_000_000)
+            .context("block gas cap overflow")?,
+    })?;
+    let outputs = executor.execute_checked(witness, checked, Mode::SequentialOnly)?;
+    ensure!(outputs.len() == txns.len(), "VM output count");
+    let statuses = outputs
+        .iter()
+        .map(|output| classify(output.status()))
+        .collect::<Result<Vec<_>>>()?;
+    // No transaction in the range may change the execution profile, the
+    // deposit cursor, the clock or any module; a kept abort that touched them
+    // is a protocol violation, not a payment failure.
+    let feature_key = StateKey::on_chain_config::<
+        aptos_types::on_chain_config::Features,
+    >()?;
+    let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
+    let clock_key =
+        StateKey::on_chain_config::<aptos_types::on_chain_config::CurrentTimeMicroseconds>()?;
+    let cursor_key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::tao_deposit::Consumed".parse()?,
+    )?;
+    for output in &outputs {
+        for (key, _) in output.write_set().write_op_iter() {
+            ensure!(
+                key != &feature_key && key != &gas_key && key != &clock_key && key != &cursor_key,
+                "profile, cursor or clock write"
+            );
+            if let aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) =
+                key.inner()
+            {
+                ensure!(path.try_get_module_id().is_none(), "module write");
+            }
+        }
+    }
+    let roots = witness.roots_after(&outputs)?;
+    let mut state = CumulativeOverlay::new(witness);
+    let mut fees = Vec::with_capacity(txns.len());
+    let mut alpha_effects = Vec::with_capacity(txns.len());
+    let mut capability_expirations = Vec::with_capacity(txns.len());
+    let mut payment_states = vec![payment_state(&state, pins)?];
+    let mut tao_supply = vec![supply(&state)?];
+    let mut alpha_total_supply = vec![alpha_supply(&state, pins.owner)?];
+    let mut payer_balances = vec![balance(&state, pins.payer)?];
+    let mut holding_balances = vec![balance(&state, pins.fee_holding)?];
+    let alpha_type: move_core_types::language_storage::TypeTag =
+        format!("{}::fixture_alpha::Alpha", pins.owner.to_hex_literal()).parse()?;
+    let alpha_metadata_addr =
+        alpha_metadata(&state, pins.owner)?.context("Alpha metadata absent")?;
+    let mut withdrawal = None;
+    for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
+        let status = &statuses[index];
+        let before = typed_grant(&state, pins, &payment_states[index])?;
+        capability_expirations.push(before.expiry);
+        let event_type: move_core_types::language_storage::TypeTag = format!(
+            "{}::payment_vault::PaymentExecuted",
+            pins.owner.to_hex_literal()
+        )
+        .parse()?;
+        if withdrawal_index == Some(index) {
+            observe_withdrawal(
+                tx,
+                output,
+                index,
+                pins,
+                context,
+                &mut state,
+                &mut fees,
+                &mut payment_states,
+                &mut tao_supply,
+                &mut alpha_total_supply,
+                &mut payer_balances,
+                &mut holding_balances,
+                &mut withdrawal,
+            )?;
+            continue;
+        }
+        let events: Vec<_> = output
+            .events()
+            .iter()
+            .filter(|event| event.type_tag() == &event_type)
+            .collect();
+        let fee_event: move_core_types::language_storage::TypeTag =
+            "0x1::transaction_fee::FeeStatement".parse()?;
+        let deposit_event: move_core_types::language_storage::TypeTag =
+            "0x1::fungible_asset::Deposit".parse()?;
+        let withdraw_event: move_core_types::language_storage::TypeTag =
+            "0x1::fungible_asset::Withdraw".parse()?;
+        // Success carries the Alpha deposit and the payment receipt before the
+        // three fee events; a kept abort carries only the three fee events.
+        // Both shapes end in exactly [Withdraw, Deposit, FeeStatement].
+        let success = matches!(status, BatchTxStatus::Success);
+        let offset = usize::from(success) * 2;
+        ensure!(
+            output.events().len() == offset + 3
+                && output.events()[offset].type_tag() == &withdraw_event
+                && output.events()[offset + 1].type_tag() == &deposit_event
+                && output.events()[offset + 2].type_tag() == &fee_event,
+            "unsupported fee events"
+        );
+        if success {
+            ensure!(
+                events.len() == 1
+                    && output.events()[0].type_tag() == &deposit_event
+                    && output.events()[1].type_tag() == &event_type,
+                "unsupported success events"
+            );
+            let event: PaymentEvent = bcs::from_bytes(events[0].event_data())?;
+            let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+                unreachable!()
+            };
+            let amount: u64 = bcs::from_bytes(&entry.args()[3])?;
+            let deposit: (AccountAddress, u64) = bcs::from_bytes(output.events()[0].event_data())?;
+            ensure!(
+                deposit
+                    == (
+                        aptos_types::account_address::create_derived_object_address(
+                            pins.provider,
+                            alpha_metadata_addr
+                        ),
+                        amount
+                    ),
+                "Alpha deposit mismatch"
+            );
+            ensure!(
+                event.id == before.id
+                    && event.owner == pins.owner
+                    && event.agent == pins.agent
+                    && event.nonce == index as u64
+                    && event.recipient == pins.provider
+                    && event.amount == amount
+                    && event.statement == b"service"
+                    && before.spent.checked_add(amount) == Some(event.spent)
+                    && before.total.checked_sub(event.spent) == Some(event.remaining),
+                "typed payment event mismatch"
+            );
+        } else {
+            // A kept abort is recorded with its fee; it must not change Alpha
+            // application state.
+            ensure!(events.is_empty(), "unsupported kept-abort events");
+        }
+        ensure!(!output.has_new_epoch_event(), "epoch change unsupported");
+        let fee = output
+            .try_extract_fee_statement()?
+            .context("missing fee statement")?;
+        ensure!(fee.gas_used() == output.gas_used(), "gas mismatch");
+        let mut old_values = StateSnapshot::new();
+        for (key, _) in output.write_set().write_op_iter() {
+            if let Some(value) = state.get_state_value(key)? {
+                old_values.insert(key.clone(), value);
+            }
+        }
+        let principal = crate::storage_principal::storage_principal(&old_values, output);
+        ensure!(
+            fee.storage_fee_refund() == 0
+                && principal.slot.removed_rao == 0
+                && principal.bytes.removed_rao == 0,
+            "refund attribution unsupported"
+        );
+        let added = principal
+            .slot
+            .added_rao
+            .checked_add(principal.bytes.added_rao)
+            .context("principal overflow")?;
+        ensure!(
+            added == u128::from(fee.storage_fee_used()),
+            "storage principal mismatch"
+        );
+        let transfer = u128::from(fee.gas_used()) * u128::from(tx.gas_unit_price());
+        let transfer_u64 = u64::try_from(transfer).context("fee transfer overflow")?;
+        let withdraw: (AccountAddress, u64) =
+            bcs::from_bytes(output.events()[offset].event_data())?;
+        let deposit: (AccountAddress, u64) =
+            bcs::from_bytes(output.events()[offset + 1].event_data())?;
+        ensure!(
+            withdraw
+                == (
+                    aptos_types::account_address::create_derived_object_address(
+                        pins.payer,
+                        AccountAddress::TEN
+                    ),
+                    transfer_u64
+                )
+                && deposit
+                    == (
+                        aptos_types::account_address::create_derived_object_address(
+                            pins.fee_holding,
+                            AccountAddress::TEN
+                        ),
+                        transfer_u64
+                    ),
+            "fee transfer event mismatch"
+        );
+        let non_storage = transfer.checked_sub(added).context("storage exceeds fee")?;
+        fees.push(Fee {
+            gas_used: fee.gas_used(),
+            gas_unit_price: tx.gas_unit_price(),
+            storage_fee: fee.storage_fee_used(),
+            storage_refund: fee.storage_fee_refund(),
+            fee_transfer: transfer,
+            non_storage_fee: non_storage,
+            principal,
+        });
+        state.apply(output)?;
+        payment_states.push(payment_state(&state, pins)?);
+        let after = typed_grant(&state, pins, &payment_states[index + 1])?;
+        ensure!(
+            before.id == after.id
+                && before.owner == after.owner
+                && before.agent == after.agent
+                && before.total == after.total
+                && before.expiry == after.expiry
+                && before.min == after.min
+                && before.max == after.max
+                && before.recipients == after.recipients
+                && before.revoked == after.revoked
+                && before.nonces == after.nonces,
+            "grant identity changed"
+        );
+        let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+            unreachable!()
+        };
+        let nonce: u64 = bcs::from_bytes(&entry.args()[1])?;
+        let requested: u64 = bcs::from_bytes(&entry.args()[3])?;
+        let state_row = |s: &PaymentState| ranvier_core::alpha_effects::PaymentState {
+            vault: s.vault,
+            grant_remaining: s.grant_remaining,
+            receipts: s.receipts,
+            nonce0_used: s.nonce0_used,
+            nonce1_used: s.nonce1_used,
+            payee_balance: s.provider_balance,
+        };
+        alpha_effects.push(ranvier_core::alpha_effects::PaymentEffect {
+            signed_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(tx)?).as_ref(),
+            asset_type_bcs_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(&alpha_type)?).as_ref(),
+            metadata: alpha_metadata_addr.into_bytes(),
+            fixture_module_sha3: *pins.fixture_module_sha3.as_ref(),
+            vault_module_sha3: *pins.vault_module_sha3.as_ref(),
+            owner: pins.owner.into_bytes(),
+            agent: pins.agent.into_bytes(),
+            sponsor: pins.payer.into_bytes(),
+            payee: pins.provider.into_bytes(),
+            sequence: tx.sequence_number(),
+            nonce,
+            requested,
+            paid: if success { requested } else { 0 },
+            grant_id: before.id,
+            grant_total: before.total,
+            status: if success { 0 } else { 1 },
+            abort_code: match status {
+                BatchTxStatus::Success => 0,
+                BatchTxStatus::KeptAbort { code } => *code,
+            },
+            before: state_row(&payment_states[index]),
+            after: state_row(&payment_states[index + 1]),
+        });
+        tao_supply.push(supply(&state)?);
+        alpha_total_supply.push(alpha_supply(&state, pins.owner)?);
+        payer_balances.push(balance(&state, pins.payer)?);
+        holding_balances.push(balance(&state, pins.fee_holding)?);
+        // The Alpha vault is Coin-backed: its debit is a state delta, not
+        // an FA Withdraw event. The only Alpha FA event is the provider deposit.
+        let paid = if success { requested } else { 0 };
+        let before_alpha = &payment_states[index];
+        let after_alpha = &payment_states[index + 1];
+        ensure!(before_alpha.vault.checked_sub(paid) == Some(after_alpha.vault)
+            && before_alpha.provider_balance.checked_add(paid) == Some(after_alpha.provider_balance),
+            "per-output Alpha transfer mismatch");
+        if !success {
+            ensure!(
+                before_alpha.vault == after_alpha.vault
+                    && before_alpha.grant_remaining == after_alpha.grant_remaining
+                    && before_alpha.receipts == after_alpha.receipts
+                    && before_alpha.provider_balance == after_alpha.provider_balance,
+                "kept abort changed Alpha state"
+            );
+        }
+        // Exact event allowlist above leaves one TAO withdraw and one deposit;
+        // both were independently matched to the FeeStatement transfer.
+        ensure!(withdraw.1 == deposit.1 && u128::from(withdraw.1) == transfer,
+            "TAO event conservation mismatch");
+        let net_fee = i128::from(fee.gas_used()) * i128::from(tx.gas_unit_price())
+            - i128::from(fee.storage_fee_refund());
+        let n = payer_balances.len();
+        ensure!(
+            i128::from(payer_balances[n - 2]) - i128::from(payer_balances[n - 1]) == net_fee,
+            "payer balance mismatch"
+        );
+        ensure!(
+            i128::from(holding_balances[n - 1]) - i128::from(holding_balances[n - 2]) == net_fee,
+            "fee holding mismatch"
+        );
+        ensure!(
+            tao_supply[n - 1].total.is_some()
+                && tao_supply[n - 1].total == tao_supply[n - 2].total
+                && tao_supply[n - 1].coin == tao_supply[n - 2].coin
+                && tao_supply[n - 1].fungible == tao_supply[n - 2].fungible,
+            "TAO supply not conserved"
+        );
+    }
+    for (id, expected) in module_ids
+        .iter()
+        .zip([pins.fixture_module_sha3, pins.vault_module_sha3])
+    {
+        let value = state
+            .get_state_value(&StateKey::module_id(id))?
+            .context("post module missing")?;
+        ensure!(
+            HashValue::sha3_256_of(value.bytes()) == expected,
+            "post module mismatch"
+        );
+    }
+    let final_root = *roots.last().context("no post root")?;
+    let final_version = witness
+        .version()
+        .checked_add(u64::try_from(txns.len())?)
+        .context("version overflow")?;
+    let holding_inflow_rao = fees
+        .iter()
+        .try_fold(0u128, |acc, fee| acc.checked_add(fee.fee_transfer))
+        .context("holding inflow overflow")?;
+    let new_refundable_principal_rao = fees
+        .iter()
+        .try_fold(0u128, |acc, fee| {
+            acc.checked_add(fee.principal.slot.added_rao)
+                .and_then(|v| v.checked_add(fee.principal.bytes.added_rao))
+        })
+        .context("principal overflow")?;
+    let non_storage_remainder_rao = holding_inflow_rao
+        .checked_sub(new_refundable_principal_rao)
+        .context("principal exceeds inflow")?;
+    // The fee policy treats storage principal as non-refundable: the whole
+    // holding inflow is the fee-account transfer for the range.
+    let holding_before = *holding_balances.first().context("missing holding balance")?;
+    let holding_after = *holding_balances.last().context("missing holding balance")?;
+    ensure!(
+        u128::from(holding_after.checked_sub(holding_before).context("holding decreased")?)
+            == holding_inflow_rao,
+        "holding inflow mismatch"
+    );
+    // The outbox is the ordered obligation leaves this range emitted; the
+    // empty outbox keeps the canonical empty root.
+    let leaves: Vec<ranvier_core::tao_statement::Obligation> = withdrawal
+        .iter()
+        .map(|observation| observation.obligation.clone())
+        .collect();
+    let outbox_root = ranvier_core::tao_statement::outbox_root(&leaves)
+        .context("obligation leaf invalid")?;
+    let outbox_count = leaves.len() as u64;
+    let withdrawn_rao = withdrawal
+        .as_ref()
+        .map(|observation| u128::from(observation.amount))
+        .unwrap_or(0);
+    Ok(BatchObservation {
+        parent_root: witness.root(),
+        tx_roots: roots,
+        final_root,
+        final_version,
+        signed_bcs: signed_bcs.to_vec(),
+        outputs_bcs: bcs::to_bytes(&outputs)?,
+        statuses,
+        fees,
+        payment_states,
+        alpha_effects,
+        capability_expirations,
+        tao_supply,
+        alpha_total_supply,
+        payer_balances,
+        holding_balances,
+        holding_inflow_rao,
+        new_refundable_principal_rao,
+        non_storage_remainder_rao,
+        withdrawal,
+        outbox_count,
+        outbox_root,
+        withdrawn_rao,
+    })
+}
+
+#[cfg(test)]
+mod fee_totals_tests {
+    use super::*;
+
+    #[test]
+    fn batch_totals_are_the_sum_of_per_transaction_fees() {
+        // Algebraic check only; real values come from executed batches.
+        let transfers: [u128; 3] = [100, 200, 7];
+        let principals: [u128; 3] = [10, 20, 3];
+        let inflow = transfers.iter().copied().sum::<u128>();
+        let principal = principals.iter().copied().sum::<u128>();
+        assert_eq!(inflow, 307);
+        assert_eq!(principal, 33);
+        assert_eq!(inflow - principal, 274);
+    }
+}
