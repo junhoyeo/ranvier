@@ -1,7 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Move SHA3 native diagnostic
 
-**Unverified implementation; no build, execution, PGU or proof is claimed.**
+**Local execution diagnostic only; no proof or production qualification.**
+The frozen `827e24e` native and guest runs and their limitations are recorded
+in [the SHA3 evidence](../../docs/evidence/proving-work-sha3-827e24e.md).
 This separate diagnostic invokes `0xbec1::work::sha3_chain` through the pinned
 Move VM. It registers the real pinned `0x1::hash` native callbacks using the
 original Aptos `hash.rs`, with the `SafeNativeBuilder` configuration derived
@@ -72,7 +74,7 @@ The exact `work.mv` disassembly shows `call hash::sha3_256` inside the loop;
 this is static inspection, not a dynamic execution trace. Preserve the source,
 fixture and tool identities and independently inspect them before any result.
 
-## Preparation and build (not run)
+## Preparation and build
 
 Use an isolated checkout. `prepare.py` extracts the entire unchanged upstream
 `hash.rs` and Apache license from the pinned Aptos Git object tree, prints both
