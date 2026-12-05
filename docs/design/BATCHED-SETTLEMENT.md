@@ -254,6 +254,23 @@ fixtures, one mid-batch kept abort in the N=10 and N=100 batches:
 | Checked signatures + metadata cache (base 1d71844) | 10 + 1 withdrawal | 82,548,156 | 7,504,378 | 71 rows / 198,607 B | 1.431 s |
 | Checked signatures + metadata cache (base 1d71844) | 100 | 531,798,910 | 5,317,989 | 157 rows / 267,555 B | 10.795 s |
 | Checked signatures + metadata cache (base 1d71844) | 1 + 1 withdrawal | 38,947,670 | 19,473,835 | 63 rows / 191,739 B | 0.650 s |
+| Singleton outbox index fix (base 1d71844) | 1 | 33,443,404 | 33,443,404 | 59 rows / 186,874 B | 0.526 s |
+| Singleton outbox index fix (base 1d71844) | 10 + 1 withdrawal | 82,543,390 | 7,503,945 | 71 rows / 198,607 B | 1.685 s |
+| Singleton outbox index fix (base 1d71844) | 100 | 531,749,589 | 5,317,496 | 157 rows / 267,555 B | 11.375 s |
+| Singleton outbox index fix (base 1d71844) | 1 + 1 withdrawal | 38,946,584 | 19,473,292 | 63 rows / 191,739 B | 0.602 s |
+
+The singleton-outbox fix changes the withdrawal obligation index from its
+transaction ordinal to its outbox position, zero. Its local execute PGU
+values are 40,087,490 / 86,998,315 / 517,578,724 / 45,416,236 for the four
+rows above, respectively. The corrected guest ELF SHA-256 is
+`bbc9f0b66243445ee06a080a40dcc1d6ff9f3cde855aa851d879b79392970752`.
+All four host reference replays matched transaction-output bytes and post
+roots; guest output digests, post roots and outbox roots matched the host.
+Payment-only draft public values are identical to the previous ELF;
+withdrawal drafts changed only the outbox root. The integration fixture
+verifies an inclusion proof after payments and rejects a second withdrawal.
+Earlier withdrawal roots from this prototype used the transaction index and
+were not redeemable; they are historical diagnostics, not valid claims.
 
 The final 1d71844-based guest's normalized SP1 6.10 `report.gas()` values
 are 40,087,685 / 87,001,382 / 517,613,171 / 45,416,962 PGU for the four

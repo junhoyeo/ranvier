@@ -2,7 +2,9 @@
 # Batched settlement guest: local profile and gas study
 
 **Diagnostic, local execution only; no proof or proving benchmark.** Revision
-`e2773b4`, base `79cb786`. Original measurement ELF SHA-256
+`e2773b4`, base `79cb786`. The withdrawal-enabled historical measurements
+precede the singleton outbox-index correction; their outbox roots are not
+valid claim roots and must not be used for redemption. Original measurement ELF SHA-256
 `2a064a6569f2fcfe0fc0bac949cc7571c4472893a6b7a73fdd39b0e2cdde17b7`.
 The 256-byte batch-draft public value is not the frozen 873-byte publication-v2
 format. This study does not change production guest semantics.
