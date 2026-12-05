@@ -178,7 +178,7 @@ pub fn execute_chain184_genesis_deposits_sparse(
         let tracked = coin_info.supply().as_ref().context("untracked Coin supply")?;
         let supply_key = tracked.aggregator.as_ref().context("unsupported Coin supply layout")?.state_key();
         super::chain184_issuance_effects::check_issuance_output(&output, receiver, record.amount_rao, &supply_key)?;
-        super::chain184_issuance_effects::check_issuance_groups(&state, &output, receiver)?;
+        super::chain184_issuance_effects::check_issuance_groups(&state, &output, receiver, record.amount_rao, &supply_key)?;
         let (post, next_root) = OutputOverlay::new(&state, &output)?;
         ensure!(
             move_prefix(&post, &instance)? == next && supply(&post)? == next.cumulative_rao,
