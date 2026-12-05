@@ -21,6 +21,9 @@ fn main() -> Result<()> {
         "usage: chain184_v3_genesis_candidate <bundle> <new output directory>"
     );
     let bytes = fs::read(&args[0])?;
+    anyhow::ensure!(format!("{:x}", HashValue::sha3_256_of(&bytes)) ==
+        "60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1",
+        "unexpected v3 candidate bundle");
     let framework: ReleaseBundle = bcs::from_bytes(&bytes)?;
     let publisher: aptos_types::account_address::AccountAddress = "0xa11ce".parse()?;
     let packs: Vec<_> = framework.packages.iter().filter(|p| {
@@ -224,6 +227,9 @@ fn main() -> Result<()> {
     anyhow::ensure!(registry.packages == vec![packs[0].metadata.clone()],
         "publisher package registry differs from immutable release metadata");
     let root = state_commitment(&snapshot)?;
+    anyhow::ensure!(format!("{root:x}") ==
+        "11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
+        "unexpected v3 candidate genesis root");
     let features_key = StateKey::on_chain_config::<Features>()?;
     let features_bytes = snapshot
         .get(&features_key)
@@ -300,8 +306,13 @@ fn main() -> Result<()> {
         );
     }
     let framework_digest = ranvier_aptos_executor::profile::framework_digest(&snapshot)?;
+    anyhow::ensure!(framework_digest == "558cf90cd194839b787f1cbc31c27b76783f76eaa8673a86c9c2fa4b23101000",
+        "unexpected v3 candidate framework digest");
     println!("framework_digest={framework_digest}");
     let parent = encode_parent(0, snapshot)?;
+    anyhow::ensure!(format!("{:x}", HashValue::sha3_256_of(&parent)) ==
+        "de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de",
+        "unexpected v3 candidate parent digest");
     fs::create_dir(&args[1])?;
     fs::write(args[1].join("parent.bcs"), &parent)?;
     println!(
