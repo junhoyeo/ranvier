@@ -228,6 +228,16 @@ impl<'a, M: ModuleStorage> StagingModuleStorage<'a, M> {
             storage: staged_module_bytes_storage.into_unsync_module_storage(),
         };
 
+        // Staged bytes must bypass both parent assumptions and the ordinary
+        // verifier LRU, including recursively loaded staged dependencies.
+        staged_module_storage.runtime_environment().set_staged_module_identities(
+            staged_module_storage.storage.byte_storage().staged_modules.iter().flat_map(|(addr, account_storage)| {
+                account_storage.iter().map(move |(name, (bytes, _))| {
+                    (ModuleId::new(*addr, name.to_owned()), sha3_256(bytes))
+                })
+            }),
+        );
+
         // Finally, verify the bundle, performing linking checks for all staged modules.
         let staged_runtime_environment = staged_module_storage.runtime_environment();
         for (addr, name, bytes, compiled_module) in staged_module_storage
@@ -273,6 +283,14 @@ impl<'a, M: ModuleStorage> StagingModuleStorage<'a, M> {
                     &verified_dependencies,
                 )?;
             } else {
+                // The eager loader may replace staged mem/option bytes with
+                // built-ins. Verify the submitted bytes too, at this module's
+                // original verification point, before resolving the override.
+                if staged_runtime_environment.get_module_bytes_override(addr, name).is_some() {
+                    staged_runtime_environment.build_locally_verified_module_for_publish(
+                        compiled_module.clone(), bytes.len(), &sha3_256(bytes),
+                    )?;
+                }
                 // Verify the module and its dependencies, and that they do not form a cycle.
                 staged_module_storage
                     .unmetered_get_eagerly_verified_module(addr, name)?
@@ -314,5 +332,65 @@ impl<'a, M: ModuleStorage> StagingModuleStorage<'a, M> {
         }
 
         VerifiedModuleBundle { bundle }
+    }
+}
+
+#[cfg(test)]
+mod verify_once_tests {
+    use super::*;
+    use crate::{config::VMConfig, storage::verified_module_cache::VERIFIED_MODULES_CACHE};
+    use move_binary_format::file_format::empty_module;
+
+    struct EmptyStorage { environment: RuntimeEnvironment }
+    impl WithRuntimeEnvironment for EmptyStorage {
+        fn runtime_environment(&self) -> &RuntimeEnvironment { &self.environment }
+    }
+    impl ModuleBytesStorage for EmptyStorage {
+        fn fetch_module_bytes(&self, _address: &AccountAddress, _module_name: &IdentStr) -> VMResult<Option<Bytes>> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn staged_bytes_are_verified_even_if_hash_is_already_in_lru() {
+        let _guard = crate::storage::verified_module_cache::VERIFIER_TEST_LOCK.lock();
+        for lazy in [false, true] {
+            let mut config = VMConfig::default();
+            config.enable_lazy_loading = lazy;
+            let module = empty_module();
+            let mut bytes = Vec::new();
+            module.serialize(&mut bytes).expect("serialize test module");
+            let hash = sha3_256(&bytes);
+            let storage = EmptyStorage { environment: RuntimeEnvironment::new_with_config(Vec::new(), config.clone()) };
+            let module_storage = storage.as_unsync_module_storage();
+            RuntimeEnvironment::flush_verified_module_cache();
+            let _ = crate::take_verified_module_cache_misses();
+            VERIFIED_MODULES_CACHE.put(&config.verifier_config, hash);
+            StagingModuleStorage::create(module.self_addr(), &module_storage, vec![bytes.into()]).expect("publish valid module");
+            assert!(crate::take_verified_module_cache_misses().contains(&hash), "staged module skipped local verifier in lazy={lazy}");
+        }
+    }
+
+    #[test]
+    fn eager_builtin_override_still_verifies_submitted_bytes() {
+        let _guard = crate::storage::verified_module_cache::VERIFIER_TEST_LOCK.lock();
+        let mut config = VMConfig::default();
+        config.enable_lazy_loading = false;
+        config.enable_enum_option = true;
+        config.enable_framework_for_option = false;
+        let mut module = empty_module();
+        module.address_identifiers[0] = AccountAddress::ONE;
+        module.identifiers[0] = Identifier::new("mem").unwrap();
+        let mut bytes = Vec::new();
+        module.serialize(&mut bytes).expect("serialize test module");
+        let hash = sha3_256(&bytes);
+        let storage = EmptyStorage { environment: RuntimeEnvironment::new_with_config(Vec::new(), config) };
+        let module_storage = storage.as_unsync_module_storage();
+        RuntimeEnvironment::flush_verified_module_cache();
+        let _ = crate::take_verified_module_cache_misses();
+        // Other required built-in dependencies need not be present here; the
+        // submitted raw bytes must be locally checked before that resolution.
+        let _ = StagingModuleStorage::create(module.self_addr(), &module_storage, vec![bytes.into()]);
+        assert!(crate::take_verified_module_cache_misses().contains(&hash));
     }
 }
