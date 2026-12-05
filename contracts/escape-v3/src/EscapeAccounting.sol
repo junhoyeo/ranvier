@@ -55,12 +55,18 @@ abstract contract EscapeAccounting {
 
     /// Caller has verified the frozen-root proof and binds account, recipient
     /// and full balance. Account is shared across all valid exit batches.
-    function _recordEscape(bytes32 account, uint64 amount) internal {
+    function _recordEscape(bytes32 account, bytes32 recipient, uint64 amount, bytes memory proof) internal {
         if (!frozen) revert NotFrozen();
         if (escapedAccount[account] || amount == 0 || amount > remainingSupply) revert Invalid();
+        _authorizeEscape(account, recipient, amount, proof);
         escapedAccount[account] = true;
         remainingSupply -= amount;
     }
+
+    /// Must revert unless the pinned proof authenticates this exact account,
+    /// full balance and recipient under this instance's frozen root/version.
+    function _authorizeEscape(bytes32 account, bytes32 recipient, uint64 amount, bytes memory proof)
+        internal view virtual;
 
     /// Caller has authenticated the deposit's original amount and recipient.
     function _recordUnconsumedRefund(uint64 index, uint64 amount) internal {
