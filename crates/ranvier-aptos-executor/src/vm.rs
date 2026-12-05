@@ -11,12 +11,24 @@ use aptos_types::{
     state_store::StateView,
     transaction::{
         signature_verified_transaction::SignatureVerifiedTransaction, AuxiliaryInfo,
-        PersistedAuxiliaryInfo, SignedTransaction, Transaction, TransactionOutput,
+        PersistedAuxiliaryInfo, SignatureCheckedTransaction, SignedTransaction, Transaction,
+        TransactionOutput,
     },
     vm_status::VMStatus,
 };
 use aptos_vm::block_executor::AptosVMBlockExecutorWrapper;
 use std::sync::Arc;
+
+/// A transaction checked by Ranvier at the qualification boundary.
+/// Unlike the upstream checked type, this cannot be constructed from a signing
+/// helper that accepts an unrelated public key.
+pub(crate) struct CheckedForExecution(SignatureCheckedTransaction);
+
+impl CheckedForExecution {
+    pub(crate) fn check(transaction: SignedTransaction) -> Result<Self> {
+        Ok(Self(transaction.check_signature()?))
+    }
+}
 
 /// In-memory execution only. The execution mode selects the sequential and/or
 /// Block-STM path. A parallel failure cannot silently fall back
@@ -71,6 +83,20 @@ impl AptosExecutor {
         Ok(Self { pool, config })
     }
 
+    /// Local sparse qualification only: use the same upstream on-demand module
+    /// loading as the zkVM candidate. Native production defaults are unchanged.
+    /// Public so the native direct-read comparison test can drive the exact
+    /// guest execution path without framework prefetch.
+    pub fn new_local_sparse_qualification(settings: ExecutionSettings) -> Result<Self> {
+        let mut executor = Self::new(settings)?;
+        executor
+            .config
+            .local
+            .module_cache_config
+            .prefetch_framework_code = false;
+        Ok(executor)
+    }
+
     /// Verify signatures and execute a slice of user transactions. The parent
     /// state must remain unchanged throughout this call (and both calls when
     /// comparing modes). Raw outputs preserve writes, events and VM statuses.
@@ -86,6 +112,35 @@ impl AptosExecutor {
             .map(Transaction::UserTransaction)
             .map(SignatureVerifiedTransaction::from)
             .collect();
+        self.execute_verified(state, verified, count, mode)
+    }
+
+    /// Reuse only transactions checked at the qualification boundary.
+    pub(crate) fn execute_checked(
+        &self,
+        state: &(impl StateView + Sync),
+        transactions: Vec<CheckedForExecution>,
+        mode: ranvier_core::Mode,
+    ) -> Result<Vec<TransactionOutput>> {
+        let count = u32::try_from(transactions.len())?;
+        let verified = transactions
+            .into_iter()
+            .map(|transaction| {
+                SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(
+                    transaction.0.into_inner(),
+                ))
+            })
+            .collect();
+        self.execute_verified(state, verified, count, mode)
+    }
+
+    fn execute_verified(
+        &self,
+        state: &(impl StateView + Sync),
+        verified: Vec<SignatureVerifiedTransaction>,
+        count: u32,
+        mode: ranvier_core::Mode,
+    ) -> Result<Vec<TransactionOutput>> {
         let info = (0..count)
             .map(|transaction_index| {
                 AuxiliaryInfo::new(PersistedAuxiliaryInfo::V1 { transaction_index }, None)

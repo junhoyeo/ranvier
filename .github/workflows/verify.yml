@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUSTUP_TOOLCHAIN: '1.90.0'
+  RUSTUP_TOOLCHAIN: '1.97.1'
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
 jobs:
@@ -70,8 +70,11 @@ jobs:
           unzip -q "$archive" -d "$RUNNER_TEMP/aptos-bin"
           "$RUNNER_TEMP/aptos-bin/aptos" --version
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move --fetch-deps-only
+          "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move-profiles/ethereum-typed-actions --fetch-deps-only
+          "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir tools/aa-context-probe/move --fetch-deps-only
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ranvier-aptos-executor/Cargo.toml
+          cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path tools/aa-context-probe/Cargo.toml
       - name: Compile and test the Move vault
         shell: bash .github/ci/loopback-only {0}
         run: |
@@ -80,6 +83,45 @@ jobs:
           "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
           "$aptos" move test --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
+      - name: Compile and test typed action Move packages
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          "$aptos" move test --package-dir move-profiles/ethereum-typed-actions --skip-fetch-latest-git-deps
+          "$aptos" move compile --package-dir move-profiles/ethereum-typed-actions --skip-fetch-latest-git-deps --save-metadata
+          "$aptos" move test --package-dir tools/aa-context-probe/move --skip-fetch-latest-git-deps
+          "$aptos" move compile --package-dir tools/aa-context-probe/move --skip-fetch-latest-git-deps --save-metadata
+      - name: Verify typed action vectors and native authentication
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          cd tools/aa-context-probe
+          cargo test --locked --offline
+          cargo run --locked --offline --bin vector -- ../../examples/typed-actions/golden.json
+          cargo run --locked --offline --bin aa-context-probe -- move/build/AAContextProbe
+          cargo run --locked --offline --bin auth -- ../../move-profiles/ethereum-typed-actions/build/EthereumTypedActionsProbe ../../examples/typed-actions/golden.json
+      - name: Test, compile, and publish the local Aave packages
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          "$aptos" move test --package-dir move-vendor/aave/aave-config --skip-fetch-latest-git-deps --named-addresses aave_config=0x42
+          "$aptos" move compile --package-dir move-vendor/aave/aave-config --skip-fetch-latest-git-deps --save-metadata --named-addresses aave_config=0x42
+          "$aptos" move test --package-dir move-vendor/aave/aave-math --skip-fetch-latest-git-deps --named-addresses aave_config=0x42,aave_math=0x43
+          "$aptos" move compile --package-dir move-vendor/aave/aave-math --skip-fetch-latest-git-deps --save-metadata --named-addresses aave_config=0x42,aave_math=0x43
+          "$aptos" move test --package-dir move-vendor/aave/aave-acl --skip-fetch-latest-git-deps --named-addresses aave_config=0x42,aave_acl=0x44
+          "$aptos" move compile --package-dir move-vendor/aave/aave-acl --skip-fetch-latest-git-deps --save-metadata --named-addresses aave_config=0x42,aave_acl=0x44
+          "$aptos" move test --package-dir move-vendor/aave/local-feeds --skip-fetch-latest-git-deps --named-addresses data_feeds=0x46,platform=0x47
+          "$aptos" move compile --package-dir move-vendor/aave/local-feeds --skip-fetch-latest-git-deps --save-metadata --named-addresses data_feeds=0x46,platform=0x47
+          "$aptos" move test --package-dir move-vendor/aave/aave-oracle --skip-fetch-latest-git-deps --named-addresses aave_config=0x42,aave_math=0x43,aave_acl=0x44,aave_oracle=0x45,data_feeds=0x46,platform=0x47
+          "$aptos" move compile --package-dir move-vendor/aave/aave-oracle --skip-fetch-latest-git-deps --save-metadata --named-addresses aave_config=0x42,aave_math=0x43,aave_acl=0x44,aave_oracle=0x45,data_feeds=0x46,platform=0x47
+          "$aptos" move test --package-dir move-vendor/aave/aave-mock-underlyings --skip-fetch-latest-git-deps --named-addresses aave_config=0x42,aave_mock_underlyings=0x49
+          "$aptos" move compile --package-dir move-vendor/aave/aave-mock-underlyings --skip-fetch-latest-git-deps --save-metadata --named-addresses aave_config=0x42,aave_mock_underlyings=0x49
+          "$aptos" move test --package-dir move-vendor/aave/aave-pool --skip-fetch-latest-git-deps --named-addresses aave_config=0x42,aave_math=0x43,aave_acl=0x44,aave_oracle=0x45,data_feeds=0x46,platform=0x47,aave_pool=0x48,aave_mock_underlyings=0x49
+          "$aptos" move compile --package-dir move-vendor/aave/aave-pool --skip-fetch-latest-git-deps --save-metadata --named-addresses aave_config=0x42,aave_math=0x43,aave_acl=0x44,aave_oracle=0x45,data_feeds=0x46,platform=0x47,aave_pool=0x48,aave_mock_underlyings=0x49
+          mkdir -p target
+          python3 tools/generate_publish_size_fixture.py target/aave-profile-staging --staging-source "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16/aptos-move/framework/aptos-experimental/sources/large_packages.move"
+          "$aptos" move compile --package-dir target/aave-profile-staging --skip-fetch-latest-git-deps --save-metadata
+          cargo run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --example publish_size_profile -- --aave "$PWD"
+
       - name: Compile and test the CLMM package
         shell: bash .github/ci/loopback-only {0}
         run: |
@@ -91,6 +133,10 @@ jobs:
           cmp "$RUNNER_TEMP/clmm-fuzz-vectors.move" move-packages/ranvier-clmm/sources/fuzz_vectors.move
           "$aptos" move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-packages/ranvier-clmm --skip-fetch-latest-git-deps --save-metadata
+      - name: Test the standalone executor and integration suite
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --tests -j 2 -- --test-threads=1
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |

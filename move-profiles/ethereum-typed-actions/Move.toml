@@ -1,0 +1,9 @@
+[package]
+name = "EthereumTypedActionsProbe"
+version = "0.0.1"
+
+[addresses]
+probe = "0xcafe"
+
+[dependencies]
+AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }

@@ -13,8 +13,6 @@ publish = false
 # The pin below is the pre-relicense Apache-2.0 baseline. Do not bump it without
 # re-reading the license of the target revision.
 [dependencies]
-aptos-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
-aptos-vm-environment = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 ranvier-core = { path = "../ranvier-core" }
 aptos-vm = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-scratchpad = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
@@ -24,6 +22,8 @@ aptos-storage-interface = { git = "https://github.com/aptos-labs/aptos-core", re
 aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-logger = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-metrics-core = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-vm-environment = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 move-vm-runtime = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
@@ -71,3 +71,10 @@ move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "
 # aptos-dkg passes dynamically borrowed labels, unsupported by crates.io merlin.
 [patch.crates-io]
 merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+"keccak" = { path = "../../patches/keccak" }
+"tiny-keccak" = { path = "../../patches/tiny-keccak" }
+# Local move-vm-runtime copy exposing the verified-module-cache warm-up and
+# guest-only module-aware resolver call. The latter requires the paired guest
+# move-vm-types patch; native use retains the upstream resolver path.
+[patch."https://github.com/aptos-labs/aptos-core"]
+"move-vm-runtime" = { path = "../../patches/move-vm-runtime" }
