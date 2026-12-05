@@ -2,94 +2,102 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cfg_if::cfg_if;
-use hashbrown::HashSet;
 use lazy_static::lazy_static;
+use move_bytecode_verifier::VerifierConfig;
 use parking_lot::Mutex;
-use std::num::NonZeroUsize;
-use std::sync::LazyLock;
+use std::{num::NonZeroUsize, sync::LazyLock};
 
-/// Cache for already verified modules. Since loader V1 uses such a cache to not perform repeated
-/// verifications, possibly even across blocks, for comparative performance we need to have it as
-/// well. For now, we keep it as a separate cache to make sure there is no interference between V1
-/// and V2 implementations.
-pub(crate) struct VerifiedModuleCache(Mutex<lru::LruCache<[u8; 32], ()>>);
+/// The ordinary verifier cache is keyed by both verifier configuration and
+/// module hash. A config change clears the LRU instead of sharing its entries.
+pub(crate) struct VerifiedModuleCache(Mutex<CacheState>);
+
+struct CacheState {
+    config: Option<VerifierConfig>,
+    entries: lru::LruCache<[u8; 32], ()>,
+    // None permanently disables scoped hits after the counter is exhausted.
+    generation: Option<u64>,
+}
+
+impl CacheState {
+    fn invalidate(&mut self) {
+        self.entries.clear();
+        self.generation = self.generation.and_then(|generation| generation.checked_add(1));
+    }
+
+    fn activate_config(&mut self, config: &VerifierConfig) {
+        if self.config.as_ref() != Some(config) {
+            self.invalidate();
+            self.config = Some(config.clone());
+        }
+    }
+}
 
 impl VerifiedModuleCache {
-    /// Maximum size of the cache. When modules are cached, they can skip re-verification.
     const VERIFIED_CACHE_SIZE: NonZeroUsize = NonZeroUsize::new(100_000).unwrap();
 
-    /// Returns new empty verified module cache.
     pub(crate) fn empty() -> Self {
-        Self(Mutex::new(lru::LruCache::new(Self::VERIFIED_CACHE_SIZE)))
+        Self(Mutex::new(CacheState {
+            config: None,
+            entries: lru::LruCache::new(Self::VERIFIED_CACHE_SIZE),
+            generation: Some(0),
+        }))
     }
 
-    /// Returns true if the module hash is contained in the cache. For tests, the cache is treated
-    /// as empty at all times.
-    pub(crate) fn contains(&self, module_hash: &[u8; 32]) -> bool {
-        // Note: need to use get to update LRU queue.
-        verifier_cache_enabled()
-            && (self.0.lock().get(module_hash).is_some()
-                || PINNED_VERIFIED_HASHES.lock().contains(module_hash))
+    /// Activating a different configuration invalidates all previously
+    /// installed scopes and all ordinary LRU entries.
+    pub(crate) fn activate_config(&self, config: &VerifierConfig) -> Option<u64> {
+        if !verifier_cache_enabled() { return None; }
+        let mut cache = self.0.lock();
+        cache.activate_config(config);
+        cache.generation
     }
 
-    /// Inserts the hash into the cache, marking the corresponding as locally verified. For tests,
-    /// entries are not added to the cache.
-    pub(crate) fn put(&self, module_hash: [u8; 32]) {
+    pub(crate) fn generation(&self) -> Option<u64> {
+        self.0.lock().generation
+    }
+
+    pub(crate) fn contains(&self, config: &VerifierConfig, module_hash: &[u8; 32]) -> bool {
+        if !verifier_cache_enabled() { return false; }
+        let mut cache = self.0.lock();
+        cache.activate_config(config);
+        cache.entries.get(module_hash).is_some()
+    }
+
+    pub(crate) fn put(&self, config: &VerifierConfig, module_hash: [u8; 32]) {
         if verifier_cache_enabled() {
             let mut cache = self.0.lock();
-            cache.put(module_hash, ());
+            cache.activate_config(config);
+            cache.entries.put(module_hash, ());
         }
     }
 
-    /// Flushes the verified modules cache.
     pub(crate) fn flush(&self) {
-        self.0.lock().clear();
+        self.0.lock().invalidate();
     }
 
-    /// Returns the number of verified modules in the cache.
     pub(crate) fn size(&self) -> usize {
-        self.0.lock().len()
+        self.0.lock().entries.len()
     }
 }
 
 lazy_static! {
-    pub(crate) static ref VERIFIED_MODULES_CACHE: VerifiedModuleCache =
-        VerifiedModuleCache::empty();
+    pub(crate) static ref VERIFIED_MODULES_CACHE: VerifiedModuleCache = VerifiedModuleCache::empty();
 }
 
-/// Module content hashes asserted as already locally verified by the embedder.
-/// Unlike the LRU cache, these entries survive `flush()`: the block executor
-/// flushes the verified-module cache whenever a fresh cache manager sees a new
-/// runtime environment, which would otherwise erase an embedder's warm-up
-/// before the first module load.
-///
-/// The embedder asserts that the bytes behind each hash already passed the
-/// bytecode verifier under the runtime environment used for this execution
-/// (e.g. because an accepted state root authenticates module bytes that the
-/// publication protocol only stores after full verification). Modules whose
-/// bytes are not pinned still verify normally, including modules published
-/// inside the current execution.
-static PINNED_VERIFIED_HASHES: LazyLock<Mutex<HashSet<[u8; 32]>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
+#[cfg(test)]
+pub(crate) static VERIFIER_TEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
-/// Marks module content hashes as already locally verified, so later loads of
-/// the exact same bytes skip the bytecode verifier. See
-/// [`PINNED_VERIFIED_HASHES`] for the trust statement an embedder makes.
-pub fn mark_module_hashes_verified<I: IntoIterator<Item = [u8; 32]>>(hashes: I) {
-    let mut pinned = PINNED_VERIFIED_HASHES.lock();
-    for hash in hashes {
-        pinned.insert(hash);
-        VERIFIED_MODULES_CACHE.put(hash);
-    }
-}
-
-/// Debug instrumentation: returns module hashes whose bytes were actually
-/// re-verified after a verified-module-cache miss.
+/// Debug instrumentation: a bounded sample of module hashes passed to the
+/// local verifier. This is not an exact invocation counter beyond the cap.
+const MAX_RECORDED_MISSES: usize = 4096;
 static MISSES: LazyLock<Mutex<Vec<[u8; 32]>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 #[doc(hidden)]
 pub fn record_cache_miss(hash: [u8; 32]) {
-    MISSES.lock().push(hash);
+    let mut misses = MISSES.lock();
+    if misses.len() < MAX_RECORDED_MISSES {
+        misses.push(hash);
+    }
 }
 
 #[doc(hidden)]
@@ -100,11 +108,42 @@ pub fn take_verified_module_cache_misses() -> Vec<[u8; 32]> {
 #[cfg_attr(feature = "force-inline", inline(always))]
 fn verifier_cache_enabled() -> bool {
     cfg_if! {
-        if #[cfg(feature = "disable_verifier_cache")] {
-            false
-        } else {
-            // Cache is enabled in non-test environments only.
-            true
-        }
+        if #[cfg(feature = "disable_verifier_cache")] { false } else { true }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(not(feature = "disable_verifier_cache"))]
+    #[test]
+    fn verifier_config_change_and_flush_invalidate_entries_and_scopes() {
+        let cache = VerifiedModuleCache::empty();
+        let first = VerifierConfig::default();
+        let mut second = first.clone();
+        second.max_type_nodes = Some(first.max_type_nodes.unwrap_or(128).saturating_add(1));
+        let hash = [7u8; 32];
+        let generation = cache.activate_config(&first).unwrap();
+        cache.put(&first, hash);
+        assert!(cache.contains(&first, &hash));
+        assert!(!cache.contains(&second, &hash));
+        assert_ne!(cache.generation(), Some(generation));
+        cache.put(&second, hash);
+        let generation = cache.generation();
+        cache.flush();
+        assert!(!cache.contains(&second, &hash));
+        assert_ne!(cache.generation(), generation);
+    }
+
+    #[cfg(feature = "disable_verifier_cache")]
+    #[test]
+    fn disabled_cache_never_activates_or_hits() {
+        let cache = VerifiedModuleCache::empty();
+        let config = VerifierConfig::default();
+        let hash = [7u8; 32];
+        assert_eq!(cache.activate_config(&config), None);
+        cache.put(&config, hash);
+        assert!(!cache.contains(&config, &hash));
     }
 }

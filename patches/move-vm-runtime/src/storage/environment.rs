@@ -36,6 +36,82 @@ use move_vm_types::{
     ty_interner::InternedTypePool,
 };
 use std::sync::Arc;
+use parking_lot::Mutex;
+use hashbrown::HashSet;
+use move_bytecode_verifier::VerifierConfig;
+use move_binary_format::deserializer::DeserializerConfig;
+
+/// Exact effective verification inputs within this pinned VM implementation.
+/// The execution spec must separately bind the implementation revision.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerifierIdentity {
+    verifier: VerifierConfig,
+    deserializer: DeserializerConfig,
+}
+
+impl VerifierIdentity {
+    /// Construct from independently authenticated/pinned effective configs.
+    pub fn new(verifier: VerifierConfig, deserializer: DeserializerConfig) -> Self {
+        Self { verifier, deserializer }
+    }
+}
+
+/// Diagnostic qualification supplied by an embedder that has independently
+/// authenticated a parent witness and assumes every listed module was verified
+/// under `config`. An authenticated root by itself does not prove that claim.
+/// Generic production use requires the audited genesis and execution-spec
+/// binding described in `docs/design/VERIFY-ONCE.md`.
+#[derive(Clone)]
+pub struct AssumedVerifiedParentModules {
+    identity: VerifierIdentity,
+    modules: HashSet<(ModuleId, [u8; 32])>,
+    reject_config_mismatch: bool,
+}
+
+impl AssumedVerifiedParentModules {
+    /// Records the explicit parent-validity assumption for one execution.
+    /// This does not authenticate a witness or establish provenance.
+    pub fn new(
+        identity: VerifierIdentity,
+        modules: impl IntoIterator<Item = (ModuleId, [u8; 32])>,
+    ) -> Self {
+        Self { identity, modules: modules.into_iter().collect(), reject_config_mismatch: false }
+    }
+
+    /// A fixed execution spec must reject, not claim the pinned spec after a
+    /// cold execution under another verifier configuration.
+    pub fn require_matching_config(mut self) -> Self {
+        self.reject_config_mismatch = true;
+        self
+    }
+
+    /// Whether this execution spec requires the actual configuration to match.
+    pub fn rejects_config_mismatch(&self) -> bool { self.reject_config_mismatch }
+
+    /// Compare the complete verifier and deserializer configs, not a caller-supplied hash.
+    pub fn matches_config(&self, config: &VMConfig) -> bool {
+        self.identity.verifier == config.verifier_config && self.identity.deserializer == config.deserializer_config
+    }
+}
+
+struct ScopedVerifiedParent {
+    qualification: AssumedVerifiedParentModules,
+    generation: Option<u64>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ParentDecision {
+    NoScope,
+    Warm,
+    Cold,
+}
+
+fn checked_module_id(module: &CompiledModule) -> Option<ModuleId> {
+    let handle = module.module_handles.get(module.self_module_handle_idx.0 as usize)?;
+    let address = module.address_identifiers.get(handle.address.0 as usize)?;
+    let name = module.identifiers.get(handle.name.0 as usize)?;
+    Some(ModuleId::new(*address, name.clone()))
+}
 
 const OPTION_MODULE_BYTES: &[u8] = include_bytes!("option.mv");
 const MEM_MODULE_BYTES: &[u8] = include_bytes!("mem.mv");
@@ -46,6 +122,12 @@ pub struct RuntimeEnvironment {
     /// Configuration for the VM. Contains information about enabled checks, verification,
     /// deserialization, etc.
     vm_config: VMConfig,
+    /// Optional per-environment diagnostic parent qualification. Never copied
+    /// into a staging environment and invalidated by verifier-cache flushes.
+    assumed_verified_parent: Mutex<Option<ScopedVerifiedParent>>,
+    /// Exact module identities currently staged for publication. Their local
+    /// verifier checks must never be satisfied by either cache.
+    staged_module_identities: Mutex<HashSet<(ModuleId, [u8; 32])>>,
     /// All registered native functions in the current context (binary). When a verified [Module]
     /// is constructed, existing native functions are inlined in the module representation, so that
     /// the interpreter can call them directly.
@@ -108,6 +190,8 @@ impl RuntimeEnvironment {
             .unwrap_or_else(|e| panic!("Failed to create native functions: {}", e));
         Self {
             vm_config,
+            assumed_verified_parent: Mutex::new(None),
+            staged_module_identities: Mutex::new(HashSet::new()),
             natives,
             struct_name_index_map: Arc::new(StructNameIndexMap::empty()),
             ty_tag_cache: Arc::new(TypeTagCache::empty()),
@@ -172,32 +256,110 @@ impl RuntimeEnvironment {
         .map_err(|err| err.finish(Location::Script))
     }
 
-    /// Creates a locally verified compiled module by running:
-    ///   1. Move bytecode verifier,
-    ///   2. Verifier extension, if provided.
+    pub(crate) fn set_staged_module_identities(
+        &self,
+        identities: impl IntoIterator<Item = (ModuleId, [u8; 32])>,
+    ) {
+        *self.staged_module_identities.lock() = identities.into_iter().collect();
+    }
+
+    fn is_staged_module(&self, module: &CompiledModule, hash: &[u8; 32]) -> bool {
+        let staged = self.staged_module_identities.lock();
+        if staged.is_empty() { return false; }
+        checked_module_id(module).is_some_and(|id| staged.contains(&(id, *hash)))
+    }
+
+    /// Install an explicit parent-validity assumption on this environment.
+    /// The caller must first authenticate the parent witness and establish the
+    /// execution-spec/genesis provenance; this method cannot prove it.
+    /// A configuration mismatch or cache invalidation leaves the path cold.
+    pub fn install_assumed_verified_parent(
+        &self,
+        qualification: AssumedVerifiedParentModules,
+    ) -> bool {
+        let config = &self.vm_config.verifier_config;
+        let generation = VERIFIED_MODULES_CACHE.activate_config(config);
+        let eligible = qualification.matches_config(&self.vm_config) && !config.verify_nothing() && generation.is_some();
+        let mut scope = self.assumed_verified_parent.lock();
+        *scope = Some(ScopedVerifiedParent {
+            qualification,
+            generation: if eligible { generation } else { None },
+        });
+        eligible
+    }
+
+    /// Explicitly drops this environment's parent qualification.
+    pub fn clear_assumed_verified_parent(&self) {
+        *self.assumed_verified_parent.lock() = None;
+    }
+
+    fn parent_decision(&self, module: &CompiledModule, hash: &[u8; 32], generation: Option<u64>) -> ParentDecision {
+        let Some(generation) = generation else {
+            return if self.assumed_verified_parent.lock().is_some() {
+                ParentDecision::Cold
+            } else {
+                ParentDecision::NoScope
+            };
+        };
+        let qualified = {
+            let scope = self.assumed_verified_parent.lock();
+            let Some(scope) = scope.as_ref() else { return ParentDecision::NoScope; };
+            if scope.generation != Some(generation)
+                || !scope.qualification.matches_config(&self.vm_config)
+            {
+                return ParentDecision::Cold;
+            }
+            let Some(id) = checked_module_id(module) else { return ParentDecision::Cold; };
+            scope.qualification.modules.contains(&(id, *hash))
+        };
+        // No scope lock is held while taking the global cache lock.
+        if qualified && VERIFIED_MODULES_CACHE.generation() == Some(generation) {
+            ParentDecision::Warm
+        } else {
+            ParentDecision::Cold
+        }
+    }
+
+    /// Verify a staged module unconditionally, including byte-identical
+    /// republishes. This never inserts a parent assumption into the LRU.
+    pub fn build_locally_verified_module_for_publish(
+        &self,
+        compiled_module: Arc<CompiledModule>,
+        module_size: usize,
+        module_hash: &[u8; 32],
+    ) -> VMResult<LocallyVerifiedModule> {
+        crate::storage::verified_module_cache::record_cache_miss(*module_hash);
+        let _timer = VM_TIMER.timer_with_label("move_bytecode_verifier::verify_module_with_config");
+        move_bytecode_verifier::verify_module_with_config(
+            &self.vm_config().verifier_config,
+            compiled_module.as_ref(),
+        )?;
+        check_natives(compiled_module.as_ref())?;
+        Ok(LocallyVerifiedModule(compiled_module, module_size))
+    }
+
+    /// Locally verify a module, or reuse a config-bound verified result.
     pub fn build_locally_verified_module(
         &self,
         compiled_module: Arc<CompiledModule>,
         module_size: usize,
         module_hash: &[u8; 32],
     ) -> VMResult<LocallyVerifiedModule> {
-        if !VERIFIED_MODULES_CACHE.contains(module_hash) {
-            crate::storage::verified_module_cache::record_cache_miss(*module_hash);
-            let _timer =
-                VM_TIMER.timer_with_label("move_bytecode_verifier::verify_module_with_config");
-
-            // For regular execution, we cache already verified modules. Note that this even caches
-            // verification for the published modules. This should be ok because as long as the
-            // hash is the same, the deployed bytecode and any dependencies are the same, and so
-            // the cached verification result can be used.
-            move_bytecode_verifier::verify_module_with_config(
-                &self.vm_config().verifier_config,
-                compiled_module.as_ref(),
-            )?;
-            check_natives(compiled_module.as_ref())?;
-            VERIFIED_MODULES_CACHE.put(*module_hash);
+        if self.is_staged_module(compiled_module.as_ref(), module_hash) {
+            return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash);
         }
-
+        let config = &self.vm_config.verifier_config;
+        let generation = VERIFIED_MODULES_CACHE.activate_config(config);
+        match self.parent_decision(compiled_module.as_ref(), module_hash, generation) {
+            ParentDecision::Warm => return Ok(LocallyVerifiedModule(compiled_module, module_size)),
+            ParentDecision::Cold => return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash),
+            ParentDecision::NoScope => (),
+        }
+        if !VERIFIED_MODULES_CACHE.contains(config, module_hash) {
+            let result = self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash)?;
+            VERIFIED_MODULES_CACHE.put(config, *module_hash);
+            return Ok(result);
+        }
         Ok(LocallyVerifiedModule(compiled_module, module_size))
     }
 
@@ -432,6 +594,8 @@ impl Clone for RuntimeEnvironment {
     fn clone(&self) -> Self {
         Self {
             vm_config: self.vm_config.clone(),
+            assumed_verified_parent: Mutex::new(None),
+            staged_module_identities: Mutex::new(HashSet::new()),
             natives: self.natives.clone(),
             struct_name_index_map: Arc::clone(&self.struct_name_index_map),
             ty_tag_cache: Arc::clone(&self.ty_tag_cache),
@@ -490,4 +654,63 @@ fn check_natives(module: &CompiledModule) -> VMResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod assumed_parent_tests {
+    use super::*;
+    use move_binary_format::file_format::empty_module;
+
+    #[cfg(not(feature = "disable_verifier_cache"))]
+    #[test]
+    fn scope_requires_exact_config_id_and_is_not_cloned_or_retained_after_flush() {
+        let _guard = crate::storage::verified_module_cache::VERIFIER_TEST_LOCK.lock();
+        let env = RuntimeEnvironment::new_with_config(Vec::new(), VMConfig::default());
+        let module = Arc::new(empty_module());
+        let hash = [11u8; 32];
+        let id = checked_module_id(&module).expect("empty module id");
+        let config = env.vm_config().verifier_config.clone();
+        let deserializer = env.vm_config().deserializer_config.clone();
+        let identity = VerifierIdentity::new(config.clone(), deserializer.clone());
+        let qualification = AssumedVerifiedParentModules::new(identity, [(id.clone(), hash)]);
+        RuntimeEnvironment::flush_verified_module_cache();
+        let _ = crate::take_verified_module_cache_misses();
+        assert!(env.install_assumed_verified_parent(qualification));
+        let generation = VERIFIED_MODULES_CACHE.activate_config(&config);
+        assert_eq!(env.parent_decision(&module, &hash, generation), ParentDecision::Warm);
+        env.build_locally_verified_module(module.clone(), 0, &hash).expect("qualified module");
+        assert!(crate::take_verified_module_cache_misses().is_empty());
+        assert_eq!(env.parent_decision(&module, &[12u8; 32], generation), ParentDecision::Cold);
+        let mut other_module = empty_module();
+        other_module.identifiers[0] = Identifier::new("different_module").unwrap();
+        assert_eq!(env.parent_decision(&other_module, &hash, generation), ParentDecision::Cold);
+        let cloned = env.clone();
+        assert_eq!(cloned.parent_decision(&module, &hash, generation), ParentDecision::NoScope);
+
+        // Even an identical parent hash is verified at its staged publication.
+        env.set_staged_module_identities([(id.clone(), hash)]);
+        env.build_locally_verified_module(module.clone(), 0, &hash).expect("staged module");
+        assert_eq!(crate::take_verified_module_cache_misses(), vec![hash]);
+        env.set_staged_module_identities([]);
+
+        RuntimeEnvironment::flush_verified_module_cache();
+        assert_eq!(env.parent_decision(&module, &hash, generation), ParentDecision::Cold);
+        env.build_locally_verified_module(module.clone(), 0, &hash).expect("cold after flush");
+        assert_eq!(crate::take_verified_module_cache_misses(), vec![hash]);
+        let mut other = config.clone();
+        other.max_type_nodes = Some(config.max_type_nodes.unwrap_or(128).saturating_add(1));
+        assert!(!env.install_assumed_verified_parent(AssumedVerifiedParentModules::new(
+            VerifierIdentity::new(other, deserializer.clone()), [(id.clone(), hash)],
+        )));
+        assert_eq!(env.parent_decision(&module, &hash, VERIFIED_MODULES_CACHE.generation()), ParentDecision::Cold);
+        env.build_locally_verified_module(module.clone(), 0, &hash).expect("cold verifier mismatch");
+        assert_eq!(crate::take_verified_module_cache_misses(), vec![hash]);
+        let mut other_deserializer = deserializer;
+        other_deserializer.max_identifier_size = other_deserializer.max_identifier_size.saturating_add(1);
+        assert!(!env.install_assumed_verified_parent(AssumedVerifiedParentModules::new(
+            VerifierIdentity::new(config, other_deserializer), [(id, hash)],
+        )));
+        env.build_locally_verified_module(module, 0, &hash).expect("cold deserializer mismatch");
+        assert_eq!(crate::take_verified_module_cache_misses(), vec![hash]);
+    }
 }
