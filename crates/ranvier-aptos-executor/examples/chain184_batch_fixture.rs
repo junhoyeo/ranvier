@@ -149,6 +149,9 @@ fn main() -> Result<()> {
         state.apply_write_set(output.write_set())?;
         trace.push(serde_json::json!({"kind":"provisional-system-issuance","version":index+1,"state_root":format!("{:x}", state_commitment(&state.to_btree_map())?)}));
     }
+    // Retain the exact authenticated setup parent and signed/output vectors so
+    // a separate process can replay the five transactions before comparing state.
+    let setup_parent = encode_parent(2, state.to_btree_map())?;
     // The batch package: payment_vault verbatim plus the large-mint Alpha fixture.
     let package = Path::new(package_dir);
     fs::create_dir_all(package.join("sources"))?;
@@ -379,6 +382,9 @@ fn main() -> Result<()> {
     ensure!(final_root != root, "batch changed nothing");
     let out = Path::new(out_dir);
     fs::create_dir(out)?;
+    fs::write(out.join("setup-parent.bcs"), setup_parent)?;
+    fs::write(out.join("setup-transactions.bcs"), bcs::to_bytes(&setup)?)?;
+    fs::write(out.join("setup-outputs.bcs"), bcs::to_bytes(&setup_outputs)?)?;
     fs::write(out.join("parent.bcs"), encode_parent(version, parent)?)?;
     fs::write(out.join("transactions.bcs"), bcs::to_bytes(&txns)?)?;
     fs::write(out.join("outputs.bcs"), bcs::to_bytes(&outputs)?)?;
