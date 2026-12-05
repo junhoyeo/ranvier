@@ -598,17 +598,18 @@ pub fn execute_batch(
         }
         checked.push(CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
-    // Warm the verified-module cache with the digests of every module byte
-    // row in the witness, once per range: the bytes are authenticated by the
-    // pinned state root and on-chain publication already ran the full
-    // bytecode verifier before they entered state, so re-verifying identical
-    // bytes inside this guest is redundant (see chain184_sparse_alpha).
-    move_vm_runtime::mark_module_hashes_verified(
-        witness
-            .module_row_hashes()?
-            .into_iter()
-            .map(|digest| *digest.as_ref()),
-    );
+    // Guest and unit-test warm-up assumes parent modules were previously
+    // verified; the authenticated root alone does not establish that fact.
+    // Native consumers use the upstream cold path (see guest README).
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+    {
+        move_vm_runtime::mark_module_hashes_verified(
+            witness
+                .module_row_hashes()?
+                .into_iter()
+                .map(|digest| *digest.as_ref()),
+        );
+    }
     // One executor, one VM/module cache, one gas schedule for the whole batch.
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
