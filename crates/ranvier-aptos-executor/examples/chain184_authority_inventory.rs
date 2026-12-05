@@ -107,6 +107,9 @@ fn walk(
                 || path.contains(
                     "DerivableDispatchableAuthenticator.auth_functions.root.children.entries",
                 )
+                || path.contains("::coin::PairedCoinType")
+                || (path.contains("resource=0x1::code::PackageRegistry.packages[")
+                    && (path.ends_with(".name.bytes") || path.ends_with(".upgrade_policy.policy")))
             {
                 println!("VALUE {path} {value:?}");
             }
@@ -210,21 +213,28 @@ fn v3_resource_index(path: &str) -> Option<usize> {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let (path, expected_hash, expected_root, v3) = match args.as_slice() {
+    let (path, expected_hash, expected_root, profile_name) = match args.as_slice() {
         [path] => (
             path,
             "927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923",
             "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
-            false,
+            "historical",
         ),
         [profile, path] if profile == "--v3" => (
             path,
             "de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de",
             "11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
-            true,
+            "v3",
         ),
-        _ => bail!("usage: chain184_authority_inventory [--v3] PARENT"),
+        [profile, path] if profile == "--test-setup" => (
+            path,
+            "0a471cf349af5907d95a600769ec7a1ab6b4c03dae5bc50fadedced353bf5647",
+            "ae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7",
+            "test-setup",
+        ),
+        _ => bail!("usage: chain184_authority_inventory [--v3|--test-setup] PARENT"),
     };
+    let v3 = profile_name == "v3";
     let bytes = fs::read(path)?;
     let parent_hash = HashValue::sha3_256_of(&bytes);
     ensure!(
@@ -353,7 +363,7 @@ fn main() -> Result<()> {
     }
     println!(
         "VERIFIED_INPUT profile={} parent_sha3={parent_hash:x} root={root:x}",
-        if v3 { "v3" } else { "historical" }
+        profile_name
     );
     println!(
         "STATIC_DECODE modules={modules} typed_values={values} handles={} table_rows={}",

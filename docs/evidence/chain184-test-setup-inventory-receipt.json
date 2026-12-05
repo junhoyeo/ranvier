@@ -1,0 +1,22 @@
+{
+  "scope": "local static and signature diagnostics; not a full log or production audit",
+  "runs": [
+    {
+      "name": "chain184-test-setup-attributed-v2.txt",
+      "full_log_sha256": "8277555bf81c1f65ea45c121d480fc51a92d4db9a3b834c55297e2775824a25b",
+      "summary": [
+        "VERIFIED_INPUT profile=test-setup parent_sha3=0a471cf349af5907d95a600769ec7a1ab6b4c03dae5bc50fadedced353bf5647 root=ae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7",
+        "STATIC_DECODE modules=164 typed_values=109 handles=10 table_rows=7",
+        "NOT A PRODUCTION AUDIT: static decoder VM parity, bytecode reachability, authority semantics, native behavior and upgrades remain unverified."
+      ]
+    },
+    {
+      "name": "chain184-test-setup-key-binding.txt",
+      "full_log_sha256": "a27a4bff135d2c1968a46dc212bca188beacbefbe1504d0e21e2c4bdb1d17600",
+      "summary": [
+        "setup_vector_sha3=3f69e183403e3f83dac57fe4f6236226a6ba49bc146b75e98c974cb06d4255e3",
+        "verified_transactions=5"
+      ]
+    }
+  ]
+}
