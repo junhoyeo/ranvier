@@ -366,7 +366,15 @@ fn main() -> Result<()> {
         dir.join("setup-parent.bcs"),
         encode_parent(0, state.to_btree_map())?,
     )?;
+    let mut setup_account_resources = Vec::new();
     for (seq, account) in [&publisher, &caller].iter().enumerate() {
+        ensure!(
+            state
+                .get_resource::<AccountResource>(*account.address())?
+                .is_none()
+                && state.get_apt_balance(*account.address())? == 0,
+            "key-derived address already exists or is funded"
+        );
         let tx = signed(
             &faucet,
             seq as u64,
@@ -382,13 +390,26 @@ fn main() -> Result<()> {
             &mut setup_outputs,
             &mut setup_roots,
         )?;
-        let resource = state
-            .get_resource::<AccountResource>(*account.address())?
-            .context("created account missing")?;
         ensure!(
-            resource.sequence_number() == 0,
-            "new account sequence mismatch"
+            state.get_apt_balance(*account.address())? == FUND,
+            "incorrect funded balance"
         );
+        let resource = state.get_resource::<AccountResource>(*account.address())?;
+        if let Some(resource) = &resource {
+            ensure!(
+                resource.sequence_number() == 0
+                    && resource.authentication_key() == account.auth_key(),
+                "new account resource has wrong key or sequence"
+            );
+        } else {
+            ensure!(
+                state.get_features()?.is_enabled(
+                    aptos_types::on_chain_config::FeatureFlag::DEFAULT_ACCOUNT_RESOURCE
+                ) && account.auth_key() == account.address().to_vec(),
+                "missing non-default account resource"
+            );
+        }
+        setup_account_resources.push(resource.is_some());
     }
     fs::write(
         dir.join("setup-transactions.bcs"),
@@ -596,6 +617,18 @@ fn main() -> Result<()> {
         &before,
         &snapshot(&state, &fixture, publisher.address(), caller.address())?,
     )?;
+    // Sending transactions materializes the default account resource through
+    // the VM epilogue. Check actual stored keys and sequence after both actors act.
+    for (account, expected_seq) in [(&publisher, pseq), (&caller, cseq)] {
+        let resource = state
+            .get_resource::<AccountResource>(*account.address())?
+            .context("signed sender account resource not materialized")?;
+        ensure!(
+            resource.sequence_number() == expected_seq
+                && resource.authentication_key() == account.auth_key(),
+            "materialized sender key or sequence mismatch"
+        );
+    }
     let batch_view = RecordingView {
         parent: &parent,
         version: 2,
@@ -787,6 +820,7 @@ fn main() -> Result<()> {
         "publisher":publisher.address().to_hex_literal(), "caller":caller.address().to_hex_literal(),
         "chain_id":state.get_chain_id()?.id(), "parent_version":2, "parent_root":format!("{parent_root:x}"),
         "final_version":2 + txns.len(), "roots_after":roots, "setup_roots":setup_roots,
+        "setup_account_resources_present":setup_account_resources,
         "transaction_count":txns.len(), "block_gas_cap":BLOCK_GAS, "transaction_max_gas":TX_GAS,
         "parent_config":config_hashes,
         "features_sha3":config_bytes(&parent, &StateKey::on_chain_config::<Features>()?),
