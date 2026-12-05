@@ -25,7 +25,7 @@ pub fn check_issuance_output(
     let store = create_derived_object_address(receiver, AccountAddress::TEN);
     let events = output.events();
     let deposit_type: TypeTag = "0x1::fungible_asset::Deposit".parse()?;
-    ensure!(events.len() == 1 && events[0].type_tag() == &deposit_type, "unexpected issuance events");
+    ensure!(events.len() == 1 && events[0].is_v2() && events[0].type_tag() == &deposit_type, "unexpected issuance events");
     let event: (AccountAddress, u64) = bcs::from_bytes(events[0].event_data())?;
     ensure!(event == (store, amount), "deposit event mismatch");
     let cursor = StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?;
@@ -49,10 +49,21 @@ pub fn check_issuance_output(
     Ok(())
 }
 
-fn check_metadata_members(mut old: ObjectGroupResource, mut new: ObjectGroupResource) -> Result<()> {
+fn check_coin_counter(before: &[u8], after: &[u8]) -> Result<()> {
+    let before: u128 = bcs::from_bytes(before)?;
+    let after: u128 = bcs::from_bytes(after)?;
+    ensure!(before == after, "Coin supply changed");
+    Ok(())
+}
+
+fn check_metadata_members(mut old: ObjectGroupResource, mut new: ObjectGroupResource, amount: u64) -> Result<()> {
     let supply = ConcurrentSupplyResource::struct_tag();
-    ensure!(old.group.remove(&supply).is_some() && new.group.remove(&supply).is_some()
-        && old == new, "unrelated metadata member changed");
+    let old_supply = old.group.remove(&supply).ok_or_else(|| anyhow::anyhow!("missing old FA supply"))?;
+    let new_supply = new.group.remove(&supply).ok_or_else(|| anyhow::anyhow!("missing new FA supply"))?;
+    let (before, old_max): (u128, u128) = bcs::from_bytes(&old_supply)?;
+    let (after, new_max): (u128, u128) = bcs::from_bytes(&new_supply)?;
+    ensure!(before.checked_add(u128::from(amount)) == Some(after)
+        && old_max == new_max && old == new, "FA supply or unrelated metadata changed");
     Ok(())
 }
 
@@ -64,6 +75,8 @@ pub fn check_issuance_groups(
     state: &impl StateView,
     output: &TransactionOutput,
     receiver: AccountAddress,
+    amount: u64,
+    coin_supply_key: &StateKey,
 ) -> Result<()> {
     let store = create_derived_object_address(receiver, AccountAddress::TEN);
     let metadata = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
@@ -74,18 +87,40 @@ pub fn check_issuance_groups(
     let mut after_meta = None;
     let mut after_recipient = None;
     for (key, op) in output.write_set().write_op_iter() {
+        if op.is_creation() {
+            ensure!(op.metadata().slot_deposit() == 0 && op.metadata().bytes_deposit() == 0,
+                "unexpected new storage liability");
+        } else {
+            let prior = state.get_state_value(key)?.ok_or_else(|| anyhow::anyhow!("missing old slot"))?;
+            ensure!(prior.metadata() == op.metadata(), "storage metadata changed");
+        }
+        if key == coin_supply_key {
+            let prior = state.get_state_value(key)?.ok_or_else(|| anyhow::anyhow!("missing Coin counter"))?;
+            let after = op.bytes().ok_or_else(|| anyhow::anyhow!("missing Coin counter write"))?;
+            check_coin_counter(prior.bytes().as_ref(), after.as_ref())?;
+        }
         if key == &metadata { after_meta = op.bytes(); }
         if key == &recipient { after_recipient = op.bytes(); }
     }
     let new: ObjectGroupResource = bcs::from_bytes(after_meta.ok_or_else(|| anyhow::anyhow!("missing metadata write"))?)?;
-    check_metadata_members(old, new)?;
+    check_metadata_members(old, new, amount)?;
     let group: ObjectGroupResource = bcs::from_bytes(after_recipient.ok_or_else(|| anyhow::anyhow!("missing recipient write"))?)?;
+    check_recipient_group(&group, receiver, store)
+}
+
+fn check_recipient_group(group: &ObjectGroupResource, receiver: AccountAddress, store: AccountAddress) -> Result<()> {
     ensure!(group.group.len() == 2, "unexpected recipient group members");
     let core: ObjectCoreResource = bcs::from_bytes(group.group.get(&ObjectCoreResource::struct_tag())
         .ok_or_else(|| anyhow::anyhow!("missing object core"))?)?;
     let coin: FungibleStoreResource = bcs::from_bytes(group.group.get(&FungibleStoreResource::struct_tag())
         .ok_or_else(|| anyhow::anyhow!("missing fungible store"))?)?;
-    ensure!(core.owner == receiver && coin.metadata == AccountAddress::TEN, "wrong recipient object");
+    const INIT_GUID: u64 = 0x4000000000000;
+    ensure!(core.owner == receiver && !core.allow_ungated_transfer
+        && core.guid_creation_num == INIT_GUID + 1
+        && core.transfer_events.count() == 0
+        && core.transfer_events.key().get_creation_number() == INIT_GUID
+        && core.transfer_events.key().get_creator_address() == store
+        && coin.metadata == AccountAddress::TEN && !coin.frozen, "wrong recipient object");
     Ok(())
 }
 
@@ -96,21 +131,33 @@ mod tests {
     use ranvier_core::tao_deposit_witness::DepositWitness;
 
     #[test]
+    fn coin_counter_must_not_change() {
+        let old = bcs::to_bytes(&10u128).unwrap();
+        assert!(check_coin_counter(&old, &old).is_ok());
+        assert!(check_coin_counter(&old, &bcs::to_bytes(&11u128).unwrap()).is_err());
+    }
+
+    #[test]
     fn metadata_member_mutations_reject() {
         let supply = ConcurrentSupplyResource::struct_tag();
         let unrelated = ObjectCoreResource::struct_tag();
         let mut old = ObjectGroupResource::default();
-        old.group.insert(supply.clone(), vec![1]);
+        old.group.insert(supply.clone(), bcs::to_bytes(&(10u128, 100u128)).unwrap());
         old.group.insert(unrelated.clone(), vec![2]);
         let mut valid = ObjectGroupResource::default();
-        valid.group.insert(supply.clone(), vec![3]);
+        valid.group.insert(supply.clone(), bcs::to_bytes(&(15u128, 100u128)).unwrap());
         valid.group.insert(unrelated.clone(), vec![2]);
         let decode = |g: &ObjectGroupResource| bcs::from_bytes(&bcs::to_bytes(g).unwrap()).unwrap();
-        assert!(check_metadata_members(decode(&old), decode(&valid)).is_ok());
+        assert!(check_metadata_members(decode(&old), decode(&valid), 5).is_ok());
+        valid.group.insert(supply.clone(), bcs::to_bytes(&(14u128, 100u128)).unwrap());
+        assert!(check_metadata_members(decode(&old), decode(&valid), 5).is_err());
+        valid.group.insert(supply.clone(), bcs::to_bytes(&(15u128, 101u128)).unwrap());
+        assert!(check_metadata_members(decode(&old), decode(&valid), 5).is_err());
+        valid.group.insert(supply.clone(), bcs::to_bytes(&(15u128, 100u128)).unwrap());
         valid.group.insert(unrelated, vec![4]);
-        assert!(check_metadata_members(decode(&old), decode(&valid)).is_err());
+        assert!(check_metadata_members(decode(&old), decode(&valid), 5).is_err());
         valid.group.remove(&supply);
-        assert!(check_metadata_members(decode(&old), valid).is_err());
+        assert!(check_metadata_members(decode(&old), valid, 5).is_err());
     }
 
     #[test]
@@ -141,6 +188,37 @@ mod tests {
             let missing_write = TransactionOutput::new(aptos_types::write_set::WriteSet::new(writes).unwrap(),
                 output.events().to_vec(), 0, TransactionStatus::Keep(ExecutionStatus::Success), Default::default());
             assert!(check_issuance_output(&missing_write, receiver, deposit.amount_rao, table).is_err());
+            let original = &output.events()[0];
+            let legacy = aptos_types::contract_event::ContractEvent::new_v1(
+                aptos_types::event::EventKey::new(0, receiver), 0,
+                original.type_tag().clone(), original.event_data().to_vec()).unwrap();
+            let wrong_event = TransactionOutput::new(output.write_set().clone(), vec![legacy], 0,
+                TransactionStatus::Keep(ExecutionStatus::Success), Default::default());
+            assert!(check_issuance_output(&wrong_event, receiver, deposit.amount_rao, table).is_err());
+            let store = create_derived_object_address(receiver, AccountAddress::TEN);
+            let key = StateKey::resource_group(&store, &ObjectGroupResource::struct_tag());
+            let bytes = output.write_set().get_write_op(&key).unwrap().bytes().unwrap();
+            let mut group: ObjectGroupResource = bcs::from_bytes(bytes).unwrap();
+            assert!(check_recipient_group(&group, receiver, store).is_ok());
+            let tag = ObjectCoreResource::struct_tag();
+            let core_bytes = group.group.get(&tag).unwrap().clone();
+            let mut core: ObjectCoreResource = bcs::from_bytes(&core_bytes).unwrap();
+            core.allow_ungated_transfer = true;
+            group.group.insert(tag.clone(), bcs::to_bytes(&core).unwrap());
+            assert!(check_recipient_group(&group, receiver, store).is_err());
+            core.allow_ungated_transfer = false; core.guid_creation_num += 1;
+            group.group.insert(tag.clone(), bcs::to_bytes(&core).unwrap());
+            assert!(check_recipient_group(&group, receiver, store).is_err());
+            core.guid_creation_num -= 1;
+            core.transfer_events = aptos_types::event::EventHandle::new(
+                aptos_types::event::EventKey::new(0, store), 1);
+            group.group.insert(tag, bcs::to_bytes(&core).unwrap());
+            assert!(check_recipient_group(&group, receiver, store).is_err());
+            let mut group: ObjectGroupResource = bcs::from_bytes(bytes).unwrap();
+            let tag = FungibleStoreResource::struct_tag();
+            let mut coin: FungibleStoreResource = bcs::from_bytes(group.group.get(&tag).unwrap()).unwrap();
+            coin.frozen = true; group.group.insert(tag, bcs::to_bytes(&coin).unwrap());
+            assert!(check_recipient_group(&group, receiver, store).is_err());
         }
     }
 }
