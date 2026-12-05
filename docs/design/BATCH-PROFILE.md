@@ -481,6 +481,42 @@ and post root also matched those references at 1, 10+withdrawal and 100. The
 Rust 1.97.1 host suite and examples passed with the 10+withdrawal fixture;
 external-corpus tests remained ignored.
 
+## Candidate B: metadata memoization (scratch measurement)
+
+The owner selected this candidate after the following N=100 batch measurement;
+this table records the candidate patch, not a claim of production deployment or
+qualification. B is the target-only metadata memo from patch SHA-256
+`3ca5befbaf1d9cf7cc5017b211a32064eeab0cc8588757000e036a01ee4dddb8`,
+prepared against c1a37c4. B was applied in an isolated scratch source tree;
+all 99 newly added file blobs were checked against the patch. B has two
+independent controls: the unchanged inherited batch caller and the
+checked-token-adapted caller. Results are SP1 local execute, reported as
+cycles / normalized PGU; all exits are zero and all 256-byte draft public
+values match the corresponding A baselines and full-state reference digests.
+
+| Fixture | A inherited only | A + B, inherited caller | A adapted batch | A + B, adapted batch |
+| --- | ---: | ---: | ---: | ---: |
+| 1 payment | 33,858,653 / 40,537,714 | 33,559,453 / 40,275,407 | 33,577,699 / 40,236,159 | 33,438,605 / 40,084,099 |
+| 10 payments + withdrawal | 86,208,133 / 91,175,488 | 84,737,409 / 89,807,390 | 83,847,659 / 88,253,702 | 82,546,325 / 87,000,717 |
+| 100 payments | 564,648,886 / 555,220,186 | 552,470,674 / 543,706,769 | 543,803,595 / 529,011,402 | 531,808,647 / 517,620,051 |
+
+At N=100 B saves 12,178,212 cycles (2.16%) and 11,513,417 PGU (2.07%)
+relative to inherited-only A, and 11,994,948 cycles (2.21%) and 11,391,351
+PGU (2.15%) relative to adapted A. N=10 includes one kept abort and an
+appended withdrawal; N=100 includes one kept abort. These are fixture-level
+results, not universal transaction savings or prover cost. B was built from a
+scratch clone while the A ELFs came from the branch worktree; source paths and
+binary layout may differ, so small differences are not an isolated causal
+estimate. Guest public equality is necessary but does not demonstrate
+negative-input or general semantic equivalence. No proof was made.
+
+B inherited ELF SHA-256
+`a7794b6c1691d0c7a849efdd3bcc11438978669a6961db9de90c5ee6fd8a535e`;
+B adapted ELF SHA-256
+`44328fba872fc0a0075777e124a2df33f99c91732e3d64ecfc610a9ec2bc8c4f`.
+Raw logs and sources are under
+`batch-settlement-evidence/signature-reuse-c1a37c4/`.
+
 ## Ranked follow-ups (no savings or PGU asserted without an A/B run)
 
 1. Profile and reduce repeated module metadata cache-key work and `memcmp`:
