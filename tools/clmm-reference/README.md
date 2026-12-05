@@ -50,15 +50,21 @@ Swap steps stop at each bitmap word edge, including uninitialized edges.
 Input and mint deltas round up, output and burn deltas round down. The v3 swap
 step charges fee up on input; exact-in consumes the residual as fee when a step
 does not reach its target. No protocol fee is charged. A limit reached before
-filling causes rollback of the entire model operation. Asset approval, object
-identity, address ordering validation, balances outside the pool, oracle,
-slippage parameters, transfer failures and VM integer-width aborts are not
-modeled. Generated inputs avoid the last category. The deliberately oversized burn
-is within u64; its mapping to a specific Move abort must be established
-independently. Collect updates fee accounting only when position liquidity is nonzero; after a
+filling causes rollback of the entire model operation.
+
+The model does not implement u64 or u128 arithmetic failures, checked-shift
+failures, or per-tick gross-liquidity caps. It does not execute wallet balances,
+asset approval or transfers, ownership transfers, slippage checks, or oracle
+operations. It does not validate address ordering or object identity. It does
+not replay fee-growth wrapping from production-reachable state. Generated inputs
+avoid integer-width failure cases. The deliberately oversized burn is within
+u64; its mapping to a specific Move abort must be established independently.
+
+Collect updates fee accounting only when position liquidity is nonzero; after a
 final burn, collect leaves the fee-growth checkpoint unchanged. Confirm abort
-mapping before treating fixtures as parity results. Empty boundary records are retained internally to allow a zero-liquidity
-position to collect after its last burn; they are omitted from initialized ticks.
+mapping before treating fixtures as parity results. Zero-gross boundary records
+are retained only as an internal model representation; they are omitted from
+initialized ticks.
 Targeted case names identify gap traversal, boundary/dust reversal, price bounds,
 position reuse and near-bound swaps. The `target-fee-wrap-synthetic` case has an
 `initial_state_override` with fee growth near 2^128; it is a constructed model
