@@ -29,8 +29,8 @@ fn context(w: &DepositWitness, input: &[u8], old: bool, root:[u8;32], version:u6
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [deposit_path, issuance_witness_path, batch_dir, batch_witness_path, payment_witness_path] = args.as_slice() else {
-        anyhow::bail!("usage: chain184_unified_native_check DEPOSIT_INPUT ISSUANCE_WITNESS BATCH_DIR BATCH_WITNESS PAYMENT_WITNESS")
+    let [deposit_path, issuance_witness_path, batch_dir, batch_witness_path, payment_witness_path, export_dir] = args.as_slice() else {
+        anyhow::bail!("usage: chain184_unified_native_check DEPOSIT_INPUT ISSUANCE_WITNESS BATCH_DIR BATCH_WITNESS PAYMENT_WITNESS NEW_EXPORT_DIR")
     };
     let input = fs::read(deposit_path)?; let issuance_witness = fs::read(issuance_witness_path)?;
     let w = DepositWitness::decode(&input).map_err(|e| anyhow::anyhow!("invalid deposit witness: {e:?}"))?;
@@ -101,6 +101,19 @@ fn main() -> Result<()> {
         ensure!(format!("{error:#}").contains(expected),
             "control did not reach expected transaction guard: {error:#}");
     }
+    // Synthetic-only interpreter inputs and independently computed references.
+    // This vkey is a placeholder; a real deployment uses the exact ELF vkey.
+    fs::create_dir(export_dir)?;
+    let export = Path::new(export_dir);
+    fs::write(export.join("issuance-context.bcs"), bcs::to_bytes(&context(
+        &w,&input,true,w.pre_state_root,0,[0;32],1,timestamp,2))?)?;
+    fs::write(export.join("signed-context.bcs"), bcs::to_bytes(&context(
+        &w,&signed,false,root,parent.version,predecessor,2,timestamp,2))?)?;
+    fs::write(export.join("payment-context.bcs"), bcs::to_bytes(&context(
+        &w,&payment_signed,false,root,parent.version,predecessor,2,timestamp,1))?)?;
+    fs::write(export.join("issuance-expected-public.bin"), &a)?;
+    fs::write(export.join("signed-expected-public.bin"), &b.public)?;
+    fs::write(export.join("payment-expected-public.bin"), &payment.public)?;
     println!("native parity, empty payment outbox, and signed upgrade/type-swap rejection passed; A={} B={} withdrawal={}",
         ranvier_core::sha256::hex(&sha256(&a)),ranvier_core::sha256::hex(&sha256(&b.public)),leaf.amount);
     Ok(())
