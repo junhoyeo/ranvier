@@ -43,21 +43,22 @@ the optimizer is required by the target chain: unoptimized via-ir creation
 code for the pair is 55,304 bytes, over the 49,152-byte EIP-3860 initcode
 limit the spec-498 runtime enforces; optimized it deploys at 28,565 bytes),
 with `storageLayout` requested as extra output for the qualification capture
-tooling. Under it the v6.1 wrapper compiles to the exact runtime this
-deployment pin binds, deployed and code-checked on the private 498 chain by
-`qualification/paired_history.py`:
+tooling. The 498 vault pins the adapted runtime below; the recorded paired
+run predates this pin and deployed the stock runtime. The two builds are not
+interchangeable:
 
 | Runtime | Keccak-256 | Bytes | Qualification |
 | --- | --- | ---: | --- |
-| v6.1 wrapper, committed via-ir + optimizer pipeline | `0x6479470b833ac335e2ea06600fd6734f01a8f14d9dd780cd3a8ecd716c45f703` | 5,851 | deployed, code-identity checked on the private 498 chain |
+| v6.1 498 port, committed via-ir + optimizer pipeline | `0xaaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc` | 5,851 | local build only; positive target proof pending |
+| v6.1 stock wrapper, committed via-ir + optimizer pipeline | `0x6479470b833ac335e2ea06600fd6734f01a8f14d9dd780cd3a8ecd716c45f703` | 5,851 | deployed, code-identity checked on the private 498 chain |
 | v6.1 wrapper, via-ir without optimizer | `0x27b3d6e3988a70b75b669589bc0b56816ca89fd9a6a86c71991b204bbc822ad5` | 13,175 | none |
 | v6.1 wrapper, legacy pipeline | `0xc9f81481555174516efd6ccdebed19296ec74c3c9b6f21b4e4989fe9fa9def0c` | 12,146 | none |
 | v6.0.0 wrapper, legacy pipeline (capture) | `0x67ef7021a6aa5a8f7b0e921c764641f7bfaf0799b875c287f087f6904e50355a` | 12,147 | private-chain capture only |
 | v6.0.0 standard port (498 input) | `0x495f7d79cc0579ec61c788490eb785d3c1a567c420f8053bad5fbd846763b8f4` | - | replayed control |
 | v6.0.0 `PRECOMPILE_ADD 0x09` port | `0x15d7660480242b0bbf155e1a250f2e697c2f89613c3bedbee2d04c24a5dfb90e` | 6,910 | target replay |
 
-`VersionControlTest.testV61RuntimePinMatchesCommittedPipeline` pins the first
-row, so any compiler or pipeline change fails the suite until the pin is
+`VersionControlTest.testV61RuntimePinMatchesCommittedPipeline` checks both
+first rows, so any compiler or pipeline change fails the suite until the pin is
 re-derived deliberately. The capture row is `verifier_code_hash` in
 `qualification/evidence/capture.json`: the v6.0.0 wrapper that
 `qualification/publication_capture.py` deployed from
@@ -76,9 +77,15 @@ addition at `0x09`. Both vendored verifiers keep the port shape: exactly one
 `uint256 constant PRECOMPILE_ADD = 0x06;` declaration, and all twelve
 `staticcall` sites (MODEXP 0x05, ADD 0x06, MUL 0x07, VERIFY 0x08) route
 through the four named constants with no raw precompile literals. A v6.1 port
-to the 498 target is therefore still that single-constant change of the
-digest-checked source, but no such port has been built or qualified; the
-replayed target control covers v6.0.0 only.
+to the 498 target is the single-constant change in `upstream/src/v6.1.0-498`.
+`UpstreamPinsTest` checks both source digests and the one-byte difference.
+The historical standalone port (`0x9ad75e83…`) used a different, non-via-IR
+pipeline and deployed on the private chain, but did not verify a v6.1 proof.
+The vault pins the local via-IR build, not that historical hash. No positive
+v6.1 proof has yet qualified the vault-pinned runtime. Because these contracts
+are specific to the 498 native precompiles, there is no stock deployment
+profile: the stock verifier remains only a standard-EVM control. A different
+chain requires a separately reviewed contract and pin, not a runtime switch.
 
 The arithmetic core proof described in `proofs/core-only-probe/README.md` is
 not a Groth16 proof. In pinned SP1, recursion compression precedes shrink and

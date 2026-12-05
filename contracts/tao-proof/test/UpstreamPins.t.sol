@@ -35,6 +35,23 @@ contract UpstreamPinsTest {
         revert("hex digit");
     }
 
+    function test498PortIsSingleAddressChange() public view {
+        string memory root = vm.projectRoot();
+        bytes memory source = bytes(vm.readFile(string.concat(root, "/upstream/src/v6.1.0/Groth16Verifier.sol")));
+        bytes memory port = bytes(vm.readFile(string.concat(root, "/upstream/src/v6.1.0-498/Groth16Verifier.sol")));
+        require(source.length == port.length, "port length");
+        uint256 changes;
+        for (uint256 i; i < source.length; ++i) {
+            if (source[i] != port[i]) {
+                require(source[i] == bytes1("6") && port[i] == bytes1("9"), "unexpected port change");
+                ++changes;
+            }
+        }
+        require(changes == 1, "port must change one byte");
+        checkPin("upstream/src/v6.1.0-498/Groth16Verifier.sol", "c69124001c10bdaa491d0fe806e37cc3b94ab814cc14ba893298a1562458293c");
+        checkPin("upstream/src/v6.1.0-498/SP1VerifierGroth16.sol", "48e1db5baca3b102242ebd88280b3689a088076688146cd0d98876f5dacb76d0");
+    }
+
     function testUpstreamPins() public view {
         checkPin("upstream/src/ISP1Verifier.sol", "9e918032a5aa799c1319b14b013154d6a40ca6e5f2267c9f540560abd7fd7689");
         checkPin(

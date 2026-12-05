@@ -301,14 +301,14 @@ def paired_cases(node, report):
     precompiles, publish actually, and submit a statement bound to the exact
     same deposit history: admission must pass and the real pinned verifier
     must reject the wrong-vk-root proof."""
-    verifier_artifact = artifact("v6.1.0/SP1VerifierGroth16.sol/SP1Verifier.json", "upstream/src/v6.1.0/SP1VerifierGroth16.sol")
+    verifier_artifact = artifact("v6.1.0-498/SP1VerifierGroth16.sol/SP1Verifier.json", "upstream/src/v6.1.0-498/SP1VerifierGroth16.sol")
     redemption_artifact = artifact("NativePublicationRedemption.sol/NativePublicationRedemption.json", "src/NativePublicationRedemption.sol")
     receipt, _ = send(node, None, verifier_artifact["bytecode"]["object"], "deploy pinned via-ir v6.1 verifier", True)
     verifier = to_checksum_address(receipt["contractAddress"])
     vcode = node.rpc("eth_getCode", verifier, "latest")
     vhash = keccak(bytes.fromhex(vcode[2:]))
     run.check(vcode[2:] == verifier_artifact["deployedBytecode"]["object"][2:], "deployed verifier code mismatch")
-    run.check(vhash.hex() == "6479470b833ac335e2ea06600fd6734f01a8f14d9dd780cd3a8ecd716c45f703", "verifier runtime pin changed")
+    run.check(vhash.hex() == "aaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc", "verifier runtime pin changed")
 
     abi = redemption_artifact["abi"]
     ctor = entry(abi, "")

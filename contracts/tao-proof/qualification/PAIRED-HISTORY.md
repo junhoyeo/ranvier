@@ -11,7 +11,14 @@ uv run --offline --with eth-account==0.13.7 --with xxhash==3.6.0 \
   python3 paired_history.py <subtensor.wasm> <new-report.json>
 ```
 
-Evidence: `qualification/evidence/paired-498-history.json`. This is a
+Evidence: `qualification/evidence/paired-498-history.json`. That historical
+run used the stock `0x6479470b…` verifier for the pair. The current pair pins
+the adapted via-IR runtime `0xaaf10f2e6718e4ed6bfb84b14a5f6f4fab73179c111d9c5fa06d48b271ab15cc`;
+its runner now deploys that artifact. Historical evidence does not qualify the
+new runtime or establish positive v6.1 proof verification. The separately
+recorded adapted port `0x9ad75e83…` used a different build pipeline.
+
+This is a
 manual-seal disposable history, entirely separate from any real-finality
 capture; it is not one accepted loop with those runs and must not be
 conflated with them.
@@ -33,8 +40,9 @@ conflated with them.
   `VAULT()` pins verified, an overfunded deployment reverts, driver deposits
   land with exact native deltas, a publication against the live genesis head
   derives its actual ID, a wrong predecessor is rejected, and the same
-  deposit history flows through `submitPublication`: every admission and
-  publication check passes and the real pinned v6.1 verifier rejects the
+  deposit history flowed through `submitPublication` in the recorded run:
+  every admission and publication check passed and the then-pinned stock
+  v6.1 verifier rejected the
   wrong-vk-root proof (`InvalidVkRoot`) with the head unmoved. A statement
   with a mismatched history is rejected before the verifier
   (`DepositRecordMismatch`), and the on-chain v2 public values equal the

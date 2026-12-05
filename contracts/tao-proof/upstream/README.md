@@ -41,7 +41,12 @@ outer verifier, not a positive v6.1.0 proof or a deployed target verifier. See
 [`../test/VersionControl.t.sol`](../test/VersionControl.t.sol) and
 [`../SP1-VERSION-CONTROL.md`](../SP1-VERSION-CONTROL.md).
 
-The standard verifier is used for the local Foundry EVM. The isolated Subtensor
+The `v6.1.0-498` sources retain the upstream MIT license. The wrapper is
+byte-identical to v6.1.0; the Groth16 source differs only in the ADD address
+(`0x06` to `0x09`). `UpstreamPinsTest` checks both digests and the one-byte
+difference. See `../SP1-VERSION-CONTROL.md` for the vault runtime pin.
+
+The standard verifier is used for the local Foundry EVM controls. The isolated Subtensor
 spec 498 target uses a one-constant variant of `Groth16Verifier.sol`
 (`PRECOMPILE_ADD` `0x06` -> `0x09`); see `qualification/sp1-groth16` for that
 qualified port. This directory is input to the genuine-proof negative control
