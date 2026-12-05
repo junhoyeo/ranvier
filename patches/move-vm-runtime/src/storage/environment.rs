@@ -256,8 +256,14 @@ impl RuntimeEnvironment {
         .map_err(|err| err.finish(Location::Script))
     }
 
-    pub(crate) fn requires_strict_override_publish_check(&self) -> bool {
+    /// Whether this execution has a scoped parent-module assumption. This is
+    /// diagnostic context, not proof of genesis or execution-spec provenance.
+    pub fn has_assumed_verified_parent(&self) -> bool {
         self.assumed_verified_parent.lock().is_some()
+    }
+
+    pub(crate) fn requires_strict_override_publish_check(&self) -> bool {
+        self.has_assumed_verified_parent()
     }
 
     pub(crate) fn set_staged_module_identities(
@@ -290,6 +296,25 @@ impl RuntimeEnvironment {
             generation: if eligible { generation } else { None },
         });
         eligible
+    }
+
+    /// Update the execution-local diagnostic scope after a sequential commit.
+    /// The caller must first validate this attempt's successful output and the
+    /// exact module writes. This does not establish production provenance.
+    pub fn record_assumed_verified_publish(&self, modules: &[(ModuleId, [u8; 32])]) -> bool {
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        let mut scope = self.assumed_verified_parent.lock();
+        let Some(scope) = scope.as_mut() else { return false; };
+        if generation.is_none() || scope.generation != generation
+            || !scope.qualification.matches_config(&self.vm_config)
+        {
+            return false;
+        }
+        for (id, hash) in modules {
+            scope.qualification.modules.retain(|(existing, _)| existing != id);
+            scope.qualification.modules.insert((id.clone(), *hash));
+        }
+        true
     }
 
     /// Explicitly drops this environment's parent qualification.
@@ -695,6 +720,31 @@ fn check_natives(module: &CompiledModule) -> VMResult<()> {
 mod assumed_parent_tests {
     use super::*;
     use move_binary_format::file_format::empty_module;
+
+    #[cfg(not(feature = "disable_verifier_cache"))]
+    #[test]
+    fn committed_publish_updates_only_the_current_scope() {
+        let _guard = crate::storage::verified_module_cache::VERIFIER_TEST_LOCK.lock();
+        let env = RuntimeEnvironment::new_with_config(Vec::new(), VMConfig::default());
+        let module = empty_module();
+        let id = checked_module_id(&module).unwrap();
+        let identity = VerifierIdentity::new(
+            env.vm_config().verifier_config.clone(),
+            env.vm_config().deserializer_config.clone(),
+        );
+        RuntimeEnvironment::flush_verified_module_cache();
+        assert!(!env.record_assumed_verified_publish(&[(id.clone(), [1; 32])]));
+        assert!(env.install_assumed_verified_parent(AssumedVerifiedParentModules::new(identity, [])));
+        assert!(env.record_assumed_verified_publish(&[(id.clone(), [1; 32])]));
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        assert_eq!(env.parent_decision(&module, Some(&id), &[1; 32], generation), ParentDecision::Warm);
+        assert!(env.record_assumed_verified_publish(&[(id.clone(), [2; 32])]));
+        assert_eq!(env.parent_decision(&module, Some(&id), &[1; 32], generation), ParentDecision::Cold);
+        assert_eq!(env.parent_decision(&module, Some(&id), &[2; 32], generation), ParentDecision::Warm);
+        assert_eq!(env.clone().parent_decision(&module, Some(&id), &[2; 32], generation), ParentDecision::NoScope);
+        RuntimeEnvironment::flush_verified_module_cache();
+        assert!(!env.record_assumed_verified_publish(&[(id, [3; 32])]));
+    }
 
     #[cfg(not(feature = "disable_verifier_cache"))]
     #[test]
