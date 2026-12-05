@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Independent native replay of a zero-gas setup-genesis candidate.
+//! Independent native replay of setup transactions against a retained parent.
 //! Compares the complete state, not a projection; no proof authority is implied.
 use anyhow::{bail, ensure, Result};
 use aptos_transaction_simulation::{InMemoryStateStore, SimulationStateStore};
@@ -26,11 +26,13 @@ fn main() -> Result<()> {
     let txs: Vec<SignedTransaction> = bcs::from_bytes(&tx_bytes)?;
     let expected: Vec<TransactionOutput> = bcs::from_bytes(&output_bytes)?;
     ensure!(base.tag == *b"RVAPAR01" && candidate.tag == base.tag
-        && base.version == 0 && candidate.version == 0
+        && (candidate.version == base.version.checked_add(5).unwrap_or(u64::MAX)
+            || (base.version == 0 && candidate.version == 0))
         && bcs::to_bytes(&base)? == base_bytes && bcs::to_bytes(&candidate)? == candidate_bytes
         && bcs::to_bytes(&txs)? == tx_bytes && bcs::to_bytes(&expected)? == output_bytes,
         "noncanonical input");
-    ensure!(txs.len() == 5 && txs.iter().all(|tx| tx.gas_unit_price() == 0), "wrong setup vector");
+    ensure!(txs.len() == 5 && txs.iter().all(|tx| tx.chain_id().id() == 184), "wrong setup vector");
+    for tx in &txs { tx.clone().verify_signature()?; }
     let state = InMemoryStateStore::new_with_state_values(base.values);
     let vm = AptosExecutor::new(ExecutionSettings { concurrency_level: 1, ..Default::default() })?;
     let actual = vm.execute(&state, txs, Mode::SequentialOnly)?;
