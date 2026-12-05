@@ -1,4 +1,6 @@
-# Chain 184 v3 genesis: static authority inventory draft
+# Superseded chain 184 v3 (`f2c30c9`): static authority inventory draft
+
+This report records the superseded `f2c30c9` candidate. The `--v3` profile now pins a newer candidate, so the command below no longer reproduces this measurement without the earlier source revision.
 
 This is a diagnostic of the candidate built from source `f2c30c9`, not a
 production qualification or a proof of authority unreachability. That candidate

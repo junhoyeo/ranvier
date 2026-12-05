@@ -219,15 +219,16 @@ fn main() -> Result<()> {
         ),
         [profile, path] if profile == "--v3" => (
             path,
-            "9f53737d1d81dd7171800effa9f117a1f3ccd6f9ff7efb1b1e47cca2cf2706e9",
-            "ab0969eaf6979a9ae1137c08a047dbb2bce35bb52875c31699660971b0f441f3",
+            "de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de",
+            "11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
             true,
         ),
         _ => bail!("usage: chain184_authority_inventory [--v3] PARENT"),
     };
     let bytes = fs::read(path)?;
+    let parent_hash = HashValue::sha3_256_of(&bytes);
     ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&bytes)) == expected_hash,
+        format!("{parent_hash:x}") == expected_hash,
         "unexpected parent bytes"
     );
     let snapshot: Parent = bcs::from_bytes(&bytes)?;
@@ -235,8 +236,9 @@ fn main() -> Result<()> {
         snapshot.tag == *b"RVAPAR01" && snapshot.version == 0 && bcs::to_bytes(&snapshot)? == bytes,
         "invalid genesis parent"
     );
+    let root = state_commitment(&snapshot.values)?;
     ensure!(
-        format!("{:x}", state_commitment(&snapshot.values)?) == expected_root,
+        format!("{root:x}") == expected_root,
         "unexpected genesis root"
     );
     let view = View(snapshot.values);
@@ -349,6 +351,10 @@ fn main() -> Result<()> {
             "V3_STATIC_CHECKS empty_global_derivable_aa_registry publisher_zero_auth_key publisher_empty_offers publisher_immutable_package"
         );
     }
+    println!(
+        "VERIFIED_INPUT profile={} parent_sha3={parent_hash:x} root={root:x}",
+        if v3 { "v3" } else { "historical" }
+    );
     println!(
         "STATIC_DECODE modules={modules} typed_values={values} handles={} table_rows={}",
         handles.len(),

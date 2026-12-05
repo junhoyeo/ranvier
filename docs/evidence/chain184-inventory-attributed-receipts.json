@@ -1,0 +1,22 @@
+{
+  "scope": "local static-decoder summary, not a complete log or production audit",
+  "runs": [
+    {
+      "log_sha256": "14c1eadbe78d654dcbce18d4d0ccaf573036951c8843e46a4bc283ca4e1e2450",
+      "summary": [
+        "VERIFIED_INPUT profile=historical parent_sha3=927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923 root=6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
+        "STATIC_DECODE modules=162 typed_values=92 handles=8 table_rows=5",
+        "NOT A PRODUCTION AUDIT: static decoder VM parity, bytecode reachability, authority semantics, native behavior and upgrades remain unverified."
+      ]
+    },
+    {
+      "log_sha256": "1f823054b8414b18886c7957b7eec7f095a58dc10d08292688af30191aa1df47",
+      "summary": [
+        "V3_STATIC_CHECKS empty_global_derivable_aa_registry publisher_zero_auth_key publisher_empty_offers publisher_immutable_package",
+        "VERIFIED_INPUT profile=v3 parent_sha3=de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de root=11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
+        "STATIC_DECODE modules=162 typed_values=94 handles=8 table_rows=5",
+        "NOT A PRODUCTION AUDIT: static decoder VM parity, bytecode reachability, authority semantics, native behavior and upgrades remain unverified."
+      ]
+    }
+  ]
+}

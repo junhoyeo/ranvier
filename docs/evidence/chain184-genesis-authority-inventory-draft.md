@@ -80,7 +80,7 @@ CARGO_TARGET_DIR=~/ranvier-worktrees/shared-executor-target-2 CARGO_BUILD_JOBS=2
 ```
 
 The local run succeeded; the report was retained at
-`/tmp/chain184-authority-inventory-v4.txt`. A copied parent with its last byte
+`/tmp/chain184-historical-attributed.txt`. A copied parent with its last byte
 flipped was rejected with `unexpected parent bytes`. This tests the fixed byte
 pin only, not an isolated root check. Two synthetic tests passed with
 `cargo +1.90.0 test --locked --offline --example chain184_authority_inventory`
