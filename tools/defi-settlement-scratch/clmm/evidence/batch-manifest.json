@@ -1,0 +1,100 @@
+{
+  "warm_elf_sha256": "9d1d8b16d77932725ee4902ff1712fa657d1dbc8881ac2c8b6cf327eda5305fe",
+  "root_hex": "9224c7dde14ec60311363eda1339277866f89400fdaebfdc08b9386cb607168e",
+  "same_signed_prefix": true,
+  "same_witness_bytes": true,
+  "parent": "same parent; sequential signed nonces 2..101",
+  "fixture": "100 input=10 X-to-Y; tick/liquidity bounds and tick bitmap rows checked; reserves and price evolve",
+  "cases": [
+    {
+      "count": 1,
+      "pgu": 44434888,
+      "cycles": 39298383,
+      "guest_exit": 0,
+      "full_output_parity": true,
+      "witness_rows": 56,
+      "files": {
+        "root.bcs": {
+          "bytes": 32,
+          "sha256": "2dcbf8cb7ab7c088e34d0c6cbee255b6726428d0914f6249a474e62e8b55c638"
+        },
+        "transactions.bcs": {
+          "bytes": 230,
+          "sha256": "c24a1eacbdb458fa6dbb19e38f09491f18afc7fd9a784f5b6804eb724f72bcc3"
+        },
+        "witness.bcs": {
+          "bytes": 188649,
+          "sha256": "ba39de67b97654d8168bfa44c21d1d92737c6f98f76c76ef0451a35654c2a786"
+        },
+        "outputs.bcs": {
+          "bytes": 3766,
+          "sha256": "9c9ba81adae94c098906bc15b5157f90975ff87ea2eb213d5405755f0851edd3"
+        },
+        "profile.log": {
+          "bytes": 7660,
+          "sha256": "764ccb4700721257c3f3a61882945273b0e813ad1b71a8ee39bb05a0b8a85220"
+        }
+      }
+    },
+    {
+      "count": 10,
+      "pgu": 131033422,
+      "cycles": 143578427,
+      "guest_exit": 0,
+      "full_output_parity": true,
+      "witness_rows": 56,
+      "files": {
+        "root.bcs": {
+          "bytes": 32,
+          "sha256": "2dcbf8cb7ab7c088e34d0c6cbee255b6726428d0914f6249a474e62e8b55c638"
+        },
+        "transactions.bcs": {
+          "bytes": 2291,
+          "sha256": "a78042cf0fe1344e179c55111486502da4705cc94c5d59b0447a893d65d7e803"
+        },
+        "witness.bcs": {
+          "bytes": 188649,
+          "sha256": "ba39de67b97654d8168bfa44c21d1d92737c6f98f76c76ef0451a35654c2a786"
+        },
+        "outputs.bcs": {
+          "bytes": 37651,
+          "sha256": "7013b033ca419d8f11584b464fe0ed6585f4eaeb039d6c86ff7a02e8e5c043a0"
+        },
+        "profile.log": {
+          "bytes": 75432,
+          "sha256": "e9327900136faccccc95cb5f3ef754c525ad8622e4434f236624ac6b9f2eeca1"
+        }
+      }
+    },
+    {
+      "count": 100,
+      "pgu": 1002442519,
+      "cycles": 1190459940,
+      "guest_exit": 0,
+      "full_output_parity": true,
+      "witness_rows": 56,
+      "files": {
+        "root.bcs": {
+          "bytes": 32,
+          "sha256": "2dcbf8cb7ab7c088e34d0c6cbee255b6726428d0914f6249a474e62e8b55c638"
+        },
+        "transactions.bcs": {
+          "bytes": 22901,
+          "sha256": "0b31bbf422f6e5995943c0689462b8944797e5b0a9dfcdeca803ca41f205f85c"
+        },
+        "witness.bcs": {
+          "bytes": 188649,
+          "sha256": "ba39de67b97654d8168bfa44c21d1d92737c6f98f76c76ef0451a35654c2a786"
+        },
+        "outputs.bcs": {
+          "bytes": 376501,
+          "sha256": "382b390fda0f9a6d1b6b6b3abe69944a2db5cf635144b3a72358f260b8f4cc8b"
+        },
+        "profile.log": {
+          "bytes": 753134,
+          "sha256": "4a75af8c392f3637b6fc74a85de3a44f3634dc62bb39165c5b6697b7412d3476"
+        }
+      }
+    }
+  ]
+}

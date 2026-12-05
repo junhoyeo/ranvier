@@ -27,6 +27,10 @@ No changes were made to the PR worktree.
   `evidence/tick-fixture-source.move`, before the create/mint entries existed.
 * `proofs/clmm-signed-measure/` — cold scratch guest, Cargo.toml/lock and memcmp
   replacement; its README covers limits, inputs, commands and provenance.
+* `crates/ranvier-aptos-executor/examples/clmm_batch_capture.rs` and
+  `clmm_batch_sparse_capture.rs`, plus `proofs/clmm-signed-warm-batch/` —
+  assumption-only 1/10/100 signed sequential swap batch diagnostic. See its
+  README and `evidence/batch-manifest.json`; not a settlement batch guest.
 * `proofs/clmm-signed-warm/` — assumption-only warm guest and experiment note;
   not #208's planned generic secure implementation. Never use its hash-only
   premarking or output-write rejection as publication verification policy.

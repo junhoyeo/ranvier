@@ -1,0 +1,7 @@
+# Scoped verify-once diagnostic (source only; unbuilt)
+
+This uses the in-review, uncommitted `/Users/junhoyeo/ranvier-worktrees/verify-once-general` executor and patches. Do not build until that source is committed and its exact SHA independently pinned. The absolute path is a temporary local research dependency; it is not a deployable provenance boundary.
+
+The guest takes four SP1 input records: witness, signed transaction, 40-byte root/version context, and one-byte mode (0 cold, 1 assumption-only warm). Both modes read the same authenticated verifier identity; warm calls `execute_assuming_verified_parent`. Both reject module and verifier configuration writes and commit the same 171-byte public layout as the original measurement guest. Compare those exact bytes to the native expected output and each other; hashes alone do not establish full VM output parity against native, so separately compare the committed output BCS hash and replay artifacts.
+
+Warm assumes root-authenticated modules were previously verified under the fetched identity. This is not proven by a root, and no genesis-to-parent provenance or production safety is claimed. A missing/extra witness opening may cause either mode to fail; report actual result instead of weakening the checks. Pin ELF and all three common inputs; mode alone differs. Batch-gas-study consumes a fourth raw record containing the single byte.

@@ -6,6 +6,10 @@ key or signed transactions. The delivery contains source only; it excludes
 Aave vendored source, compiled bytecode, private keys, fixtures, guest ELF,
 input/output logs, witnesses and proofs.
 
+## Additional action coverage
+
+This handoff also contains `aave_action_capture.rs` and `aave_lending_setup.rs` for signed borrow, repay, withdraw and liquidation; `proofs/aave-action-warm-diagnostic` is the legacy assumption-only warm guest. Small plaintext logs and a SHA-256 manifest are under `evidence/`. `proofs/aave-scoped-verify-once-diagnostic` is a separate source-only scoped diagnostic; it depends on the committed verify-once worktree and must not be conflated with the legacy warm results. See `evidence/README.md` for scope and the separate liquidation-event audit.
+
 ## Files and integration dependencies
 
 - `crates/ranvier-aptos-executor/examples/aave_setup_fixture.rs`: creates a
