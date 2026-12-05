@@ -12,14 +12,16 @@ pub fn main() {
         5,
         "expected mode byte and little-endian u32 count"
     );
-    let abort = match input[0] {
-        0 => false,
-        1 => true,
-        _ => panic!("unsupported diagnostic mode"),
-    };
     let repetitions = u32::from_le_bytes(input[1..5].try_into().unwrap());
-    ranvier_sp1_move_core_session::opcode_bench::run(repetitions, abort)
-        .expect("diagnostic failed");
+    match input[0] {
+        0 | 1 => ranvier_sp1_move_core_session::opcode_bench::run(repetitions, input[0] == 1)
+            .map_err(|err| err.to_string()),
+        2 | 3 => {
+            ranvier_sp1_move_core_session::opcode_bench::matched::run(repetitions, input[0] == 3)
+        }
+        _ => panic!("unsupported diagnostic mode"),
+    }
+    .expect("diagnostic failed");
     // Returned only after every selected Move result was checked.
     sp1_zkvm::io::commit_slice(&input);
 }

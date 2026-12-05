@@ -3,6 +3,9 @@
 
 use move_core_types::vm_status::StatusCode;
 
+#[path = "opcode_matched.rs"]
+pub mod matched;
+
 /// Limits diagnostic work; this is not a protocol or proving bound.
 pub const MAX_REPETITIONS: u32 = 1_000;
 
