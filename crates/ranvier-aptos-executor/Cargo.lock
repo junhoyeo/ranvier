@@ -237,7 +237,6 @@ dependencies = [
 [[package]]
 name = "aptos-block-executor"
 version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 dependencies = [
  "ambassador",
  "anyhow",
@@ -6271,8 +6270,10 @@ dependencies = [
  "aptos-vm-logging",
  "aptos-vm-types",
  "bcs 0.1.4",
+ "bytes",
  "ed25519-dalek",
  "move-binary-format",
+ "move-bytecode-verifier",
  "move-cli",
  "move-core-types",
  "move-package",

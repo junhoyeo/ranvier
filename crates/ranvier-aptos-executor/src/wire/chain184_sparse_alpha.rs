@@ -649,6 +649,32 @@ pub fn execute(
     signed_bcs: &[u8],
     pins: &TrustedPins,
 ) -> Result<SparseObservation> {
+    execute_inner(witness, signed_bcs, pins, None)
+}
+
+/// Fixed-profile diagnostic: the caller explicitly assumes authenticated
+/// parent modules were already verified under `verifier_config`.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub(crate) fn execute_assuming_verified_parent(
+    witness: &WitnessState,
+    signed_bcs: &[u8],
+    pins: &TrustedPins,
+    verifier_config: move_vm_runtime::VerifierIdentity,
+) -> Result<SparseObservation> {
+    execute_inner(witness, signed_bcs, pins, Some(verifier_config))
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+type DiagnosticIdentity = move_vm_runtime::VerifierIdentity;
+#[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
+type DiagnosticIdentity = ();
+
+fn execute_inner(
+    witness: &WitnessState,
+    signed_bcs: &[u8],
+    pins: &TrustedPins,
+    assumption: Option<DiagnosticIdentity>,
+) -> Result<SparseObservation> {
     ensure!(
         witness.version() == pins.parent_version && witness.root() == pins.parent_root,
         "wrong authenticated parent"
@@ -746,24 +772,22 @@ pub fn execute(
         }
         checked_txns.push(crate::vm::CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
-    // The overlay-only warm-up is available in the SP1 guest and this crate's
-    // unit tests. Ordinary native consumers use the upstream cold path. Parent
-    // module validity remains an explicit trust assumption; the authenticated
-    // root alone does not establish prior verifier validity (see guest README).
-    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-    {
-        move_vm_runtime::mark_module_hashes_verified(
-            witness
-                .module_row_hashes()?
-                .into_iter()
-                .map(|digest| *digest.as_ref()),
-        );
-    }
+    // The diagnostic assumption is installed on this execution's actual
+    // runtime environment after cache readiness. Native non-test callers use
+    // the cold path; parent validity remains an explicit trust assumption.
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
         ..Default::default()
     })?;
-    let outputs = executor.execute_checked(witness, checked_txns, Mode::SequentialOnly)?;
+    let outputs = match assumption {
+        #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+        Some(config) => executor.execute_checked_assuming_verified_parent(
+            witness, checked_txns, Mode::SequentialOnly, config,
+        )?,
+        #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
+        Some(()) => unreachable!("diagnostic assumption is unavailable on this target"),
+        None => executor.execute_checked(witness, checked_txns, Mode::SequentialOnly)?,
+    };
     ensure!(outputs.len() == 2, "VM output count");
     ensure!(
         matches!(
@@ -1069,10 +1093,8 @@ mod direct_read_tests {
 
     const ROOT: &str = "d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0";
 
-    /// The verified-module miss counter is process-global: serialize the
-    /// legacy-view test and the skip-verification test so concurrent legacy
-    /// verifications cannot pollute the miss count.
-    static SERIALIZE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // The verifier-cache diagnostics are process-global across tests.
+    use crate::VERIFIER_TEST_LOCK as SERIALIZE;
 
     fn pins() -> TrustedPins {
         TrustedPins {
@@ -1297,6 +1319,55 @@ mod direct_read_tests {
             assert!(direct.is_some());
             assert_access_is_strict_subset(&direct_state, &legacy_state);
         }
+    }
+
+    #[test]
+    fn authenticated_parent_cold_and_assumed_warm_outputs_match() {
+        use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
+        let _guard = SERIALIZE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pins = pins();
+        pins.fixture_module_sha3 = HashValue::from_hex("5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f").unwrap();
+        pins.vault_module_sha3 = HashValue::from_hex("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb").unwrap();
+        let signed = signed_fixture();
+        let cold_state = pinned_witness();
+        let features = Features::fetch_config(&cold_state).expect("features");
+        let gas = GasScheduleV2::fetch_config(&cold_state).expect("gas");
+        let config = move_vm_runtime::VerifierIdentity::new(
+            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas.feature_version, &features),
+            aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&features),
+        );
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let _ = move_vm_runtime::take_verified_module_cache_misses();
+        let cold = execute(&cold_state, &signed, &pins).expect("cold execution");
+        assert!(!move_vm_runtime::take_verified_module_cache_misses().is_empty());
+        let warm_state = pinned_witness();
+        let _ = Features::fetch_config(&warm_state).expect("features");
+        let _ = GasScheduleV2::fetch_config(&warm_state).expect("gas");
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let _ = move_vm_runtime::take_verified_module_cache_misses();
+        let warm = execute_assuming_verified_parent(&warm_state, &signed, &pins, config).expect("assumed warm execution");
+        assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
+        assert_eq!(cold.outputs_bcs, warm.outputs_bcs); // gas, writes, events, VM statuses
+        assert_eq!(cold.parent_root, warm.parent_root);
+        assert_eq!(cold.final_root, warm.final_root);
+        assert_eq!(cold.final_version, warm.final_version);
+        assert_eq!(bcs::to_bytes(&cold.fees).unwrap(), bcs::to_bytes(&warm.fees).unwrap());
+        assert_eq!(bcs::to_bytes(&cold.payment_states).unwrap(), bcs::to_bytes(&warm.payment_states).unwrap());
+        assert_eq!(cold_state.accessed_keys().unwrap(), warm_state.accessed_keys().unwrap());
+    }
+
+    #[test]
+    fn tampered_module_row_rejects_before_any_qualification() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/chain184-payment-pins/witness.bcs")).unwrap();
+        let mut rows: Vec<crate::authenticated_state::WitnessRow> = bcs::from_bytes(&bytes).unwrap();
+        let row = rows.iter_mut().find(|row| matches!(row.key.inner(),
+            aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path)
+                if path.try_get_module_id().is_some()) && row.value.is_some()).expect("module row");
+        let mut changed = row.value.as_ref().unwrap().bytes().to_vec();
+        changed[0] ^= 1;
+        row.value = Some(aptos_types::state_store::state_value::StateValue::new_legacy(changed.into()));
+        let encoded = bcs::to_bytes(&rows).unwrap();
+        assert!(WitnessState::new(HashValue::from_hex(ROOT).unwrap(), 7, &encoded).is_err());
     }
 
     /// The verified-module warm-up must leave no bytecode-verification work
