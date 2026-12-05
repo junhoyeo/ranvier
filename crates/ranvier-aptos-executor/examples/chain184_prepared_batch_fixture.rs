@@ -220,6 +220,7 @@ fn main() -> Result<()> {
     let withdrawal_event_type: move_core_types::language_storage::TypeTag =
         "0x1::tao_withdraw::WithdrawalRequested".parse()?;
     let mut statuses = Vec::with_capacity(outputs.len());
+    let mut payment_only_state = None;
     for (index, output) in outputs.iter().enumerate() {
         let expected_abort = abort_index >= 0 && index as i64 == abort_index;
         let is_withdrawal = withdraw > 0 && index == txns.len() - 1;
@@ -255,6 +256,7 @@ fn main() -> Result<()> {
             .try_extract_fee_statement()?
             .context("missing fee statement")?;
         state.apply_write_set(output.write_set())?;
+        if index == 0 { payment_only_state = Some(state.to_btree_map()); }
         trace.push(serde_json::json!({"kind":"payment","index":index,"version":version+1+index as u64,"gas_used":output.gas_used(),"storage_fee":fee.storage_fee_used(),"state_root":format!("{:x}", state_commitment(&state.to_btree_map())?)}));
     }
     // A failing transaction is recorded with its fee; the batch still reaches
@@ -269,6 +271,10 @@ fn main() -> Result<()> {
     fs::write(out.join("parent.bcs"), encode_parent(version, parent)?)?;
     fs::write(out.join("transactions.bcs"), bcs::to_bytes(&txns)?)?;
     fs::write(out.join("outputs.bcs"), bcs::to_bytes(&outputs)?)?;
+    fs::write(out.join("payment-only-transactions.bcs"), bcs::to_bytes(&txns[..1].to_vec())?)?;
+    fs::write(out.join("payment-only-outputs.bcs"), bcs::to_bytes(&outputs[..1].to_vec())?)?;
+    fs::write(out.join("payment-only-poststate.bcs"), encode_parent(version + 1,
+        payment_only_state.context("missing payment-only state")?)?)?;
     fs::write(
         out.join("poststate.bcs"),
         encode_parent(version + txns.len() as u64, final_state)?,
