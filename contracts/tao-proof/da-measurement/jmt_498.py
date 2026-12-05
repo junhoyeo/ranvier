@@ -102,6 +102,15 @@ def main():
             absence_receipt = node.tx(contract, absence_data, True, "derived neighbor absence")
             report["derived_neighbor_absence"] = {"calldata": absence_data, "call_result": absence_result,
                                                    "receipt": absence_receipt}
+            zero = bytes(32)
+            stress_root = bytes.fromhex("2d1374534829d5f5098c7798371c38e81e13ba4a5ec731f36e36a3f780f3f08f")
+            stress_args = [stress_root, b"\x12", False, b"", (False, zero, zero, [zero] * 256)]
+            stress_data = "0x" + (keccak(text=signature)[:4] + encode(["bytes32", "bytes", "bool", "bytes", "(bool,bytes32,bytes32,bytes32[])"], stress_args)).hex()
+            stress_result = node.rpc("eth_call", {"from": run.ALITH.address, "to": contract, "data": stress_data}, "latest")
+            run.check(int(stress_result, 16) == 1, "synthetic depth stress failed")
+            stress_receipt = node.tx(contract, stress_data, True, "synthetic 256-sibling absence")
+            report["synthetic_depth_256"] = {"calldata": stress_data, "call_result": stress_result,
+                                             "receipt": stress_receipt}
             block = node.rpc("eth_getBlockByNumber", "latest", False)
             report["latest_evm_block"] = {"hash": block["hash"], "number": block["number"],
                                           "gas_limit": int(block["gasLimit"], 16)}
