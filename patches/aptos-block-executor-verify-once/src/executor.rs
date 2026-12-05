@@ -2594,6 +2594,8 @@ where
                             return Err(code_invariant_error("publish qualification scope changed").into());
                         }
                     }
+                    #[cfg(feature = "testing")]
+                    runtime_environment.observe_test_scoped_module(idx as TxnIndex);
                     if let Some(commit_hook) = &self.transaction_commit_hook {
                         commit_hook
                             .on_transaction_committed(idx as TxnIndex, output.committed_output());

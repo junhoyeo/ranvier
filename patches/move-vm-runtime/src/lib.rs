@@ -37,6 +37,8 @@ mod storage;
 pub use storage::take_verified_module_cache_misses;
 
 pub use loader::{Function, LoadedFunction, LoadedFunctionOwner, Module, Script};
+#[cfg(any(test, feature = "testing"))]
+pub use storage::environment::ScopedModuleObserver;
 pub use storage::{
     code_storage::CodeStorage,
     dependencies_gas_charging::check_dependencies_and_charge_gas,

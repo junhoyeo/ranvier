@@ -418,8 +418,13 @@ mod assumed_parent_output_tests {
         assert!(reject_module_and_verifier_config_writes(&warm).is_err());
 
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let aborted_bytes = module("aborted_fixture", true, false);
+        let aborted_id = ModuleId::new(*sender.address(), Identifier::new("aborted_fixture").unwrap());
+        let observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(
+            aborted_id.clone(), move_vm_types::sha3_256(&aborted_bytes),
+        ));
         let abort_txns = vec![
-            publish(0, "aborted_fixture", module("aborted_fixture", true, false)),
+            publish(0, "aborted_fixture", aborted_bytes),
             call(1, "aborted_fixture"),
             publish(2, "aborted_fixture", module("aborted_fixture", false, false)),
             call(3, "aborted_fixture"),
@@ -427,13 +432,13 @@ mod assumed_parent_output_tests {
         let cold_aborted = executor.execute(&state, abort_txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let verified = abort_txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
-        let assumed = AssumedVerifiedParentModules::new(identity, []);
+        let assumed = AssumedVerifiedParentModules::new(identity, []).with_test_observer(Arc::clone(&observer));
         let aborted = executor.execute_verified(&state, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
         assert_eq!(aborted, cold_aborted);
-        let aborted_id = ModuleId::new(*sender.address(), Identifier::new("aborted_fixture").unwrap());
+        assert_eq!(observer.observations(), vec![(0, false), (1, false), (2, false), (3, false)]);
         assert!(matches!(aborted[0].status(), TransactionStatus::Keep(ExecutionStatus::MoveAbort { location: move_core_types::vm_status::AbortLocation::Module(id), code: 73, .. }) if id == &aborted_id), "{:?}", aborted[0].status());
         assert!(!aborted[0].write_set().write_op_iter().any(|(key, _)| matches!(key.inner(), aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some())));
-        assert_eq!(aborted[1].status(), &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(None)));
+        assert_eq!(aborted[1].status(), &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(move_core_types::vm_status::StatusCode::LINKER_ERROR))));
         assert_eq!(aborted[2].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
         assert_eq!(aborted[3].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
     }
