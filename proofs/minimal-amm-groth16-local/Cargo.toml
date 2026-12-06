@@ -1,6 +1,6 @@
 [workspace]
 [package]
-name = "ranvier-unified-groth16-local"
+name = "ranvier-minimal-amm-groth16-local"
 version = "0.1.0"
 edition = "2021"
 
