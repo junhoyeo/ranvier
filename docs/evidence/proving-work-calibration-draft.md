@@ -17,9 +17,12 @@ units per external gas unit**, before transaction-specific rounding. A ratio in
 PGU/internal gas must be multiplied by 1,000,000 for PGU/external gas; it does
 not by itself describe a signed transaction or its fees.
 
-Conceptually account for batch/setup work, witness validation, transaction
-admission and VM work, module loading, publishing, and commitments. These
-measurements do not uniquely separate their coefficients. In particular, the
+For the proposed model, F denotes batch fixed work, B signed-byte work, A
+authentication-kind work, C canonical external-gas work, W witness-byte work,
+and D forced-discard work. These symbols identify accounting categories, not
+calibrated coefficients. Conceptually the model must also cover module loading,
+publishing, and commitments. These measurements do not uniquely separate their
+coefficients. In particular, the
 loading samples include witness decoding, module data, and wrapper work: do
 not add the whole loading delta to an independently charged witness-byte term as
 though they were disjoint. Before adding components, either measure exclusive
@@ -77,12 +80,19 @@ The separate #262 samples are under
 `clock.log`, `pgu.log`, `diagnostic.log`, and `parent-info.log` retain the
 measurements, gas, and actual roots. Fanout 1/100/200 yielded 36,103,892 /
 59,248,978 / 83,323,583 PGU; chain 100 yielded 58,230,870 PGU. Fanout
-100→200 changes 100 observed keys and 24,074,605 PGU, or **240,746.05
-PGU/added key** including correlated witness, data and wrapper work. A 2×
-scenario is 481,492.10 PGU/added key. If, and only if, a real 768-key cap is
-specified and enforced, linear extrapolation gives a diagnostic reservation of
+100→200 changes 101→201 observed keys and 24,074,605 PGU, or **240,746.05
+PGU/added key**. Serialized witness size also increases by 127,976 bytes;
+this slope includes correlated witness, data and wrapper work. Do not add it
+independently to W, C, or F. A 2× scenario is 481,492.10 PGU/added key.
+If, and only if, a real 768-key cap is specified and enforced, the linear
+slope-only allowance relative to a hypothetical zero-key baseline is
 768 × 240,746.05 × 2 = **369,785,932.8 PGU**, rounded up to 369,785,933.
-The cap is an assumption, not a measured or adopted protocol limit. Neither
+This is not a total cost, reservation, or bound. For comparison, anchoring the
+linear continuation at the observed 201-key whole wrapper gives
+83,323,583 + (768 − 201) × 240,746.05 = 219,826,593.35 PGU; doubling that
+whole-wrapper estimate gives 439,653,186.70 PGU. This too is not a bound or
+an independently additive component. The cap is an assumption, not a measured
+or adopted protocol limit. Neither
 the extrapolation nor the 2× margin establishes an upper bound, including for
 other module sizes, depth, access patterns, or graph structures. The larger
 fixtures were not successfully measured. In the separate staged 767 attempt,
@@ -123,10 +133,11 @@ The verify-once assumptions in the design still require qualification.
 
 ## Unidentified terms and remaining obligations
 
-Batch fixed B, per-transaction admission A, and fixed/per-transaction F terms
-cannot be identified independently from these data. Neither can an exclusive
-witness W, module-access versus first-use, allocation, or structural publish
-coefficient. Leave them unspecified rather than assigning zero or treating the
+The batch fixed F, signed-byte B, authentication-kind A, and forced-discard D
+terms cannot be identified independently from these data. Neither can an
+exclusive witness-byte W, module-access versus first-use, allocation, or
+structural publish coefficient. The composite loop ratios are not fitted C
+coefficients for the patched full-transaction policy. Leave them unspecified rather than assigning zero or treating the
 whole-wrapper residual as a measured constant. The provisional twofold examples
 above are not simultaneously additive coefficients.
 
