@@ -2,7 +2,9 @@
 
 `asymmetric.json` is a synthetic, non-authoritative BCS v1 case. Its encoding
 was assembled independently in Python from explicit fixed-width fields and
-minimal BCS ULEB128 lengths. The #219 checkpoint preimage is exactly five ABI
+minimal BCS ULEB128 lengths. Both envelope vectors include the provisional
+NUL-terminated BCS replay domain and all #270 deployment/head context fields;
+integers use BCS little-endian u64 and U256 raw big-endian bytes. The #219 checkpoint preimage is exactly five ABI
 words (previous hash, uint256 index, left-padded address, Keccak of signed
 bytes, uint256 deadline). Hashes were generated independently with Foundry
 `cast keccak` over the stored hex preimages; the DA preimage is the NUL-ended
