@@ -85,7 +85,7 @@ fn main() -> Result<()> {
             *id.address() == publisher,
             "unexpected module publisher: {id}"
         );
-        let hash: [u8; 32] = HashValue::sha3_256_of(&bytes).as_ref().try_into()?;
+        let hash: [u8; 32] = *HashValue::sha3_256_of(&bytes).as_ref();
         inventory.push((id, hash));
     }
     ensure!(
