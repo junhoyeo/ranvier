@@ -8,6 +8,7 @@ interface Vm { function roll(uint256) external; function chainId(uint256) extern
 // Test controls do not establish target-runtime precompile behavior.
 contract MappingMock { function addressMapping(address a) external pure returns (bytes32) { return a == address(0x333) ? bytes32(0) : bytes32((uint256(1) << 200) | uint256(uint160(a))); } }
 contract BrokenBalanceMock { function getFreeBalance(bytes32) external pure returns (uint256) { return 7; } }
+contract ForceEther { constructor() payable {} function sendTo(address payable target) external { selfdestruct(target); } }
 contract FeeReceiver {
     address immutable queue;
     bool public reject = true;
@@ -129,6 +130,8 @@ contract NativeAtomicVaultV3Test {
     function testForcedDiscardAdvancesCursorAndOverdueFreezes() public {
         vm.deal(address(this), 10 ether);
         vault.QUEUE().enqueue{value: 3}(hex"11");
+        (bool preClose,) = address(vault.QUEUE()).call(abi.encodeWithSignature("claimEscapedFee(uint256)", 0));
+        require(!preClose && vault.QUEUE().feeBalance() == 3);
         vm.roll(102);
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         t.postRoot = t.preRoot; t.forcedTo = 1;
@@ -174,8 +177,13 @@ contract NativeAtomicVaultV3Test {
         (blocked,) = queue.call{value: 3}(abi.encodeWithSignature("enqueue(bytes)", hex"13"));
         require(!blocked && vault.QUEUE().tail() == 2 && address(this).balance == beforeEnqueue);
         require(vault.QUEUE().feeCredit(address(123)) == 3);
-        vault.QUEUE().claimEscapedFee(1);
-        require(vault.QUEUE().feeCredit(address(feePayer)) == 3 && vault.QUEUE().feeBalance() == 6);
+        (bool consumedRefund,) = queue.call(abi.encodeWithSignature("claimEscapedFee(uint256)", 0));
+        require(!consumedRefund);
+        (bool upperBound,) = queue.call(abi.encodeWithSignature("claimEscapedFee(uint256)", 2));
+        require(!upperBound);
+        vm.prank(address(0x555));
+        (bool marked,) = queue.call(abi.encodeWithSignature("claimEscapedFee(uint256)", 1));
+        require(marked && vault.QUEUE().feeCredit(address(feePayer)) == 3 && vault.QUEUE().feeBalance() == 6);
         (bool replay,) = address(vault.QUEUE()).call(abi.encodeWithSignature("claimEscapedFee(uint256)", 1));
         require(!replay);
         (bool failed,) = address(feePayer).call(abi.encodeCall(feePayer.withdraw,()));
@@ -188,6 +196,22 @@ contract NativeAtomicVaultV3Test {
         require(vault.QUEUE().feeBalance() == 0 && vault.QUEUE().feeCredit(address(123)) == 0);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+    }
+    function testPartialVariableFeesAndForcedSurplus() public {
+        vm.deal(address(this), 10 ether);
+        vault.QUEUE().enqueue{value: 3}(hex"11");
+        vault.QUEUE().enqueue{value: 4}(hex"1122");
+        address queue = address(vault.QUEUE());
+        ForceEther force = new ForceEther{value: 5}(); force.sendTo(payable(queue));
+        require(address(queue).balance == 12 && vault.QUEUE().feeBalance() == 7);
+        vm.roll(102); bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        t.postRoot = t.preRoot; t.forcedTo = 1;
+        (t.forcedAccTo,,,) = vault.QUEUE().checkpoints(1);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.QUEUE().feeCredit(address(123)) == 3 && vault.QUEUE().feeBalance() == 7);
+        vm.prank(address(123));
+        (bool ok,) = queue.call(abi.encodeWithSignature("withdrawFeeCredit()"));
+        require(ok && vault.QUEUE().feeBalance() == 4 && address(queue).balance == 9);
     }
     function testAnchorAndDirectCallerGuards() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
