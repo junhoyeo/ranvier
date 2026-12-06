@@ -1,7 +1,7 @@
 //! Local canonical native state. The coordinator is the sole logical writer;
 //! miners and validators execute against an immutable exported parent instead.
 use anyhow::{bail, ensure, Context, Result};
-use ranvier_aptos_executor::wire;
+use ranvier_aptos_executor::wire::{self, chain184_wallet};
 use ranvier_core::Mode;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,40 @@ impl PinnedSnapshot {
     }
 }
 
+/// The stored build identity of a ledger. The wallet profile pins its
+/// framework digest; every other domain keeps the existing rule.
+fn build_id(domain: &str) -> Result<&str> {
+    Ok(match chain184_wallet::ledger_instance(domain)? {
+        Some(_) => chain184_wallet::FRAMEWORK_DIGEST,
+        None => ranvier_aptos_executor::profile::ledger_build_id(domain)?,
+    })
+}
+
+/// Execute one batch the way this anchor's profile admits it. The anchor
+/// domain is the profile choice for the coordinator, miner and validator: a
+/// `chain184_wallet::ledger_domain` anchor runs the chain-184 wallet admission
+/// for the instance it names, any other domain runs the existing native path
+/// with the existing domain check.
+pub fn execute_for_anchor(
+    anchor: &Anchor,
+    parent: &[u8],
+    batch: &[u8],
+    mode: Mode,
+    workers: usize,
+) -> Result<wire::NativeOutput> {
+    match chain184_wallet::ledger_instance(&anchor.domain)? {
+        Some(instance) => chain184_wallet::execute_native(parent, batch, &instance, mode, workers),
+        None => {
+            let out = wire::execute_native(parent, batch, mode, workers)?;
+            ranvier_aptos_executor::profile::validate_ledger_domain(
+                &anchor.domain,
+                out.test_tao.as_ref(),
+            )?;
+            Ok(out)
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Ledger {
     path: PathBuf,
@@ -116,11 +150,17 @@ impl Ledger {
             !anchor.domain.trim().is_empty(),
             "empty native ledger domain"
         );
-        let image = wire::decode_snapshot(genesis)?;
-        ranvier_aptos_executor::profile::validate_ledger_domain(
-            &anchor.domain,
-            image.test_tao.as_ref(),
-        )?;
+        let image = match chain184_wallet::ledger_instance(&anchor.domain)? {
+            Some(instance) => chain184_wallet::decode_snapshot(genesis, &instance)?,
+            None => {
+                let image = wire::decode_snapshot(genesis)?;
+                ranvier_aptos_executor::profile::validate_ledger_domain(
+                    &anchor.domain,
+                    image.test_tao.as_ref(),
+                )?;
+                image
+            }
+        };
         ensure!(
             image.chain_id == anchor.chain_id
                 && image.root == anchor.genesis_root
@@ -149,7 +189,7 @@ impl Ledger {
             "INSERT INTO ledger VALUES (1,?,?,?)",
             params![
                 bcs::to_bytes(anchor)?,
-                ranvier_aptos_executor::profile::ledger_build_id(&anchor.domain)?,
+                build_id(&anchor.domain)?,
                 bcs::to_bytes(&head)?
             ],
         )?;
@@ -191,7 +231,7 @@ impl Ledger {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?;
         ensure!(
-            p == ranvier_aptos_executor::profile::ledger_build_id(&self.anchor.domain)?
+            p == build_id(&self.anchor.domain)?
                 && a == bcs::to_bytes(&self.anchor)?,
             "native ledger trust anchor or build mismatch"
         );
@@ -270,11 +310,23 @@ impl Ledger {
         );
         let parent = snapshot.head;
         ensure!(parent == *expected, "stale native parent");
-        let out = snapshot.parent.execute(batch, mode, workers)?;
-        ranvier_aptos_executor::profile::validate_ledger_domain(
-            &self.anchor.domain,
-            out.test_tao.as_ref(),
-        )?;
+        let out = match chain184_wallet::ledger_instance(&self.anchor.domain)? {
+            Some(instance) => chain184_wallet::execute_native(
+                snapshot.parent.bytes(),
+                batch,
+                &instance,
+                mode,
+                workers,
+            )?,
+            None => {
+                let out = snapshot.parent.execute(batch, mode, workers)?;
+                ranvier_aptos_executor::profile::validate_ledger_domain(
+                    &self.anchor.domain,
+                    out.test_tao.as_ref(),
+                )?;
+                out
+            }
+        };
         ensure!(
             out.chain_id == self.anchor.chain_id,
             "wrong chain for ledger"

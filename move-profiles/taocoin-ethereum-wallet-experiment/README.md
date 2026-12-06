@@ -5,9 +5,10 @@ action authenticator from [`ethereum-typed-actions`](../ethereum-typed-actions/R
 into the framework of the [combined TaoCoin experiment](../taocoin-combined-experiment/README.md)
 so that it is published and registered at genesis. A native admission path
 (`wire::chain184_wallet`) accepts wallet-signed TaoCoin transfers on this
-profile. No settlement guest admits account abstraction, and the node's HTTP
-service and SQLite ledger do not serve this profile. Nothing here authorizes
-funds. Tracking issue: #191.
+profile, and the node's loopback HTTP roles and SQLite ledger serve it when
+their anchor domain names it (see `crates/ranvier-node/NATIVE_HTTP.md`). No
+settlement guest admits account abstraction. Nothing here authorizes funds.
+Tracking issue: #191.
 
 ## What the overlay changes
 
@@ -151,19 +152,14 @@ aptos move test --package-dir /path/to/source-with-tests/aptos-move/framework/ap
 
 ## Not tested
 
-- `tools/aa-context-probe/src/bin/vector.rs` still hardcodes `0xcafe` and was
-  not changed. The independent Rust check for the `0x1` identity is in
-  `tests/chain184_wallet.rs` and covers the Transfer vector only; the Supply
-  chain-184 vector is checked by the Move unit test and by VM acceptance, not
-  by an independent Rust hash.
 - No real wallet (MetaMask or other) rendered or signed the Transfer type.
   Signatures come from ethers and from libsecp256k1 with a public test key.
-- The existing executor test suite was not re-run after adding the module
-  (disk limit). The change to shared code is one `pub mod` line and two
-  dev-dependencies.
-- The node's three-process HTTP service and SQLite ledger do not accept this
-  profile; "committed" here means the canonical post-state parent bytes and
-  root returned by `chain184_wallet::execute`.
+- The node flow is tested on loopback with three local processes and one
+  SQLite file. No restart between windows, no competing coordinators and no
+  crash-recovery run was made on this profile; those are covered only for the
+  Ed25519 vault fixtures.
+- `ranvier-node execute --backend` and `benchmark --backend` have no value for
+  this profile.
 - The Aptos CLI compile is not compared with the release-bundle bytecode.
 - No guest build, no guest execution, no cycle count.
 - CI does not build this profile or run `tests/chain184_wallet.rs` against a
