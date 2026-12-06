@@ -125,7 +125,7 @@ fn main() -> Result<()> {
         "publish/call failed: {:?}", outputs.iter().map(|o| o.status()).collect::<Vec<_>>());
     let fees = outputs.iter().map(strict_fee_statement::extract).collect::<Result<Vec<_>>>()?;
     let mut steps = Vec::new();
-    for (tx, expected) in txs.iter().zip(&outputs) {
+    for (index, (tx, expected)) in txs.iter().zip(&outputs).enumerate() {
         let root = state_commitment(&parent.values)?;
         let actual = vm.execute(&View(&parent), vec![tx.clone()], ranvier_core::Mode::SequentialOnly)?;
         ensure!(actual.as_slice() == std::slice::from_ref(expected), "single-step output differs from batch");
@@ -136,11 +136,14 @@ fn main() -> Result<()> {
         let root_bytes: [u8; 32] = *root.as_ref();
         steps.push((bcs::to_bytes(&parent)?, root_bytes, bcs::to_bytes(&vec![tx.clone()])?, features, gas));
         apply_outputs(&mut parent.values, std::slice::from_ref(expected));
+        if index == 0 {
+            ensure!(!parent.values.contains_key(&marker_key), "publish unexpectedly created marker");
+        }
         parent.version = parent.version.checked_add(1).context("version overflow")?;
     }
     let post_root = state_commitment(&parent.values)?;
-    ensure!(parent.values.get(&module_key).context("published module missing")?.bytes() == module, "published module differs");
-    ensure!(parent.values.get(&marker_key).context("marker missing")?.bytes() == bcs::to_bytes(&1u64)?, "incorrect marker value");
+    ensure!(parent.values.get(&module_key).context("published module missing")?.bytes().as_ref() == module.as_slice(), "published module differs");
+    ensure!(parent.values.get(&marker_key).context("marker missing")?.bytes().as_ref() == 1u64.to_le_bytes().as_slice(), "incorrect marker value");
     let observation = serde_json::json!({"synthetic":true,"l1_authenticated":false,
         "publisher":publisher.address().to_hex_literal(), "parent_version":2, "post_version":parent.version,
         "pre_root":format!("{root:x}"),"post_root":format!("{post_root:x}"),
