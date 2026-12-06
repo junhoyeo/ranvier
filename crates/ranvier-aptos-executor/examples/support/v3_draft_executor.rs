@@ -14,6 +14,7 @@ pub fn executor(spec_path: &OsStr, pin_path: &OsStr, chain_id: u8, features: &[u
     ensure!(bcs::to_bytes(&spec)? == bytes, "noncanonical execution spec");
     let pin: [u8; 32] = fs::read(pin_path)?.try_into().map_err(|_| anyhow::anyhow!("expected 32-byte spec pin"))?;
     spec.check_v3_execution_mode(ranvier_core::Mode::SequentialOnly)?;
+    ensure!(spec.proving_work.schema_version == 5, "unsupported proving-work schema");
     ensure!(chain_id == 184 && spec.chain_id == Calibrated::Value(chain_id), "chain ID differs from #222 parent or spec");
     ensure!(spec.features_bcs == Calibrated::Value(features.to_vec()), "spec features differ from parent");
     let gas_digest: [u8; 32] = *HashValue::sha3_256_of(gas).as_ref();
