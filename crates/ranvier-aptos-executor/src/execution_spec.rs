@@ -59,6 +59,94 @@ pub struct BuiltinOverridesV1 {
     pub mem_effective_sha3: Calibrated<[u8; 32]>,
 }
 
+/// Features observed from one authenticated state opening, not an approved
+/// execution profile. The caller must independently authenticate the expected
+/// root/version and expected flag 41 before invoking this function.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftFeaturesObservation {
+    pub features_bcs: Vec<u8>,
+    pub resource_groups_split: bool,
+    pub enum_option: bool,
+    pub framework_for_option: bool,
+}
+
+impl DraftFeaturesObservation {
+    /// Compare one actual environment, not a caller-provided runtime summary.
+    /// Native and guest environments must each be checked by their callers.
+    /// Effective builtin module-byte hashes are not checked here.
+    pub fn check_runtime(
+        &self,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            bcs::to_bytes(environment.features())? == self.features_bcs,
+            "runtime Features mismatch"
+        );
+        let config = environment.vm_config();
+        anyhow::ensure!(
+            !config.delayed_field_optimization_enabled,
+            "runtime delayed optimization unsupported"
+        );
+        anyhow::ensure!(
+            config.enable_enum_option == self.enum_option,
+            "runtime enum option mismatch"
+        );
+        anyhow::ensure!(
+            config.enable_framework_for_option == self.framework_for_option,
+            "runtime framework option mismatch"
+        );
+        Ok(())
+    }
+}
+
+/// Extract the full canonical Features bytes. This does not establish the
+/// root's provenance, effective builtin bytes, runtime parity, or finality.
+pub fn observe_draft_features(
+    state: &crate::authenticated_state::WitnessState,
+    independently_pinned_root: aptos_crypto::HashValue,
+    independently_pinned_version: u64,
+    independently_pinned_resource_groups_split: bool,
+) -> anyhow::Result<DraftFeaturesObservation> {
+    use anyhow::{ensure, Context};
+    use aptos_types::{
+        on_chain_config::{FeatureFlag, Features},
+        state_store::{state_key::StateKey, TStateView},
+    };
+
+    ensure!(
+        state.root() == independently_pinned_root,
+        "Features state root mismatch"
+    );
+    ensure!(
+        state.version() == independently_pinned_version,
+        "Features state version mismatch"
+    );
+    let key = StateKey::on_chain_config::<Features>()?;
+    let raw = state.get_state_value(&key)?.context("Features absent")?;
+    let bytes = raw.bytes().as_ref();
+    let features: Features = bcs::from_bytes(bytes).context("invalid Features BCS")?;
+    ensure!(
+        bcs::to_bytes(&features)? == bytes,
+        "noncanonical Features BCS"
+    );
+    ensure!(
+        !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+        "delayed fields unsupported"
+    );
+    let resource_groups_split =
+        features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET);
+    ensure!(
+        resource_groups_split == independently_pinned_resource_groups_split,
+        "resource group feature differs from trusted profile"
+    );
+    Ok(DraftFeaturesObservation {
+        features_bcs: bytes.to_vec(),
+        resource_groups_split,
+        enum_option: features.is_enabled(FeatureFlag::ENABLE_ENUM_OPTION),
+        framework_for_option: features.is_enabled(FeatureFlag::ENABLE_FRAMEWORK_FOR_OPTION),
+    })
+}
+
 /// Fee semantics must be explicitly selected; unresolved semantics cannot be
 /// treated as a deployed fee policy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -79,6 +167,33 @@ pub struct WitnessLimitsV1 {
 }
 
 impl ExecutionSpecV1 {
+    /// Compare draft declarations with authenticated observations. This checks
+    /// only encoded feature controls; effective builtin bytes and runtime
+    /// optimization parity remain unverified and cannot authorize finalization.
+    pub fn check_declared_feature_bits(
+        &self,
+        observed: &DraftFeaturesObservation,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.features_bcs == Calibrated::Value(observed.features_bcs.clone()),
+            "Features bytes differ or are uncalibrated"
+        );
+        anyhow::ensure!(
+            self.delayed_field_optimization
+                == Calibrated::Value(DelayedFieldOptimizationV1::Disabled),
+            "delayed optimization policy unsupported"
+        );
+        anyhow::ensure!(
+            self.builtins.enum_option == Calibrated::Value(observed.enum_option),
+            "enum option declaration mismatch"
+        );
+        anyhow::ensure!(
+            self.builtins.framework_for_option == Calibrated::Value(observed.framework_for_option),
+            "framework option declaration mismatch"
+        );
+        Ok(())
+    }
+
     /// BCS field order follows the declarations above; the domain is not BCS.
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, bcs::Error> {
         bcs::to_bytes(self)
@@ -528,6 +643,139 @@ mod tests {
                 184, 29, 153, 128, 250, 84, 240, 203, 86, 46, 204, 161, 194
             ]
         );
+    }
+
+    struct LabState(
+        std::collections::HashMap<
+            aptos_types::state_store::state_key::StateKey,
+            aptos_types::state_store::state_value::StateValue,
+        >,
+    );
+
+    impl aptos_types::state_store::TStateView for LabState {
+        type Key = aptos_types::state_store::state_key::StateKey;
+        fn next_version(&self) -> u64 {
+            1
+        }
+        fn get_usage(
+            &self,
+        ) -> aptos_types::state_store::StateViewResult<
+            aptos_types::state_store::state_storage_usage::StateStorageUsage,
+        > {
+            Ok(aptos_types::state_store::state_storage_usage::StateStorageUsage::Untracked)
+        }
+        fn get_state_slot(
+            &self,
+            key: &Self::Key,
+        ) -> aptos_types::state_store::StateViewResult<
+            aptos_types::state_store::state_slot::StateSlot,
+        > {
+            Ok(
+                aptos_types::state_store::state_slot::StateSlot::from_db_get(
+                    self.0.get(key).cloned().map(|value| (0, value)),
+                ),
+            )
+        }
+    }
+
+    #[test]
+    fn authenticated_lab_features_are_unapproved_and_checked_against_runtime() -> anyhow::Result<()>
+    {
+        use crate::authenticated_state::{WitnessRow, WitnessState};
+        use aptos_crypto::hash::CryptoHash;
+        use aptos_types::{
+            on_chain_config::{FeatureFlag, Features},
+            proof::{SparseMerkleLeafNode, SparseMerkleProofExt},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::environment::AptosEnvironment;
+        use std::collections::HashMap;
+
+        // #235 local lab fixture, not an accepted genesis or production pin.
+        let bytes = vec![
+            0x0d, 0xbe, 0xff, 0xff, 0xff, 0xef, 0xdf, 0xfe, 0xdf, 0xef, 0xff, 0xff, 0xff, 0xff,
+        ];
+        let expected = HashValue::from_hex(
+            "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316",
+        )?;
+        assert_eq!(HashValue::sha3_256_of(&bytes), expected);
+        let key = StateKey::on_chain_config::<Features>()?;
+        let value = StateValue::new_legacy(bytes.clone().into());
+        let leaf = SparseMerkleLeafNode::new(key.hash(), value.hash());
+        let root = leaf.hash();
+        let row = WitnessRow {
+            key: key.clone(),
+            value: Some(value.clone()),
+            proof: SparseMerkleProofExt::new(Some(leaf), vec![]),
+            internal_children: vec![],
+        };
+        let state = WitnessState::new(root, 7, &bcs::to_bytes(&vec![row])?)?;
+        let observed = observe_draft_features(&state, root, 7, true)?;
+        assert_eq!(observed.features_bcs, bytes);
+        assert!(observed.resource_groups_split);
+        assert!(observe_draft_features(&state, HashValue::zero(), 7, true).is_err());
+        assert!(observe_draft_features(&state, root, 8, true).is_err());
+        assert!(observe_draft_features(&state, root, 7, false).is_err());
+        let mock = LabState(HashMap::from([(key.clone(), value)]));
+        let runtime = AptosEnvironment::new_with_delayed_field_optimization_enabled(&mock);
+        assert!(!runtime.vm_config().delayed_field_optimization_enabled);
+        observed.check_runtime(&runtime)?;
+        let mut spec = draft();
+        assert!(spec.check_declared_feature_bits(&observed).is_err());
+        spec.features_bcs = Calibrated::Value(observed.features_bcs.clone());
+        spec.delayed_field_optimization = Calibrated::Value(DelayedFieldOptimizationV1::Disabled);
+        spec.builtins.enum_option = Calibrated::Value(observed.enum_option);
+        spec.builtins.framework_for_option = Calibrated::Value(observed.framework_for_option);
+        spec.check_declared_feature_bits(&observed)?;
+        spec.builtins.enum_option = Calibrated::Value(!observed.enum_option);
+        assert!(spec.check_declared_feature_bits(&observed).is_err());
+        let mut changed: Features = bcs::from_bytes(&bytes)?;
+        changed.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+        let different = LabState(HashMap::from([(
+            key,
+            StateValue::new_legacy(bcs::to_bytes(&changed)?.into()),
+        )]));
+        let runtime = AptosEnvironment::new_with_delayed_field_optimization_enabled(&different);
+        assert!(runtime.vm_config().delayed_field_optimization_enabled);
+        assert!(observed.check_runtime(&runtime).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn authenticated_features_reject_invalid_or_unsupported_values() -> anyhow::Result<()> {
+        use crate::authenticated_state::{WitnessRow, WitnessState};
+        use aptos_crypto::hash::CryptoHash;
+        use aptos_types::{
+            on_chain_config::{FeatureFlag, Features},
+            proof::{SparseMerkleLeafNode, SparseMerkleProofExt},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        let key = StateKey::on_chain_config::<Features>()?;
+        let check = |bytes: Vec<u8>| -> anyhow::Result<()> {
+            let value = StateValue::new_legacy(bytes.into());
+            let leaf = SparseMerkleLeafNode::new(key.hash(), value.hash());
+            let root = leaf.hash();
+            let row = WitnessRow {
+                key: key.clone(),
+                value: Some(value),
+                proof: SparseMerkleProofExt::new(Some(leaf), vec![]),
+                internal_children: vec![],
+            };
+            let state = WitnessState::new(root, 0, &bcs::to_bytes(&vec![row])?)?;
+            observe_draft_features(&state, root, 0, true)?;
+            Ok(())
+        };
+        let bytes = vec![
+            0x0d, 0xbe, 0xff, 0xff, 0xff, 0xef, 0xdf, 0xfe, 0xdf, 0xef, 0xff, 0xff, 0xff, 0xff,
+        ];
+        let mut features: Features = bcs::from_bytes(&bytes)?;
+        features.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+        assert!(check(bcs::to_bytes(&features)?).is_err());
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(check(trailing).is_err());
+        assert!(check(vec![0x80, 0x00]).is_err());
+        Ok(())
     }
 
     #[test]
