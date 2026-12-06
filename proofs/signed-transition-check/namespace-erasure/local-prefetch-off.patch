@@ -1,0 +1,10 @@
+--- a/src/vm.rs
++++ b/src/vm.rs
+@@ -69,4 +69,7 @@
+             BlockExecutorConfig::new_maybe_block_limit(workers, Some(settings.max_gas_per_block));
+         config.local.allow_fallback = false;
++        #[cfg(target_os = "zkvm")]
++        { config.local.module_cache_config.prefetch_framework_code = false; }
++
+         Ok(Self { pool, config })
+     }
