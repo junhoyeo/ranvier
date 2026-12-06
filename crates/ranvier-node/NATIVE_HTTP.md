@@ -2,6 +2,12 @@
 
 `ranvier-native-http` runs three independent local roles using the `aptos-backend` build. It does not connect to Bittensor, a public validator set, or a settlement contract. The existing reference HTTP service uses a different protocol.
 
+**In short.** This guide answers: can three separately keyed local processes (coordinator, miner, validator) agree on the result of a signed Aptos batch and commit it durably, and how do you run that yourself? The coordinator hands the same parent snapshot and batch to a Block-STM miner and a single-threaded validator, requires both signed results to equal its own local execution byte for byte, and only then commits to SQLite. It is a loopback-only correctness demo: no TLS, no peer discovery, no chain, no settlement.
+
+*Last verified against commit `63def1e`: subcommands, argument order, config fields, limits and status codes match [`src/bin/native_http.rs`](src/bin/native_http.rs); the acceptance-tool arguments match `tools/native_http_acceptance.py`. Nothing was built or run for this check.*
+
+**Needed but not in this repository:** the A/B fixtures are generated, not committed. Producing them needs Rust 1.90.0, Aptos CLI 7.11.1 and network access for the pinned `aptos-core` git dependencies (or a warm cargo cache).
+
 | Process | Trust and state |
 |---|---|
 | Coordinator | Accepts the configured submitter’s signed `(key, expected head, ordered batch.bcs)`. Opens the initialized SQLite ledger and supplies an immutable full parent snapshot. Requires signed results from both configured peers. It keeps the same authenticated local snapshot while awaiting the peers, then prepares the local transition without rereading SQLite, compares the native output BCS, batch and output digests and final state root, and commits through the ledger’s head compare-and-swap. No remote write set is accepted. |
@@ -16,7 +22,7 @@ The service keys and payment keys serve different purposes. A worker verifies th
 
 ## Local acceptance test
 
-Build the native binaries and generate the real signed A/B vault fixtures with the standalone `vault_smoke` example; see [native execution](NATIVE_EXECUTION.md) for the compiler and Move artifact prerequisites. The exported directory must include `parent.bcs`, `anchor.json`, `genesis-head.json`, `a.bcs`, `b.bcs`, the post-batch heads and complete baseline output BCS.
+Build the native binaries and generate the real signed A/B vault fixtures with the standalone `vault_smoke` example; see [native execution](NATIVE_EXECUTION.md) for the compiler and Move artifact prerequisites. The acceptance tool reads these exported files: `parent.bcs`, `anchor.json`, `genesis-head.json`, `a.bcs`, `b.bcs`, `b-alt.bcs`, the post-batch heads `a-head.json` and `b-head.json`, the baseline outputs `a.out.bcs` and `b.out.bcs`, and `final.bcs`. It expects `ranvier-native-ledger` in the same directory as the `ranvier-native-http` binary you pass.
 
 ```sh
 cargo +1.90.0 build --locked -p ranvier-node --features aptos-backend --bins
@@ -83,6 +89,27 @@ From a fourth terminal, submit the fixture payments using the **client** key. On
 
 Compare the head with the independently exported `b-head.json`. Reusing a key with different bytes or a different parent, or submitting an identical committed batch under another key, is a conflict. Errors do not authorize replacing a missing database. No service is installed in launchd by these instructions.
 
-The server accepts only `POST /v1/native`. The body is binary BCS. The signature is Ed25519 over a versioned role-specific domain, deployment digest (trust anchor and Aptos build), pinned receiver identity and SHA-256 of the exact body. Responses bind the original request digest and use separate miner, validator and committed-result signature domains. The local process client verifies the signature before decoding the result. A request timestamp limits transport freshness; the durable request identity excludes that timestamp, so client retries can use a fresh signature without creating another window.
+Command synopsis, as printed by the binary:
+
+```text
+ranvier-native-http keygen FILE
+ranvier-native-http serve coordinator CONFIG KEY DB [--timings]
+ranvier-native-http serve miner|validator CONFIG KEY
+ranvier-native-http submit CONFIG CLIENT_KEY REQUEST_KEY HEAD.json BATCH.bcs
+```
+
+`keygen` refuses to overwrite an existing file. `--timings` is accepted only by the coordinator and writes one JSON timing record per commit to stderr. `config.json` has exactly the fields written by the first-start script above: `anchor`, `workers`, `client_key`, and one `{address, public_key}` object each for `coordinator`, `miner` and `validator`. Every address must be loopback, and `workers` must be between 2 and the host's logical CPU count.
+
+| HTTP status | Meaning |
+|---|---|
+| 200 | Signed result in the body. |
+| 401 | Signature header missing or invalid. |
+| 408 | Request body not received within 10 seconds. |
+| 409 | The submitted parent is not the coordinator's current head. |
+| 413 | Body or response over the 64 MiB message cap. |
+| 422 | Any other rejected request, including an expired timestamp or a result mismatch. |
+| 503 | Role busy, a peer unavailable or rejecting, or the parent snapshot unavailable. Retry the same request. |
+
+The server accepts only `POST /v1/native`. The body is binary BCS. The signature is Ed25519 over a versioned role-specific domain, deployment digest (trust anchor and Aptos build), pinned receiver identity and SHA-256 of the exact body. Responses bind the original request digest and use separate miner, validator and committed-result signature domains. The local process client verifies the signature before decoding the result. A request timestamp limits transport freshness (a request more than 90 seconds from the receiver's clock is rejected); the durable request identity excludes that timestamp, so client retries can use a fresh signature without creating another window.
 
 Each role admits one request at a time. The wire cap limits the transmitted image, not the size of an existing database or the memory needed to reconstruct its local snapshot. Concurrent callers may get `503` and retry. Request keys are at most 128 bytes; signed-batch bytes at most 4 MiB; the complete work or response message at most 64 MiB. Reads have a 10-second body deadline and client exchanges have a 90-second deadline. A client timeout is not a rollback: repeat exactly the same key, parent and batch. When a previously committed request matches, the coordinator returns its original receipt from SQLite without requiring live peers. Current v1 sends the complete snapshot each time and is not suitable for a state larger than its message cap. Transport is plaintext loopback only; it is not designed for a public network.
