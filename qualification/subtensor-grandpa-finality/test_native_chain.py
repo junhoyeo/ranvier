@@ -36,7 +36,9 @@ class NativeRunnerTests(unittest.TestCase):
             tcp = 'p42\nn127.0.0.1:12345\n'
             with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, 'p42\nn127.0.0.1:9000\n']):
                 self.assertEqual(native.checked_node(root).url, 'http://127.0.0.1:12345')
-            for tcp_result, udp_result in [(tcp + 'n*:9999\n', ''), ('n*:9999\n', ''), (tcp, 'p42\nn192.168.0.22:9000\n'), (tcp, 'p42\nn*:9000\n'), (tcp, 'p42\nn[::1]:9000\n')]:
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp + 'n[::1]:12345\n', 'p42\nn127.1.2.3:9000\nn[::1]:9001\n']):
+                self.assertEqual(native.checked_node(root).url, 'http://127.0.0.1:12345')
+            for tcp_result, udp_result in [(tcp + 'n*:9999\n', ''), ('n*:9999\n', ''), (tcp, 'p42\nn192.168.0.22:9000\n'), (tcp, 'p42\nn*:9000\n'), (tcp, 'p42\nn[::]:9000\n'), (tcp, 'p42\nn128.0.0.1:9000\n')]:
                 with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.os, 'kill') as kill, patch.object(native.subprocess, 'check_output', side_effect=['10', tcp_result, udp_result, '10']):
                     with self.assertRaises(native.IsolationViolation): native.checked_node(root)
                     kill.assert_called_once_with(10, native.signal.SIGTERM)
@@ -81,6 +83,7 @@ class NativeRunnerTests(unittest.TestCase):
                 self.assertRegex(endpoint, r'^listen-addr=127\.0\.0\.1:[0-9]+,methods=unsafe$')
                 self.assertNotIn('--rpc-port', args)
                 self.assertNotIn('--rpc-methods', args)
+                self.assertEqual(args[args.index('--offchain-worker') + 1], 'never')
                 proc.terminate.assert_called_once()
                 proc.wait.assert_called_once()
                 self.assertEqual(inspect.call_count, 3)
@@ -104,6 +107,12 @@ class NativeRunnerTests(unittest.TestCase):
                 native.init(Path('/unused'), Path('/unused'), '', Path('/unused'))
             with self.assertRaisesRegex(ValueError, 'isolation not verified'):
                 native.serve(Path('/unused'))
+
+    def test_loopback_socket_addresses(self):
+        for name in ('127.0.0.1:9944', '127.255.255.255:42', '[::1]:42'):
+            self.assertTrue(native.is_loopback_socket(name), name)
+        for name in ('128.0.0.1:42', '0.0.0.0:42', '*:42', '[::]:42', '[::ffff:127.0.0.1]:42', '127.0.0.1:42->8.8.8.8:53', '127.0.0.1:*'):
+            self.assertFalse(native.is_loopback_socket(name), name)
 
     def test_redirect_rejected(self):
         with self.assertRaises(ValueError):

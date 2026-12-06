@@ -48,14 +48,15 @@ The run directory must not exist for `init`. Run `serve` in the foreground of a
 persistent supervised shell under `caffeinate -i`. Its one-shot marker forbids
 restart, including after failure. The node runs under `sandbox-exec` with a
 randomly chosen loopback RPC port, no bootnodes,
-reserved-only peers, a fresh `//One` authority keystore and archive state. The
-RPC server uses one explicit experimental IPv4 endpoint with unsafe methods;
-the default RPC flags otherwise also opened an IPv6 loopback listener in the
-first discarded pilot. Verify actual listeners again on the next isolated pilot.
+reserved-only peers, a fresh `//One` authority keystore, disabled offchain
+workers and archive state. The RPC server uses one explicit experimental IPv4
+endpoint with unsafe methods. The default RPC flags also opened an IPv6 loopback
+listener in the first discarded pilot; the checker now accepts both IPv4 and
+IPv6 loopback. Verify actual listeners again on the next isolated pilot.
 Startup and each status, RPC, proof or capture command check the pinned genesis,
 runtime and chain, peer count, binary/spec hashes, process identity, directory
-identities, TCP listeners, and bound UDP sockets. Only IPv4 `127.0.0.1` is
-accepted by these checks. Stop checks process identity without requiring RPC.
+identities, TCP listeners, and bound UDP sockets. These checks accept IPv4
+`127.0.0.0/8` and IPv6 `::1` only. Stop checks process identity without requiring RPC.
 Random port selection is not a port reservation across launch;
 startup fails unless the expected process owns its loopback listener. PID and
 `ps` start time checks are not protection against a malicious same-user process.

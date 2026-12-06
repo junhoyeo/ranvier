@@ -7,6 +7,7 @@
 import argparse
 import ctypes
 import hashlib
+import ipaddress
 import json
 import os
 import signal
@@ -88,6 +89,23 @@ def checked_process(directory):
     return meta
 
 
+def is_loopback_socket(name):
+    if '->' in name:
+        return False
+    host, separator, port = name.rpartition(':')
+    if not separator or not port.isascii() or not port.isdecimal() or not 0 <= int(port) <= 65535:
+        return False
+    if host.startswith('[') and host.endswith(']'):
+        host = host[1:-1]
+    elif ':' in host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return (isinstance(address, ipaddress.IPv4Address) and address in ipaddress.IPv4Network('127.0.0.0/8')) or address == ipaddress.IPv6Address('::1')
+
+
 class IsolationViolation(RuntimeError):
     pass
 
@@ -119,7 +137,7 @@ def checked_node(directory):
     try:
         tcp = sockets('TCP', '-sTCP:LISTEN')
         udp = sockets('UDP')
-        if not all(x.startswith('127.0.0.1:') and '->' not in x for x in tcp + udp):
+        if not all(is_loopback_socket(x) for x in tcp + udp):
             raise IsolationViolation(f'forbidden socket: TCP={tcp}, UDP={udp}')
     except IsolationViolation as exc:
         try:
@@ -217,7 +235,7 @@ def serve(directory):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
-    args = [SANDBOX, '-p', PROFILE, str(binary), '--chain', str(specfile), '--validator', '--base-path', str(db), '--keystore-path', str(keys), '--unsafe-force-node-key-generation', '--experimental-rpc-endpoint', f'listen-addr=127.0.0.1:{port},methods=unsafe', '--listen-addr', '/ip4/127.0.0.1/tcp/0', '--reserved-only', '--state-pruning', 'archive', '--no-mdns', '--no-telemetry', '--no-prometheus']
+    args = [SANDBOX, '-p', PROFILE, str(binary), '--chain', str(specfile), '--validator', '--base-path', str(db), '--keystore-path', str(keys), '--unsafe-force-node-key-generation', '--experimental-rpc-endpoint', f'listen-addr=127.0.0.1:{port},methods=unsafe', '--listen-addr', '/ip4/127.0.0.1/tcp/0', '--reserved-only', '--state-pruning', 'archive', '--no-mdns', '--no-telemetry', '--no-prometheus', '--offchain-worker', 'never']
     log = (directory / 'node.log').open('ab')
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
     log.close()
