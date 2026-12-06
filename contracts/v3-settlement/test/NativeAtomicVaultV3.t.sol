@@ -284,6 +284,10 @@ contract NativeAtomicVaultV3Test {
         t.executionSpecDigest = bytes32(uint256(2)); // raw full-spec SHA3 is not the commitment.
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        // The superseded inner-domain hash must not authenticate a v3 PV.
+        t.executionSpecDigest = 0x6fc6a370e49d874c2aefab78988b4028e0f13e124226778f2bf054e469fe01a0;
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.acceptedHeight() == 0);
     }
     function testAnchorAndDirectCallerGuards() public {
