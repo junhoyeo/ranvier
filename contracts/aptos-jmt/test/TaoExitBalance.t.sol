@@ -10,11 +10,6 @@ contract BalanceHarness {
     function primary(bytes memory v) external pure returns (uint64) { return B.primaryBalance(B.group(v)); }
     function parse(bytes memory v) external pure returns (B.Members memory) { return B.group(v); }
     function metadata(bytes memory v) external pure { B.checkMetadata(B.group(v)); }
-    function field(bytes memory v, uint256 maximum) external pure {
-        B.Cursor memory c = B.Cursor(v, 0, v.length);
-        B.asciiField(c, maximum);
-        if (c.at != c.end) revert B.InvalidEncoding();
-    }
     function keys(bytes32 owner, bytes32 handle) external pure returns (bytes memory, bytes memory, bytes memory, bytes memory) {
         return (B.coinStoreKey(owner), B.conversionKey(), B.objectGroupKey(owner), B.mappingKey(handle));
     }
@@ -68,31 +63,26 @@ contract TaoExitBalanceTest {
         (ok,) = address(h).staticcall(abi.encodeCall(h.parse, (abi.encodePacked(hex"01", a, hex"00")))); require(!ok);
         (ok,) = address(h).staticcall(abi.encodeCall(h.parse, (hex"8000"))); require(!ok);
     }
-    function expectFieldFailure(bytes memory encoded, uint256 max, bytes4 errorSelector) internal view {
-        (bool ok, bytes memory reason) = address(h).staticcall(abi.encodeCall(h.field, (encoded, max)));
-        require(!ok && bytes4(reason) == errorSelector);
-    }
-    function testMetadataFieldBoundsAndEncoding() public view {
-        h.field(abi.encodePacked(lengthPrefix(32), new bytes(32)), 32);
-        expectFieldFailure(abi.encodePacked(lengthPrefix(33), new bytes(33)), 32, B.InvalidEncoding.selector);
-        h.field(abi.encodePacked(lengthPrefix(512), new bytes(512)), 512);
-        expectFieldFailure(abi.encodePacked(lengthPrefix(513), new bytes(513)), 512, B.InvalidEncoding.selector);
-        expectFieldFailure(hex"02c3a9", 32, B.UnsupportedState.selector); // valid UTF-8, unsupported
-        expectFieldFailure(hex"02c328", 32, B.UnsupportedState.selector); // malformed UTF-8
-        expectFieldFailure(hex"0261", 32, B.InvalidEncoding.selector); // truncated
-        expectFieldFailure(hex"810061", 32, B.InvalidEncoding.selector); // overlong ULEB
-        expectFieldFailure(hex"016100", 32, B.InvalidEncoding.selector); // trailing byte
-    }
     function testMetadataValidation() public view {
         bytes memory objectCore = abi.encodePacked(ONE, hex"066f626a6563740a4f626a656374436f72650059", new bytes(89));
         bytes memory paired = abi.encodePacked(ONE, hex"04636f696e0e506169726564436f696e547970650031", ONE, hex"0874616f5f636f696e0754616f436f696e");
-        bytes memory metadataValue = hex"0354616f0354414f090000";
-        bytes memory m = abi.encodePacked(hex"03", paired, objectCore, member("Metadata", metadataValue));
-        h.metadata(m);
-        metadataValue[8] = 0x08;
-        m = abi.encodePacked(hex"03", paired, objectCore, member("Metadata", metadataValue));
-        (bool ok,) = address(h).staticcall(abi.encodeCall(h.metadata, (m)));
-        require(!ok);
+        bytes memory expected = hex"0854616f20436f696e0354414f090000";
+        h.metadata(abi.encodePacked(hex"03", paired, objectCore, member("Metadata", expected)));
+        uint256[5] memory offsets = [uint256(1), 10, 13, 14, 15];
+        for (uint256 i; i < offsets.length; ++i) {
+            bytes memory altered = hex"0854616f20436f696e0354414f090000";
+            altered[offsets[i]] = bytes1(uint8(altered[offsets[i]]) ^ 1);
+            bytes memory group = abi.encodePacked(hex"03", paired, objectCore, member("Metadata", altered));
+            (bool ok, bytes memory reason) = address(h).staticcall(abi.encodeCall(h.metadata, (group)));
+            require(!ok && bytes4(reason) == B.UnsupportedState.selector);
+        }
+        bytes memory shortValue = hex"0854616f20436f696e0354414f0900";
+        bytes memory group = abi.encodePacked(hex"03", paired, objectCore, member("Metadata", shortValue));
+        (bool ok, bytes memory reason) = address(h).staticcall(abi.encodeCall(h.metadata, (group)));
+        require(!ok && bytes4(reason) == B.UnsupportedState.selector);
+        group = abi.encodePacked(hex"03", paired, objectCore, member("Metadata", bytes.concat(expected, hex"00")));
+        (ok, reason) = address(h).staticcall(abi.encodeCall(h.metadata, (group)));
+        require(!ok && bytes4(reason) == B.UnsupportedState.selector);
     }
     function testEmptyMemberIsNotAbsence() public view {
         B.Members memory m = h.parse(abi.encodePacked(hex"01", member("FungibleStore", "")));
