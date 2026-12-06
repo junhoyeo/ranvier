@@ -24,10 +24,12 @@ The historical single-ratio diagnostics below do not independently fit either
 gas component. Storage fees and refunds are octas; excluding them from gas
 does not establish that storage work is free. These symbols identify accounting
 categories, not qualified coefficients. The owner-selected diagnostic scenarios
-are F = 85,535,726 PGU/batch, A = 85,535,726 PGU per qualifying authentication,
-B = 4,518 PGU/signed byte, W = 119 PGU/witness byte, and C_exec = 1,237,514
-PGU/external execution gas; C_io remains unknown. F and A are not independently
-fitted. B comes from a mixed-ELF composite secant, not an isolated byte price.
+are F = 85,535,726 PGU/batch, A = 85,535,726 PGU once per Kept transaction
+of the pinned authenticator kind (not per signer), B = 4,518 PGU/signed byte,
+W = 119 PGU/witness byte, and C_exec = 1,237,514 PGU/external execution gas;
+C_io remains unknown. F and A each reuse twice the same whole-wrapper baseline;
+they are not independent setup and authentication measurements. B comes from a
+mixed-ELF composite secant, not an isolated byte price.
 These values do not establish coverage, and must not be installed as policy.
 Conceptually the model must also cover module loading,
 publishing, and commitments. These measurements do not uniquely separate their

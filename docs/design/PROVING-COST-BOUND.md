@@ -212,10 +212,12 @@ fix, and native/guest tests:
 
 ## Evidence and calibration status
 
-Owner-designated provisional diagnostic scenarios are F = 85,535,726 PGU,
-A = 85,535,726 PGU, B = 4,518 PGU/signed byte, W = 119 PGU/witness byte,
-and C_exec = 1,237,514 PGU/external execution gas. C_io is unknown. F and A
-are not independently fitted; B is a mixed-ELF composite secant. These are not
+Owner-designated provisional diagnostic scenarios are F = 85,535,726 PGU/batch,
+A = 85,535,726 PGU once per Kept transaction of the pinned authenticator kind,
+not per signer, B = 4,518 PGU/signed byte, W = 119 PGU/witness byte, and
+C_exec = 1,237,514 PGU/external execution gas. C_io is unknown. F and A each
+reuse twice the same whole-wrapper baseline, not separate setup and
+authentication measurements; B is a mixed-ELF composite secant. These are not
 policy defaults or an established bound. The preliminary fanout checks combine
 co-varying gas and witness changes with coefficients from different fixtures;
 raw fee-event scans still need typed validation. They do not establish an
