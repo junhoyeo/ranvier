@@ -64,7 +64,23 @@ impl TStateView for RecordingView<'_> {
     }
 }
 
-fn verify_build_provenance(source: &Path, publisher: &AccountAddress) -> Result<()> {
+struct Package {
+    metadata: Vec<u8>,
+    modules: Vec<(String, Vec<u8>)>,
+}
+impl Package {
+    fn module(&self, name: &str) -> Result<&[u8]> {
+        self.modules
+            .iter()
+            .find(|(file, _)| file == name)
+            .map(|(_, bytes)| bytes.as_slice())
+            .context("required compiled module missing")
+    }
+}
+fn verify_build_provenance(
+    source: &Path,
+    publisher: &AccountAddress,
+) -> Result<std::collections::BTreeMap<String, Package>> {
     let info: serde_json::Value =
         serde_json::from_slice(&fs::read(source.join("source-info.json"))?)?;
     let address: AccountAddress = info["publisher"]
@@ -98,44 +114,59 @@ fn verify_build_provenance(source: &Path, publisher: &AccountAddress) -> Result<
     let artifacts = build["artifacts_sha256"]
         .as_object()
         .context("missing artifact hashes")?;
-    for package in [
-        "assets",
-        "clmm",
-        "staging",
-        "fixture",
-        "upgrade",
-        "incompatible",
-    ] {
+    let package_paths = [
+        ("assets", "assets/build/RanvierDefiLocal"),
+        ("clmm", "clmm/build/RanvierCLMM"),
+        ("staging", "staging/build/Staging"),
+        ("fixture", "fixture/build/CLMMRollbackFixture"),
+        ("upgrade", "upgrade/build/RanvierCLMM"),
+        ("incompatible", "incompatible/build/RanvierCLMM"),
+    ];
+    let mut packages = std::collections::BTreeMap::new();
+    let mut consumed = BTreeSet::new();
+    let mut read_checked = |path: &Path| -> Result<Vec<u8>> {
+        let relative = path
+            .strip_prefix(source)?
+            .to_str()
+            .context("non-UTF8 artifact path")?
+            .to_owned();
+        let bytes = fs::read(path)?;
+        let digest = ranvier_core::sha256::sha256_hex(&bytes);
         ensure!(
-            artifacts
-                .keys()
-                .any(|name| name.starts_with(&format!("{package}/build/"))
-                    && name.ends_with("/package-metadata.bcs")),
-            "missing {package} metadata hash"
+            artifacts.get(&relative).and_then(|v| v.as_str()) == Some(digest.as_str()),
+            "missing or changed artifact: {relative}"
         );
-        ensure!(
-            artifacts
-                .keys()
-                .any(|name| name.starts_with(&format!("{package}/build/"))
-                    && name.contains("/bytecode_modules/")
-                    && name.ends_with(".mv")),
-            "missing {package} module hash"
-        );
+        ensure!(consumed.insert(relative), "duplicate artifact path");
+        Ok(bytes)
+    };
+    for (name, relative) in package_paths {
+        let build = source.join(relative);
+        let metadata = read_checked(&build.join("package-metadata.bcs"))?;
+        let mut files = fs::read_dir(build.join("bytecode_modules"))?
+            .map(|entry| entry.map(|e| e.path()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        files.retain(|path| path.extension().is_some_and(|ext| ext == "mv"));
+        files.sort();
+        ensure!(!files.is_empty(), "empty package {name}");
+        let modules = files
+            .into_iter()
+            .map(|path| -> Result<_> {
+                let filename = path
+                    .file_name()
+                    .context("module filename")?
+                    .to_str()
+                    .context("non-UTF8 filename")?
+                    .to_owned();
+                Ok((filename, read_checked(&path)?))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        packages.insert(name.to_owned(), Package { metadata, modules });
     }
-    for (name, expected_hash) in artifacts {
-        let path = Path::new(name);
-        ensure!(
-            path.components()
-                .all(|p| matches!(p, std::path::Component::Normal(_))),
-            "invalid artifact path"
-        );
-        let hash = ranvier_core::sha256::sha256_hex(&fs::read(source.join(path))?);
-        ensure!(
-            Some(hash.as_str()) == expected_hash.as_str(),
-            "artifact changed: {name}"
-        );
-    }
-    Ok(())
+    ensure!(
+        consumed == artifacts.keys().cloned().collect(),
+        "artifact manifest/consumed set mismatch"
+    );
+    Ok(packages)
 }
 
 fn accounts() -> (Account, Account) {
@@ -202,20 +233,7 @@ fn execute(
     outputs.push(out);
     Ok(())
 }
-fn package(path: &Path) -> Result<(Vec<u8>, Vec<Vec<u8>>)> {
-    let metadata = fs::read(path.join("package-metadata.bcs"))?;
-    let mut files = fs::read_dir(path.join("bytecode_modules"))?
-        .map(|e| e.map(|x| x.path()))
-        .collect::<std::io::Result<Vec<_>>>()?;
-    files.retain(|p| p.extension().is_some_and(|e| e == "mv"));
-    files.sort();
-    let modules = files
-        .iter()
-        .map(fs::read)
-        .collect::<std::io::Result<Vec<_>>>()?;
-    ensure!(!modules.is_empty(), "empty package {}", path.display());
-    Ok((metadata, modules))
-}
+
 fn call(
     vm: &AptosExecutor,
     state: &InMemoryStateStore,
@@ -238,12 +256,17 @@ fn publish(
     state: &InMemoryStateStore,
     who: &Account,
     seq: &mut u64,
-    path: &Path,
+    package: &Package,
     txns: &mut Vec<SignedTransaction>,
     outputs: &mut Vec<TransactionOutput>,
     roots: &mut Vec<String>,
 ) -> Result<()> {
-    let (metadata, modules) = package(path)?;
+    let metadata = &package.metadata;
+    let modules: Vec<_> = package
+        .modules
+        .iter()
+        .map(|(_, bytes)| bytes.clone())
+        .collect();
     call(
         vm,
         state,
@@ -262,13 +285,18 @@ fn staged(
     state: &InMemoryStateStore,
     who: &Account,
     seq: &mut u64,
-    path: &Path,
+    package: &Package,
     staging: &ModuleId,
     txns: &mut Vec<SignedTransaction>,
     outputs: &mut Vec<TransactionOutput>,
     roots: &mut Vec<String>,
 ) -> Result<()> {
-    let (metadata, modules) = package(path)?;
+    let metadata = &package.metadata;
+    let modules: Vec<_> = package
+        .modules
+        .iter()
+        .map(|(_, bytes)| bytes.clone())
+        .collect();
     call(
         vm,
         state,
@@ -411,7 +439,7 @@ fn main() -> Result<()> {
     );
     let source = PathBuf::from(&args[0]);
     let dir = PathBuf::from(&args[1]);
-    verify_build_provenance(&source, publisher.address())?;
+    let packages = verify_build_provenance(&source, publisher.address())?;
     fs::create_dir(&dir)?;
     fs::copy(
         source.join("source-info.json"),
@@ -535,7 +563,7 @@ fn main() -> Result<()> {
         &state,
         &publisher,
         &mut pseq,
-        &source.join("assets/build/RanvierDefiLocal"),
+        &packages["assets"],
         &mut txns,
         &mut outputs,
         &mut roots,
@@ -545,7 +573,7 @@ fn main() -> Result<()> {
         &state,
         &publisher,
         &mut pseq,
-        &source.join("staging/build/Staging"),
+        &packages["staging"],
         &mut txns,
         &mut outputs,
         &mut roots,
@@ -556,7 +584,7 @@ fn main() -> Result<()> {
         &state,
         &publisher,
         &mut pseq,
-        &source.join("clmm/build/RanvierCLMM"),
+        &packages["clmm"],
         &staging,
         &mut txns,
         &mut outputs,
@@ -567,7 +595,7 @@ fn main() -> Result<()> {
         &state,
         &publisher,
         &mut pseq,
-        &source.join("fixture/build/CLMMRollbackFixture"),
+        &packages["fixture"],
         &mut txns,
         &mut outputs,
         &mut roots,
@@ -669,8 +697,8 @@ fn main() -> Result<()> {
         &mut roots,
     )?;
     let pool_key = StateKey::module(publisher.address(), &Identifier::new("pool")?);
-    let old_pool = fs::read(source.join("clmm/build/RanvierCLMM/bytecode_modules/pool.mv"))?;
-    let new_pool = fs::read(source.join("upgrade/build/RanvierCLMM/bytecode_modules/pool.mv"))?;
+    let old_pool = packages["clmm"].module("pool.mv")?;
+    let new_pool = packages["upgrade"].module("pool.mv")?;
     ensure!(
         old_pool != new_pool,
         "upgrade must change pool module bytes"
@@ -690,7 +718,7 @@ fn main() -> Result<()> {
         &state,
         &publisher,
         &mut pseq,
-        &source.join("upgrade/build/RanvierCLMM"),
+        &packages["upgrade"],
         &staging,
         &mut txns,
         &mut outputs,
@@ -719,8 +747,7 @@ fn main() -> Result<()> {
         &mut roots,
     )?;
     let probe = StateKey::module(publisher.address(), &Identifier::new("upgrade_probe")?);
-    let expected_probe =
-        fs::read(source.join("upgrade/build/RanvierCLMM/bytecode_modules/upgrade_probe.mv"))?;
+    let expected_probe = packages["upgrade"].module("upgrade_probe.mv")?;
     ensure!(
         state
             .to_btree_map()
@@ -797,7 +824,13 @@ fn main() -> Result<()> {
     let mut negative_txns = vec![];
     let mut negative_outputs = vec![];
     let mut negative_roots = vec![];
-    let (metadata, modules) = package(&source.join("incompatible/build/RanvierCLMM"))?;
+    let incompatible = &packages["incompatible"];
+    let metadata = &incompatible.metadata;
+    let modules: Vec<_> = incompatible
+        .modules
+        .iter()
+        .map(|(_, bytes)| bytes.clone())
+        .collect();
     call(
         &vm,
         &state,
