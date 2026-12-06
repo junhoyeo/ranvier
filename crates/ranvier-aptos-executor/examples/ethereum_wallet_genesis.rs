@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Local Ethereum-wallet experiment genesis on the combined chain-184 TaoCoin
-//! recipe. NOT YET COMPILED OR RUN: written while the build host was below its
-//! free-disk limit. No root, bundle or framework digest is pinned here; the
-//! first successful run must record them before anything depends on this.
+//! recipe. Built and run with Rust 1.97.1; the values it printed are recorded
+//! in `move-profiles/taocoin-ethereum-wallet-experiment/README.md` and its
+//! output is `fixtures/chain184-ethereum-wallet/genesis.bcs`. This file pins
+//! no root, bundle or framework digest itself.
 //! Not an audited genesis, an accepted head, or a funded profile.
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::{ed25519::Ed25519PublicKey, HashValue};
