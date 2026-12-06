@@ -31,7 +31,13 @@ transaction SHA3 bytes, lab profile SHA3 bytes, complete output BCS, ordered
 and probe hash bytes. It commits only after witness closure. The guest checks
 the final root, not each intermediate root. An independent host must compare
 every output byte, each of the 24 ordered roots and versions, and the observation
-fields to the full-state oracle before claiming parity.
+fields to the full-state oracle before claiming parity. The ignored crate unit
+test `guest_public_matches_independent_amm_oracle` performs this local artifact
+comparison using `RANVIER_LAB_ORACLE_DIR`, `RANVIER_LAB_GUEST_PUBLIC`,
+`RANVIER_LAB_EXPECTED_OBSERVATIONS`, `RANVIER_LAB_EXPECTED_OBSERVATIONS_SHA3`
+and `RANVIER_LAB_EXPECTED_PROFILE_SHA3`. Both expected digests must be supplied
+independently; the capture candidate cannot pin itself. The test does not
+verify an ELF, execution or proof.
 A complete sparse witness has not yet been generated for this fixture. The
 guest now invokes #237's shared cumulative-overlay balance, price and code
 observer before closure and checks the locally recorded module hashes and
