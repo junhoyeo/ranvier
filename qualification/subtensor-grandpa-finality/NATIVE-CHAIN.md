@@ -12,13 +12,14 @@ authenticate the node binary. Do not run `init` or start the node until the
 code, binary, sandbox profile, and chain slot are reviewed. No public endpoints,
 real keys, or real funds.
 
-The sandbox profile was socket-preflighted for loopback connectivity and denial
-of an outbound connection to 192.0.2.1. This is not a complete network-isolation
-proof or a real node test. The profile allows all localhost traffic, not just the
-RPC port. Other local processes can access unsafe RPC directly, submit
-transactions, or modify files. **The operator must ensure trusted-local exclusive
-writer control for the entire run.** This is not suitable for mutually untrusted
-local users or processes. An RPC allowlist on this CLI is not an RPC firewall.
+**Blocked:** the previously proposed `localhost:*` sandbox profile allowed a
+connection to a reachable non-loopback address. `init` and `serve` are disabled
+until a replacement profile passes a reviewed positive-control isolation test.
+No live node has been tested. Other local processes can access unsafe RPC
+directly, submit transactions, or modify files. **The operator must ensure
+trusted-local exclusive writer control for the entire run.** This is not
+suitable for mutually untrusted local users or processes. An RPC allowlist on
+this CLI is not an RPC firewall.
 
 For an independently reviewed binary, pinned binary hash and fixture Wasm:
 
@@ -50,8 +51,8 @@ file at that path do not independently authenticate mapped executable pages.
 The binary hash is operator-supplied and requires a separate provenance review.
 TCP listener inspection does not check UDP or prove egress isolation. Status
 checks RPC identity only and does not verify GRANDPA finality. Capture and verify
-actual signed finality before relying on the chain. The socket preflight has not
-been compared with a reachable external positive control.
+actual signed finality before relying on the chain. The previous profile failed
+the reachable non-loopback positive-control test.
 The data and keystore directories are identified by device/inode, not content
 hashes; database content changes by design. Never copy or overwrite them during
 an active run. Protect and monitor the directory, process, storage capacity and

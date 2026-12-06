@@ -19,8 +19,9 @@ from pathlib import Path
 import capture_grandpa as c
 import live_chain as live
 
-# Socket-only preflight passed; real-node and external-isolation validation remain required.
-PROFILE = '(version 1)(allow default)(deny network*)(allow network-inbound (local ip "localhost:*"))(allow network-outbound (remote ip "localhost:*"))'
+# Disabled: the localhost rule allowed a reachable non-loopback connection.
+# Replace only after a reviewed positive-control isolation test.
+PROFILE = None
 NO_NETWORK = '(version 1)(allow default)(deny network*)'
 SANDBOX = '/usr/bin/sandbox-exec'
 ALLOWED = {'eth_chainId', 'eth_getBalance', 'eth_getTransactionCount', 'eth_getTransactionByHash', 'eth_getTransactionReceipt', 'eth_getBlockByNumber', 'eth_getBlockByHash', 'eth_getCode', 'eth_call', 'eth_estimateGas', 'eth_gasPrice', 'chain_getBlock', 'chain_getBlockHash', 'chain_getHeader', 'chain_getFinalizedHead', 'state_getStorage', 'state_getReadProof', 'state_getRuntimeVersion', 'state_call', 'system_health'}
@@ -125,6 +126,7 @@ class Node:
 
 
 def init(directory, binary, binary_hash, wasm):
+    c.check(PROFILE is not None, 'native runner disabled: loopback isolation not verified')
     c.check(os.uname().sysname == 'Darwin', 'macOS only')
     c.check(not directory.exists(), 'run directory already exists')
     c.check(digest(binary) == binary_hash.lower(), 'binary hash mismatch')
@@ -149,6 +151,7 @@ def init(directory, binary, binary_hash, wasm):
 
 
 def serve(directory):
+    c.check(PROFILE is not None, 'native runner disabled: loopback isolation not verified')
     init_meta = json.loads((directory / 'init.json').read_text())
     binary = Path(init_meta['binary'])
     keys, db, specfile = directory / 'keystore', directory / 'db', directory / 'spec.json'

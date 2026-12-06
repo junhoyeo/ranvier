@@ -54,6 +54,13 @@ class NativeRunnerTests(unittest.TestCase):
         with patch.object(native.os, 'kill', side_effect=PermissionError('denied')):
             with self.assertRaises(PermissionError): native.process_exists(42)
 
+    def test_disabled_profile_blocks_lifecycle(self):
+        with patch.object(native, 'PROFILE', None):
+            with self.assertRaisesRegex(ValueError, 'isolation not verified'):
+                native.init(Path('/unused'), Path('/unused'), '', Path('/unused'))
+            with self.assertRaisesRegex(ValueError, 'isolation not verified'):
+                native.serve(Path('/unused'))
+
     def test_redirect_rejected(self):
         with self.assertRaises(ValueError):
             native.RejectRedirect().redirect_request(None, None, 302, '', {}, 'https://example.com')
