@@ -45,6 +45,10 @@ name = "chain184_v3_genesis_candidate"
 required-features = ["v3-genesis"]
 
 [[example]]
+name = "chain184_v3_escrow_diagnostic"
+required-features = ["v3-genesis"]
+
+[[example]]
 name = "native_payment_entry"
 required-features = ["prepared-entry-reference"]
 
