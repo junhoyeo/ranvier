@@ -4,8 +4,11 @@
 This is an inactive diagnostic, not an accepted root, proof, finality or production
 admission. The #236 laboratory seam permits only guarded module writes; this
 fixture has not executed through it. No successful publish execution or
-native/RV64 parity is claimed. Inputs are not safe for
-untrusted callers: SP1 `read_vec` allocates before length checks.
+native/RV64 parity is claimed. SP1 `read_vec` allocates before the guest's
+length checks. A prover controls its stdin and can exhaust its own resources;
+this does not authorize a proof. The host must enforce pinned input and witness
+caps before starting the guest, and forced-entry queue caps must be enforced
+separately. This host preflight is not implemented here.
 
 Fixture assumptions are copied from the independent #235 native full-state
 capture at b6cbed6, upstream Aptos chain 4 (not Ranvier genesis): parent root
@@ -33,6 +36,6 @@ A complete sparse witness has not yet been generated for this fixture. The
 guest now invokes #237's shared cumulative-overlay balance, price and code
 observer before closure and checks the locally recorded module hashes and
 fixture swap effects. This is unbuilt and must be checked against the capture
-and independent full-state oracle. Fixed pre-allocation bootstrap bounds,
-complete VM configuration and effective builtin identity checks are also
-outstanding.
+and independent full-state oracle. Host-side preflight caps, nested BCS/row
+allocation limits, complete VM configuration and effective builtin identity
+checks are also outstanding.
