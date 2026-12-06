@@ -1,4 +1,10 @@
 {
+  "account-info-layout-audit.md": {
+    "bytes": 5152,
+    "sha256": "e48c2f6ef6846a26f8e7bca7c56739696c94af4467738061d7d4f620f8caa3a1",
+    "stored_as": "account-info-layout-audit.md",
+    "stored_sha256": "e48c2f6ef6846a26f8e7bca7c56739696c94af4467738061d7d4f620f8caa3a1"
+  },
   "deployment-extra-proofs/block62-rpc.json": {
     "bytes": 15330,
     "sha256": "84c198c011fd2a6b604bb728940d59f87ca9d875c5c9e778dd0d9c14ae781d30",
@@ -52,6 +58,30 @@
     "sha256": "8a2621a786176bde6e0d73d69d189c321b0b8ef114bcf5bc2ee995ab81a6cc98",
     "stored_as": "deployment-extra-proofs/sha256.json",
     "stored_sha256": "8a2621a786176bde6e0d73d69d189c321b0b8ef114bcf5bc2ee995ab81a6cc98"
+  },
+  "deployment-strict-proofs/account.json": {
+    "bytes": 3368,
+    "sha256": "9b200be1da701fe3b32a7278969b0ec42d5bc5f389a0371e88ce422c8bcef326",
+    "stored_as": "deployment-strict-proofs/account.json",
+    "stored_sha256": "9b200be1da701fe3b32a7278969b0ec42d5bc5f389a0371e88ce422c8bcef326"
+  },
+  "deployment-strict-proofs/inbox_slot0.json": {
+    "bytes": 2316,
+    "sha256": "a59cf53bcf7b08e1760a32a040384eb31d088fd4417d7ed33914dfc2e126a7e2",
+    "stored_as": "deployment-strict-proofs/inbox_slot0.json",
+    "stored_sha256": "a59cf53bcf7b08e1760a32a040384eb31d088fd4417d7ed33914dfc2e126a7e2"
+  },
+  "deployment-strict-proofs/manifest.json": {
+    "bytes": 1156,
+    "sha256": "2388a502c919d0c213fd776a61b5f477293eecb82338d1a50a1d0fb78fb2217a",
+    "stored_as": "deployment-strict-proofs/manifest.json",
+    "stored_sha256": "2388a502c919d0c213fd776a61b5f477293eecb82338d1a50a1d0fb78fb2217a"
+  },
+  "deployment-strict-proofs/vault_slot1.json": {
+    "bytes": 2316,
+    "sha256": "0facb50d59e9ddd30910f548baf5399985220db8c7b94fe5b51eb8d08be1b8e8",
+    "stored_as": "deployment-strict-proofs/vault_slot1.json",
+    "stored_sha256": "0facb50d59e9ddd30910f548baf5399985220db8c7b94fe5b51eb8d08be1b8e8"
   },
   "deployment/accepted-root-proof.json": {
     "bytes": 2316,

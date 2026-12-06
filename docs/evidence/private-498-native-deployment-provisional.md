@@ -42,6 +42,12 @@ The retained `deployment-extra-proofs/block62-rpc.json` and
 `block63-rpc.json` are unverified raw block RPC observations. Each reports
 three extrinsics, but neither the header's ordered extrinsics root nor the
 candidate Ethereum transaction/receipt is authenticated by this observation.
+The raw #63 proofs under `deployment-strict-proofs/` additionally cover the
+vault's mapped native `System.Account`, acceptedHead slot, and inbox records
+length. They are **not verified** until the #63 root is authenticated by a
+later GRANDPA justification. The adjacent `account-info-layout-audit.md`
+records the pinned metadata-derived SCALE layout and its limitations; the
+metadata association is not a source-to-Wasm reproducibility proof.
 
 The block-1 preflight GRANDPA export and alias / runtime proofs were verified
 before CREATE. Snapshot-safe verifier `7e58f32` independently rechecked those
