@@ -40,7 +40,9 @@ unsupported ordinary shapes are rejected. The shape classifier itself does not
 verify signatures or authenticate a transaction or queue item. The reservation
 is 1,350,406,078 against a 1,500,000,000 budget, but this arithmetic does not
 establish liveness or cost coverage. A v3 genesis
-feature check requires flags 36, 50, 67, and 68 off. The proposed verifier limit
+feature check requires flags 36, 50, 67, and 68 off and `DEFAULT_ACCOUNT_RESOURCE`
+(flag 91 in the pinned Aptos source) on. This is a requirement, not evidence
+that the candidate genesis satisfies it. The proposed verifier limit
 is 2,048 function definitions. A fail-closed observer compares the actual
 runtime verifier bytes and limit with the spec, but it does not configure or
 select the runtime. The upstream environment currently has no such limit, so

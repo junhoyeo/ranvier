@@ -213,6 +213,10 @@ impl DraftFeaturesObservation {
                 "v3 genesis requires feature {flag:?} disabled"
             );
         }
+        anyhow::ensure!(
+            features.is_enabled(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE),
+            "v3 genesis requires DEFAULT_ACCOUNT_RESOURCE enabled"
+        );
         Ok(())
     }
 
@@ -1023,6 +1027,7 @@ mod tests {
         for flag in flags {
             features.disable(flag);
         }
+        features.enable(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE);
         let observation = |features: &Features| DraftFeaturesObservation {
             features_bcs: bcs::to_bytes(features).unwrap(),
             resource_groups_split: false,
@@ -1035,6 +1040,8 @@ mod tests {
             changed.enable(flag);
             assert!(observation(&changed).check_v3_genesis_features().is_err());
         }
+        features.disable(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE);
+        assert!(observation(&features).check_v3_genesis_features().is_err());
         Ok(())
     }
 
