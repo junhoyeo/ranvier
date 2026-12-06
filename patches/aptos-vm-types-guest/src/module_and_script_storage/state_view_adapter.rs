@@ -167,14 +167,33 @@ impl<S: StateView, E: WithRuntimeEnvironment> AptosModuleStorage
         module_name: &IdentStr,
     ) -> PartialVMResult<Option<StateValueMetadata>> {
         let state_key = StateKey::module(address, module_name);
-        Ok(self
+        let runtime = self.runtime_environment();
+        let value = self
             .storage
             .module_storage()
             .byte_storage()
             .state_view
             .get_state_value(&state_key)
-            .map_err(|err| module_storage_error!(address, module_name, err).to_partial())?
-            .map(|state_value| state_value.into_metadata()))
+            .map_err(|err| {
+                runtime.reject_and_record_unqualified_module();
+                module_storage_error!(address, module_name, err).to_partial()
+            })?;
+        if runtime.strict_parent_scope_active() {
+            let id = ModuleId::new(*address, module_name.to_owned());
+            if let Some(state_value) = &value {
+                let bytes = state_value.bytes();
+                let module = runtime.deserialize_into_compiled_module(bytes).map_err(|err| {
+                    runtime.reject_and_record_unqualified_module();
+                    err.to_partial()
+                })?;
+                let hash = move_vm_types::sha3_256(bytes);
+                runtime.check_strict_cached_module(&module, &id, bytes, &hash)
+                    .map_err(|err| err.to_partial())?;
+            } else {
+                runtime.check_strict_module_absence(&id).map_err(|err| err.to_partial())?;
+            }
+        }
+        Ok(value.map(|state_value| state_value.into_metadata()))
     }
 }
 

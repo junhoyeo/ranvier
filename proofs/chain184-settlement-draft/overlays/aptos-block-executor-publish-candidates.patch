@@ -9,6 +9,41 @@ index 02fcbfe..1083bce 100644
 -testing = []
 +testing = ["move-vm-runtime/testing"]
  fuzzing = ["criterion", "proptest", "proptest-derive"]
+diff --git a/src/code_cache.rs b/src/code_cache.rs
+index 4421659..637a934 100644
+--- a/src/code_cache.rs
++++ b/src/code_cache.rs
+@@ -33,7 +33,7 @@ use move_vm_runtime::{
+ };
+ use move_vm_types::code::{
+     ambassador_impl_ScriptCache, Code, ModuleCache, ModuleCode, ModuleCodeBuilder, ScriptCache,
+-    WithBytes,
++    WithBytes, WithHash,
+ };
+ use std::sync::Arc;
+ 
+@@ -204,9 +204,20 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> AptosModuleStorage for LatestV
+         module_name: &IdentStr,
+     ) -> PartialVMResult<Option<StateValueMetadata>> {
+         let id = ModuleId::new(*address, module_name.to_owned());
++        let runtime = self.runtime_environment();
+         let result = self
+             .get_module_or_build_with(&id, self)
+-            .map_err(|err| err.to_partial())?;
++            .map_err(|err| {
++                runtime.reject_and_record_unqualified_module();
++                err.to_partial()
++            })?;
++        if let Some((module, _)) = &result {
++            runtime.check_strict_cached_module(
++                module.code().deserialized(), &id, module.extension().bytes(), module.extension().hash(),
++            ).map_err(|err| err.to_partial())?;
++        } else {
++            runtime.check_strict_module_absence(&id).map_err(|err| err.to_partial())?;
++        }
+ 
+         // In order to test the module cache with combinatorial tests, we embed the version
+         // information into the state value metadata (execute_transaction has access via
 diff --git a/src/code_cache_global_manager.rs b/src/code_cache_global_manager.rs
 index dc13495..9f071a4 100644
 --- a/src/code_cache_global_manager.rs

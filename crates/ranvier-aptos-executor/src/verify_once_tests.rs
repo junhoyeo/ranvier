@@ -440,3 +440,56 @@ fn scoped_staged_parent_dependency_violation_latches_outer_scope() {
         assert!(env.has_scoped_provenance_violation(), "staging failed to latch parent violation, lazy={lazy}");
     }
 }
+
+#[test]
+fn scoped_module_metadata_enforces_existing_absent_and_malformed_rows() {
+    use aptos_types::state_store::state_value::StateValue;
+    use aptos_vm_types::module_and_script_storage::{
+        module_storage::AptosModuleStorage,
+        state_view_adapter::AsAptosCodeStorage,
+    };
+    struct OneState { key: StateKey, bytes: Bytes }
+    impl TStateView for OneState {
+        type Key = StateKey;
+        fn get_usage(&self) -> StateViewResult<StateStorageUsage> { Ok(StateStorageUsage::Untracked) }
+        fn next_version(&self) -> u64 { 1 }
+        fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+            let value = (key == &self.key).then(|| (0, StateValue::new_legacy(self.bytes.clone())));
+            Ok(StateSlot::from_db_get(value))
+        }
+    }
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    let state = OneState { key: StateKey::module_id(&id), bytes };
+    let env = AptosEnvironment::new(&state);
+    let runtime = env.runtime_environment();
+    let storage = state.as_aptos_code_storage(&env);
+    let qualification = AssumedVerifiedParentModules::new(identity(runtime), [])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(runtime.install_assumed_verified_parent(qualification));
+    assert!(storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).is_err());
+    assert!(runtime.has_scoped_provenance_violation());
+
+    clear();
+    let qualification = AssumedVerifiedParentModules::new(identity(runtime), [(id.clone(), hash)])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(runtime.install_assumed_verified_parent(qualification));
+    assert!(storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).unwrap().is_some());
+    let absent: ModuleId = "0x10::absent".parse().unwrap();
+    assert!(storage.unmetered_get_module_state_value_metadata(absent.address(), absent.name()).unwrap().is_none());
+    assert!(!runtime.has_scoped_provenance_violation());
+
+    clear();
+    let bad_state = OneState { key: StateKey::module_id(&id), bytes: vec![0xff].into() };
+    let bad_env = AptosEnvironment::new(&bad_state);
+    let bad_runtime = bad_env.runtime_environment();
+    let bad_storage = bad_state.as_aptos_code_storage(&bad_env);
+    let bad_hash = sha3_256(&[0xff]);
+    let qualification = AssumedVerifiedParentModules::new(identity(bad_runtime), [(id.clone(), bad_hash)])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(bad_runtime.install_assumed_verified_parent(qualification));
+    assert!(bad_storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).is_err());
+    assert!(bad_runtime.has_scoped_provenance_violation());
+}

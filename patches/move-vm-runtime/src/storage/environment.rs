@@ -390,7 +390,8 @@ impl RuntimeEnvironment {
         })
     }
 
-    pub(crate) fn reject_and_record_unqualified_module(&self) -> bool {
+    /// Latch a strict parent lookup failure; this does not confer authority.
+    pub fn reject_and_record_unqualified_module(&self) -> bool {
         let mut scope = self.assumed_verified_parent.lock();
         let Some(scope) = scope.as_mut() else { return false; };
         if scope.qualification.reject_unqualified_modules {
@@ -400,14 +401,15 @@ impl RuntimeEnvironment {
         false
     }
 
-    pub(crate) fn strict_parent_scope_active(&self) -> bool {
+    /// Whether this diagnostic execution requires strict parent provenance.
+    pub fn strict_parent_scope_active(&self) -> bool {
         self.assumed_verified_parent.lock().as_ref()
             .is_some_and(|scope| scope.qualification.reject_unqualified_modules)
     }
 
     /// Absence is valid for a new publish only when the trusted scope does not
     /// already contain this module and the generation remains live.
-    pub(crate) fn check_strict_module_absence(&self, id: &ModuleId) -> VMResult<()> {
+    pub fn check_strict_module_absence(&self, id: &ModuleId) -> VMResult<()> {
         if !self.strict_parent_scope_active() {
             return Ok(());
         }
@@ -426,7 +428,7 @@ impl RuntimeEnvironment {
 
     /// Check even a previously verified cache hit against this live strict
     /// scope. Staged modules use their separate full-verification path.
-    pub(crate) fn check_strict_cached_module(
+    pub fn check_strict_cached_module(
         &self,
         module: &CompiledModule,
         requested_id: &ModuleId,
