@@ -25,8 +25,8 @@ pub struct ReplayEnvelopeV1 {
     pub forced_acc_from: [u8; 32],
     /// U256, 32-byte big-endian. Vault checks anchor and due prefix.
     pub anchor_block: [u8; 32],
-    /// None or exactly two ordered system-deposit records.
-    pub issuance: Option<[DepositV1; 2]>,
+    /// Ordered zero or more system-deposit records; cap comes from the spec.
+    pub issuance: Vec<DepositV1>,
     pub forced: Vec<ForcedV1>,
     pub ordinary: Vec<Vec<u8>>,
 }
@@ -54,6 +54,7 @@ pub struct ForcedV1 {
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub max_envelope_bytes: usize,
+    pub max_deposit_items: usize,
     pub max_forced_items: usize,
     pub max_ordinary_items: usize,
     pub max_forced_signed_bytes: usize,
@@ -73,11 +74,10 @@ impl ReplayEnvelope {
         let Self::V1(body) = &envelope;
         ensure!(body.forced.len() <= limits.max_forced_items && body.ordinary.len() <= limits.max_ordinary_items,
             "too many transaction items");
-        if let Some(records) = &body.issuance {
-            for record in records {
-                ensure!(record.amount_rao > 0 && record.receiver != [0; 32] && record.refund != [0; 32],
-                    "invalid issuance record");
-            }
+        ensure!(body.issuance.len() <= limits.max_deposit_items, "too many deposits");
+        for record in &body.issuance {
+            ensure!(record.amount_rao > 0 && record.receiver != [0; 32] && record.refund != [0; 32],
+                "invalid issuance record");
         }
         let mut index = body.forced_from;
         for item in &body.forced {
@@ -130,11 +130,10 @@ fn preflight(bytes: &[u8], limits: &Limits) -> Result<()> {
     let mut cursor = 0usize;
     ensure!(uleb(bytes, &mut cursor)? == 0, "unsupported envelope version");
     take(bytes, &mut cursor, 32 + 8 + 32 + 32 + 32)?;
-    match uleb(bytes, &mut cursor)? {
-        0 => (),
-        1 => take(bytes, &mut cursor, 2 * (32 + 32 + 8))?,
-        _ => anyhow::bail!("invalid issuance option"),
-    }
+    let deposits = uleb(bytes, &mut cursor)?;
+    ensure!(deposits <= limits.max_deposit_items, "too many deposits");
+    let deposit_bytes = deposits.checked_mul(32 + 32 + 8).context("deposit length overflow")?;
+    take(bytes, &mut cursor, deposit_bytes)?;
     let forced = uleb(bytes, &mut cursor)?;
     ensure!(forced <= limits.max_forced_items, "too many forced items");
     for _ in 0..forced {
@@ -198,7 +197,7 @@ mod tests {
             "../fixtures/v3-replay-envelope/asymmetric.json"
         )).unwrap();
         let bytes = decode_hex(vector["envelope_bcs_hex"].as_str().unwrap());
-        let limits = Limits { max_envelope_bytes: 1024, max_forced_items: 2,
+        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 16, max_forced_items: 2,
             max_ordinary_items: 2, max_forced_signed_bytes: 1024, max_ordinary_signed_bytes: 1024 };
         (ReplayEnvelope::decode(&bytes, &limits).unwrap(), bytes, vector)
     }
@@ -217,7 +216,7 @@ mod tests {
     #[test]
     fn rejects_bad_lengths_indices_and_noncanonical_data() {
         let (envelope, bytes, _) = fixture();
-        let limits = Limits { max_envelope_bytes: 1024, max_forced_items: 2,
+        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 16, max_forced_items: 2,
             max_ordinary_items: 2, max_forced_signed_bytes: 1024, max_ordinary_signed_bytes: 1024 };
         let mut trailing = bytes.clone(); trailing.push(0);
         assert!(ReplayEnvelope::decode(&trailing, &limits).is_err());
@@ -237,11 +236,11 @@ mod tests {
             "../fixtures/v3-replay-envelope/carry.json"
         )).unwrap();
         let bytes = decode_hex(vector["envelope_bcs_hex"].as_str().unwrap());
-        let limits = Limits { max_envelope_bytes: 4096, max_forced_items: 2,
+        let limits = Limits { max_envelope_bytes: 4096, max_deposit_items: 16, max_forced_items: 2,
             max_ordinary_items: 128, max_forced_signed_bytes: 8, max_ordinary_signed_bytes: 1 };
         let ReplayEnvelope::V1(body) = ReplayEnvelope::decode(&bytes, &limits).unwrap();
-        assert_eq!(body.issuance.as_ref().unwrap()[0].amount_rao, 123);
-        assert_eq!(body.issuance.as_ref().unwrap()[1].amount_rao, 456);
+        assert_eq!(body.issuance[0].amount_rao, 123);
+        assert_eq!(body.issuance[1].amount_rao, 456);
         assert_eq!(body.forced.len(), 2);
         assert_eq!(body.ordinary.len(), 128);
         let (to, hash) = forced_checkpoint(&body).unwrap();
@@ -253,11 +252,27 @@ mod tests {
         assert!(ReplayEnvelope::decode(&bytes, &Limits { max_ordinary_items: 127, ..limits }).is_err());
     }
     #[test]
+    fn deposit_counts_are_bounded_and_allow_odd_tail() {
+        let (ReplayEnvelope::V1(mut body), _, _) = fixture();
+        let deposit = DepositV1 { receiver: [1; 32], refund: [2; 32], amount_rao: 1 };
+        let limits = Limits { max_envelope_bytes: 4096, max_deposit_items: 16,
+            max_forced_items: 2, max_ordinary_items: 2,
+            max_forced_signed_bytes: 8, max_ordinary_signed_bytes: 8 };
+        for count in [0, 1, 2, 16] {
+            body.issuance = vec![deposit.clone(); count];
+            let bytes = bcs::to_bytes(&ReplayEnvelope::V1(body.clone())).unwrap();
+            assert!(ReplayEnvelope::decode(&bytes, &limits).is_ok());
+        }
+        body.issuance = vec![deposit; 17];
+        let bytes = bcs::to_bytes(&ReplayEnvelope::V1(body)).unwrap();
+        assert!(ReplayEnvelope::decode(&bytes, &limits).is_err());
+    }
+    #[test]
     fn preflight_rejects_claimed_giant_counts_and_lengths_before_deserialization() {
         let (_, bytes, _) = fixture();
-        let limits = Limits { max_envelope_bytes: 1024, max_forced_items: 2,
+        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 16, max_forced_items: 2,
             max_ordinary_items: 2, max_forced_signed_bytes: 3, max_ordinary_signed_bytes: 2 };
-        // BCS enum + fixed header + None option. Replace forced Vec length.
+        // BCS enum + fixed header + zero-deposit count. Replace forced Vec length.
         let offset = 1 + 32 + 8 + 32 + 32 + 32 + 1;
         let mut oversized = bytes[..offset].to_vec();
         oversized.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0x0f]);
