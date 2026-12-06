@@ -20,11 +20,13 @@ module ranvier::refund_slot {
         abort 17
     }
 
-    public entry fun exhaust_gas_after_write(sender: &signer) acquires Slot {
+    public entry fun exhaust_gas_after_write(sender: &signer, iterations: u64) acquires Slot {
         let slot = borrow_global_mut<Slot>(signer::address_of(sender));
         vector::push_back(&mut slot.bytes, 1);
-        loop {
+        let i = 0;
+        while (i < iterations) {
             *vector::borrow_mut(&mut slot.bytes, 0) = 1;
+            i = i + 1;
         }
     }
 }

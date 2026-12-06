@@ -134,7 +134,7 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
     let mut state: Parent = bcs::from_bytes(&parent_bytes)?;
     ensure!(
         state.tag == *b"RVAPAR01"
-            && state.version < u64::MAX
+            && state.version.checked_add(6).is_some()
             && bcs::to_bytes(&state)? == parent_bytes,
         "invalid parent"
     );
@@ -182,6 +182,47 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         sender != create_payer && sender != delete_payer && create_payer != delete_payer,
         "creator, creation sponsor and deletion sponsor must differ"
     );
+    let oog_control = read_signed(dir, "oog_control.bcs")?;
+    let oog = &txs[4];
+    ensure!(
+        oog_control.sender() == oog.sender()
+            && oog_control.authenticator_ref().fee_payer_address()
+                == oog.authenticator_ref().fee_payer_address()
+            && oog_control.chain_id() == oog.chain_id()
+            && oog_control.sequence_number() == oog.sequence_number()
+            && oog_control.gas_unit_price() == oog.gas_unit_price()
+            && oog_control.max_gas_amount() == oog.max_gas_amount()
+            && oog_control.expiration_timestamp_secs() == oog.expiration_timestamp_secs()
+            && bcs::to_bytes(&oog_control)?.len() == bcs::to_bytes(oog)?.len(),
+        "OOG control differs in transaction metadata"
+    );
+    ensure!(
+        matches!(oog_control.authenticator_ref(), TransactionAuthenticator::FeePayer {
+        sender: AccountAuthenticator::Ed25519 { .. },
+        fee_payer_signer: AccountAuthenticator::Ed25519 { .. },
+        secondary_signer_addresses, secondary_signers, ..
+    } if secondary_signer_addresses.is_empty() && secondary_signers.is_empty()),
+        "unsupported OOG control authenticator"
+    );
+    let (
+        TransactionPayload::EntryFunction(control_entry),
+        TransactionPayload::EntryFunction(oog_entry),
+    ) = (oog_control.payload(), oog.payload())
+    else {
+        anyhow::bail!("OOG payloads must be entry functions")
+    };
+    ensure!(
+        control_entry.module() == &module
+            && control_entry.module() == oog_entry.module()
+            && control_entry.function().as_str() == "exhaust_gas_after_write"
+            && control_entry.function() == oog_entry.function()
+            && control_entry.ty_args() == oog_entry.ty_args()
+            && control_entry.args().len() == 1
+            && oog_entry.args().len() == 1
+            && bcs::from_bytes::<u64>(&control_entry.args()[0])? == 0
+            && bcs::from_bytes::<u64>(&oog_entry.args()[0])? == u64::MAX,
+        "invalid OOG control payload"
+    );
     let names = [
         "create",
         "remove",
@@ -209,7 +250,11 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             "invalid transaction domain or price"
         );
         ensure!(
-            tx.sequence_number() == txs[0].sequence_number() + i as u64,
+            tx.sequence_number()
+                == txs[0]
+                    .sequence_number()
+                    .checked_add(i as u64)
+                    .context("sequence overflow")?,
             "sequence mismatch"
         );
         let TransactionPayload::EntryFunction(entry) = tx.payload() else {
@@ -257,6 +302,21 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             "unbacked holding"
         );
         let old_slot = state.values.get(&slot).cloned();
+        if i == 4 {
+            let control =
+                executor.execute(&state, vec![oog_control.clone()], Mode::SequentialOnly)?;
+            ensure!(
+                control.len() == 1
+                    && control[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+                "same-budget OOG control did not succeed"
+            );
+            let mut control_state = state.values.clone();
+            apply_outputs(&mut control_state, &control);
+            ensure!(
+                control_state.get(&slot) != old_slot.as_ref(),
+                "OOG control did not mutate the slot"
+            );
+        }
         let out = executor.execute(&state, vec![tx.clone()], Mode::SequentialOnly)?;
         ensure!(out.len() == 1, "unexpected output count");
         match i {
@@ -298,13 +358,26 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
                 group(holding),
                 group(payer),
             ];
-            for (key, _) in out[0].write_set().write_op_iter() {
+            let principal = |value: Option<&aptos_types::state_store::state_value::StateValue>| {
+                value.map(|v| (v.metadata().slot_deposit(), v.metadata().bytes_deposit()))
+            };
+            for (key, op) in out[0].write_set().write_op_iter() {
                 ensure!(allowed.contains(key), "unexpected abort/OOG write: {key:?}");
+                ensure!(
+                    principal(state.values.get(key)) == principal(op.as_state_value_opt()),
+                    "abort/OOG changed principal for key: {key:?}"
+                );
             }
         }
         let change = storage_principal(&state.values, &out[0]);
         let deposit = change.slot.added_rao + change.bytes.added_rao;
         let refund = change.slot.removed_rao + change.bytes.removed_rao;
+        if i >= 3 {
+            ensure!(
+                deposit == 0 && refund == 0,
+                "abort/OOG principal must remain unchanged"
+            );
+        }
         let fee = strict_fee_statement::extract(&out[0])?;
         ensure!(fee.gas_used() > 0, "paid transaction used zero gas");
         ensure!(
