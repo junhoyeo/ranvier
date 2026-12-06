@@ -57,8 +57,8 @@ The immutable queue records each transaction and its original L1 height. The
 guest commits the consumed cursor range `(from, to]`, the queue accumulator at
 `to`, and an L1 anchor block number in its public values. At proof acceptance,
 the vault requires `from` to match the accepted cursor, checks the stored
-accumulator at `to`, and requires the anchor to be nonfuture, at most N blocks
-old, and no earlier than the last accepted anchor. N is not calibrated or
+accumulator at `to`, and requires `anchor_block < current_block`, an age at
+most N blocks, and an anchor no earlier than the last accepted anchor. N is not calibrated or
 finalized and must be at least the qualified proving latency. For zero-based
 global entry index `i`, the vault derives `due_at_anchor` from the immutable L1
 queue as the count of entries satisfying
@@ -71,8 +71,8 @@ includes all entries enqueued in blocks at or below the anchor, ordered by queue
 index within each block. `acc[j]` is the accumulator after j enqueues, and the
 guest commits `acc[to]`. Boundary tests
 must cover due at the anchor and one block before, early and post-anchor
-entries, `n > K`, `n < m`, anchor regression and staleness, and the exact
-escape expiry block. The vault checks the DA commitment from
+entries, `n > K`, `n < m`, anchor equal to the current block, anchor regression and
+staleness, and the exact escape expiry block. The vault checks the DA commitment from
 the same submission calldata and advances head and cursor only after successful
 verification. The guest never needs a future block, timestamp, or L1 block
 hash. It cannot skip an older item. Invalid,
