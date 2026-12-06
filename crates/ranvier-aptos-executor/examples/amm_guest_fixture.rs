@@ -80,9 +80,13 @@ impl Package {
 fn verify_build_provenance(
     source: &Path,
     publisher: &AccountAddress,
-) -> Result<std::collections::BTreeMap<String, Package>> {
-    let info: serde_json::Value =
-        serde_json::from_slice(&fs::read(source.join("source-info.json"))?)?;
+) -> Result<(
+    std::collections::BTreeMap<String, Package>,
+    Vec<u8>,
+    Vec<u8>,
+)> {
+    let source_info = fs::read(source.join("source-info.json"))?;
+    let info: serde_json::Value = serde_json::from_slice(&source_info)?;
     let address: AccountAddress = info["publisher"]
         .as_str()
         .context("missing source publisher")?
@@ -94,8 +98,8 @@ fn verify_build_provenance(
             == "442da1dbe4c71c641501afdc34fb295785279e15795eeb8bb0e2a9d01d2fdfae",
         "staging source mismatch"
     );
-    let build: serde_json::Value =
-        serde_json::from_slice(&fs::read(source.join("compiler.json"))?)?;
+    let compiler_info = fs::read(source.join("compiler.json"))?;
+    let build: serde_json::Value = serde_json::from_slice(&compiler_info)?;
     let expected = "d1455419676e22e8df3a13021f56f774f5abf40cad6642892f8d322449ed1ba1";
     ensure!(
         build["version"] == "aptos 7.11.1" && build["compiler_sha256"] == expected,
@@ -166,7 +170,7 @@ fn verify_build_provenance(
         consumed == artifacts.keys().cloned().collect(),
         "artifact manifest/consumed set mismatch"
     );
-    Ok(packages)
+    Ok((packages, source_info, compiler_info))
 }
 
 fn accounts() -> (Account, Account) {
@@ -439,13 +443,11 @@ fn main() -> Result<()> {
     );
     let source = PathBuf::from(&args[0]);
     let dir = PathBuf::from(&args[1]);
-    let packages = verify_build_provenance(&source, publisher.address())?;
+    let (packages, source_info, compiler_info) =
+        verify_build_provenance(&source, publisher.address())?;
     fs::create_dir(&dir)?;
-    fs::copy(
-        source.join("source-info.json"),
-        dir.join("source-info.json"),
-    )?;
-    fs::copy(source.join("compiler.json"), dir.join("compiler.json"))?;
+    fs::write(dir.join("source-info.json"), source_info)?;
+    fs::write(dir.join("compiler.json"), compiler_info)?;
     ensure!(
         publisher.address() != caller.address() && *publisher.address() > AccountAddress::TEN,
         "invalid account identities"
