@@ -57,9 +57,15 @@ including L2 fees and sequence increments. Retry is invalid. The L1 reservation
 fee is separate and never substitutes for L2 gas. Proving-work exhaustion can
 be a kept out-of-gas outcome only after authentication and prologue succeed and
 the deterministic guest meter reaches its limit. Decode, authentication,
-recording, and epilogue work need separately bounded headroom. A host prover
-failure or timeout is not a transaction outcome and cannot charge the sender.
-Such a discard does not promise successful execution. Each entry pays an L1 fee, and per-block admitted
+recording, and epilogue work need separately bounded headroom. An ordinary
+sequencer transaction that would be discarded never enters the sealed
+transaction list. A forced discard is instead a separate proof-bound
+consumed-item outcome: the guest re-verifies the discard reason, the cursor
+advances, the root stays unchanged, and its proving work is charged against
+the forced reservation. Shared witness rows are attributed to the first
+transaction that opens them, using the same deterministic rule on both sides.
+A host prover failure or timeout is not a transaction outcome and cannot charge
+the sender. Such a discard does not promise successful execution. Each entry pays an L1 fee, and per-block admitted
 bytes and proving work are
 capped in the pinned spec. In addition, all outstanding forced entries together
 are capped at a fixed fraction of one batch's proving-work and byte limits;
