@@ -81,7 +81,8 @@ verified inclusion or finality.
 
 An independent focused audit of the pinned source, fresh offline solc output,
 constructor inputs and saved RPC code is retained as `focused-source-audit.md`
-(SHA-256 `d867eb601a86c00bf9fdea8ba5c5c0929d2413679905a798e8a49d5fd0747654`).
+(SHA-256 `c8034f71d1ed3debe5df183fa1164565e3cd58e6e7ab460806b713bf5278f248`);
+the revised text was independently reviewed by GPT-6.2 Astra.
 It confirmed the fixed selectors and only constructor-created inbox under its
 compiler/runtime assumptions. It is not an authenticated execution trace or a
 complete deferred-hook audit, and it does not authorize deposits.

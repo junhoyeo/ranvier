@@ -30,10 +30,10 @@
     "stored_sha256": "46e2f1984da10c74a8faf04f33c390cc537b1c3fb2bc8df6f19481437618cc81"
   },
   "focused-source-audit.md": {
-    "bytes": 9663,
-    "sha256": "d867eb601a86c00bf9fdea8ba5c5c0929d2413679905a798e8a49d5fd0747654",
+    "bytes": 10623,
+    "sha256": "c8034f71d1ed3debe5df183fa1164565e3cd58e6e7ab460806b713bf5278f248",
     "stored_as": "focused-source-audit.md",
-    "stored_sha256": "d867eb601a86c00bf9fdea8ba5c5c0929d2413679905a798e8a49d5fd0747654"
+    "stored_sha256": "c8034f71d1ed3debe5df183fa1164565e3cd58e6e7ab460806b713bf5278f248"
   },
   "immediate-predeploy-alias-proof.json": {
     "bytes": 1694,
