@@ -27,6 +27,13 @@ import retrospective_deposit_bundle as deposits
 def sha(data): return hashlib.sha256(data).hexdigest()
 
 
+def _report_publication(publication):
+    """Expose only fields validated against pins and the seven proven words."""
+    fields=("chain_id", "inbox", "ordered_inputs", "predecessor", "epoch", "input_count", "mode",
+        "visible_count", "eligible_count", "height", "timestamp", "cutoff")
+    return {name:publication[name] for name in fields}
+
+
 def _receipt(result, ev, claimed, txhash):
     check=core.run.check
     check(result["block_hash"] == ev["block_hash"] and result["transaction_hash"] == txhash
@@ -135,7 +142,7 @@ def verify(publication_bundle, deposit_bundle, chain_dir=native.RUN_DIR):
         check(details["publication_id"] == pubid, "publication ID mismatch")
     return {"scope":"authenticated retrospective publication under pinned runtime and contract semantics; not proof acceptance or authorization",
         "timestamp_assumption":"justified contract storage is authoritative under pinned contract bytecode and runtime semantics; no separate Ethereum-header timestamp binding",
-        "publication_id":pubid,"publication":publication,"transaction_hash":txhash,
+        "publication_id":pubid,"publication":_report_publication(publication),"transaction_hash":txhash,
         "block":block,"parent":parent,"deposit_post":deposit_result["post_snapshot"],
         "input_sha256":{name:sha(data) for name,data in ps.items()},
         "deposit_input_sha256":{name:sha(data) for name,data in ds.items()},"verifier_sha256":binary_pins}

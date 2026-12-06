@@ -11,6 +11,19 @@ from pathlib import Path
 import native_publication_a_verify as a
 
 class PublicationVerifierUnitTest(unittest.TestCase):
+    def test_report_omits_unvalidated_publication_keys(self):
+        fields=("chain_id", "inbox", "ordered_inputs", "predecessor", "epoch", "input_count", "mode",
+            "visible_count", "eligible_count", "height", "timestamp", "cutoff")
+        supplied={name:i for i,name in enumerate(fields)}
+        supplied.update(publication_id="forged", authenticated=True, unrelated="untrusted")
+        report=a._report_publication(supplied)
+        self.assertEqual(set(report),set(fields))
+        self.assertNotIn("publication_id",report)
+        self.assertNotIn("authenticated",report)
+        self.assertEqual(report["height"],supplied["height"])
+        del supplied["timestamp"]
+        with self.assertRaises(KeyError): a._report_publication(supplied)
+
     def test_missing_bundle_fails_before_verification(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(FileNotFoundError):
             a.verify(Path(tmp),Path(tmp),Path(tmp))
