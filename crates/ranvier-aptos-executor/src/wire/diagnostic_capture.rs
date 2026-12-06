@@ -655,6 +655,18 @@ mod tests {
         assert!(verify_bundle(&dir, root, 3, b"signed", expected).is_err());
         assert!(verify_bundle(&dir, root, 2, b"wrong", expected).is_err());
         assert!(verify_bundle(&dir, root, 2, b"signed", HashValue::zero()).is_err());
+        // A matching unkeyed receipt cannot turn a canonical but invalid opening
+        // into an authenticated witness.
+        let mut rows: Vec<crate::authenticated_state::WitnessRow> = bcs::from_bytes(&witness)?;
+        rows[0].value = Some(StateValue::new_legacy(vec![2].into()));
+        let invalid = bcs::to_bytes(&rows)?;
+        let invalid_dir = dir.with_extension("invalid-opening");
+        publish_bundle(&invalid_dir, root, 2, b"signed", &invalid, obs, expected)?;
+        assert_eq!(
+            std::fs::read(invalid_dir.join("receipt.bcs"))?,
+            bundle_receipt(root, 2, b"signed", &invalid, obs)?
+        );
+        assert!(verify_bundle(&invalid_dir, root, 2, b"signed", expected).is_err());
         std::fs::rename(dir.join("receipt.bcs"), dir.join("interrupted-receipt.bcs"))?;
         assert!(verify_bundle(&dir, root, 2, b"signed", expected).is_err());
         Ok(())
