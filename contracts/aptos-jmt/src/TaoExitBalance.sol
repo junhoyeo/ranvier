@@ -129,18 +129,25 @@ library TaoExitBalance {
     function checkObjectCore(bytes memory raw) internal pure {
         if (raw.length != 89 || uint8(raw[40]) > 1) revert InvalidEncoding();
     }
+    // A conservative UTF-8 subset; non-ASCII metadata is unsupported, not normalized.
+    function asciiField(Cursor memory c, uint256 maximum) internal pure returns (bytes memory result) {
+        uint256 n = uleb(c);
+        if (n > maximum) revert InvalidEncoding();
+        result = take(c, n);
+        for (uint256 i; i < n; ++i) if (uint8(result[i]) > 0x7f) revert UnsupportedState();
+    }
     function checkMetadata(Members memory m) internal pure {
         if (!m.hasObjectCore || !m.hasPaired || !m.hasMetadata || m.hasDispatch) revert UnsupportedState();
         checkObjectCore(m.objectCore);
         if (keccak256(m.paired) != keccak256(abi.encodePacked(ONE, hex"0874616f5f636f696e0754616f436f696e")))
             revert UnsupportedState();
         Cursor memory c = Cursor(m.metadata, 0, m.metadata.length);
-        take(c, uleb(c)); // name
-        bytes memory symbol = take(c, uleb(c));
+        asciiField(c, 32); // name
+        bytes memory symbol = asciiField(c, 32);
         if (keccak256(symbol) != keccak256("TAO") || c.at >= c.end || uint8(c.data[c.at++]) != 9)
             revert UnsupportedState();
-        take(c, uleb(c)); // icon URI
-        take(c, uleb(c)); // project URI
+        asciiField(c, 512); // icon URI
+        asciiField(c, 512); // project URI
         if (c.at != c.end) revert InvalidEncoding();
     }
     function legacyBalance(bytes memory raw) internal pure returns (uint64) {

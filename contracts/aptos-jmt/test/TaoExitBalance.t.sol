@@ -9,6 +9,7 @@ contract BalanceHarness {
     function legacy(bytes memory v) external pure returns (uint64) { return B.legacyBalance(v); }
     function primary(bytes memory v) external pure returns (uint64) { return B.primaryBalance(B.group(v)); }
     function parse(bytes memory v) external pure returns (B.Members memory) { return B.group(v); }
+    function metadata(bytes memory v) external pure { B.checkMetadata(B.group(v)); }
     function keys(bytes32 owner, bytes32 handle) external pure returns (bytes memory, bytes memory, bytes memory, bytes memory) {
         return (B.coinStoreKey(owner), B.conversionKey(), B.objectGroupKey(owner), B.mappingKey(handle));
     }
@@ -56,6 +57,17 @@ contract TaoExitBalanceTest {
         require(!ok && bytes4(reason) == B.InvalidEncoding.selector);
         (ok,) = address(h).staticcall(abi.encodeCall(h.parse, (abi.encodePacked(hex"01", a, hex"00")))); require(!ok);
         (ok,) = address(h).staticcall(abi.encodeCall(h.parse, (hex"8000"))); require(!ok);
+    }
+    function testMetadataValidation() public view {
+        bytes memory objectCore = abi.encodePacked(ONE, hex"066f626a6563740a4f626a656374436f72650059", new bytes(89));
+        bytes memory paired = abi.encodePacked(ONE, hex"04636f696e0e506169726564436f696e547970650031", ONE, hex"0874616f5f636f696e0754616f436f696e");
+        bytes memory metadataValue = hex"0354616f0354414f090000";
+        bytes memory m = abi.encodePacked(hex"03", paired, objectCore, member("Metadata", metadataValue));
+        h.metadata(m);
+        metadataValue[8] = 0x08;
+        m = abi.encodePacked(hex"03", paired, objectCore, member("Metadata", metadataValue));
+        (bool ok,) = address(h).staticcall(abi.encodeCall(h.metadata, (m)));
+        require(!ok);
     }
     function testEmptyMemberIsNotAbsence() public view {
         B.Members memory m = h.parse(abi.encodePacked(hex"01", member("FungibleStore", "")));
