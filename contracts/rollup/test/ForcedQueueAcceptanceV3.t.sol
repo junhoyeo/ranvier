@@ -139,6 +139,7 @@ contract ForcedQueueAcceptanceV3Test {
         require(!ok && keccak256(reason) == keccak256(abi.encodeWithSignature("Error(string)", "settlement failed")),
             "did not reach settlement failure");
         require(q.cursor() == 0 && v.lastAnchor() == 0 && q.outstandingWork() == 13, "partial settlement");
+        require(q.credits(address(0x1234)) == 0 && q.feeBalance() == 13, "fee credit survived revert");
     }
     function testProofAndDaMismatchRollback() public {
         vm.roll(100); add(); vm.roll(101);

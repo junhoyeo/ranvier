@@ -7,6 +7,22 @@ interface QueueVm {
     function prank(address) external;
     function roll(uint256) external;
 }
+contract ReentrantEnqueuer {
+    ForcedQueueV3 public queue;
+    uint256 public received;
+    bool public reentrySucceeded;
+    function enqueue(ForcedQueueV3 target) external payable {
+        queue = target;
+        target.enqueue{value: msg.value}(hex"01");
+    }
+    function claim() external { queue.refund(0); queue.withdrawFees(); }
+    receive() external payable {
+        received += msg.value;
+        (bool ok,) = address(queue).call(abi.encodeCall(queue.withdrawFees, ()));
+        reentrySucceeded = ok;
+    }
+}
+
 contract ForcedQueueV3Test {
     QueueVm constant vm = QueueVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     ForcedQueueV3 q;
@@ -87,6 +103,16 @@ contract ForcedQueueV3Test {
         uint256 beforeBalance = address(this).balance;
         q.withdrawFees();
         require(address(this).balance == beforeBalance + 13 && q.feeBalance() == 0, "fee payout");
+    }
+    function testRefundAuthorizationAndReentrantWithdrawal() public {
+        ReentrantEnqueuer recipient = new ReentrantEnqueuer();
+        recipient.enqueue{value: 13}(q);
+        q.close();
+        (bool ok,) = address(q).call(abi.encodeCall(q.refund, (0)));
+        require(!ok, "refund stolen");
+        recipient.claim();
+        require(recipient.received() == 13 && !recipient.reentrySucceeded(), "reentrant withdrawal");
+        require(q.feeBalance() == 0 && q.credits(address(recipient)) == 0, "liability remains");
     }
     function testDeadlineAndIndependentPrefix() public {
         vm.roll(100);
