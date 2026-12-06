@@ -66,8 +66,9 @@ when `enqueue_block[i] <= anchor`; no post-anchor entry may appear, and the
 guest sees only the anchored snapshot. `acc[j]` is the accumulator after `j`
 enqueues: the guest commits `acc[to]`, and the vault compares it to storage.
 
-Items that first become due after the anchor can be processed by the next batch;
-the prover does not need to predict a future L1 block. If the oldest item remains
+Items that first become due after the anchor are not required in this batch;
+if already enqueued by the anchor they may be consumed early, otherwise they
+wait for a later batch. The prover does not need to predict a future L1 block. If the oldest item remains
 unconsumed beyond `enqueue_height + delay + N + grace`, anyone may trigger
 objective escape. `N` must cover qualified proving latency. `N` and the grace
 period are uncalibrated placeholders; liveness is not unconditional when a batch
