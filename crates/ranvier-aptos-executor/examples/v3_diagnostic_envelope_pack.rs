@@ -4,7 +4,7 @@ use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_types::transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus};
 use ranvier_aptos_executor::{execution_spec::CompiledExecutionSpecV1,
-    state_commitment, v3_replay_envelope::{DecodedReplay, ENVELOPE_DOMAIN, Limits, ReplayEnvelope, ReplayEnvelopeV1},
+    apply_outputs, state_commitment, v3_replay_envelope::{DecodedReplay, ENVELOPE_DOMAIN, Limits, ReplayEnvelope, ReplayEnvelopeV1},
     StateSnapshot};
 use std::{fs::{self, OpenOptions}, io::Write, path::Path};
 
@@ -60,6 +60,11 @@ fn main() -> Result<()> {
         outputs.iter().all(|o| matches!(o.status(), TransactionStatus::Keep(ExecutionStatus::Success))),
         "expected canonical successful output vector");
     let post_root: [u8; 32] = fs::read(post_root_path)?.try_into().map_err(|_| anyhow::anyhow!("post root length"))?;
+    let post_version = parent.version.checked_add(u64::try_from(outputs.len())?)
+        .context("post version overflow")?;
+    let mut post_values = parent.values.clone();
+    apply_outputs(&mut post_values, &outputs);
+    ensure!(state_commitment(&post_values)?.as_ref() == &post_root, "supplied post root differs from output writes");
     let context: ContextInput = serde_json::from_slice(&fs::read(context_path)?)?;
     ensure!(context.mode == 0, "diagnostic requires normal mode");
     let body = ReplayEnvelopeV1 {
@@ -81,7 +86,7 @@ fn main() -> Result<()> {
     let expected_bytes = bcs::to_bytes(&expected)?;
     ensure!(expected_bytes.len() == 96, "unexpected expected-value encoding");
     let report = serde_json::json!({"diagnostic_only":true,"context_authenticated":false,
-        "parent_root":format!("{root:x}"),"parent_version":parent.version,
+        "parent_root":format!("{root:x}"),"parent_version":parent.version,"post_version":post_version,
         "spec_digest":format!("{:x}",HashValue::new(*compiled.digest())),
         "spec_commitment":format!("{:x}",HashValue::new(commitment)),
         "envelope_sha3":format!("{:x}",HashValue::sha3_256_of(&envelope_bytes)),
