@@ -5,7 +5,8 @@
 for an accepted batch is:
 
 ```text
-batch_cost = F + W * total_batch_witness_bytes + Σ consumed_item(item_cost)
+batch_cost = F + issuance_base + D_issue * deposit_count
+           + W * total_batch_witness_bytes + Σ consumed_item(item_cost)
 
 Kept transaction: item_cost = A[auth_kind] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas
 Forced Discard:   item_cost = D_discard + B * signed_bytes
@@ -24,7 +25,8 @@ proving bound or authorization to open deployments.
 ## Meaning and authoritative inputs
 
 The single independently pinned `ExecutionSpec` binds F, W, each permitted
-`A[auth_kind]`, B, C_exec, C_io, D_discard, their units and rounding, budget and structural caps,
+`A[auth_kind]`, B, C_exec, C_io, D_discard, issuance_base, D_issue,
+the maximum deposit count, their units and rounding, budget and structural caps,
 authenticator allowlist/count, exact gas schedule, feature/verifier config,
 implementation identity and outcome rules. Coefficients are nonnegative;
 both the liveness inequality and settlement check use the same pinned,
@@ -37,6 +39,12 @@ requires a newly computed execution-spec digest and has no implicit migration.
 
 * `F` is the per-batch fixed allowance for setup, root/witness verification
   base and DA hash base. It must also account for any fixed finalization work.
+* `issuance_base` and `D_issue` cover fixed issuance work and each system
+  deposit respectively, with deterministic deposit count and a pinned cap.
+  These are distinct from user-transaction authentication and gas. Their
+  values remain unspecified: one two-deposit observation cannot separate
+  fixed and per-deposit work. The base is conservatively reserved even when
+  there are no deposits until issuance-presence semantics are qualified.
 * `total_batch_witness_bytes` is the byte length of the canonical sealed witness
   the guest receives and authenticates. This is one batch-wide charge, not a
   sum of per-transaction estimates. Specify exact byte framing and ensure the
@@ -120,10 +128,15 @@ The selected liveness condition pins K, the maximum forced items consumed per
 batch, and requires the spec-level checked inequality:
 
 ```text
-F + W * max_batch_witness_bytes
+F + issuance_base + D_issue * max_deposits_per_batch
+  + W * max_batch_witness_bytes
   + K * (B * max_tx_bytes + max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas))
   <= batch_budget
 ```
+
+The maximum deposit cap, issuance base and per-deposit charge are pinned
+nonnegative values, and their product and sum use checked arithmetic. The
+actual issuance path and count still need deterministic enforcement.
 
 `max_forced_execution_gas` and `max_forced_io_gas` are independently justified
 upper bounds on the reported components for every admissible forced Keep,
@@ -199,6 +212,18 @@ fix, and native/guest tests:
 
 ## Evidence and calibration status
 
+Owner-designated provisional diagnostic scenarios are F = 85,535,726 PGU,
+A = 85,535,726 PGU, B = 4,518 PGU/signed byte, W = 119 PGU/witness byte,
+and C_exec = 1,237,514 PGU/external execution gas. C_io is unknown. F and A
+are not independently fitted; B is a mixed-ELF composite secant. These are not
+policy defaults or an established bound. The preliminary fanout checks combine
+co-varying gas and witness changes with coefficients from different fixtures;
+raw fee-event scans still need typed validation. They do not establish an
+independent loading coefficient, a near-cap result, or failure-path coverage.
+No separate loading allowance or gas-schedule change is selected. See
+[the diagnostic note](../evidence/proving-work-calibration-draft.md) for the
+inputs, arithmetic and limitations.
+
 Historical #187 (`dc51737`) recorded one payment at 33,443,404 RV64 clocks /
 40,087,490 PGU and a 100-payment diagnostic batch at 531,749,589 / 517,578,724,
 including one kept abort. The endpoint slope is 5,033,395.81 clocks and
@@ -217,7 +242,7 @@ only loader/body gas, with a 1,000,000 internal/external scale. These are not
 coefficients for C_exec or C_io, proof time, a worst case, or evidence that other paths fit.
 See `docs/evidence/proving-work-real-gas-61c133a.md` and its extended note.
 
-Calibrate F, every A, B, W, C_exec, C_io, D_discard, the margin and all required caps only after
+Calibrate F, issuance_base, D_issue, every A, B, W, C_exec, C_io, D_discard, the margin and all required caps only after
 production-relevant signed native/guest runs, authenticator shapes, witness
 extremes, publish successes/failures, OOG/cleanup and held-out adversarial
 workloads are measured. Separately qualify proofs, memory and economic

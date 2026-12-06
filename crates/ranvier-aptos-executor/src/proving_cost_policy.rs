@@ -22,6 +22,9 @@ pub struct ProvingCostPolicy {
     /// Version 2 introduces separate execution and IO coefficients and limits.
     pub schema_version: u32,
     pub batch_fixed: Calibrated<u64>,
+    pub issuance_batch_fixed: Calibrated<u64>,
+    pub issuance_item: Calibrated<u64>,
+    pub max_deposits_per_batch: Calibrated<u64>,
     pub witness_byte: Calibrated<u64>,
     pub authenticators: Vec<AuthAllowance>,
     pub signed_byte: Calibrated<u64>,
@@ -80,6 +83,9 @@ impl ProvingCostPolicy {
             a_max = a_max.max(value(&auth.cost)?);
         }
         let f = value(&self.batch_fixed)?;
+        let issuance_base = value(&self.issuance_batch_fixed)?;
+        let issuance_item = value(&self.issuance_item)?;
+        let deposits = value(&self.max_deposits_per_batch)?;
         let w = value(&self.witness_byte)?;
         let b = value(&self.signed_byte)?;
         let c_exec = value(&self.execution_gas)?;
@@ -108,8 +114,13 @@ impl ProvingCostPolicy {
             .checked_add(d.max(keep))
             .ok_or(PolicyError::Overflow)?;
         let forced = k.checked_mul(item).ok_or(PolicyError::Overflow)?;
+        let issuance = issuance_item
+            .checked_mul(deposits)
+            .ok_or(PolicyError::Overflow)?;
         let total = f
-            .checked_add(witness)
+            .checked_add(issuance_base)
+            .and_then(|x| x.checked_add(issuance))
+            .and_then(|x| x.checked_add(witness))
             .and_then(|x| x.checked_add(forced))
             .ok_or(PolicyError::Overflow)?;
         if total > budget {
@@ -134,6 +145,9 @@ mod tests {
         ProvingCostPolicy {
             schema_version: 2,
             batch_fixed: Value(1),
+            issuance_batch_fixed: Value(0),
+            issuance_item: Value(0),
+            max_deposits_per_batch: Value(0),
             witness_byte: Value(2),
             authenticators: vec![AuthAllowance {
                 kind: 1,
@@ -176,6 +190,23 @@ mod tests {
     }
 
     #[test]
+    fn issuance_reserves_base_and_maximum_deposits() {
+        let mut p = sample();
+        p.issuance_batch_fixed = Value(11);
+        p.issuance_item = Value(7);
+        p.max_deposits_per_batch = Value(3);
+        p.batch_budget = Value(251); // 219 + 11 + 3*7
+        assert_eq!(p.validate_structure(), Ok(()));
+        p.batch_budget = Value(250);
+        assert_eq!(p.validate_structure(), Err(PolicyError::BudgetExceeded));
+        p.max_deposits_per_batch = Value(0);
+        p.batch_budget = Value(229); // fixed issuance base remains reserved
+        assert_eq!(p.validate_structure(), Err(PolicyError::BudgetExceeded));
+        p.batch_budget = Value(230);
+        assert_eq!(p.validate_structure(), Ok(()));
+    }
+
+    #[test]
     fn discard_still_reserves_signed_bytes() {
         let mut p = sample();
         p.discard = Value(100);
@@ -187,6 +218,15 @@ mod tests {
 
     #[test]
     fn placeholders_and_invalid_auth_table_fail() {
+        let mut p = sample();
+        p.issuance_batch_fixed = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
+        p.issuance_item = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
+        p.max_deposits_per_batch = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
         let mut p = sample();
         p.execution_gas = Placeholder;
         assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
@@ -218,6 +258,13 @@ mod tests {
 
     #[test]
     fn arithmetic_overflow_fails_closed() {
+        let mut p = sample();
+        p.issuance_item = Value(u64::MAX);
+        p.max_deposits_per_batch = Value(2);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
+        let mut p = sample();
+        p.issuance_batch_fixed = Value(u64::MAX);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
         let mut p = sample();
         p.witness_byte = Value(u64::MAX);
         assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));

@@ -2,9 +2,9 @@
 # Execute-only proving-cost calibration plan
 
 This plan proposes local diagnostics for the owner-selected model
-`F + W * total_batch_witness_bytes + Σ item_cost`, where Kept items cost
+`F + issuance_base + D_issue * deposit_count + W * total_batch_witness_bytes + Σ item_cost`, where Kept items cost
 `A[auth] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas` and forced Discards cost
-`D_discard + B * signed_bytes`. F, W, A, B, C_exec, C_io, D_discard, all caps and any
+`D_discard + B * signed_bytes`. F, issuance_base, D_issue, W, A, B, C_exec, C_io, D_discard, all caps and any
 gas-schedule changes remain unselected. The formula is not an established upper bound, fee policy or proof of safety. Existing samples do not establish its coefficients. These experiments execute guests; they do not generate proofs or measure proof time, monetary cost or prover capacity. No production VM hook is proposed here.
 
 ## Freeze and common recording
@@ -34,7 +34,7 @@ The executions warned about insecure RNG. Its README remains source-only. This
 is a distinct lab comparison, not a proof or evidence that this calibration plan
 or a production profile is complete. Preserve its exact source, overlays, inputs and results before reuse.
 
-## `F` and `D_discard`: batch base and forced failure
+## `F`, issuance and `D_discard`: batch base and forced failure
 
 Measure full guest setup, DA-hash base, witness/root verification base,
 output commitments and finalization. Use a valid empty batch if the selected
@@ -42,6 +42,11 @@ profile permits one; otherwise any intercept fitted from nonempty runs is an
 extrapolation, not a directly measured fixed cost. Record whether empty witness
 and empty forced prefix are allowed. Do not move proof-path or per-byte work
 into F without bounded accounting.
+
+Measure issuance fixed and per-deposit work with independently varied deposit
+counts. One two-deposit sample cannot separate these terms. Include the pinned
+maximum deposit count in the forced-only liveness reservation, conservatively
+reserving the issuance base even for zero deposits until qualified.
 
 For D_discard, construct authenticated forced-prefix cases for malformed bytes
 with no parseable authenticator, well-formed invalid signatures and, only if
