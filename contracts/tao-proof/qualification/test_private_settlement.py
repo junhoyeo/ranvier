@@ -28,6 +28,78 @@ class PrivateSettlementTest(unittest.TestCase):
         self.assertEqual(total, 1_000_100_000)
         with self.assertRaises(ValueError): p.deposit_input(records[:1])
 
+    def test_scale_code_and_runtime_template_validation(self):
+        import hashlib, json
+        self.assertEqual(p.scale_vec(bytes([3 << 2]) + b"abc"), b"abc")
+        with self.assertRaises(ValueError): p.scale_vec(b"\x05\x00x")
+        refs = {"1":[{"start":0,"length":32},{"start":64,"length":32}],
+                "2":[{"start":32,"length":32}]}
+        template = bytes(97)
+        artifact = {"deployedBytecode":{"object":"0x"+template.hex(), "immutableReferences":refs}}
+        digest = hashlib.sha256(template).hexdigest()
+        refdigest = hashlib.sha256(json.dumps(refs,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        x,y = bytes([1])*32,bytes([2])*32
+        actual = x+y+x+b"\0"
+        p.verify_runtime(actual,artifact,digest,refdigest,[x,y])
+        with self.assertRaises(ValueError): p.verify_runtime(x+y+bytes(32)+b"\0",artifact,digest,refdigest,[x,y])
+        with self.assertRaises(ValueError): p.verify_runtime(x+y+x+b"\1",artifact,digest,refdigest,[x,y])
+        with self.assertRaises(ValueError): p.verify_runtime(actual,artifact,digest,refdigest,[x,x])
+
+    def test_ancestor_proof_block_binding_fails_closed(self):
+        import hashlib, json, tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        block = "0x"+"11"*32; root = "0x"+"22"*32; vault = "0x"+"33"*20
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp); capture = d/"capture"; capture.mkdir()
+            (capture/"capture.json").write_text(json.dumps({"finalized_head":block}))
+            (capture/"export.bin").write_bytes(b"export")
+            alias = d/"alias.json"; code = d/"code.json"
+            alias.write_text(json.dumps({"key":p.alias_key(vault),"result":{"at":block,"proof":[]}}))
+            code.write_text(json.dumps({"key":"0x3a636f6465","result":{"at":block,"proof":[]}}))
+            def fake(args, **_):
+                if args[0] == "grandpa": return json.dumps({"ancestor":{"block_hash":block,"state_root":root}})
+                if args[0] == "alias": return "storage_key="+p.alias_key(vault)+"\n"
+                if args[0] == "trie": return json.dumps({"value":"0x"+b"wasm".hex()})
+                raise AssertionError(args)
+            def binary(_,name,__):
+                return {"subtensor-grandpa-finality-qualification":"grandpa", "alias_absence-6a0dbff":"alias", "read_proof":"trie"}[name]
+            # Mock only the independently tested verifiers; this checks the
+            # host binding of block, root, key and pinned code bytes.
+            with patch.object(p,"pinned_binary",side_effect=binary), patch.object(p.subprocess,"check_output",side_effect=fake), \
+                 patch.object(p,"WASM_SHA256",hashlib.sha256(b"wasm").hexdigest()):
+                self.assertEqual(p.verify_ancestor(d,capture,block,vault,alias,code)["ancestor"]["state_root"],root)
+                alias.write_text(json.dumps({"key":p.alias_key(vault),"result":{"at":"0x"+"44"*32,"proof":[]}}))
+                with self.assertRaises(ValueError): p.verify_ancestor(d,capture,block,vault,alias,code)
+
+    def test_signed_intent_is_synced_and_retry_reuses_same_bytes(self):
+        import json, tempfile
+        from pathlib import Path
+        class FailingNode:
+            def __init__(self): self.sent = []
+            def rpc(self,method,*args):
+                if method == "eth_getTransactionCount": return "0x0"
+                if method in ("eth_getTransactionReceipt", "eth_getTransactionByHash"): return None
+                if method == "eth_sendRawTransaction":
+                    self.sent.append(args[0]); self.assert_journal()
+                    raise RuntimeError("simulated send failure")
+                raise AssertionError(method)
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp)/"intent.json"
+            node = FailingNode()
+            node.assert_journal = lambda: self.assertTrue(journal.is_file())
+            for _ in range(2):
+                with self.assertRaisesRegex(RuntimeError,"simulated send failure"):
+                    p.tx(node,None,"0x6000",0,0,journal)
+            intent = json.loads(journal.read_text())
+            raw = bytes.fromhex(intent["signed_raw"][2:])
+            self.assertEqual(intent["signed_tx_hash"], "0x"+p.keccak(raw).hex())
+            self.assertEqual(len(node.sent),2)
+            self.assertEqual(node.sent[0],node.sent[1])
+            with self.assertRaisesRegex(ValueError,"does not match"):
+                p.tx(node,None,"0x6001",0,0,journal)
+            self.assertEqual(len(node.sent),2)
+
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.
         address = p.predicted_create(p.run.ALITH.address, 0)
