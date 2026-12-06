@@ -5,9 +5,14 @@ synthetic two-deposit replay from `feat/v3-genesis-execute-parity` at `a46af08`.
 The deposits are not authenticated L1 deposits and provide no backing. The
 fixture accepts externally generated test keys; do not publish private keys.
 The copied sparse capture can replay signed vectors but does not establish their
-lineage or guest parity. No publish/call scenario or guest execution exists yet.
-Do not use this draft as proof, authorization, production evidence, or a claim
-of parity.
+lineage or guest parity. `v3_local_publish_call` is an unbuilt native draft for
+an externally compiled one-module package and no-argument entry function; it
+requires the synthetic post-deposit parent and a test private key. The included
+Move package is a minimal candidate, not yet compiled. Verify the publisher in
+the deposit records matches the address derived from the private key; retain the
+replay records, parent, observation and compilation provenance together. Guest
+execution and parity are not implemented. Do not use this draft as proof,
+authorization, production evidence, or a claim of parity.
 
 Genesis handoff: local evidence directory `v3-genesis-evidence-800842e`,
 parent SHA3-256 `35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e`;

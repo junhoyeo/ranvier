@@ -1,0 +1,7 @@
+[package]
+name = "V3PublishDiagnostic"
+version = "1.0.0"
+
+[addresses]
+publisher = "_"
+
