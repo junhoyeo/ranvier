@@ -224,7 +224,7 @@ pub fn forced_genesis(chain_id: [u8; 32], queue: [u8; 20]) -> [u8; 32] {
     abi[76..96].copy_from_slice(&queue);
     abi[127] = DOMAIN.len() as u8;
     abi[128..128 + DOMAIN.len()].copy_from_slice(DOMAIN);
-    Keccak256::digest(abi).into()
+    Keccak256::digest(&abi).into()
 }
 
 /// Derive a candidate checkpoint over exactly the envelope's forced bytes.
@@ -245,7 +245,7 @@ fn forced_checkpoint(body: &ReplayEnvelopeV1) -> Result<([u8; 32], [u8; 32])> {
         preimage[76..96].copy_from_slice(&item.enqueuer);
         preimage[96..128].copy_from_slice(&Keccak256::digest(&item.signed_bytes));
         preimage[128..].copy_from_slice(&item.deadline);
-        accumulator = Keccak256::digest(preimage).into();
+        accumulator = Keccak256::digest(&preimage).into();
         index = increment(index).context("forced index overflow")?;
     }
     Ok((index, accumulator))
