@@ -45,6 +45,25 @@ openssl dgst -KECCAK-256 -binary /tmp/new-da-vectors/long.preimage > /tmp/new-da
 python3 tools/replay-da-bench/v3_vectors.py verify /tmp/new-da-vectors
 ```
 
+## Required future acceptance binding
+
+The owner-approved design requires guest public values to bind the DA digest,
+forced cursor range `(from, to]`, the queue accumulator at `to`, and the L1
+queue snapshot ID or block used as the proof anchor. The proof must bind the
+prefix domain and instance. At acceptance the vault must recompute the DA digest
+from calldata in that same proof submission, match `from` to the current
+accepted cursor, authenticate the anchor and require its age to be at most `N`
+blocks, and match the proven accumulator at `to` to its stored queue prefix.
+It must also reject if any queue item due at the current block has an index
+greater than `to`. The prover does not need to predict a future L1 block: the
+vault performs that final due-item check at acceptance. `N` is an uncalibrated
+placeholder, not a selected deployment constant.
+
+This primitive implements none of the anchor, queue, proof, age or accepted-head
+checks. The exact public-values encoding and queue snapshot authentication still
+need to be specified with the guest and vault. Until then no record in this module
+is proof acceptance or authorization to advance a cursor.
+
 ## Required future replay semantics
 
 The future typed replay format must distinguish forced queue entries from the
