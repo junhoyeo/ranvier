@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import os
 import re
+import stat
 from pathlib import Path
 
 ROOT = bytes.fromhex("3a437d36ed6a9b9dfd35b983f9026c41bf096ffc75cb60d1ca429cd0be42ce86")
@@ -20,6 +21,13 @@ SIGNED_SHA3 = "e92dda86ff523ba9906055712dd2eb0ac17f03486ca45a2750256e8118952997"
 # qualified production consensus cap.
 WITNESS_MAX = 8 * 1024 * 1024
 DOMAIN = b"ranvier/amm-diagnostic-bundle/v1"
+# Exact sizes measured from the independently identified lab build/oracle,
+# not production limits. A different ELF or host needs a new reviewed profile.
+ELF_SIZE = 28_521_896
+HOST_SIZE = 39_305_832
+OBSERVATIONS_SIZE = 445
+OBSERVATIONS_SHA3 = "7cc313581ade87360755dfd37eab6bc5079cc1eed23409632c81d0546d630389"
+ORACLE_OUTPUT_SIZE = 849_819
 
 
 def hex_pin(value):
@@ -31,8 +39,12 @@ def hex_pin(value):
 def bounded_read(path, max_size, exact_size=None):
     # Inspect the opened file, not a separately resolved path; retain and use
     # exactly the bytes hashed here rather than reopening the source later.
-    with open(path, "rb") as f:
-        size = os.fstat(f.fileno()).st_size
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"not a regular file: {path}")
+        size = info.st_size
         if size > max_size or (exact_size is not None and size != exact_size):
             raise ValueError(f"invalid file size: {path}")
         data = f.read(max_size + 1)
@@ -76,8 +88,15 @@ def main():
                    help="independently pinned exact byte length")
     p.add_argument("--out", type=Path, required=True, help="new output directory")
     a = p.parse_args()
-    if a.observations_size <= 0:
-        raise ValueError("invalid independently pinned observation length")
+    if a.observations_size != OBSERVATIONS_SIZE or a.observations_sha3 != OBSERVATIONS_SHA3:
+        raise ValueError("observation does not match independently reviewed lab pin")
+    # This is a single-user lab. The output parent must be private to the
+    # current UID; other processes running as that UID are part of the trust
+    # boundary and must not mutate this directory while execution is running.
+    parent = a.out.parent.lstat()
+    if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid()
+            or stat.S_IMODE(parent.st_mode) & 0o077):
+        raise ValueError("output parent must be a private current-UID directory")
     signed = bounded_read(a.signed, SIGNED_LEN, SIGNED_LEN)
     witness = bounded_read(a.bundle / "witness.bcs", WITNESS_MAX)
     observations = bounded_read(a.bundle / "observations.bcs", a.observations_size, a.observations_size)
@@ -90,8 +109,8 @@ def main():
         raise ValueError("receipt does not bind pinned parent and exact inputs")
     # The binaries are operator-pinned; copies avoid a source-file replacement
     # between hashing and execution. This does not establish ELF provenance.
-    elf = a.elf.read_bytes()
-    runner = a.gas_host.read_bytes()
+    elf = bounded_read(a.elf, ELF_SIZE, ELF_SIZE)
+    runner = bounded_read(a.gas_host, HOST_SIZE, HOST_SIZE)
     if hashlib.sha256(elf).hexdigest() != a.elf_sha256 or hashlib.sha256(runner).hexdigest() != a.gas_host_sha256:
         raise ValueError("ELF or gas-host binary pin mismatch")
     a.out.mkdir(mode=0o700)
@@ -99,29 +118,49 @@ def main():
                              ("witness.bcs", witness, 0o600), ("signed.bcs", signed, 0o600),
                              ("observations.bcs", observations, 0o600), ("receipt.bcs", receipt, 0o600)]:
         write_new(a.out / name, data, mode)
-    log_path = a.out / "execution.log"
-    fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    # The guest public tuple ends in the independently pinned BCS observation
+    # tuple. All other fields have fixed lengths for this 24-transaction lab.
+    public_size = (len(bcs_vec(b"ranvier/lab-open-user-publish/v1"))
+                   + len(bcs_vec(ROOT)) + 8 + 2 * len(bcs_vec(bytes(32)))
+                   + len(bcs_vec(bytes(ORACLE_OUTPUT_SIZE)))
+                   + 1 + 24 * (len(bcs_vec(bytes(32))) + 8)
+                   + OBSERVATIONS_SIZE)
+    stdout_path = a.out / "stdout.log"
+    out_fd = os.open(stdout_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    err_fd = os.open(a.out / "stderr.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     args = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
             str((a.out / "gas-host").resolve()), str((a.out / "guest.elf").resolve()),
             str((a.out / "witness.bcs").resolve()), str((a.out / "signed.bcs").resolve())]
-    actions = [(os.POSIX_SPAWN_DUP2, fd, 1), (os.POSIX_SPAWN_DUP2, fd, 2), (os.POSIX_SPAWN_CLOSE, fd)]
+    actions = [(os.POSIX_SPAWN_DUP2, out_fd, 1), (os.POSIX_SPAWN_DUP2, err_fd, 2),
+               (os.POSIX_SPAWN_CLOSE, out_fd), (os.POSIX_SPAWN_CLOSE, err_fd)]
     try:
         pid = os.posix_spawn(args[0], args, os.environ.copy(), file_actions=actions)
     finally:
-        os.close(fd)
+        os.close(out_fd)
+        os.close(err_fd)
     _, status = os.waitpid(pid, 0)
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-        raise RuntimeError("SP1 execute failed; see retained execution.log")
-    # The independently pinned runner emits this single report line on stdout.
-    log = log_path.read_text()
-    matches = re.findall(r"gas=Some\((\d+)\) cycles=(\d+) exit=(\d+) touched_report=\d+ public_hex=([0-9a-f]+)", log)
-    if len(matches) != 1 or matches[0][2] != "0":
-        raise RuntimeError("missing successful gas report; see retained execution.log")
-    gas, cycles, _, public_hex = matches[0]
+        raise RuntimeError("SP1 execute failed; see retained stdout/stderr logs")
+    # Parse exactly one bounded stdout line, never a substring of merged logs.
+    # The maximum covers the fixed-format report and bounded u64 decimal fields.
+    stdout_max = 2 * public_size + 128
+    report = bounded_read(stdout_path, stdout_max).decode("ascii")
+    match = re.fullmatch(
+        r"gas=Some\(([0-9]{1,20})\) cycles=([0-9]{1,20}) exit=0 touched_report=[0-9]{1,20} public_hex=([0-9a-f]+)\n",
+        report,
+    )
+    if match is None or len(match.group(3)) != 2 * public_size:
+        raise RuntimeError("invalid or oversized gas report; see retained logs")
+    gas, cycles, public_hex = match.groups()
     public = bytes.fromhex(public_hex)
     write_new(a.out / "guest.public", public)
-    print(f"exit=0 cycles={cycles} pgu={gas} public_bytes={len(public)} "
-          f"public_sha256={hashlib.sha256(public).hexdigest()}")
+    # Completion marker is published last. Any directory without it is an
+    # incomplete or failed attempt and must not be consumed as a success.
+    result = (f"exit=0 cycles={cycles} pgu={gas} public_bytes={len(public)} "
+              f"public_sha256={hashlib.sha256(public).hexdigest()} "
+              f"elf_sha256={a.elf_sha256} gas_host_sha256={a.gas_host_sha256}\n")
+    write_new(a.out / "COMPLETE", result.encode("ascii"))
+    print(result, end="")
     print("Local execution only; compare guest.public with independently pinned oracle before any parity claim.")
 
 
