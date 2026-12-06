@@ -174,6 +174,30 @@ contract NativeAtomicVaultV3Test {
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         (uint64 count,,uint128 total,,,,,,) = vault.acceptedBoundary();
         require(count == 16 && total == 32 && vault.INBOX().count() == 17);
+        V.Transition memory next = transition(e);
+        next.oldBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
+        next.newBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
+        setDepositBoundary(next, 17);
+        vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
+        (count,,total,,,,,,) = vault.acceptedBoundary();
+        require(count == 17 && total == 34);
+    }
+    function testImmatureTailAfterNonzeroCursor() public {
+        depositMany(2); vm.roll(103); bytes memory e = hex"01";
+        V.Transition memory t = transition(e); setDepositBoundary(t, 2);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        depositMany(1); // block 103; cannot be mature at anchor 102
+        V.Transition memory next = transition(e);
+        next.oldBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
+        next.newBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
+        next.postRoot = bytes32(uint256(3)); setDepositBoundary(next, 3);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
+        require(vault.acceptedHeight() == 1);
+        vm.roll(106); next.anchorBlock = 105;
+        vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
+        (uint64 count,,uint128 total,,,,,,) = vault.acceptedBoundary();
+        require(count == 3 && total == 6);
     }
     function testForcedAccumulatorMismatchRollsBack() public {
         vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
