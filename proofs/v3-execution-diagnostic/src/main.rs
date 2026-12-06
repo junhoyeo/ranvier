@@ -35,7 +35,9 @@ pub fn main() {
     ).expect("invalid compiled diagnostic spec");
     spec.spec().check_v3_execution_mode(ranvier_core::Mode::SequentialOnly).expect("execution mode");
     // Computed from the same compiled spec object; not yet emitted as a PV.
-    let _spec_commitment = spec.spec().v3_spec_commitment().expect("spec component commitment");
+    let spec_commitment = spec.spec().v3_spec_commitment().expect("spec component commitment");
+    assert_eq!(&spec_commitment,
+        include_bytes!("../fixtures/synthetic-spec-commitment.bin"), "diagnostic spec commitment mismatch");
     let input_bytes = sp1_zkvm::io::read_vec();
     let witness_bytes = sp1_zkvm::io::read_vec();
     assert!(input_bytes.len() <= 1024 * 1024 && witness_bytes.len() <= 8 * 1024 * 1024,
