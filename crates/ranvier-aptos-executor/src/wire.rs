@@ -1,6 +1,7 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
 pub mod chain83_local;
 pub mod deposit_transition;
+pub mod diagnostic_v3;
 mod ledger;
 pub mod withdrawal_projection;
 pub mod chain83_alpha;
