@@ -45,6 +45,10 @@ fn main() {
     );
     let verifier = aptos_prod_verifier_config(gas.feature_version, &features);
     let deserializer = aptos_prod_deserializer_config(&features);
+    let verifier_hash = hash(&bcs::to_bytes(&verifier).expect("serialize verifier config"));
+    let deserializer_hash =
+        hash(&bcs::to_bytes(&deserializer).expect("serialize deserializer config"));
+    let mut fatal = false;
     for path in &args[3..] {
         let bytes = fs::read(path).expect("read module");
         let result = match catch_unwind(AssertUnwindSafe(|| {
@@ -62,9 +66,17 @@ fn main() {
             Ok(result) => result,
             Err(_) => json!({"outcome":"panic"}),
         };
+        if result["outcome"] == "panic" || result["major_name"] == "VERIFIER_INVARIANT_VIOLATION" {
+            fatal = true;
+        }
         println!(
             "{}",
-            json!({"path":path,"sha256":hash(&bytes),"bytes":bytes.len(),"features_sha256":hash(&feature_bytes),"gas_sha256":hash(&gas_bytes),"gas_feature_version":gas.feature_version,"verifier_config":format!("{verifier:?}"),"deserializer_config":format!("{deserializer:?}"),"result":result})
+            json!({"path":path,"sha256":hash(&bytes),"bytes":bytes.len(),"features_sha256":hash(&feature_bytes),"gas_sha256":hash(&gas_bytes),"gas_feature_version":gas.feature_version,"verifier_config":format!("{verifier:?}"),"verifier_config_bcs_sha256":verifier_hash,"deserializer_config":format!("{deserializer:?}"),"deserializer_config_bcs_sha256":deserializer_hash,"result":result})
         );
+    }
+    if fatal {
+        use std::io::Write;
+        std::io::stdout().flush().expect("flush results");
+        std::process::exit(1);
     }
 }
