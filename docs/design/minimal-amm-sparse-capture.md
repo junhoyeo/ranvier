@@ -2,8 +2,8 @@
 # Minimal CLMM sparse capture diagnostic
 
 This is a local test-only diagnostic, not accepted-chain state, a proof, or
-production admission. The independent operator supplies a root and version
-for the setup parent, plus independently reviewed SHA3 pins for the setup,
+production admission. The setup parent version is fixed at 0. The independent
+operator supplies its root and independently reviewed SHA3 pins for the setup,
 funded, prerequisite and two-transaction oracle artifacts. The driver cold
 replays signed funding and staging from that externally pinned full state,
 compares every output and root, and reconstructs the candidate parent. This
