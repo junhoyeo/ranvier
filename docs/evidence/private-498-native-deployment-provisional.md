@@ -44,7 +44,10 @@ three extrinsics, but neither the header's ordered extrinsics root nor the
 candidate Ethereum transaction/receipt is authenticated by this observation.
 
 The block-1 preflight GRANDPA export and alias / runtime proofs were verified
-before CREATE. The exact deployment-block proofs have only been collected;
+before CREATE. Snapshot-safe verifier `7e58f32` independently rechecked those
+same historical inputs; its result is retained as
+`native-plan-finality/preflight-snapshot-7e58f32.json` (SHA-256
+`c59dcf347efed87ffe4b7ede42b785bf84babd1883b12f9dafa735d8e5fb360b`). The exact deployment-block proofs have only been collected;
 they must be authenticated against a later independently verified GRANDPA
 justification, with transaction/receipt inclusion, exact parent linkage and
 complete deferred-execution checks. Deposits remain fail-closed until that

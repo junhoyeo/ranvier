@@ -173,6 +173,12 @@
     "stored_as": "native-plan-finality/headers.json",
     "stored_sha256": "ec27d468ca135220d3b98a9662276515f3c151e5cceb46d1c6111fb77a0214d2"
   },
+  "native-plan-finality/preflight-snapshot-7e58f32.json": {
+    "bytes": 1008,
+    "sha256": "c59dcf347efed87ffe4b7ede42b785bf84babd1883b12f9dafa735d8e5fb360b",
+    "stored_as": "native-plan-finality/preflight-snapshot-7e58f32.json",
+    "stored_sha256": "c59dcf347efed87ffe4b7ede42b785bf84babd1883b12f9dafa735d8e5fb360b"
+  },
   "native-plan-finality/proof-0.json": {
     "bytes": 1694,
     "sha256": "9aed51f4319a20c2c6f955c6dca6071e2a22d76d79a467986bfcf461c1e4145c",
