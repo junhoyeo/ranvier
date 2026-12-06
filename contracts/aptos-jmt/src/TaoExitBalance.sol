@@ -13,7 +13,7 @@ library TaoExitBalance {
     bytes32 constant METADATA = bytes32(uint256(10));
 
     struct Row { bool exists; bytes value; JMT.Proof proof; }
-    struct Witness { Row legacy; Row conversion; Row mapping; Row primary; Row metadata; }
+    struct Witness { Row legacy; Row conversion; Row pairing; Row primary; Row metadata; }
     struct Tag { bytes32 addr; bytes module; bytes name; }
     struct Members { bool hasStore; bool hasConcurrent; bool hasDispatch; bytes store; bytes concurrent; }
     struct Cursor { bytes data; uint256 at; uint256 end; }
@@ -141,8 +141,8 @@ library TaoExitBalance {
         bytes memory conversion = data(root, conversionKey(), w.conversion);
         // Only the pinned paired deployment is supported; absence fails closed.
         if (!w.conversion.exists || conversion.length != 32) revert UnsupportedState();
-        bytes memory mappingValue = data(root, mappingKey(readAddress(conversion, 0)), w.mapping);
-        if (!w.mapping.exists || mappingValue.length != 32 || readAddress(mappingValue, 0) != METADATA)
+        bytes memory mappingValue = data(root, mappingKey(readAddress(conversion, 0)), w.pairing);
+        if (!w.pairing.exists || mappingValue.length != 32 || readAddress(mappingValue, 0) != METADATA)
             revert UnsupportedState();
         bytes32 object = JMT.sha3(abi.encodePacked(owner, METADATA, hex"fc"));
         bytes memory primary = data(root, objectGroupKey(object), w.primary);
