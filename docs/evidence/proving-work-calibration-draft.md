@@ -80,15 +80,16 @@ The separate #262 samples are under
 `clock.log`, `pgu.log`, `diagnostic.log`, and `parent-info.log` retain the
 measurements, gas, and actual roots. Fanout 1/100/200 yielded 36,103,892 /
 59,248,978 / 83,323,583 PGU; chain 100 yielded 58,230,870 PGU. Fanout
-100→200 changes 101→201 observed keys and 24,074,605 PGU, or **240,746.05
-PGU/added key**. Serialized witness size also increases by 127,976 bytes;
+100→200 changes 101→201 distinct present publisher module keys in a cold full
+replay, including the entry module, and 24,074,605 PGU, or **240,746.05
+PGU/added key**. These keys are not all witness keys or load calls. Serialized witness size also increases by 127,976 bytes;
 this slope includes correlated witness, data and wrapper work. Do not add it
 independently to W, C, or F. A 2× scenario is 481,492.10 PGU/added key.
 If, and only if, a real 768-key cap is specified and enforced, the linear
 slope-only allowance relative to a hypothetical zero-key baseline is
 768 × 240,746.05 × 2 = **369,785,932.8 PGU**, rounded up to 369,785,933.
 This is not a total cost, reservation, or bound. For comparison, anchoring the
-linear continuation at the observed 201-key whole wrapper gives
+linear continuation at the observed 201-publisher-module-key whole wrapper gives
 83,323,583 + (768 − 201) × 240,746.05 = 219,826,593.35 PGU; doubling that
 whole-wrapper estimate gives 439,653,186.70 PGU. This too is not a bound or
 an independently additive component. The cap is an assumption, not a measured
