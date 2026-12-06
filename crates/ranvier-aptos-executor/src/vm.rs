@@ -702,6 +702,97 @@ mod assumed_parent_output_tests {
             let bytes = fs::read(output.join(name)).unwrap();
             assert_eq!(format!("{:x}", HashValue::sha3_256_of(&bytes)), expected, "{name}");
         }
+        reserved_profile_strict_gate_diagnostic(&output);
+    }
+
+    // Provisional lab test: config and override bytes below are derived from
+    // the separately root-pinned parent. They still need independent pins.
+    fn reserved_profile_strict_gate_diagnostic(output: &std::path::Path) {
+        use aptos_crypto::{ed25519::Ed25519PrivateKey, PrivateKey};
+        use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
+        use aptos_types::{account_config::AccountResource, on_chain_config::FeatureFlag, state_store::TStateView,
+            transaction::{EntryFunction, ExecutionStatus, TransactionStatus}};
+        use aptos_vm_environment::environment::AptosEnvironment;
+        use move_core_types::vm_status::StatusCode;
+        use move_vm_runtime::WithRuntimeEnvironment;
+        use std::{collections::BTreeSet, fs};
+        #[derive(serde::Deserialize)]
+        struct Parent { tag: [u8; 8], version: u64, values: crate::StateSnapshot }
+        let bytes = fs::read(output.join("parent.bcs")).unwrap();
+        let parent: Parent = bcs::from_bytes(&bytes).unwrap();
+        assert_eq!(parent.tag, *b"RVAPAR01");
+        assert_eq!(parent.version, 1);
+        assert_eq!(crate::wire::encode_parent(parent.version, parent.values.clone()).unwrap(), bytes);
+        let root = aptos_crypto::HashValue::from_hex("6b95c95fcdb75e0ec8e11b4d95992d4f4981ec32d5075dde098775a45a5c0994").unwrap();
+        assert_eq!(crate::state_commitment(&parent.values).unwrap(), root);
+        let full_root = *root.as_ref();
+        let state = InMemoryStateStore::new_with_state_values(parent.values.clone());
+        assert_eq!(state.get_chain_id().unwrap().id(), 79);
+        let feature_key = StateKey::on_chain_config::<Features>().unwrap();
+        let gas1_key = StateKey::on_chain_config::<GasSchedule>().unwrap();
+        let gas2_key = StateKey::on_chain_config::<GasScheduleV2>().unwrap();
+        let value = |key: &StateKey| parent.values.get(key).map(|v| v.bytes().to_vec());
+        let feature_bytes = value(&feature_key).unwrap();
+        let features: Features = bcs::from_bytes(&feature_bytes).unwrap();
+        assert!(!features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS));
+        assert!(features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET));
+        let env = AptosEnvironment::new_with_delayed_field_optimization_enabled(&state);
+        assert!(!env.vm_config().delayed_field_optimization_enabled);
+        let overrides = move_vm_runtime::StrictOverridePins {
+            enable_enum_option: env.vm_config().enable_enum_option,
+            enable_framework_for_option: env.vm_config().enable_framework_for_option,
+            option_builtin_hash: move_vm_types::sha3_256(&env.runtime_environment().get_option_module_bytes()),
+            mem_builtin_hash: move_vm_types::sha3_256(&env.runtime_environment().get_mem_module_bytes()),
+        };
+        let pins = LabPinnedConfig::new(full_root, 1, 79, feature_bytes, value(&gas1_key), value(&gas2_key).unwrap(), overrides).unwrap();
+        let publish: SignedTransaction = bcs::from_bytes(&fs::read(output.join("publish.bcs")).unwrap()).unwrap();
+        let expected: Vec<TransactionOutput> = bcs::from_bytes(&fs::read(output.join("raw-outputs.bcs")).unwrap()).unwrap();
+        let key = Ed25519PrivateKey::try_from(&[157u8; 32][..]).unwrap();
+        let pubkey = key.public_key();
+        let sponsor = Account::with_keypair(key, pubkey);
+        assert_eq!(sponsor.auth_key(), sponsor.address().to_vec());
+        assert!(!sponsor.address().is_special() && *sponsor.address() != "0xa11ce".parse().unwrap());
+        let account = state.get_resource::<AccountResource>(*sponsor.address()).unwrap().unwrap();
+        assert_eq!(account.authentication_key(), sponsor.auth_key());
+        assert_eq!(account.sequence_number(), 1);
+        let sentinel = sponsor.transaction().sequence_number(1).chain_id(state.get_chain_id().unwrap())
+            .gas_unit_price(100).max_gas_amount(2_000_000)
+            .entry_function(EntryFunction::new("0x1::aptos_account".parse().unwrap(), Identifier::new("transfer_coins").unwrap(),
+                vec!["0x1::tao_coin::TaoCoin".parse().unwrap()],
+                vec![bcs::to_bytes(sponsor.address()).unwrap(), bcs::to_bytes(&1u64).unwrap()])).sign();
+        sentinel.verify_signature().unwrap();
+        let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings { concurrency_level: 1, max_gas_per_block: 8_000_000 }).unwrap();
+        let cold = AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
+        let raw = executor.execute(&cold, vec![publish.clone(), sentinel.clone()], ranvier_core::Mode::SequentialOnly).unwrap();
+        assert_eq!(raw[0], expected[0]);
+        assert_eq!(raw[1].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        let mut keys = cold.accessed_keys().unwrap();
+        for out in &raw { keys.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone())); }
+        let mut absent = BTreeSet::new();
+        for key in keys {
+            if !parent.values.contains_key(&key) {
+                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() { absent.insert(id); }
+            }
+        }
+        let strict = AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
+        let authenticated = AuthenticatedParent::from_full_recording(&strict, absent.into_iter().collect()).unwrap();
+        let checked = vec![publish.clone(), sentinel.clone()].into_iter().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let err = match executor.execute_checked_full_assuming_verified_publishes(&authenticated, checked, &pins) {
+            Err(err) => err,
+            Ok(_) => panic!("reserved publish unexpectedly passed strict gate"),
+        };
+        match err.downcast_ref::<VMStatus>() {
+            Some(VMStatus::Error { status_code, sub_status: None, message: Some(message) }) => {
+                assert_eq!(*status_code, StatusCode::DELAYED_FIELD_OR_BLOCKSTM_CODE_INVARIANT_ERROR);
+                assert!(message.contains("module write targets a reserved address"), "{message}");
+            }
+            _ => panic!("unexpected strict gate error: {err:?}"),
+        }
+        assert_eq!(crate::state_commitment(strict.snapshot()).unwrap(), root);
+        let after = executor.execute(&strict, vec![sentinel], ranvier_core::Mode::SequentialOnly).unwrap();
+        assert_eq!(after[0].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        // This asserts later usability, not that N+1 was never attempted in the
+        // failed block. That requires an attempt-owned execution observer.
     }
 
     #[test]
