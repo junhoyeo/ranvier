@@ -76,8 +76,12 @@ class BScaffoldTest(unittest.TestCase):
         self.assertEqual(set(self.node.calls),{"eth_getTransactionByHash","eth_getTransactionReceipt",
             "eth_getBlockByHash","chain_getBlockHash","chain_getBlock","state_getReadProof"})
     def test_capability_gate_and_missing_bundle_fail_closed(self):
-        with self.assertRaisesRegex(RuntimeError,"capability expiry"):
-            e._capability_expiry_from_authenticated_witness()
+        import native_publication_b_capability as capability
+        with patch.object(e,"_verify_publication",return_value={}) as verified, \
+             patch.object(capability,"EXPORTER_SHA256",None):
+            with self.assertRaisesRegex(ValueError,"executable pin unavailable"):
+                e.verify(self.cap,self.cap,self.cap,self.cap,self.cap)
+            verified.assert_called_once()
         with self.assertRaises(FileNotFoundError):
             e.verify(self.cap,self.cap,self.cap,self.cap,self.cap)
         e.accepted_a.verify.assert_not_called()

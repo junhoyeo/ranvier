@@ -66,11 +66,7 @@ def check_fixture(data):
         and hashlib.sha3_256(data).digest()==b.APPROVED_B_ORDERED, "unapproved B fixture")
 
 
-def _capability_expiry_from_authenticated_witness(*args,**kwargs):
-    raise RuntimeError("B capability expiry verifier for authenticated A-root witness is not implemented")
-
-
-def verify_publication(b_bundle,a_bundle,publication_bundle,deposit_bundle,chain_dir=native.RUN_DIR):
+def _verify_publication(b_bundle,a_bundle,publication_bundle,deposit_bundle,chain_dir=native.RUN_DIR):
     """Authenticate B publication only; does not validate capability expiry."""
     b_bundle,a_bundle,chain_dir=map(Path,(b_bundle,a_bundle,chain_dir))
     keys=deposits._keys()
@@ -169,10 +165,13 @@ def verify_publication(b_bundle,a_bundle,publication_bundle,deposit_bundle,chain
 
 
 def verify(b_bundle,a_bundle,publication_bundle,deposit_bundle,chain_dir=native.RUN_DIR):
-    """Full B eligibility is unavailable until capability verification exists."""
-    verify_publication(b_bundle,a_bundle,publication_bundle,deposit_bundle,chain_dir)
-    _capability_expiry_from_authenticated_witness()
-    raise RuntimeError("unreachable until reviewed capability verifier is integrated")
+    """Authenticate publication and fresh pinned capability replay, or fail closed."""
+    from native_publication_b_capability import replay_authenticated
+    publication=_verify_publication(b_bundle,a_bundle,publication_bundle,deposit_bundle,chain_dir)
+    replay=replay_authenticated(publication)
+    return {**publication,"scope":"authenticated B publication and pinned native capability replay; not proof or submission authorization",
+        "capability_expiry_verified":True,"capability_replay":replay,
+        "proof_launch_authorized":False,"submission_authorized":False}
 
 
 def collect(node,capture,evidence,deposit_bundle,a_bundle,publication_bundle,chain_dir=native.RUN_DIR):
