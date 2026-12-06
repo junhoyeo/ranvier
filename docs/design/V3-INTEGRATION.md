@@ -102,7 +102,12 @@ or conflicting predecessor/epoch/root/queue; no current-block anchor. The actual
 pinned verifier must verify the exact public bytes. Only after successful proof,
 atomically set head, height, root/version, boundary, outbox association, anchor
 and queue cursor, emitting accepted head and DA digest; any revert leaves all
-unchanged. Full envelope is not emitted in final direct-submission design. Escape may be
+unchanged. Full envelope is not emitted in final direct-submission design. For each forced
+item consumed as Keep or Discard, atomically credit its prepaid L1 reservation
+fee to `submitV3`'s caller. An enqueuer may reclaim the fee for its unconsumed
+item after escape. Credits remain claimable after escape, use one-time
+accounting, and are separate from TaoCoin custody backing; no treasury sweep or
+fee substitution for L2 gas is allowed. Escape may be
 triggered only by the oldest unconsumed forced item's deadline at
 `enqueue_block + delay + N + grace`, with eligibility when the current L1 block
 is strictly greater, not by a general inactivity timer. The bound starts from a
