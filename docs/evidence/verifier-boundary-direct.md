@@ -36,6 +36,27 @@ over the authenticated view; the strict execution separately requires its
 runtime verifier identity to match the pinned feature/gas-derived identity.
 These checks do not authenticate a production head or parent verification history.
 
+## Transaction fee statements
+
+A separate typed extractor found one V2 `FeeStatement` in each canonical
+output. Its total gas units equal the output's `gas_used` in all three cases.
+Execution and I/O values do not necessarily add to the total because of
+rounding and storage conversion; storage fields are in octas, not gas units.
+
+| Case | Total gas units | Execution gas units | I/O gas units | Storage fee octas | Storage refund octas |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| limit | 21,912 | 66 | 11 | 2,183,480 | 0 |
+| over | 68 | 66 | 2 | 0 | 0 |
+| upgrade | 71 | 69 | 3 | 0 | 0 |
+
+Extractor source is frozen commit `0a33dc9`; its binary SHA-256 is
+`322b001ce7a566189a1d1e55d5c801ce45e39c4f36647e4e9e6217304e518e51`.
+The local `fee-diagnostic-0a33dc9.log` SHA-256 is
+`6b92686c7c5ea67b2a2243e32858328f0882c901aa7f559ffd16490e85ee12a6`.
+It was produced after the artifact checksum manifest below and is separately
+pinned. These kept miscellaneous failures do not establish fees for discarded,
+Move-abort or out-of-gas transactions.
+
 ## Provenance
 
 - Source: pushed detached `d4b4f4e9d0816c17260bb69f571ca0538f2e4e85`.
@@ -43,7 +64,7 @@ These checks do not authenticate a production head or parent verification histor
 - Fresh parent root: `a0b492e09410f2cd7b00eb8ac33176caa672b6321ddfe9da3f1900dff5fd3841`, version 0, identical for the 2,048 and 2,049 cases.
 - Upgrade parent root: `eac7058f8d1312435386856d892c0ab11258b6c23f38f804641bb723ed321383`, version 1, after the successful base publication. It differs from the fresh parent.
 - Canonical verifier config: 136 bytes, SHA3-256 `f9498b036d4233677386b3892bede4e3c82e0a2cf335a6d6707828ae8c71a1e3` in all cases. Feature BCS SHA-256 `9f320b621f2d193e27508b56fce86ad7b325a218889e43765b3adcc7c0777933`; gas-v2 BCS SHA-256 `d2e247ca8d365f7f46ebe859fa7750b1e69978789dbf904c9a24b635d5153c31`; gas-v1 is pinned absent.
-- Fixture is synthetic local genesis, chain ID 4, one direct transaction, gas-unit price 100, transaction gas limit 2,000,000 and block gas limit 100,000,000. Actual VM gas used has not been separately decoded from the output. PGU is SP1 normalized proving gas, not Aptos transaction gas.
+- Fixture is synthetic local genesis, chain ID 4, one direct transaction, gas-unit price 100, transaction gas limit 2,000,000 and block gas limit 100,000,000. PGU is SP1 normalized proving gas, not Aptos transaction gas.
 - Aptos CLI 7.11.1 SHA-256 `d1455419676e22e8df3a13021f56f774f5abf40cad6642892f8d322449ed1ba1`; RV64 rustc SHA-256 `5e5a4a4007baba753d22592a48271074f51a486c93f28a25eddbf794ed64880e`.
 - Boundary guest ELF SHA-256 `d65a6b438bfab8d05f4e722e414dacbfec6e3860543dae8d51c905da34467971`; native test binary `b59eee2bc8ca2e48da81ee8e8a092363d3b2dd87dfb8ea62709269a4d8ce3eeb`.
 - Execute-only PGU host SHA-256 `5fb25308ac47e73aa9ea88007606c127189e886a46f44759096835acff37d462`; interpreter `f9ebcb3492b9e243608afaaea8c1eae73c6daeb0e3e6d507a97578cc72e9e635`.
