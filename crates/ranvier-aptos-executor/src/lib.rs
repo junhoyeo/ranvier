@@ -6,6 +6,12 @@
 //! See this crate's README for the native build instructions.
 
 #[cfg(test)]
+extern crate self as ranvier_aptos_executor;
+#[cfg(test)]
+#[path = "../examples/support/sparse_openings.rs"]
+mod test_sparse_openings;
+
+#[cfg(test)]
 pub(crate) static VERIFIER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 mod verify_once_tests;

@@ -7,7 +7,7 @@ use crate::{
     ambassador_impl_ModuleStorage, ambassador_impl_WithRuntimeEnvironment,
     loader::Module,
     storage::{
-        environment::{RuntimeEnvironment, WithRuntimeEnvironment},
+        environment::{RuntimeEnvironment, StrictParentViewToken, WithRuntimeEnvironment},
         layout_cache::NoOpLayoutCache,
     },
     ModuleStorage,
@@ -91,6 +91,7 @@ struct UnsyncModuleStorageImpl<'ctx, Ctx> {
     module_cache: UnsyncModuleCache<ModuleId, CompiledModule, Module, BytesWithHash, NoVersion>,
     /// External context with data and configs.
     ctx: BorrowedOrOwned<'ctx, Ctx>,
+    strict_view_token: Option<StrictParentViewToken>,
 }
 
 impl<'ctx, Ctx> UnsyncModuleStorageImpl<'ctx, Ctx>
@@ -101,14 +102,17 @@ where
     fn from_borrowed(ctx: &'ctx Ctx) -> Self {
         Self {
             module_cache: UnsyncModuleCache::empty(),
+            strict_view_token: ctx.runtime_environment().strict_parent_view_token(),
             ctx: BorrowedOrOwned::Borrowed(ctx),
         }
     }
 
     /// Private constructor that captures the context by value. Creates empty module cache.
     fn from_owned(ctx: Ctx) -> Self {
+        let strict_view_token = ctx.runtime_environment().strict_parent_view_token();
         Self {
             module_cache: UnsyncModuleCache::empty(),
+            strict_view_token,
             ctx: BorrowedOrOwned::Owned(ctx),
         }
     }
@@ -121,6 +125,10 @@ where
     #[cfg_attr(feature = "force-inline", inline(always))]
     fn runtime_environment(&self) -> &RuntimeEnvironment {
         self.ctx.runtime_environment()
+    }
+
+    fn validate_strict_module_view(&self) -> VMResult<()> {
+        self.runtime_environment().validate_strict_parent_view(self.strict_view_token.as_ref())
     }
 }
 
@@ -141,6 +149,14 @@ where
             Some(bytes) => bytes,
             None => return Ok(None),
         };
+        let runtime = self.ctx.runtime_environment();
+        if runtime.strict_parent_scope_active() {
+            let raw_module = runtime.deserialize_into_compiled_module(&bytes).map_err(|err| {
+                runtime.reject_and_record_unqualified_module();
+                err
+            })?;
+            runtime.check_strict_raw_module(&raw_module, key, &bytes)?;
+        }
         // TODO: remove this once framework on mainnet is using the new option module
         if let Some(replaced_bytes) = self
             .ctx
@@ -188,10 +204,18 @@ where
     /// Returns an iterator of all modules that have been cached and verified.
     pub fn unpack_into_verified_modules_iter(
         self,
-    ) -> (
+    ) -> VMResult<(
         BorrowedOrOwned<'ctx, Ctx>,
         impl Iterator<Item = (ModuleId, Arc<Module>)> + use<Ctx>,
-    ) {
+    )> {
+        let runtime = self.0.ctx.runtime_environment();
+        if runtime.strict_parent_scope_active() || self.0.strict_view_token.is_some() {
+            runtime.reject_and_record_unqualified_module();
+            return Err(move_binary_format::errors::PartialVMError::new(
+                move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+            ).with_message("strict parent-bound module cache cannot be drained".to_string())
+                .finish(move_binary_format::errors::Location::Undefined));
+        }
         let verified_modules_iter =
             self.0
                 .module_cache
@@ -203,7 +227,7 @@ where
                         (key, module.code().verified().clone())
                     })
                 });
-        (self.0.ctx, verified_modules_iter)
+        Ok((self.0.ctx, verified_modules_iter))
     }
 
     /// Test-only method that checks the state of the module cache.

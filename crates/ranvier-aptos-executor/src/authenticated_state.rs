@@ -41,6 +41,21 @@ pub struct WitnessRow {
     pub internal_children: Vec<Option<(HashValue, HashValue)>>,
 }
 
+/// Parse a canonical module state key without panicking on malformed paths.
+pub(crate) fn strict_module_id(key: &aptos_types::state_store::state_key::StateKey) -> Result<Option<move_core_types::language_storage::ModuleId>> {
+    use aptos_types::{access_path::Path, state_store::state_key::inner::StateKeyInner};
+    match key.inner() {
+        StateKeyInner::AccessPath(access) => match bcs::from_bytes::<Path>(&access.path)? {
+            Path::Code(id) => {
+                ensure!(access.address == *id.address(), "module state-key address mismatch");
+                Ok(Some(id))
+            },
+            Path::Resource(_) | Path::ResourceGroup(_) => Ok(None),
+        },
+        _ => Ok(None),
+    }
+}
+
 /// Verified against an externally pinned root. No omitted key means absence.
 pub struct WitnessState {
     root: HashValue,
@@ -57,6 +72,20 @@ impl WitnessState {
     pub fn version(&self) -> u64 {
         self.version
     }
+
+    /// Copy already-authenticated rows into an independent execution audit.
+    /// Prior reads and missing-key observations are never inherited.
+    pub(crate) fn fresh_execution(&self) -> Self {
+        Self {
+            root: self.root,
+            version: self.version,
+            rows: self.rows.clone(),
+            proof_by_hash: self.proof_by_hash.clone(),
+            used: Mutex::new(BTreeSet::new()),
+            missing: Mutex::new(BTreeSet::new()),
+        }
+    }
+
     /// Module identities and byte hashes from rows authenticated by this
     /// witness. Authentication does not establish prior verifier validity.
     pub fn authenticated_module_rows(&self) -> Vec<(move_core_types::language_storage::ModuleId, [u8; 32])> {
@@ -68,6 +97,56 @@ impl WitnessState {
                     let module_id = path.try_get_module_id()?;
                     Some((module_id, *HashValue::sha3_256_of(value.bytes()).as_ref()))
                 }
+                _ => None,
+            }
+        }).collect()
+    }
+
+    /// Derive strict inventory only from the rows authenticated by this view.
+    /// This authenticates bytes and absence, not previous verification or chain acceptance.
+    pub(crate) fn strict_module_inventory(&self) -> Result<(
+        Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
+        Vec<move_core_types::language_storage::ModuleId>,
+        Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>,
+    )> {
+        let mut present = Vec::new();
+        let mut absent = Vec::new();
+        let mut metadata = Vec::new();
+        for (key, row) in &self.rows {
+            let Some(id) = strict_module_id(key)? else { continue; };
+            if let Some(value) = &row.value {
+                present.push((id.clone(), *HashValue::sha3_256_of(value.bytes()).as_ref()));
+                metadata.push((id, bcs::to_bytes(&value.metadata().clone().into_persistable())?));
+            } else {
+                absent.push(id);
+            }
+        }
+        Ok((present, absent, metadata))
+    }
+
+    /// Canonical metadata for authenticated present module rows.
+    pub fn authenticated_module_metadata(&self) -> Result<Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>> {
+        use aptos_types::state_store::state_key::inner::StateKeyInner;
+        self.rows.iter().filter_map(|(key, row)| {
+            let value = row.value.as_ref()?;
+            match key.inner() {
+                StateKeyInner::AccessPath(path) => {
+                    let id = path.try_get_module_id()?;
+                    Some(bcs::to_bytes(&value.metadata().clone().into_persistable()).map(|metadata| (id, metadata)).map_err(Into::into))
+                },
+                _ => None,
+            }
+        }).collect()
+    }
+
+    /// Module IDs whose nonmembership rows were authenticated by this witness.
+    /// An ID omitted from the witness is unknown, not absent.
+    pub fn authenticated_absent_module_rows(&self) -> Vec<move_core_types::language_storage::ModuleId> {
+        use aptos_types::state_store::state_key::inner::StateKeyInner;
+        self.rows.iter().filter_map(|(key, row)| {
+            if row.value.is_some() { return None; }
+            match key.inner() {
+                StateKeyInner::AccessPath(path) => path.try_get_module_id(),
                 _ => None,
             }
         }).collect()
