@@ -3,19 +3,21 @@
 
 `ReplayPublication` is an abstract, nondeployable integration primitive, not a
 vault, sequencer, proof verifier, settlement contract, or production protocol.
-It stores the abstract hook's output for the envelope bytes supplied to its
-internal method, records the L1 inclusion block context separately, and emits
-those envelope bytes (not the entire outer transaction calldata). That output is
-a full digest of the bytes only if the concrete override actually computes one.
-No choice has been made between SHA3, Keccak, or another benchmarked commitment. The Keccak implementation in the test is
-only a test fixture, not a production choice.
+`DAEnvelopeCommitment` implements the owner-approved commitment:
+`Keccak256("ranvier/da-envelope/v1" || 0x00 || u64be(length) || envelope)`.
+The length is the number of envelope bytes, not outer calldata. Values exceeding
+u64 are rejected; the final ExecutionSpec must also pin a tighter practical cap.
+`ReplayPublication` records this commitment and the L1 block context separately,
+and emits the envelope. It does not make that publication authoritative.
 
-The final vault must choose and pin a reviewed domain and commitment, constrain
-the size using an immutable execution policy, validate predecessor and queue
-cutoff, domain, policy, current head, epoch and mode, and bind the stored record
-and the guest-derived digest of exactly the canonical bytes to its proof public
-values. It must verify the pinned guest proof before atomically advancing the
-head and associating it with that publication. A local publication ID is not
+The future vault must recompute the commitment from the exact DA calldata in
+the **same proof submission**. A previously stored record is not a substitute.
+It must constrain the size using the pinned execution policy, validate predecessor
+and queue cutoff, domain, policy, current head, epoch and mode, and compare its
+recomputed commitment with the guest public values. The guest must derive that
+commitment from the same canonical bytes it actually executes. The vault must
+verify the pinned guest proof before atomically advancing the head and associating
+it with that publication. A local publication ID is not
 globally unique, and record existence does not imply proof acceptance.
 All of these requirements are absent here. This component does not authenticate
 an execution spec, decode or validate an envelope, check finality, or guarantee
@@ -26,6 +28,21 @@ format, guest key and accepted proof association are not frozen. In particular,
 this temporary sequential ID and Solidity struct are internal bookkeeping, not
 a proposed cross-language wire encoding. Publication time and height are
 captured by L1 and are not included in the caller's precomputed envelope.
+The current guest has no matching commitment hook or accepted-proof ABI; these
+vectors test only Solidity/Python preimage and OpenSSL Keccak parity, not guest
+execution or proof acceptance. The digest does not itself bind instance, chain,
+predecessor, execution spec or any other context; proof public values must bind
+those fields separately.
+
+Reproduce the independent digest vectors with OpenSSL 3 with KECCAK-256 support:
+
+```sh
+python3 tools/replay-da-bench/v3_vectors.py write /tmp/new-da-vectors
+openssl dgst -KECCAK-256 -binary /tmp/new-da-vectors/empty.preimage > /tmp/new-da-vectors/empty.digest
+openssl dgst -KECCAK-256 -binary /tmp/new-da-vectors/abc.preimage > /tmp/new-da-vectors/abc.digest
+openssl dgst -KECCAK-256 -binary /tmp/new-da-vectors/binary.preimage > /tmp/new-da-vectors/binary.digest
+python3 tools/replay-da-bench/v3_vectors.py verify /tmp/new-da-vectors
+```
 
 ## Required future replay semantics
 

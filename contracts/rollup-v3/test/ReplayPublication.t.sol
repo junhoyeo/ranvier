@@ -2,6 +2,7 @@
 pragma solidity 0.8.28;
 
 import {ReplayPublication} from "../src/ReplayPublication.sol";
+import {DAEnvelopeCommitment} from "../src/DAEnvelopeCommitment.sol";
 
 interface Vm {
     struct Log {
@@ -15,10 +16,10 @@ interface Vm {
     function warp(uint256) external;
 }
 
-/// Test-only hash and external wrappers; not a vault or verifier.
+/// Test-only external wrappers; not a vault or verifier.
 contract ReplayHarness is ReplayPublication {
-    function _replayCommitment(bytes calldata envelope) internal pure override returns (bytes32) {
-        return keccak256(envelope);
+    function digest(bytes calldata envelope) external pure returns (bytes32) {
+        return DAEnvelopeCommitment.digest(envelope);
     }
 
     function publish(bytes calldata envelope, uint256 limit, bytes32 predecessor, uint64 epoch, uint8 mode)
@@ -45,7 +46,7 @@ contract ReplayPublicationTest {
         uint256 id = harness.publish(envelope, envelope.length, bytes32(uint256(42)), 3, 1);
         Vm.Log[] memory logs = VM.getRecordedLogs();
         ReplayPublication.Publication memory record = harness.publication(id);
-        require(record.exists && record.commitment == keccak256(envelope), "commitment");
+        require(record.exists && record.commitment == harness.digest(envelope), "commitment");
         require(record.height == 100 && record.timestamp == 200, "context");
         require(record.envelopeLength == envelope.length && record.predecessor == bytes32(uint256(42)), "data");
         require(record.epoch == 3 && record.mode == 1, "mode");
@@ -71,6 +72,18 @@ contract ReplayPublicationTest {
         require(first != second && a.commitment == b.commitment, "publication identity");
         require(a.height == 100 && b.height == 101 && a.timestamp == 200 && b.timestamp == 201, "block context");
         require(a.predecessor != b.predecessor && a.epoch != b.epoch && a.mode != b.mode, "execution context");
+    }
+
+    function testIndependentKeccakVectors() public {
+        ReplayHarness harness = new ReplayHarness();
+        require(harness.digest(hex"") == 0x3aa9a1b8dc01e3ab5dd863f620ff806d1a33cc766f1f595e34cd051db976c29a, "empty");
+        require(
+            harness.digest(hex"616263") == 0x5d46414725cc7dd2d022f733fe903395cf1ffead8e9911e1aacf395e67c8e92b, "abc"
+        );
+        require(
+            harness.digest(hex"000102ff00") == 0x5c974c4cf5e38696dcce67c27b1fe77b3a39dd48d2282a749750e3d371032ef5,
+            "binary"
+        );
     }
 
     function testBoundsAndUnknownPublication() public {
