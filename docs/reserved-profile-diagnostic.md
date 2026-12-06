@@ -14,8 +14,12 @@ rejection before the guard does not test the guard either.
 
 The source-only generator creates the checked-in fixture with no declared Move
 dependencies in a **new** package directory. It reports actual module write keys
-separately from submitted module IDs. Its outputs and roots have not been
-observed or pinned. No build or validation result is claimed.
+separately from submitted module IDs. At frozen tip `f006daa`, two local runs with the public test key both returned
+`Keep(Success)` and wrote `0xa11ce::reserved_probe`. Their seven exported BCS
+files matched byte-for-byte. This shows the actual publish passed the upstream
+VM; it is not a guarded rejection or proof. The subsequent source adds root,
+status and output-key assertions for those observations, but has not yet been
+built or run.
 
 ## Planned local run, after build coordination
 
@@ -32,8 +36,8 @@ From `crates/ranvier-aptos-executor`, with `SCRATCH` naming that isolated
 copy and `TARGET` the coordinated Cargo target directory:
 
 ```sh
-cargo +1.90.0 run --locked --offline --target-dir "$TARGET" --example reserved_profile_diagnostic -- "$SCRATCH/ranvier-test.mrb" "$SCRATCH/package-a" "$SCRATCH/result-a"
-cargo +1.90.0 run --locked --offline --target-dir "$TARGET" --example reserved_profile_diagnostic -- "$SCRATCH/ranvier-test.mrb" "$SCRATCH/package-b" "$SCRATCH/result-b"
+cargo run --locked --offline --target-dir "$TARGET" --example reserved_profile_diagnostic -- "$SCRATCH/ranvier-test.mrb" "$SCRATCH/package-a" "$SCRATCH/result-a"
+cargo run --locked --offline --target-dir "$TARGET" --example reserved_profile_diagnostic -- "$SCRATCH/ranvier-test.mrb" "$SCRATCH/package-b" "$SCRATCH/result-b"
 ```
 
 These commands are a plan, not evidence of execution. Compare the two runs,

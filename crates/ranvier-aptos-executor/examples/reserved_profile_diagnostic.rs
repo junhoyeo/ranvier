@@ -24,7 +24,9 @@ use std::{fs, path::PathBuf};
 fn main() -> Result<()> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
     let [bundle, package, output] = args.as_slice() else {
-        anyhow::bail!("usage: reserved_profile_diagnostic TEST_BUNDLE NEW_PACKAGE_DIR NEW_OUTPUT_DIR");
+        anyhow::bail!(
+            "usage: reserved_profile_diagnostic TEST_BUNDLE NEW_PACKAGE_DIR NEW_OUTPUT_DIR"
+        );
     };
     let mut features = Features::default();
     features.disable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
@@ -44,6 +46,15 @@ fn main() -> Result<()> {
     let genesis = state.to_btree_map();
     let genesis_root = state_commitment(&genesis)?;
     let framework = ranvier_aptos_executor::profile::framework_digest(&genesis)?;
+    ensure!(
+        format!("{genesis_root:x}")
+            == "78aa63cc4f8d593c311daf8b2751058aa3ce0909dd0d9fe2631d210d8659b6eb",
+        "unexpected diagnostic genesis root"
+    );
+    ensure!(
+        framework == "b8bc21d865e6fd93e90323e03a7e2136cf91c7353393dcb6d37dce8072ce413d",
+        "unexpected diagnostic framework"
+    );
     let vm = AptosExecutor::new(ExecutionSettings {
         concurrency_level: 1,
         ..Default::default()
@@ -79,6 +90,11 @@ fn main() -> Result<()> {
     );
     let parent = state.to_btree_map();
     let parent_root = state_commitment(&parent)?;
+    ensure!(
+        format!("{parent_root:x}")
+            == "6b95c95fcdb75e0ec8e11b4d95992d4f4981ec32d5075dde098775a45a5c0994",
+        "unexpected funded diagnostic parent"
+    );
     // A separate signed control checks the test account and gas policy on the
     // same parent. Its output is deliberately not applied before publication.
     let control = publisher
@@ -178,7 +194,18 @@ fn main() -> Result<()> {
             }
         }
     }
-    // Raw VM observations are not the #236 gated acceptance decision.
+    // These are raw VM results, not the #236 gated acceptance decision.
+    ensure!(
+        outputs[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+        "unexpected publish status: {:?}",
+        outputs[0].status()
+    );
+    ensure!(outputs[0].gas_used() == 1028, "unexpected raw gas used");
+    let expected_id: ModuleId = "0xa11ce::reserved_probe".parse()?;
+    ensure!(
+        ids == [expected_id.clone()] && written_modules == [expected_id],
+        "unexpected submitted or written module IDs"
+    );
     println!(
         "RAW VM status={:?} gas={} submitted={ids:?} written={written_modules:?}",
         outputs[0].status(),

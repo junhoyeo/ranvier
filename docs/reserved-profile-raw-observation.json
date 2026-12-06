@@ -1,0 +1,32 @@
+{
+  "license": "AGPL-3.0-or-later",
+  "scope": "two raw local diagnostic runs, not guarded admission or proof",
+  "source_commit": "f006daa28759927a56dcab8a1a2b42f3d22e6981",
+  "fixture": "reserved-profile",
+  "rustc": "1.98.0 (88d9e12ae 2026-08-18)",
+  "genesis_root": "78aa63cc4f8d593c311daf8b2751058aa3ce0909dd0d9fe2631d210d8659b6eb",
+  "funded_parent_root": "6b95c95fcdb75e0ec8e11b4d95992d4f4981ec32d5075dde098775a45a5c0994",
+  "framework_digest": "b8bc21d865e6fd93e90323e03a7e2136cf91c7353393dcb6d37dce8072ce413d",
+  "raw_status": "Keep(Success)",
+  "raw_gas_used": 1028,
+  "actual_module_writes": [
+    "0xa11ce::reserved_probe"
+  ],
+  "artifact_sha3_256": {
+    "control.bcs": "a3fd2115e2686421ec6961a1c86afc8bb5a209707b8f1743e8951698af6351ab",
+    "control-outputs.bcs": "7726a16bd2fc91ea4ec4fa753f0f85ae944635eb6a3849a26bafde8f4ddcc35d",
+    "genesis.bcs": "0f7beed923891a5617891e2dfc4a0d3bc829a98906da7e6b8adbeb720474c253",
+    "parent.bcs": "9e3c3b2c25830d42e69be28ae9319f667e80422a332e511c2bf2dea9f2512749",
+    "funding.bcs": "8a3e028853a30766f9cd3c32c66c74eb94303361b27320795c27abfd590e127d",
+    "publish.bcs": "92641817088787741b88b4294e188977070e9ce89d846e9fcc1a43d56bcc779b",
+    "raw-outputs.bcs": "541c22e578f48ab41bd442df64b81a297f58e8d5462b2dba92f92d66350e1682"
+  },
+  "logs": [
+    "/Users/junhoyeo/ranvier-worktrees/reserved-profile-f006daa-run-a-01a24948.log",
+    "/Users/junhoyeo/ranvier-worktrees/reserved-profile-f006daa-run-b-01a24948.log"
+  ],
+  "artifact_directories": [
+    "/var/folders/6g/rtxss9kn6cbf4mynlps609sr0000gn/T/ranvier-reserved-profile-0i2p4flu/result-a",
+    "/var/folders/6g/rtxss9kn6cbf4mynlps609sr0000gn/T/ranvier-reserved-profile-0i2p4flu/result-b"
+  ]
+}
