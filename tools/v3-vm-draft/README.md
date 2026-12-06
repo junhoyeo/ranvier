@@ -13,26 +13,29 @@ disables Git replacement refs, verifies the pinned commit tree and every extract
 source blob, resolves workspace inheritance with `resolve.py`, applies the
 contextual patch, and verifies the generated tree digest. It reads Git objects,
 not the checkout worktree. Workspace dependency features and dev-dependencies
-are preserved, but this is not a locked Cargo build graph. Workspace-root patches,
-lockfiles, feature unification, and generated output integration have not been
-qualified. The generated directory is not selected by any Cargo manifest. Do not
-use a caller-selected path or chain ID as a substitute for authenticated profile
-admission. No claim is made that the generated VM tests compile.
+are preserved. The generated path is selected only by the isolated diagnostic
+workspace described below; legacy root and standalone executor graphs are
+unchanged. This graph is locked but not qualified for execution or admission.
+Do not use a caller-selected path or chain ID as a substitute for authenticated
+profile admission. No claim is made that the generated VM unit tests compile.
 
 The isolated diagnostic workspace points to the prepared `generated/aptos-vm`
 member. Its lockfile is separate from the root and standalone executor locks.
 It was resolved from the standalone lock and retains its overlapping registry
-versions, except that unused `mio 0.8.11` drops out. The 886-package lock has
-124 package names absent from the standalone lock; the added graph includes
-the VM's dev dependencies, notably `aptos-language-e2e-tests`. There is one
+versions, except that unused `mio 0.8.11` drops out. Thirteen registry names
+also gain additional versions, so the graphs are not equivalent. The 886-package
+lock has 124 package names absent from the standalone lock; the added graph
+includes the VM's dev dependencies, notably `aptos-language-e2e-tests`. There is one
 path-sourced `aptos-vm`, and the Aptos Git dependencies remain at e33e3c1.
-`cargo metadata --locked` resolved successfully; this is not a build or
-qualification. Prepare the generated VM at the manifest's relative path and
-run tests at the exact pushed tip with `--locked`.
+`cargo metadata --locked` resolved successfully. At commit `5d92356`, the
+patched VM compiled and the fixed genesis passed both diagnostic checkers in a
+locked test. That test did not exercise refund execution or VM unit tests.
+Prepare the generated VM at the manifest's relative path and run tests at the
+exact pushed tip with `--locked`.
 
-The patch also copies the tested per-key metadata observer into the VM as an
-uncalled private module. It adds uncalled helpers for native metadata reads,
-checked fee bounds and comparison of charged and final footprints. Their
+The patch also copies the tested per-key metadata observer into the VM as a
+private module. The draft diagnostic cleanup path calls its helpers for native
+metadata reads, checked fee bounds and charged/final footprint comparison. Their
 readers still require authenticated prestate. Aggregator-v1 writes and deltas
 are rejected until their dedicated resolver read is integrated. A private,
 currently uncalled diagnostic VM constructor requires a private capability and
@@ -49,5 +52,5 @@ writes outside a narrow diagnostic key allowlist, and checks escrow deltas. It
 checks the fixture bytecode against the same-host CLI/Rust BuiltPackage match;
 this is diagnostic evidence, not independent compiler or production authority.
 These restrictions may block valid diagnostics. Successor-root validation,
-fixed issuance setup, locked graph and real failure-flow tests remain
-unimplemented. This patch has not been compiled or tested.
+fixed issuance setup and real failure-flow tests remain unimplemented. The
+locked genesis-only test does not qualify those paths.
