@@ -39,9 +39,12 @@ checked per-batch fee inflow/refund deltas from these, not caller estimates.
 `kept_count` counts Keep outputs that advance the version. A separately proven
 forced Discard is not a member of that VM input/output vector, but is included
 once in the forced cursor and proving-cost sum. The guest checks exact input to
-output correspondence and rejects ordinary Discards and Retry. `gas_used_total`
-is the checked sum of actual Keep output gas units, not rao or net fee. `proving_cost_total` is the guest's checked computed value under the
-pinned proving-cost policy, in its specified work units, not gas or a fee. It
+output correspondence and rejects ordinary Discards and Retry. `gas_used_total` is informational: it is the checked sum of actual Keep output
+gas units, not rao or net fee. Enforcement uses `proving_cost_total`, which the
+guest computes under #218's schema v3 from the unique native FeeStatement's
+execution and IO components and the pinned policy, not from `gas_used_total`.
+OOG and Discard follow #218's rules. The result is in specified work units, not
+gas or a fee. It
 must include the batch fixed and canonical witness charges and every consumed
 item, including forced Discards, exactly once. Asset/policy meanings and any additional fee obligation are pinned by
 the ExecutionSpec and established by guest + conservation checks. If that
