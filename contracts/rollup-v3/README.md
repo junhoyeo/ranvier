@@ -38,10 +38,10 @@ against the forced reservation. Merely advancing a cursor or repeating a
 caller-supplied reason is not sufficient. This primitive does not implement
 or verify these semantics.
 
-For a future work-accounting format, attribute each shared witness row to the
-first replay item that opens it in canonical replay-item order, including forced
-Discard outcomes outside the sealed transaction list. Use stable row identity
-independent of worker scheduling or serialization, and account separately for
-system rows. The guest and independent replay must use the same deterministic
-rule. The exact encoding and limits remain to be specified and qualified; this
-component does not inspect or authenticate witness rows.
+Future work accounting uses the total sealed-batch witness bytes, not per-item
+witness attribution. Forced coverage must satisfy the policy inequality
+`F + W·max_batch_witness + K·(A_max + B·max_tx_bytes + C·gas_limit) <= budget`,
+where the fixed cost, coefficients, maxima and budget are defined and qualified
+by the execution policy. The guest proves the successor cursor; only the vault
+advances the L1 cursor after it accepts the proof. This component does not
+inspect witness rows, enforce the inequality, prove a cursor or advance one.
