@@ -20,6 +20,13 @@ use ranvier_aptos_executor::{state_commitment, wire, AptosExecutor, ExecutionSet
 use ranvier_core::Mode;
 use std::{collections::BTreeSet, fs, path::PathBuf, sync::Mutex};
 
+#[derive(serde::Deserialize)]
+struct LocalParent {
+    tag: [u8; 8],
+    version: u64,
+    values: ranvier_aptos_executor::StateSnapshot,
+}
+
 struct RecordingView {
     rows: ranvier_aptos_executor::StateSnapshot,
     reads: Mutex<BTreeSet<StateKey>>,
@@ -66,20 +73,17 @@ fn main() -> Result<()> {
             == "9e3c3b2c25830d42e69be28ae9319f667e80422a332e511c2bf2dea9f2512749",
         "wrong parent bytes"
     );
-    let parent = wire::decode_snapshot(&bytes)?;
+    // The normal wire decoder classifies production profiles, which this
+    // no-delayed local test genesis intentionally does not claim to be.
+    let parent: LocalParent = bcs::from_bytes(&bytes)?;
     ensure!(
-        parent.version == 1
-            && parent.chain_id == 79
-            && parent.root == "6b95c95fcdb75e0ec8e11b4d95992d4f4981ec32d5075dde098775a45a5c0994",
+        parent.tag == *b"RVAPAR01" && parent.version == 1,
         "wrong parent binding"
     );
-    let rows = parent
-        .entries
-        .into_iter()
-        .map(|(k, v)| Ok((bcs::from_bytes(&k)?, bcs::from_bytes(&v)?)))
-        .collect::<Result<_>>()?;
+    let rows = parent.values;
     ensure!(
-        format!("{:x}", state_commitment(&rows)?) == parent.root,
+        format!("{:x}", state_commitment(&rows)?)
+            == "6b95c95fcdb75e0ec8e11b4d95992d4f4981ec32d5075dde098775a45a5c0994",
         "root mismatch"
     );
     ensure!(
@@ -87,6 +91,10 @@ fn main() -> Result<()> {
         "noncanonical parent"
     );
     let state = InMemoryStateStore::new_with_state_values(rows);
+    ensure!(
+        state.get_chain_id()?.id() == 79,
+        "unexpected local chain ID"
+    );
     let value = |key: StateKey| -> Result<Option<Vec<u8>>> {
         Ok(state.get_state_value(&key)?.map(|v| v.bytes().to_vec()))
     };
