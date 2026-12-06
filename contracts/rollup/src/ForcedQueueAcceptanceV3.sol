@@ -2,7 +2,7 @@
 pragma solidity 0.8.28;
 
 import {ForcedQueueV3} from "./ForcedQueueV3.sol";
-import {DAEnvelopeCommitment} from "../../rollup-v3/src/DAEnvelopeCommitment.sol";
+import {DAEnvelopeCommitment} from "./DAEnvelopeCommitment.sol";
 
 /// Unqualified acceptance component. No concrete production verifier, guest
 /// public-values schema, settlement state transition, or escape redemption exists.
