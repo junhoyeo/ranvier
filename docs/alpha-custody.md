@@ -1,5 +1,7 @@
 # Native Ranvier alpha: custody boundary
 
+**In short.** This note asks what Ranvier's Solidity code can actually do with native Subtensor Alpha stake today, and what would have to exist before any of it holds user funds. The answer is narrow: `AlphaStake` is an internal library with three exact-amount operations (pull, release, burn) and no deposit, withdrawal, admin or settlement entry point. The note then lists the admission, bookkeeping, proof and runtime checks a real vault would need, and the release gates that are not met. *Last checked against commit `63def1e` (2026-12-06).* "This branch" below now means main: the library is merged and the warning still applies.
+
 **Do not fund or deploy a vault from this branch.** The [Solidity library](../contracts/alpha/src/AlphaStake.sol) has three internal operations: pull an exact same-subnet position change from the caller, release contract-owned stake to a native AccountId32, and burn contract-owned stake. It has no public deposit, withdrawal, administrator, settlement, or upgrade function. The harness under `test/` is not a vault. The Move payment policy is not custody of Subtensor stake.
 
 ## Asset and authority

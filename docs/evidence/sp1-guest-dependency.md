@@ -1,5 +1,9 @@
 # SP1 guest check: a bytecode verifier ELF, no Move transition proof
 
+> **Historical: describes the repository at `ceaac20` (2026-12-03), and is superseded for the question "can the signed transition build and run on SP1".** Later merged work did build and execute signed-payment guests, using dependency overlays that this note did not have: PR #188 (`proofs/chain184-settlement-draft/`) and the local proofs recorded in [payment-core-proof-1d71844.md](payment-core-proof-1d71844.md) and [payment-groth16-1d71844.md](payment-groth16-1d71844.md). The compiler pins, the `getrandom` findings and the native reference digests below remain valid as a record of that commit. Last checked against commit `63def1e` (2026-12-06).
+
+**In short.** This note asked, at `ceaac20`, whether Ranvier's code links for the SP1 RV64 guest target. A small guest that only runs the Move bytecode verifier did link (a 1,497,728-byte ELF). A guest calling the full signed-transaction adapter did not: it first failed on `getrandom` 0.1.16. At that commit no signed transition had run in SP1 and no proof existed. The note also records native reference outputs for the fixtures a guest would later have to match.
+
 At Ranvier `ceaac20a9f346ac976878023488fe47f12efc34f`, the [static Move bytecode verifier guest](../../proofs/move-bytecode-verifier/src/main.rs) linked on SP1 RV64. A separate guest that calls the full signed-transaction adapter did not: the first target error with the official SP1 entrypoint was `getrandom` **0.1.16**. No signed transition ran in SP1. There is no transition ELF, program key, guest execution trace, committed public output or proof. An upstream proof verification would not change this result.
 
 ## Supported RV64 compiler and standalone dependency checks

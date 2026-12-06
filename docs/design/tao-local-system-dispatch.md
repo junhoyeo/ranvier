@@ -1,5 +1,11 @@
 # Local deposit system-dispatch qualification
 
+> **Status: implemented as a local offline experiment.** The `combined_deposit_qualification` example is on main (PR #136, merged 2026-12-03). It is not an authenticated deposit transition. Last verified against commit `63def1e` (2026-12-06).
+
+**In short.** This note asks whether two recorded private-runtime deposits can be applied to the chain-83 local genesis by calling `0x1::tao_deposit::consume` through a real MoveVM system session, and whether the result is reproducible. Both dispatches were kept as successes, supply rose from zero to 100,000 and then 1,000,100,000 rao, and a second run reproduced the output files byte for byte. The deposit records come from an isolated local chain, so this shows the Move-side mechanics only: not L1 backing, not finality, and not the behaviour of a signed user transaction.
+
+**Needed but not in this repository:** the chain-83 genesis `PARENT.bcs` is built by following `move-profiles/taocoin-combined-experiment/README.md`. The recorded outputs are tracked: `fixtures/taocoin-combined-local-observations/deposit-outputs.bcs` has the SHA3-256 `26f366dd...` quoted below.
+
 This is an offline experiment, not an authenticated deposit transition, settlement proof, funded activation, withdrawal payout, or production execution API. A real guest and L1 acceptance path must independently bind every consumed historical record and both prefix endpoints to the correct eligible vault and accepted predecessor. The examples expose no network endpoint.
 
 ## Reproduce the retained private-runtime run
