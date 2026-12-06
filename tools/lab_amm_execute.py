@@ -4,12 +4,16 @@
 
 Inputs/pins are supplied by an independent operator; a receipt is not an
 oracle. Uses an independently pinned SP1 6.10 gas-host binary, under macOS
-sandbox network denial. This is local diagnostic infrastructure only.
+sandbox network denial. This is local diagnostic infrastructure only. All
+output path ancestors must be stable and trusted for the entire run; processes
+running as the same UID are inside the trust boundary.
 """
 import argparse
 import hashlib
 import os
 import re
+import selectors
+import signal
 import stat
 from pathlib import Path
 
@@ -20,6 +24,8 @@ SIGNED_SHA3 = "e92dda86ff523ba9906055712dd2eb0ac17f03486ca45a2750256e8118952997"
 # Existing WitnessState::MAX_WITNESS_BYTES; this is a lab input bound, not a
 # qualified production consensus cap.
 WITNESS_MAX = 8 * 1024 * 1024
+# Local diagnostic log ceiling, not a consensus or proving-work limit.
+STDERR_MAX = 8 * 1024 * 1024
 DOMAIN = b"ranvier/amm-diagnostic-bundle/v1"
 # Exact sizes measured from the independently identified lab build/oracle,
 # not production limits. A different ELF or host needs a new reviewed profile.
@@ -76,6 +82,70 @@ def write_new(path, data, mode=0o600):
         os.fsync(f.fileno())
 
 
+def run_capped(args, out_dir, stdout_max):
+    """Stream both pipes without deadlock; kill the child group on overflow."""
+    stdout_fd = os.open(out_dir / "stdout.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    stderr_fd = os.open(out_dir / "stderr.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    out_r, out_w = os.pipe()
+    err_r, err_w = os.pipe()
+    actions = [(os.POSIX_SPAWN_DUP2, out_w, 1), (os.POSIX_SPAWN_DUP2, err_w, 2),
+               (os.POSIX_SPAWN_CLOSE, out_r), (os.POSIX_SPAWN_CLOSE, err_r),
+               (os.POSIX_SPAWN_CLOSE, out_w), (os.POSIX_SPAWN_CLOSE, err_w)]
+    try:
+        pid = os.posix_spawn(args[0], args, os.environ.copy(), file_actions=actions, setpgroup=0)
+    except BaseException:
+        for fd in (out_r, out_w, err_r, err_w, stdout_fd, stderr_fd):
+            os.close(fd)
+        raise
+    os.close(out_w)
+    os.close(err_w)
+    selector = selectors.DefaultSelector()
+    limits = {out_r: (stdout_fd, stdout_max), err_r: (stderr_fd, STDERR_MAX)}
+    totals = {out_r: 0, err_r: 0}
+    for fd in limits:
+        os.set_blocking(fd, False)
+        selector.register(fd, selectors.EVENT_READ)
+    try:
+        while selector.get_map():
+            for key, _ in selector.select():
+                fd = key.fd
+                try:
+                    chunk = os.read(fd, 65_536)
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    selector.unregister(fd)
+                    os.close(fd)
+                    continue
+                dest, limit = limits[fd]
+                if totals[fd] + len(chunk) > limit:
+                    raise RuntimeError("stdout or stderr limit exceeded")
+                totals[fd] += len(chunk)
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(dest, view):]
+    except BaseException:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        raise
+    finally:
+        for key in list(selector.get_map().values()):
+            selector.unregister(key.fd)
+            os.close(key.fd)
+        selector.close()
+        _, status = os.waitpid(pid, 0)
+        try:
+            os.fsync(stdout_fd)
+            os.fsync(stderr_fd)
+        finally:
+            os.close(stdout_fd)
+            os.close(stderr_fd)
+    if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+        raise RuntimeError("SP1 execute failed; see retained stdout/stderr logs")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--elf", type=Path, required=True)
@@ -130,24 +200,13 @@ def main():
                    + 1 + 24 * (len(bcs_vec(bytes(32))) + 8)
                    + OBSERVATIONS_SIZE)
     stdout_path = a.out / "stdout.log"
-    out_fd = os.open(stdout_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    err_fd = os.open(a.out / "stderr.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     args = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
             str((a.out / "gas-host").resolve()), str((a.out / "guest.elf").resolve()),
             str((a.out / "witness.bcs").resolve()), str((a.out / "signed.bcs").resolve())]
-    actions = [(os.POSIX_SPAWN_DUP2, out_fd, 1), (os.POSIX_SPAWN_DUP2, err_fd, 2),
-               (os.POSIX_SPAWN_CLOSE, out_fd), (os.POSIX_SPAWN_CLOSE, err_fd)]
-    try:
-        pid = os.posix_spawn(args[0], args, os.environ.copy(), file_actions=actions)
-    finally:
-        os.close(out_fd)
-        os.close(err_fd)
-    _, status = os.waitpid(pid, 0)
-    if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-        raise RuntimeError("SP1 execute failed; see retained stdout/stderr logs")
-    # Parse exactly one bounded stdout line, never a substring of merged logs.
-    # The maximum covers the fixed-format report and bounded u64 decimal fields.
+    # Bound output while the child runs, not only after it exits.
     stdout_max = 2 * public_size + 128
+    run_capped(args, a.out, stdout_max)
+    # Parse exactly one bounded stdout line, never a substring of merged logs.
     report = bounded_read(stdout_path, stdout_max).decode("ascii")
     # Reviewed SP1 6.10 host source SHA-256:
     # 6bc43b3854e95ddfa4074bafe7cd3893b4651710dced11edb948db050702aeec.
@@ -166,7 +225,14 @@ def main():
     result = (f"exit=0 instructions={instructions} pgu={gas} public_bytes={len(public)} "
               f"public_sha256={hashlib.sha256(public).hexdigest()} "
               f"elf_sha256={a.elf_sha256} gas_host_sha256={a.gas_host_sha256}\n")
-    write_new(a.out / "COMPLETE", result.encode("ascii"))
+    pending = a.out / ".complete.pending"
+    write_new(pending, result.encode("ascii"))
+    os.link(pending, a.out / "COMPLETE")  # atomic, no replacement
+    dir_fd = os.open(a.out, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
     print(result, end="")
     print("Local execution only; compare guest.public with independently pinned oracle before any parity claim.")
 
