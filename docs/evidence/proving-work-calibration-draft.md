@@ -202,6 +202,42 @@ confound bytes, functions, verification structure and wrapper/output size; they
 cannot identify publish per-byte, per-function, per-dependency or fixed terms.
 The verify-once assumptions in the design still require qualification.
 
+## Direct verifier-boundary comparisons
+
+The [direct verifier-boundary experiment](https://github.com/junhoyeo/ranvier/pull/273)
+uses a research VM configuration with 2,048 maximum function definitions per
+compiled module; the upstream constructor at the pinned revision sets that
+option to `None`. It is not production enforcement. Evidence is documented in
+`/Users/junhoyeo/ranvier-worktrees/verifier-boundary-diagnostic/docs/evidence/verifier-boundary-direct.md`;
+artifacts, capture reports, profile manifests, and execute-only logs are under
+`/Users/junhoyeo/ranvier-worktrees/verifier-boundary-d4b4f4e-2qbnxya4/`.
+The typed native fee extraction is `fee-diagnostic-0a33dc9.log` in that
+artifact directory. Each case is one signed transaction: the retained signed
+vector has a one-byte BCS vector prefix, excluded from the signed byte counts
+below. F and one A are assumed for each kept transaction; witness encoding
+and future meter attribution still require qualification.
+
+| Case | Native status | Signed / witness bytes | Exec / IO gas | Scenario PGU | Observed PGU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fresh 2,048 functions | Keep(Success) | 52,660 / 133,531 | 66 / 11 | 508,778,611 | 154,924,140 |
+| Fresh 2,049 functions | Keep(MiscellaneousError) | 52,686 / 133,531 | 66 / 2 | 507,077,125 | 65,604,660 |
+| Incompatible upgrade | Keep(MiscellaneousError) | 52,701 / 189,769 | 69 / 3 | 517,751,865 | 83,309,669 |
+
+For example, the first scenario is 85,535,726 × 2 + 4,518 × 52,660 +
+119 × 133,531 + 1,237,514 × 66 + 202,106 × 11 = 508,778,611. Each computed
+scenario is below the owner-selected diagnostic 1,500,000,000-PGU budget; that
+is only a comparison under these assumptions, not admission or a liveness or
+safety guarantee. The over-limit verifier status is
+`MAX_FUNCTION_DEFINITIONS_REACHED`; the upgrade status is
+`BACKWARD_INCOMPATIBLE_MODULE_UPDATE`. Neither case wrote the target module.
+Guest executions returned successfully with public outputs equal to pinned
+native expected outputs, including the kept failures; this does not establish
+that the proposed proving-policy evaluator supports all those statuses.
+Only direct one-transaction publication was measured. Staged and in-batch
+publication, other failure classes, aggregate limits and proof generation remain
+unqualified. These are synthetic fixtures, not an authenticated production head;
+both guest executors emitted insecure-RNG warnings.
+
 ## Prepared-profile A/B cross-check
 
 The synthetic prepared-profile execute-only A/B runs at `bb93b22` are retained
