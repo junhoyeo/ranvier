@@ -1485,6 +1485,7 @@ mod tests {
             config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata,
         };
         use aptos_vm_environment::environment::AptosEnvironment;
+        use aptos_types::on_chain_config::{GasScheduleV2, OnChainConfig};
         let root = HashValue::from_hex(
             "a0b492e09410f2cd7b00eb8ac33176caa672b6321ddfe9da3f1900dff5fd3841",
         )?;
@@ -1509,6 +1510,9 @@ mod tests {
         let mut spec = draft();
         spec.verifier_config =
             Calibrated::Value(crate::verifier_spec::VerifierConfigV1::from_move(&actual)?);
+        spec.minimum_user_gas_unit_price = Calibrated::Value(100);
+        let gas_hash = *HashValue::sha3_256_of(include_bytes!("../fixtures/v3-diagnostic-spec/gas-v2.bcs")).as_ref();
+        spec.gas_schedule_hash = Calibrated::Value(gas_hash);
         let pin = spec.draft_hash()?;
         let settings = || crate::ExecutionSettings {
             concurrency_level: 1,
@@ -1516,11 +1520,16 @@ mod tests {
         };
         assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &[0; 32]).is_err());
         assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &pin).is_ok());
-        let manager = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
+        let manager = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?, 100, gas_hash);
         let guard = manager
             .try_lock(&state, &config, metadata.clone())
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         spec.check_v3_runtime_verifier(guard.environment())?;
+        let gas = GasScheduleV2::fetch_config(&state).expect("fixture gas schedule");
+        assert_eq!(guard.environment().gas_feature_version(), gas.feature_version);
+        let effective_minimum: u64 = guard.environment().gas_params().as_ref().unwrap()
+            .vm.txn.min_price_per_gas_unit.into();
+        assert_eq!(effective_minimum, 100);
         assert_eq!(guard.environment().vm_config().verifier_config, actual);
         assert_eq!(
             guard.environment().verifier_config_bytes(),
@@ -1534,9 +1543,23 @@ mod tests {
             .check_v3_runtime_verifier(guard.environment())
             .is_err());
         drop(guard);
-        let drift = AptosModuleCacheManager::new_with_spec_verifier(altered.v3_verifier_config()?);
+        let wrong_min = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?, 101, gas_hash);
+        let error = match wrong_min.try_lock(&state, &config, metadata.clone()) {
+            Ok(_) => panic!("accepted wrong gas minimum"), Err(error) => error,
+        };
+        assert!(matches!(error, aptos_types::vm_status::VMStatus::Error {
+            message: Some(message), ..
+        } if message == "v3 minimum gas price mismatch"));
+        let wrong_gas = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?, 100, [0; 32]);
+        let error = match wrong_gas.try_lock(&state, &config, metadata.clone()) {
+            Ok(_) => panic!("accepted wrong gas schedule"), Err(error) => error,
+        };
+        assert!(matches!(error, aptos_types::vm_status::VMStatus::Error {
+            message: Some(message), ..
+        } if message == "v3 gas schedule hash mismatch"));
+        let drift = AptosModuleCacheManager::new_with_spec_verifier(altered.v3_verifier_config()?, 100, gas_hash);
         assert!(drift.try_lock(&state, &config, metadata.clone()).is_err());
-        let missing = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
+        let missing = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?, 100, gas_hash);
         assert!(missing
             .try_lock(
                 &LabState(std::collections::HashMap::new()),
@@ -1591,16 +1614,91 @@ mod tests {
                 rows.insert(gas_key.clone(), StateValue::new_legacy(bytes.into()));
             }
             let state = LabState(rows);
-            let manager = AptosModuleCacheManager::new_with_spec_verifier(expected.clone());
+            let manager = AptosModuleCacheManager::new_with_spec_verifier(expected.clone(), 100, *HashValue::sha3_256_of(include_bytes!("../fixtures/v3-diagnostic-spec/gas-v2.bcs")).as_ref());
             let rejected = manager.try_lock(&state, &config, metadata.clone()).is_err();
             rejected
         };
         assert!(check(None));
         assert!(check(Some(vec![0x80])));
-        assert!(check(Some(bcs::to_bytes(&GasScheduleV2 {
-            feature_version: 0,
-            entries: vec![]
-        })?)));
+
+        // The empty schedule is canonical and hash-matched, but unusable by
+        // the runtime. Verify that this control reaches that distinct check.
+        let empty_bytes = bcs::to_bytes(&GasScheduleV2 { feature_version: 0, entries: vec![] })?;
+        let empty_state = LabState(HashMap::from([
+            (features_key.clone(), StateValue::new_legacy(features_bytes.to_vec().into())),
+            (gas_key.clone(), StateValue::new_legacy(empty_bytes.clone().into())),
+        ]));
+        let empty_env = aptos_vm_environment::environment::AptosEnvironment::new_with_verifier_config(
+            &empty_state, expected.clone());
+        assert!(empty_env.gas_params().is_err());
+        let empty_hash = *HashValue::sha3_256_of(&empty_bytes).as_ref();
+        let manager = AptosModuleCacheManager::new_with_spec_verifier(expected.clone(), 100, empty_hash);
+        let error = match manager.try_lock(&empty_state, &config, metadata.clone()) {
+            Ok(_) => panic!("accepted unusable gas schedule"), Err(error) => error,
+        };
+        assert!(matches!(error, aptos_types::vm_status::VMStatus::Error {
+            message: Some(message), ..
+        } if message == "missing or invalid state verifier inputs"));
+
+        // A changed state gas version must not match the original spec hash.
+        let fixture_gas = include_bytes!("../fixtures/v3-diagnostic-spec/gas-v2.bcs");
+        let mut changed: GasScheduleV2 = bcs::from_bytes(fixture_gas)?;
+        changed.feature_version = changed.feature_version.checked_add(1).unwrap();
+        let changed_state = LabState(HashMap::from([
+            (features_key, StateValue::new_legacy(features_bytes.to_vec().into())),
+            (gas_key, StateValue::new_legacy(bcs::to_bytes(&changed)?.into())),
+        ]));
+        let original_hash = *HashValue::sha3_256_of(fixture_gas).as_ref();
+        let manager = AptosModuleCacheManager::new_with_spec_verifier(expected, 100, original_hash);
+        let error = match manager.try_lock(&changed_state, &config, metadata) {
+            Ok(_) => panic!("accepted changed gas version"), Err(error) => error,
+        };
+        assert!(matches!(error, aptos_types::vm_status::VMStatus::Error {
+            message: Some(message), ..
+        } if message == "v3 gas schedule hash mismatch"));
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(not(target_os = "zkvm"))]
+    fn v3_manager_rejects_actual_delayed_field_optimization() -> anyhow::Result<()> {
+        use aptos_block_executor::code_cache_global_manager::AptosModuleCacheManager;
+        use aptos_types::{
+            block_executor::{config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata},
+            on_chain_config::{FeatureFlag, Features, GasScheduleV2},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::{environment::AptosEnvironment, prod_configs::aptos_prod_verifier_config};
+        use std::collections::HashMap;
+        let mut features: Features = bcs::from_bytes(include_bytes!("../fixtures/v3-diagnostic-spec/features.bcs"))?;
+        features.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+        features.enable(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET);
+        let gas_bytes = include_bytes!("../fixtures/v3-diagnostic-spec/gas-v2.bcs");
+        let gas: GasScheduleV2 = bcs::from_bytes(gas_bytes)?;
+        let state = LabState(HashMap::from([
+            (StateKey::on_chain_config::<Features>()?, StateValue::new_legacy(bcs::to_bytes(&features)?.into())),
+            (StateKey::on_chain_config::<GasScheduleV2>()?, StateValue::new_legacy(gas_bytes.to_vec().into())),
+        ]));
+        let mut expected = aptos_prod_verifier_config(gas.feature_version, &features);
+        expected.max_function_definitions = Some(17);
+        let env = AptosEnvironment::new_with_verifier_config(&state, expected.clone());
+        assert!(env.vm_config().delayed_field_optimization_enabled);
+        assert!(env.gas_params().is_ok(), "fixture gas must be usable");
+        assert_eq!(env.features(), &features);
+        assert_eq!(env.gas_feature_version(), gas.feature_version);
+        let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None).local.module_cache_config;
+        config.prefetch_framework_code = false;
+        let metadata = TransactionSliceMetadata::unknown();
+        let v3 = AptosModuleCacheManager::new_with_spec_verifier(expected, 100, *HashValue::sha3_256_of(gas_bytes).as_ref());
+        let error = match v3.try_lock(&state, &config, metadata.clone()) {
+            Ok(_) => panic!("v3 manager accepted delayed field optimization"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, aptos_types::vm_status::VMStatus::Error {
+            message: Some(message), ..
+        } if message == "v3 delayed field optimization enabled"));
+        let legacy = AptosModuleCacheManager::new();
+        assert!(legacy.try_lock(&state, &config, metadata).is_ok());
         Ok(())
     }
 

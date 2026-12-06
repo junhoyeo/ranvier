@@ -71,7 +71,7 @@ pub struct AptosExecutor {
     pool: Arc<rayon::ThreadPool>,
     config: BlockExecutorConfig,
     #[cfg(not(target_os = "zkvm"))]
-    draft_v3_verifier: Option<move_bytecode_verifier::verifier::VerifierConfig>,
+    draft_v3_verifier: Option<(move_bytecode_verifier::verifier::VerifierConfig, u64, [u8; 32])>,
 }
 
 impl AptosExecutor {
@@ -140,8 +140,16 @@ impl AptosExecutor {
     ) -> Result<Self> {
         ensure!(spec.version == 1 && spec.matches_trusted_pin(trusted_pin)?, "untrusted execution spec");
         let verifier = spec.v3_verifier_config()?;
+        let minimum = match &spec.minimum_user_gas_unit_price {
+            crate::proving_work_spec::Calibrated::Value(value) if *value > 0 => *value,
+            _ => anyhow::bail!("missing or invalid v3 minimum gas price"),
+        };
+        let gas_hash = match &spec.gas_schedule_hash {
+            crate::proving_work_spec::Calibrated::Value(value) => *value,
+            _ => anyhow::bail!("missing v3 gas schedule hash"),
+        };
         let mut executor = Self::new(settings)?;
-        executor.draft_v3_verifier = Some(verifier);
+        executor.draft_v3_verifier = Some((verifier, minimum, gas_hash));
         Ok(executor)
     }
 
@@ -307,8 +315,8 @@ impl AptosExecutor {
         let manager = match assumption {
             ParentExecution::Cold => {
                 #[cfg(not(target_os = "zkvm"))]
-                let manager = if let Some(config) = &self.draft_v3_verifier {
-                    AptosModuleCacheManager::new_with_spec_verifier(config.clone())
+                let manager = if let Some((config, minimum, gas_hash)) = &self.draft_v3_verifier {
+                    AptosModuleCacheManager::new_with_spec_verifier(config.clone(), *minimum, *gas_hash)
                 } else { AptosModuleCacheManager::new() };
                 #[cfg(target_os = "zkvm")]
                 let manager = AptosModuleCacheManager::new();
@@ -362,16 +370,37 @@ mod assumed_parent_output_tests {
             include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
             include_bytes!("../fixtures/v3-diagnostic-spec/spec-digest.bin"),
         ).unwrap();
-        let expected = compiled.spec().v3_verifier_config().unwrap();
+        let mut spec = compiled.spec().clone();
+        spec.minimum_user_gas_unit_price = crate::proving_work_spec::Calibrated::Value(100);
+        let pin = spec.draft_hash().unwrap();
+        let expected = spec.v3_verifier_config().unwrap();
+        let gas_hash = match &spec.gas_schedule_hash {
+            crate::proving_work_spec::Calibrated::Value(value) => *value,
+            _ => panic!("fixture gas hash missing"),
+        };
         let executor = AptosExecutor::new_v3_draft_sparse(
-            ExecutionSettings { concurrency_level: 1, ..Default::default() },
-            compiled.spec(), compiled.digest(),
+            ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &pin,
         ).unwrap();
         assert!(!executor.config.local.module_cache_config.prefetch_framework_code);
-        assert_eq!(executor.draft_v3_verifier, Some(expected));
+        assert_eq!(executor.draft_v3_verifier, Some((expected, 100, gas_hash)));
         assert!(AptosExecutor::new_v3_draft_sparse(
-            ExecutionSettings { concurrency_level: 1, ..Default::default() },
-            compiled.spec(), &[0; 32],
+            ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &[0; 32],
+        ).is_err());
+        spec.minimum_user_gas_unit_price = crate::proving_work_spec::Calibrated::Placeholder;
+        let missing_min_pin = spec.draft_hash().unwrap();
+        assert!(AptosExecutor::new_v3_draft_sparse(
+            ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &missing_min_pin,
+        ).is_err());
+        spec.minimum_user_gas_unit_price = crate::proving_work_spec::Calibrated::Value(0);
+        let zero_min_pin = spec.draft_hash().unwrap();
+        assert!(AptosExecutor::new_v3_draft_sparse(
+            ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &zero_min_pin,
+        ).is_err());
+        spec.minimum_user_gas_unit_price = crate::proving_work_spec::Calibrated::Value(100);
+        spec.gas_schedule_hash = crate::proving_work_spec::Calibrated::Placeholder;
+        let missing_hash_pin = spec.draft_hash().unwrap();
+        assert!(AptosExecutor::new_v3_draft_sparse(
+            ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &missing_hash_pin,
         ).is_err());
     }
 

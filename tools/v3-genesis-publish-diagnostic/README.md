@@ -21,7 +21,8 @@ authorization, production evidence, or a claim of parity. The caller-supplied
 spec and pin are not intrinsically build-owned; tie their exact bytes to the
 reviewed guest ELF build before comparing results. No chain-4 spec can be used.
 The native manager delayed-field check is ported from guest diagnostic commit
-`35ff38f960e6780425d0ae669060694c9ea91665`; matching the complete VM/native
+`35ff38f960e6780425d0ae669060694c9ea91665`; the later manager gas binding
+and focused tests are ported from `6c9c56d4` and `e40d59da`. Matching the complete VM/native
 graph and the guest overlay remains a precondition for a parity claim.
 
 Genesis handoff: local evidence directory `v3-genesis-evidence-800842e`,
