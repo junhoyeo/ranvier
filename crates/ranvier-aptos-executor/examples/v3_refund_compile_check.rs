@@ -66,7 +66,7 @@ fn main() -> Result<()> {
         "unexpected module set"
     );
     fs::create_dir(output)?;
-    fs::write(output.join("refund_slot.mv"), &code[0])?;
+    fs::write(output.join("refund_slot-unverified.mv"), &code[0])?;
     let digest = format!("{:x}", HashValue::sha3_256_of(&code[0]));
     println!("fixture source sha3={SOURCE_SHA3}");
     println!("Rust BuiltPackage module sha3={digest}");
@@ -75,6 +75,7 @@ fn main() -> Result<()> {
         code[0] == expected,
         "Rust BuiltPackage and CLI bytecode differ"
     );
+    fs::write(output.join("refund_slot.mv"), &code[0])?;
     println!("bytecode equality verified; no runtime executed");
     Ok(())
 }
