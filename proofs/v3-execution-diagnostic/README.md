@@ -25,8 +25,10 @@ EVM U256, distinct from the L2 ChainId checked against the spec and witness.
 The guest does not authenticate L1 chain, vault or head context. The code compares the witness's chain ID, full Features
 bytes and gas-schedule hash to the compiled spec, requires two successful kept
 outputs, derives fee/authenticator cost inputs from each actual output and signed
-transaction, compares output BCS hash and sparse post root, and emits no public
-values. Output BCS omits Aptos TransactionAuxiliaryData. It does not yet enforce
+transaction, applies #282's shared per-output guards against each immediate
+prestate, compares output BCS hash and sparse post root, and emits no public
+values. Those guards alone do not authenticate publication or establish a
+complete boundary. Output BCS omits Aptos TransactionAuxiliaryData. It does not yet enforce
 a work policy, distinguish publish from call, bind a queue, check a full
 boundary or establish parent ancestry. Its input limits are uncalibrated and
 `read_vec` allocates before checking them; they are not an I/O resource bound.

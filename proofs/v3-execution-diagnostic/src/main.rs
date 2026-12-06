@@ -5,15 +5,18 @@
 use aptos_block_executor::{code_cache_global_manager::AptosModuleCacheManager,
     txn_commit_hook::NoOpTransactionCommitHook, txn_provider::default::DefaultTxnProvider};
 use aptos_crypto::HashValue;
-use aptos_types::{block_executor::{config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata},
+use aptos_types::{account_address::AccountAddress,
+    block_executor::{config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata},
     chain_id::ChainId, on_chain_config::{FeatureFlag, Features, GasScheduleV2, OnChainConfig},
     state_store::{state_key::StateKey, TStateView}, transaction::{signature_verified_transaction::SignatureVerifiedTransaction, AuxiliaryInfo,
         ExecutionStatus, PersistedAuxiliaryInfo, SignedTransaction, Transaction, TransactionStatus},
     vm_status::VMStatus};
 use aptos_vm::block_executor::AptosVMBlockExecutorWrapper;
-use ranvier_aptos_executor::{authenticated_state::WitnessState, execution_spec::CompiledExecutionSpecV1,
-    execution_spec::DelayedFieldOptimizationV1, proving_work_spec::Calibrated, v3_cost_facts,
-    v3_replay_envelope::{DecodedReplay, Limits, ReplayEnvelope}, ExecutionSettings};
+use ranvier_aptos_executor::{authenticated_state::{CumulativeOverlay, WitnessState},
+    execution_spec::{CompiledExecutionSpecV1, DelayedFieldOptimizationV1},
+    proving_work_spec::Calibrated, v3_cost_facts,
+    v3_replay_envelope::{DecodedReplay, Limits, ReplayEnvelope},
+    wire::general_user_output, ExecutionSettings};
 use std::sync::Arc;
 
 sp1_zkvm::entrypoint!(main);
@@ -100,10 +103,16 @@ pub fn main() {
             config, TransactionSliceMetadata::unknown(), None).expect("sequential execution")
         .into_transaction_outputs_forced();
     assert_eq!(outputs.len(), input.ordinary.len());
+    let reserved: Vec<AccountAddress> = spec.spec().reserved_addresses.iter()
+        .copied().map(AccountAddress::new).collect();
+    let mut before = CumulativeOverlay::new(&state);
     for (bytes, output) in input.ordinary.iter().zip(&outputs) {
         assert!(matches!(output.status(), TransactionStatus::Keep(ExecutionStatus::Success)),
             "fixture transaction did not succeed");
         v3_cost_facts::kept_item(bytes, output, false).expect("cost facts");
+        general_user_output::check_user_output(&before, output, &reserved)
+            .expect("user output guard");
+        before.apply(output).expect("output overlay");
     }
     let roots = state.roots_after(&outputs).expect("post roots");
     assert_eq!(roots.len(), outputs.len());
