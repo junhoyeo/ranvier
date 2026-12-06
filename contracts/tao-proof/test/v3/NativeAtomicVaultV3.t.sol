@@ -141,6 +141,21 @@ contract NativeAtomicVaultV3Test {
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
     }
+    function testAnchorAndDirectCallerGuards() public {
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        t.anchorBlock = block.number;
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        vm.roll(250); t.anchorBlock = 100;
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        t.anchorBlock = block.number - 1;
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(124)); vault.submitV3(t,e,"");
+        vm.etch(address(123), hex"ef01000000000000000000000000000000000000000001");
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+    }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
