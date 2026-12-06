@@ -44,6 +44,10 @@ fn main() {
         std::process::exit(2);
     }
     if args[1] == "mutate" {
+        if args.len() != 4 {
+            eprintln!("mutate requires exactly one input and one new output directory");
+            std::process::exit(2);
+        }
         mutate(Path::new(&args[2]), Path::new(&args[3]));
         return;
     }
