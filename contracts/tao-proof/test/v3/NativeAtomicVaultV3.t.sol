@@ -53,10 +53,11 @@ contract NativeAtomicVaultV3Test {
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         TestVerifier verifier = TestVerifier(address(vault.verifier()));
         verifier.expect(sha256(V.encode(t)));
-        V.Transition memory altered = t; altered.alphaEffects = bytes32(uint256(8));
+        t.alphaEffects = bytes32(uint256(8));
         vm.prank(address(123),address(123));
-        (bool ok,) = address(vault).call(abi.encodeCall(vault.submitV3,(altered,e,bytes(""))));
+        (bool ok,) = address(vault).call(abi.encodeCall(vault.submitV3,(t,e,bytes(""))));
         require(!ok && vault.acceptedHeight() == 0);
+        t.alphaEffects = bytes32(0);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.acceptedHead() == sha256(V.encode(t)));
     }
