@@ -30,6 +30,11 @@ roots must be retained. Local synthetic issuance is neither an authenticated L1
 deposit nor live funding. Account creation and signed execution against the
 actual parent are not yet established.
 
+`prepare_sources.py` checks both retained framework and fixture source hashes,
+then materializes the named-address and local-framework substitutions in a new
+output directory. It does not build or sign anything. Its output has not been
+compiled.
+
 Remaining work: resolve the package addresses and compile against the exact
 retained framework; capture and replay setup and AMM inputs; compute the guest
 post-state root, compare full native and guest outputs and roots, and run
