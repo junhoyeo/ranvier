@@ -68,3 +68,12 @@ The exact inputs, hashes, commands and logs are retained locally in
 The same host-side input artifacts must be independently pinned; a separate
 host calibration tool change exists between the measured source revisions.
 The 100- and 500-function reruns also matched the pinned native comparators.
+Original comparator confirmations are retained in the session transcript only.
+A later offline repeat checked all 16 retained outputs (original and patched,
+four cases, both hosts) against the pinned native comparators. This was not a
+fresh guest execution. Its command, exit, input and output receipts are in
+`comparator-repeat-receipts/receipts.json` under the evidence directory above;
+SHA-256 `b864e096f39e033e7fb876f2fcb3e3cf8c78dfbeaa6aa11c4750d36a68e29670`.
+The fixture metadata, transaction and constant lengths vary with function
+count, so the measurements do not isolate that variable. Guest logs retain an
+insecure RNG warning; no entropy claim or proof is made.
