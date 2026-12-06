@@ -1,6 +1,6 @@
 # Ranvier architecture
 
-An end-to-end map for a new engineer. It describes `main` at `63def1e`
+An end-to-end map for a new engineer. It describes `main` at `0fdcb30`
 (December 6, 2026) and says, for every stage, whether it runs on `main`, exists
 only in an open pull request, or has not been built. For measurements and
 day-to-day progress see [STATUS.md](STATUS.md); for every other document see the
@@ -101,9 +101,12 @@ Sizes in the diagram: 873 public bytes and the 356-byte proof are from
 | `tools/` | Fixture generators, framework materializers, benchmark and acceptance drivers. |
 | `fixtures/` | Committed test vectors and small pinned inputs. |
 
-Directory guides: [`proofs/README.md`](../proofs/README.md),
-[`contracts/README.md`](../contracts/README.md),
-[`tools/README.md`](../tools/README.md).
+The [#271](https://github.com/junhoyeo/ranvier/pull/271)
+`move-bytecode-verifier` overlay is merged for native/workspace use. Its generic
+guest binding and guest qualification are not on `main`.
+
+Directory guides are available within individual packages under `proofs/`,
+`contracts/`, and `tools/`.
 
 ## Transaction lifecycle
 
@@ -205,10 +208,11 @@ private chain; nothing on `main` feeds them to the inbox.
   chain ID 42 (a private development chain).
 - **Runtime identity.** A contract cannot check which Subtensor runtime is
   executing it ([runtime-compatibility.md](design/runtime-compatibility.md)).
-- **Open audit items.** The guest logs an insecure-RNG warning, and some guest
-  dependency patches are machine-local
-  ([#197](https://github.com/junhoyeo/ranvier/issues/197)); both are recorded in
-  [STATUS.md](STATUS.md).
+- **Open audit items.** The guest logs an insecure-RNG warning. Some
+  historical guest builds used machine-local dependency overlays. [#204](https://github.com/junhoyeo/ranvier/pull/204)
+  reconstructs the chain184 overlays from pinned sources for a later build; that
+  build is not authenticated by the original proof and is not proof qualification.
+  Remaining reproducibility and audit work is tracked in [#197](https://github.com/junhoyeo/ranvier/issues/197).
 
 ## The legacy reference subnet model
 
@@ -234,17 +238,16 @@ in any document on `main`.
 
 ## Status at a glance
 
-Checked against `gh pr list --state open` on December 6, 2026. Every open PR
-except #175 is a draft.
+Selected PRs checked on December 6, 2026; the table is not an exhaustive list.
 
 | Area | On `main` | Open PRs | Not started |
 | --- | --- | --- | --- |
 | Native execution and ledger | Coordinator, miner, validator, SQLite ledger, restart recovery | [#231](https://github.com/junhoyeo/ranvier/pull/231) overlap of preparation; [#214](https://github.com/junhoyeo/ranvier/pull/214) DeFi publish over HTTP | Public networking, multi-coordinator consensus |
 | Execution spec and genesis | Chain-79 test TaoCoin profile and execution-spec ID ([taocoin-execution-identity.md](taocoin-execution-identity.md)) | [#230](https://github.com/junhoyeo/ranvier/pull/230) canonical spec v1; [#210](https://github.com/junhoyeo/ranvier/pull/210) reproducible chain-184 genesis | Independent genesis audit |
 | Witness capture | Host examples for pinned fixtures | [#216](https://github.com/junhoyeo/ranvier/pull/216) general capture; [#229](https://github.com/junhoyeo/ranvier/pull/229) shared batch entry | Capture inside the running coordinator |
-| Guest | Fixed two-transaction payment guest; batch measurement guest; scoped verify-once assumption | [#205](https://github.com/junhoyeo/ranvier/pull/205) publication + withdrawal guest; [#223](https://github.com/junhoyeo/ranvier/pull/223) general output checks; [#224](https://github.com/junhoyeo/ranvier/pull/224), [#236](https://github.com/junhoyeo/ranvier/pull/236) module publishing; [#175](https://github.com/junhoyeo/ranvier/pull/175) delayed-field handling | A guest for arbitrary transactions; deposits and payments in one proven stream |
-| Proving | One local Groth16 proof | [#218](https://github.com/junhoyeo/ranvier/pull/218) proving-work accounting | Prover service, batch proofs, recursive aggregation |
-| L1 settlement | Statement codec, inbox, settlement, redemption vault; verifier-only acceptance on a private spec-498 chain | none found that changes the v2 vault | A proof-advanced head; any public deployment |
+| Guest | Fixed two-transaction payment guest; batch measurement guest; scoped verify-once assumption | [#205](https://github.com/junhoyeo/ranvier/pull/205) publication + withdrawal guest; [#223](https://github.com/junhoyeo/ranvier/pull/223) general output checks; [#224](https://github.com/junhoyeo/ranvier/pull/224), [#236](https://github.com/junhoyeo/ranvier/pull/236) module publishing | A guest for arbitrary transactions; deposits and payments in one proven stream |
+| Proving | One local Groth16 proof | [#218](https://github.com/junhoyeo/ranvier/pull/218) provisional v4 proving-work diagnostic and accounting proposal, not active metering | Prover service, batch proofs, recursive aggregation |
+| L1 settlement | Statement codec, inbox, settlement, redemption vault; verifier-only acceptance on a private spec-498 chain; proposed 906-byte v3 Rust/Solidity codec ([#270](https://github.com/junhoyeo/ranvier/pull/270)) without guest or proof authority | [#269](https://github.com/junhoyeo/ranvier/pull/269) v3 integration specification; [#272](https://github.com/junhoyeo/ranvier/pull/272) private atomic settlement (both WIP) | A proof-advanced head; any public deployment |
 | Deposits | L1 inbox; Move mint prototype; native and RV64 diagnostics | none specific | GRANDPA-anchored deposit finality; permissionless intake |
 | Withdrawals | Move burn prototype, outbox derivation, `claim` | #205 above; [#222](https://github.com/junhoyeo/ranvier/pull/222) exit recipients | A paid withdrawal |
 | DA, forced inclusion, exits | Ordering model; unverified `BatchAnnouncements` | #215, #217, #219, #221; [#220](https://github.com/junhoyeo/ranvier/pull/220), [#226](https://github.com/junhoyeo/ranvier/pull/226), [#227](https://github.com/junhoyeo/ranvier/pull/227) exit proofs; [#228](https://github.com/junhoyeo/ranvier/pull/228) replay | Integrated escape path |
@@ -299,10 +302,9 @@ Tracking issue for opening the rollup to general use:
 | hint, wave | Legacy model: the miner's read/write sets and the conflict-free groups a validator replays in parallel. |
 | confirmed, finalized | The two tiers above. |
 
-Terms this document could not pin down from `main`:
+Additional terminology and unresolved references:
 
-- **v3** (as in "v3 instance", "v3 forced queue"). It appears only in open PRs
-  such as #215 and #219; `main` has no definition.
+- **v3** has a proposed 906-byte transition codec on `main` ([#270](https://github.com/junhoyeo/ranvier/pull/270)). The codec alone does not authorize a guest, verifier, vault, or proof. The broader integration remains work in progress in #269 and #272; other uses such as "v3 forced queue" are proposals.
 - **"#182 payment execution spec"**. The guest README names an execution-spec
   hash by PR number; this document did not find a description of what that spec
   contains beyond the hash.

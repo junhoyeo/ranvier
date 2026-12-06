@@ -140,9 +140,9 @@ publication captures are under
 | --- | --- | --- |
 | `crates/ranvier-node` | [NATIVE_HTTP](../crates/ranvier-node/NATIVE_HTTP.md), [NATIVE_LEDGER](../crates/ranvier-node/NATIVE_LEDGER.md), [NATIVE_EXECUTION](../crates/ranvier-node/NATIVE_EXECUTION.md) | The native service, its ledger, and offline execution. |
 | `crates/ranvier-aptos-executor` | [README](../crates/ranvier-aptos-executor/README.md), [DIRECT_EXECUTION](../crates/ranvier-aptos-executor/DIRECT_EXECUTION.md) | Building the Aptos VM adapter; why direct VM execution differs from the block executor. |
-| `proofs/` | [README](../proofs/README.md) | SP1 guests and hosts. Each subdirectory also has its own README. |
-| `contracts/` | [README](../contracts/README.md) | Solidity packages. See also the `tao-proof` and `rollup` documents above. |
-| `tools/` | [README](../tools/README.md) | Fixture generators, materializers, and acceptance drivers. |
+| `proofs/` | Per-guest READMEs | SP1 guests and hosts. Each subdirectory also has its own README. |
+| `contracts/` | Per-package READMEs | Solidity packages. See also the `tao-proof` and `rollup` documents above. |
+| `tools/` | Per-tool documentation | Fixture generators, materializers, and acceptance drivers. |
 | `move/` | [README](../move/README.md) | The payment vault package. |
 | `move-profiles/` | one README per profile, for example [taocoin-local-test](../move-profiles/taocoin-local-test/README.md) and [taocoin-combined-experiment](../move-profiles/taocoin-combined-experiment/README.md) | Local genesis variants and prototype Move modules. |
 | `move-packages/ranvier-clmm` | [README](../move-packages/ranvier-clmm/README.md) | Draft concentrated-liquidity AMM. |
