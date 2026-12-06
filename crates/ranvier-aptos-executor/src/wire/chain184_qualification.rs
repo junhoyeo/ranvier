@@ -220,7 +220,13 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
                 .all(|o| matches!(o.status(), TransactionStatus::Keep(_))),
         "unsupported outputs"
     );
+    let mut guard_state = Parent {
+        tag: parent.tag,
+        version: parent.version,
+        values: parent.values.clone(),
+    };
     for output in &outputs {
+        super::general_user_output::check_user_output(&guard_state, output, &[])?;
         for (k, _) in output.write_set().write_op_iter() {
             ensure!(
                 k != &feature_key && k != &gas_key && k != &key,
@@ -233,6 +239,7 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
                 );
             }
         }
+        apply_outputs(&mut guard_state.values, std::slice::from_ref(output));
     }
     let mut previous_supply = None;
     for observation in &projection.transition.tao_supply {
