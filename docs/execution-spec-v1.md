@@ -29,8 +29,16 @@ freeze BCS until the reviewed replacement type is integrated.
 
 The draft embeds the gas-owned v4 `ProvingCostPolicy` as its sole proving-cost
 section. The provisional constructor binds the owner-selected numerical estimates
-and accepts an independently selected authenticator inventory; no kind or signer
-cap is approved here. The estimates are not a qualified policy. A v3 genesis
+and two protocol IDs: 0 for single Ed25519 (one signature, cost A) and 1 for an
+Ed25519 sender with a distinct Ed25519 fee payer (two signatures, cost 2A).
+These IDs are not Aptos BCS discriminants. All other forms are excluded; callers
+must classify authenticated transactions, which this draft does not implement.
+The owner selected single Ed25519 only for forced Keeps; other authenticator
+forms must become authenticated forced Discards. This distinction is not yet
+represented in the current evaluator, whose all-kind maximum makes the stated
+reservation exceed budget by 21,477,530. Sponsored verification can involve
+three signature verification attempts for two signatures, so 2A is unqualified
+and must not be treated as a bound. A v3 genesis
 feature check requires flags 36, 50, 67, and 68 off. The proposed verifier limit
 is 2,048 function definitions. A fail-closed observer compares the actual
 runtime verifier bytes and limit with the spec, but it does not configure or
@@ -40,7 +48,7 @@ and applies the spec-derived configuration and both native and guest execution
 are wired to that environment. The #273 global research overlay is not that
 per-environment integration and must not be treated as one.
 
-The Its staged-module `S` term, total-item and admission bounds, and outcome
+Its staged-module `S` term, total-item and admission bounds, and outcome
 policies are not yet represented. The relationship between its limits and the
 DA section's overlapping limits is unresolved. No ownership or conflict
 resolution is implied; qualification must resolve these before finalization.

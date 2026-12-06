@@ -39,12 +39,15 @@ pub struct ExecutionSpecV1 {
     pub data_availability: DataAvailabilitySpecV1,
 }
 
+/// Evaluator protocol IDs, not Aptos BCS authenticator discriminants. A caller
+/// must classify exact supported transaction authenticators before evaluation.
+pub const AUTH_ED25519_SINGLE: u32 = 0;
+pub const AUTH_ED25519_SPONSORED: u32 = 1;
+
 /// Owner-selected diagnostic policy, not qualified for finalization. The
-/// authenticator inventory must be independently selected; an empty inventory
-/// cannot validate. Costs apply to the selected entries, not to unknown kinds.
-pub fn provisional_proving_cost_policy(
-    authenticator_inventory: &[(u32, u64)],
-) -> ProvingCostPolicy {
+/// sponsored variant requires an Ed25519 sender and a distinct Ed25519 payer.
+/// All other authenticator forms are outside this inventory.
+pub fn provisional_proving_cost_policy() -> ProvingCostPolicy {
     use crate::proving_cost_policy::{AuthAllowance, PROVISIONAL_COST_ESTIMATES as e};
     let v = Calibrated::Value;
     ProvingCostPolicy {
@@ -53,14 +56,18 @@ pub fn provisional_proving_cost_policy(
         issuance_batch_cost: v(e.issuance_item),
         max_issuance_items: v(e.max_issuance_items),
         witness_byte: v(e.witness_byte),
-        authenticators: authenticator_inventory
-            .iter()
-            .map(|&(kind, max_signers)| AuthAllowance {
-                kind,
-                max_signers: v(max_signers),
+        authenticators: vec![
+            AuthAllowance {
+                kind: AUTH_ED25519_SINGLE,
+                max_signers: v(1),
                 cost: v(e.auth_per_kept_transaction),
-            })
-            .collect(),
+            },
+            AuthAllowance {
+                kind: AUTH_ED25519_SPONSORED,
+                max_signers: v(2),
+                cost: v(e.auth_per_kept_transaction * 2),
+            },
+        ],
         signed_byte: v(e.signed_byte),
         execution_gas: v(e.execution_gas),
         io_gas: v(e.io_gas),
@@ -802,13 +809,19 @@ mod tests {
 
     #[test]
     fn provisional_cost_policy_binds_selected_values_without_qualification() {
-        let policy = provisional_proving_cost_policy(&[(1, 1)]);
+        let policy = provisional_proving_cost_policy();
         assert_eq!(policy.authenticators[0].cost, Calibrated::Value(85_535_726));
-        assert_eq!(policy.validate_structure(), Ok(()));
+        assert_eq!(
+            policy.authenticators[1].cost,
+            Calibrated::Value(171_071_452)
+        );
+        // The worst-case reservation exceeds the proposed budget; no liveness
+        // claim is possible until the forced-auth policy or budget is resolved.
+        assert_eq!(
+            policy.validate_structure(),
+            Err(crate::proving_cost_policy::PolicyError::BudgetExceeded)
+        );
         assert!(policy.validate_for_finalization().is_err());
-        assert!(provisional_proving_cost_policy(&[])
-            .validate_structure()
-            .is_err());
         let mut spec = draft();
         let original = spec.draft_hash().unwrap();
         spec.proving_work = policy;
