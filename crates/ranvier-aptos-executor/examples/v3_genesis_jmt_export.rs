@@ -78,7 +78,7 @@ fn main() -> Result<()> {
     let bytes = fs::read(&args[0])?;
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&bytes))
-            == "de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de",
+            == "35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e",
         "wrong v3 parent bytes"
     );
     let parent: Parent = bcs::from_bytes(&bytes)?;
@@ -89,9 +89,33 @@ fn main() -> Result<()> {
     let expected_root = state_commitment(&parent.values)?;
     ensure!(
         format!("{expected_root:x}")
-            == "11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
+            == "a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5",
         "wrong genesis root"
     );
+    use aptos_types::on_chain_config::{FeatureFlag, Features};
+    let feature_key = StateKey::on_chain_config::<Features>()?;
+    let feature_bytes = parent
+        .values
+        .get(&feature_key)
+        .context("missing feature configuration")?
+        .bytes();
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(feature_bytes))
+            == "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0",
+        "unexpected features"
+    );
+    let features: Features = bcs::from_bytes(feature_bytes)?;
+    for flag in [
+        FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+        FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+    ] {
+        ensure!(
+            !features.is_enabled(flag),
+            "forbidden genesis feature enabled"
+        );
+    }
     let store = Store::default();
     let tree = JellyfishMerkleTree::new(&store);
     let entries: Vec<_> = parent
@@ -142,6 +166,36 @@ fn main() -> Result<()> {
     type_info.extend(bcs::to_bytes(&b"tao_coin".to_vec())?);
     type_info.extend(bcs::to_bytes(&b"TaoCoin".to_vec())?);
     let group = "0x1::object::ObjectGroup".parse()?;
+    let metadata_key = StateKey::resource_group(&AccountAddress::TEN, &group);
+    let metadata_group = parent
+        .values
+        .get(&metadata_key)
+        .context("missing metadata object group")?
+        .bytes();
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(metadata_group))
+            == "108682c9927f946cbccfa026be93c2986bea65c091581f8e19512f9250753523",
+        "unexpected metadata group bytes"
+    );
+    let members: std::collections::BTreeMap<move_core_types::language_storage::StructTag, Vec<u8>> =
+        bcs::from_bytes(metadata_group)?;
+    let metadata = members
+        .get(
+            &"0x1::fungible_asset::Metadata"
+                .parse::<move_core_types::language_storage::StructTag>()?,
+        )
+        .context("missing Metadata member")?;
+    ensure!(
+        hex(metadata) == "0x0854616f20436f696e0354414f090000",
+        "unexpected Metadata member"
+    );
+    ensure!(
+        !members.contains_key(
+            &"0x1::fungible_asset::DispatchFunctionStore"
+                .parse::<move_core_types::language_storage::StructTag>()?
+        ),
+        "dispatch functions present at genesis"
+    );
     let primary = create_derived_object_address(owner, AccountAddress::TEN);
     let holding_primary = create_derived_object_address(holding, AccountAddress::TEN);
     let keys = vec![
@@ -163,10 +217,7 @@ fn main() -> Result<()> {
             "holding_primary",
             StateKey::resource_group(&holding_primary, &group),
         ),
-        (
-            "metadata",
-            StateKey::resource_group(&AccountAddress::TEN, &group),
-        ),
+        ("metadata", metadata_key),
     ];
     let rows = keys
         .into_iter()
@@ -174,10 +225,15 @@ fn main() -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     let output = json!({"kind": "pinned-v3-candidate-genesis-only", "aptos_revision": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
         "bundle_sha3_256": "60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1",
-        "parent_sha3_256": "de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de",
+        "parent_sha3_256": "35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e",
         "root": hex(root.as_ref()), "owner": hex(owner.as_ref()), "primary": hex(primary.as_ref()),
         "holding": hex(holding.as_ref()), "holding_primary": hex(holding_primary.as_ref()),
-        "conversion_handle": hex(handle.0.as_ref()), "rows": rows});
+        "conversion_handle": hex(handle.0.as_ref()),
+        "metadata_member": hex(metadata),
+        "metadata_member_sha3_256": hex(HashValue::sha3_256_of(metadata).as_ref()),
+        "metadata_group_data": hex(metadata_group),
+        "metadata_group_data_sha3_256": hex(HashValue::sha3_256_of(metadata_group).as_ref()),
+        "rows": rows});
     use std::io::Write;
     let mut file = fs::OpenOptions::new()
         .write(true)

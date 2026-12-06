@@ -1,23 +1,22 @@
 # Draft: v3 candidate genesis JMT export
 
-**Obsolete profile:** The owner has since required features 36, 50, 67 and 68
-to be disabled. The genesis pins below predate that decision. Do not use this
-exporter or its output as evidence for the new profile until it is updated and
-verified against the independently reproduced new genesis.
-
 This is an unqualified exporter, not an exit proof or a funded-state fixture. It
 accepts only the canonical version-zero parent whose SHA3-256 is
-`de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de` and
-whose state root is `11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1`.
-It rejects any other parent. The #222 v3 candidate at commit `790c40a` generated
+`35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e` and
+whose state root is `a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5`.
+It rejects any other parent. The #222 v3 candidate at commit `800842e` generated
 this parent using a release bundle with SHA3-256
 `60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1`.
 That bundle and reproduction depend on the #222 branch; they are not shipped
-here and this exporter does not independently reproduce genesis.
+here and this exporter does not independently reproduce genesis. Two process
+runs using the same frozen builder on the same machine yielded identical parent
+bytes. This is not an independent source/build audit. Features 36, 50, 67 and
+68 are required off. Historical parent `de4f2915...` belongs to the superseded
+profile and is explicitly rejected.
 
-The exporter builds the pinned Aptos `aptos-jellyfish-merkle` tree from all
-snapshot rows, checks its root against Ranvier's full-state commitment and the
-pin, then obtains and verifies upstream membership/non-membership proofs. Keys
+The exporter is intended to build the pinned Aptos `aptos-jellyfish-merkle` tree from all
+snapshot rows, check its root against Ranvier's full-state commitment and the
+pin, then obtain and verify upstream membership/non-membership proofs. Keys
 are `StateKey::encoded()` physical bytes and present values are BCS-serialized
 `StateValue` including persisted metadata. The JSON includes root-to-leaf
 siblings and neighbor leaf hashes. The sampled owner `0xa11ce` is the immutable
