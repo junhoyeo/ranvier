@@ -38,7 +38,10 @@ against the forced reservation. Merely advancing a cursor or repeating a
 caller-supplied reason is not sufficient. This primitive does not implement
 or verify these semantics.
 
-For a future work-accounting format, attribute shared witness rows to the first
-transaction that opens them. The guest and its independent replay must use the
-same deterministic rule. The exact encoding and limits remain to be specified
-and qualified; this component does not inspect or authenticate witness rows.
+For a future work-accounting format, attribute each shared witness row to the
+first replay item that opens it in canonical replay-item order, including forced
+Discard outcomes outside the sealed transaction list. Use stable row identity
+independent of worker scheduling or serialization, and account separately for
+system rows. The guest and independent replay must use the same deterministic
+rule. The exact encoding and limits remain to be specified and qualified; this
+component does not inspect or authenticate witness rows.
