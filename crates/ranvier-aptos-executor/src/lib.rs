@@ -6,15 +6,29 @@
 //! See this crate's README for the native build instructions.
 
 #[cfg(test)]
+extern crate self as ranvier_aptos_executor;
+#[cfg(test)]
+#[path = "../examples/support/sparse_openings.rs"]
+mod test_sparse_openings;
+
+#[cfg(test)]
 pub(crate) static VERIFIER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 mod verify_once_tests;
+#[cfg(test)]
+mod lab_public_compare;
 
 pub mod authenticated_state;
+pub mod diagnostic_batch;
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub mod lab_publish_batch;
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub mod lab_amm_observation;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 mod fast_witness;
 pub mod profile;
 mod snapshot;
+pub mod sparse_openings;
 pub mod storage_principal;
 pub mod tao_system_dispatch;
 pub mod fee_allocation;

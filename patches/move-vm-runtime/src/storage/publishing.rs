@@ -169,6 +169,15 @@ impl<'a, M: ModuleStorage> StagingModuleStorage<'a, M> {
                     })?;
             let addr = compiled_module.self_addr();
             let name = compiled_module.self_name();
+            let parent_runtime = existing_module_storage.runtime_environment();
+            if parent_runtime.strict_parent_scope_active()
+                && parent_runtime.get_module_bytes_override(addr, name).is_some()
+            {
+                parent_runtime.reject_and_record_unqualified_module();
+                return Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+                    .with_message("built-in module override is unsupported in strict publishing".to_string())
+                    .finish(Location::Undefined));
+            }
 
             // Make sure all modules' addresses match the sender. The self address is
             // where the module will actually be published. If we did not check this,

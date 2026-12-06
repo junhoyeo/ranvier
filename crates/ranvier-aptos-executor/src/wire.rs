@@ -1,4 +1,6 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
+#[cfg(test)]
+pub(crate) mod diagnostic_capture;
 pub mod chain83_local;
 pub mod deposit_transition;
 mod ledger;
@@ -15,6 +17,7 @@ pub mod chain184_qualification;
 pub mod chain184_batch;
 pub mod chain83_alpha_envelope;
 pub mod sparse_deposit_transition;
+pub mod general_user_output;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };
