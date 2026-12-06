@@ -6,7 +6,7 @@ use aptos_block_executor::{code_cache_global_manager::AptosModuleCacheManager,
     txn_commit_hook::NoOpTransactionCommitHook, txn_provider::default::DefaultTxnProvider};
 use aptos_crypto::HashValue;
 use aptos_types::{block_executor::{config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata},
-    chain_id::ChainId, on_chain_config::{Features, GasScheduleV2, OnChainConfig},
+    chain_id::ChainId, on_chain_config::{FeatureFlag, Features, GasScheduleV2, OnChainConfig},
     state_store::{state_key::StateKey, TStateView}, transaction::{signature_verified_transaction::SignatureVerifiedTransaction, AuxiliaryInfo,
         ExecutionStatus, PersistedAuxiliaryInfo, SignedTransaction, Transaction, TransactionStatus},
     vm_status::VMStatus};
@@ -47,8 +47,17 @@ pub fn main() {
     let feature_key = StateKey::on_chain_config::<Features>().expect("features key");
     let feature_value = state.get_state_value(&feature_key).expect("features read").expect("missing features");
     assert_eq!(spec.spec().features_bcs, Calibrated::Value(feature_value.bytes().to_vec()), "features mismatch");
+    let features: Features = bcs::from_bytes(feature_value.bytes()).expect("invalid features");
+    assert_eq!(bcs::to_bytes(&features).expect("feature encoding"), feature_value.bytes().to_vec());
+    for flag in [FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS, FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE, FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE] {
+        assert!(!features.is_enabled(flag), "unsupported concurrent feature");
+    }
+    assert!(features.is_enabled(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE), "implicit accounts disabled");
     let gas_key = StateKey::on_chain_config::<GasScheduleV2>().expect("gas key");
     let gas_value = state.get_state_value(&gas_key).expect("gas read").expect("missing gas schedule");
+    let gas: GasScheduleV2 = bcs::from_bytes(gas_value.bytes()).expect("invalid gas schedule");
+    assert_eq!(bcs::to_bytes(&gas).expect("gas encoding"), gas_value.bytes().to_vec());
     assert_eq!(spec.spec().gas_schedule_hash,
         Calibrated::Value(*HashValue::sha3_256_of(gas_value.bytes()).as_ref()), "gas hash mismatch");
     let chain_id = ChainId::fetch_config(&state).expect("chain id");

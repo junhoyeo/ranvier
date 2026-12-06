@@ -24,11 +24,13 @@ def value(data):
 
 
 def build_spec(chain_id, verifier, features, gas):
-    if not 0 <= chain_id <= 255:
-        raise ValueError("chain id outside u8")
+    if not 1 <= chain_id <= 255:
+        raise ValueError("chain id must be between 1 and 255")
     # ExecutionSpecV1 declaration order. VerifierConfigV1 was explicitly
     # designed to serialize identically to the runtime verifier config.
     # All unmeasured fields, policy limits and coefficients remain Placeholder.
+    # Disabled delayed fields is a diagnostic assertion to be checked against
+    # the same witnessed state and runtime, not inferred by this assembler.
     return b"".join([
         (1).to_bytes(4, "little"), value(b"\x00"), value(bytes([chain_id])), b"\x00",
         b"\x00", b"\x00", b"\x00" * 4,
