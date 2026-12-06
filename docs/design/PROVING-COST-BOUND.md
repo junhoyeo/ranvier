@@ -73,9 +73,12 @@ entries are excluded. `acc[j]` is the accumulator after j enqueues; the proof
 commits `acc[to]`, which the vault compares with its stored accumulator.
 The vault checks `from` against its current cursor, the anchor against its last
 accepted anchor, that the anchor is not in the future or older than the pinned
-age limit N, and the accumulator against its stored value. The guest commits
-these proof-bound values; it cannot independently check live L1 freshness or
-the vault's current state. This queue design is not implemented or qualified.
+age limit N, and the accumulator against its stored value. The anchored cutoff
+includes all entries enqueued in blocks at or before the anchor; within-block
+ordering follows queue index. An item is overdue only when `current >
+enqueue_block + delay + N + grace` (strictly greater). The guest commits these
+proof-bound values; it cannot independently check live L1 freshness or the
+vault's current state. This queue design is not implemented or qualified.
 The sequencer executes natively before sealing, and admits ordinary transactions
 only while the same checked sum including the final canonical witness fits.
 The guest recomputes that one sum and enforces the forced prefix: no skipping,
