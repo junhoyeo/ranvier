@@ -64,8 +64,10 @@ entries satisfying `enqueue_block[i] + delay <= anchor_block`. Let
 `m = min(K, max(0, due_at_anchor - from))` and `n = to - from`. The consumed
 range is contiguous FIFO: `m <= n <= K`, with underlying entry indices
 `from..to-1`. Early consumption is allowed only for entries enqueued no later
-than the anchor; no post-anchor entry may be consumed. `acc[j]` is the
-accumulator after j enqueues, and the guest commits `acc[to]`. Boundary tests
+than the anchor; no post-anchor entry may be consumed. The anchor cutoff
+includes all entries enqueued in blocks at or below the anchor, ordered by queue
+index within each block. `acc[j]` is the accumulator after j enqueues, and the
+guest commits `acc[to]`. Boundary tests
 must cover due at the anchor and one block before, early and post-anchor
 entries, `n > K`, `n < m`, anchor regression and staleness, and the exact
 escape expiry block. The vault checks the DA commitment from
@@ -116,9 +118,9 @@ the admission cap boundary. Exact accounting and limits remain to be specified
 with proving-gas.
 The per-block enqueue cap and per-item fee must be sized so the qualified
 worst-case arrival rate is below K per qualified batch interval. This alone does
-not guarantee that batches are produced. If the oldest item's
-`enqueue_block + delay + N + grace` has passed without its consumption, the
-vault enters escape mode. The grace period and rates remain uncalibrated.
+not guarantee that batches are produced. If an oldest pending item exists and
+`current_block > enqueue_block + delay + N + grace`, the vault can enter escape
+mode. The grace period and rates remain uncalibrated.
 Absent a prover or L1 access, rejection of successors is a safety property,
 not a guarantee of
 execution by a deadline. The implementation must settle exact interactions with
