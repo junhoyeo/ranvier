@@ -23,14 +23,16 @@ import rlp
 import private_settlement as core
 
 RUN_DIR = Path("/Users/junhoyeo/ranvier-worktrees/205-native-pilot-4bfd547f")
-RUNNER_DIR = Path("/Users/junhoyeo/ranvier-worktrees/205-native-loopback-runner/qualification/subtensor-grandpa-finality")
+# Read-only checker from independently reviewed #267; the running supervisor
+# continues to use its original, untouched e8d5eaa source.
+RUNNER_DIR = Path("/Users/junhoyeo/ranvier-worktrees/205-native-validated-metadata/qualification/subtensor-grandpa-finality")
 RUN_META_SHA256 = "aaf41fabe0464fbf5aac8e274643ac006683dfd26b4ddf5c2b758084a15fafad"
 NODE_SHA256 = "7f6fa5ff77bd71d4479b87e2d0be6983c5227858515cd785d90fd02f91123b05"
 SPEC_SHA256 = "408c211359eb8db66de568dd092fb3b64cf77cdefa96f4506f4774f415ce7d16"
 RUNNER_SHA256 = {
     "capture_grandpa":"923f6ce51cea6f3809fe562a0499b08a9a0c5a83eba464cec604f49c5e78f1a9",
     "live_chain":"6a76c33b185694256184735b58e5415bd6afd8746026841fefcf030f6efb5a71",
-    "native_chain":"d19eee96afa0dab2e19a51e06a2abca1d26f6167763c58eecb7c0d70aa71eab5",
+    "native_chain":"806a5b5ebfebc208e9466430661ffb17d2e61cb7c58053fd58d99442ab70dba2",
 }
 RUN_ID = "native-manifest-sha256:" + RUN_META_SHA256
 
@@ -60,9 +62,13 @@ def verify_dev_raw(raw_hex, directory):
         "raw transaction is not the fixed chain-42 dev signer")
     digest = "0x" + core.keccak(raw).hex()
     journals = [directory / name for name in ("verifier-intent.json","vault-intent.json")]
-    core.run.check(any(path.exists() and json.loads(path.read_text()).get("signed_tx_hash") == digest
-        and json.loads(path.read_text()).get("signed_raw") == "0x"+raw.hex() for path in journals),
-        "raw transaction lacks an exact fsynced intent")
+    matches = []
+    for path in journals:
+        if path.exists():
+            intent = json.loads(path.read_bytes())
+            if intent.get("signed_tx_hash") == digest and intent.get("signed_raw") == "0x"+raw.hex():
+                matches.append(path)
+    core.run.check(len(matches) == 1, "raw transaction lacks exactly one fsynced intent")
 
 
 class CheckedNode:
@@ -80,10 +86,9 @@ class CheckedNode:
             and meta["runtime_sha256"] == core.WASM_SHA256 and meta["authority"] == "//One"
             and meta["rpc_port"] == 55998 and meta["sandbox_profile"] == self.native.PROFILE,
             "native process/profile pin mismatch")
-        node = self.native.checked_node(self.directory)
-        # checked_node verifies process/sockets using the on-disk manifest.
-        # Detect a changed identity before accepting its returned endpoint.
-        core.run.check(manifest.read_bytes() == manifest_bytes, "native run manifest changed during check")
+        # The reviewed #267 API consumes precisely the parsed, hash-checked
+        # snapshot instead of reopening the mutable run manifest.
+        node = self.native.checked_node(self.directory, validated_meta=meta)
         self.live.check_identity(node)
         current = node.rpc("state_getRuntimeVersion")
         core.run.check(current["specVersion"] == 498 and current["stateVersion"] == 1
