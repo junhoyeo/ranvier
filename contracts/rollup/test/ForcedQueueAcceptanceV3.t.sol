@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+pragma solidity 0.8.28;
+
+import {ForcedQueueAcceptanceV3} from "../src/ForcedQueueAcceptanceV3.sol";
+import {ForcedQueueV3} from "../src/ForcedQueueV3.sol";
+
+interface AcceptanceVm {
+    function roll(uint256) external;
+    function deal(address, uint256) external;
+}
+
+// Test-only verifier: binds exact derived values, but provides no proof security.
+contract TestAcceptance is ForcedQueueAcceptanceV3 {
+    constructor() ForcedQueueAcceptanceV3(QueueConfig(10, 2, 1, 1, 10000, 10000, 100, 10000, 10000, 1), 2, 10, 5) {}
+    function _verifyAcceptance(bytes memory values, bytes calldata proof) internal pure override returns (bool) {
+        return proof.length == 32 && keccak256(values) == bytes32(proof);
+    }
+}
+
+contract ForcedQueueAcceptanceV3Test {
+    AcceptanceVm constant vm = AcceptanceVm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    TestAcceptance v;
+    ForcedQueueV3 q;
+    function setUp() public { vm.deal(address(this), 1 ether); v = new TestAcceptance(); q = v.QUEUE(); }
+    function add() internal { q.enqueue{value: 13}(hex"01"); }
+    function proofFor(uint256 from, uint256 to, uint256 anchor, bytes memory da) internal view returns (bytes memory) {
+        (bytes32 acc,,,) = q.checkpoints(to);
+        bytes32 digest = keccak256(abi.encodePacked("ranvier/da-envelope/v1", bytes1(0), uint64(da.length), da));
+        return abi.encodePacked(keccak256(abi.encode("ranvier/forced-acceptance/provisional/v3", block.chainid,
+            address(v), address(q), from, to, anchor, acc, digest)));
+    }
+    function attempt(uint256 from, uint256 to, uint256 anchor, bytes memory da, bytes memory proof)
+        internal returns (bool ok) {
+        (ok,) = address(v).call(abi.encodeCall(v.accept, (from, to, anchor, da, proof)));
+    }
+    function accept(uint256 from, uint256 to, uint256 anchor) internal {
+        bytes memory da = hex"abcd";
+        v.accept(from, to, anchor, da, proofFor(from, to, anchor, da));
+    }
+    function testNoPendingAndAnchorBoundaries() public {
+        vm.roll(100);
+        bytes memory da = hex"01";
+        require(!attempt(0, 0, 100, da, proofFor(0, 0, 100, da)), "current anchor");
+        require(!attempt(0, 0, 101, da, proofFor(0, 0, 101, da)), "future anchor");
+        require(!attempt(0, 0, 89, da, proofFor(0, 0, 89, da)), "N plus one");
+        accept(0, 0, 90); // age exactly N
+        require(!attempt(0, 0, 89, da, proofFor(0, 0, 89, da)), "regression");
+        (bool ok,) = address(v).call(abi.encodeCall(v.triggerEscape, ()));
+        require(!ok, "no pending");
+    }
+    function testDueBoundaryAndCountLimits() public {
+        vm.roll(100); add(); add(); add();
+        vm.roll(7300);
+        require(q.dueAt(7299) == 0 && q.dueAt(7300) == 3, "due boundary");
+        vm.roll(7301);
+        bytes memory da = hex"01";
+        require(!attempt(0, 1, 7300, da, proofFor(0, 1, 7300, da)), "n below m");
+        require(!attempt(0, 3, 7300, da, proofFor(0, 3, 7300, da)), "n exceeds K");
+        accept(0, 2, 7300);
+        require(q.cursor() == 2, "first K");
+        accept(2, 3, 7300);
+        require(q.cursor() == 3, "remaining due");
+    }
+    function testEarlyPostAnchorAndCursorAhead() public {
+        vm.roll(100); add();
+        vm.roll(101); add();
+        vm.roll(102);
+        bytes memory da = hex"01";
+        require(!attempt(0, 2, 100, da, proofFor(0, 2, 100, da)), "post anchor");
+        accept(0, 1, 100); // early
+        accept(1, 1, 100); // from ahead of due prefix
+        require(q.cursor() == 1, "clamp");
+    }
+    function testProofAndDaMismatchRollback() public {
+        vm.roll(100); add(); vm.roll(101);
+        bytes memory proof = proofFor(0, 1, 100, hex"abcd");
+        require(!attempt(0, 1, 100, hex"abce", proof), "DA mismatch");
+        require(!attempt(0, 1, 100, hex"abcd", hex"00"), "invalid proof");
+        require(q.cursor() == 0 && v.lastAnchor() == 0 && q.outstandingWork() == 13, "rollback");
+        v.accept(0, 1, 100, hex"abcd", proof);
+        require(q.cursor() == 1 && v.lastAnchor() == 100, "accept");
+    }
+    function testEscapeStrictExpiryAndNoFurtherAccept() public {
+        vm.roll(100); add();
+        vm.roll(7315); // enqueue 100 + delay 7200 + N 10 + grace 5
+        (bool ok,) = address(v).call(abi.encodeCall(v.triggerEscape, ()));
+        require(!ok && !v.escaped(), "expiry equality");
+        vm.roll(7316); v.triggerEscape();
+        require(v.escaped(), "not escaped");
+        bytes memory da = hex"01";
+        require(!attempt(0, 1, 7310, da, proofFor(0, 1, 7310, da)), "accepted after escape");
+    }
+}
