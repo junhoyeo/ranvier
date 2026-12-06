@@ -195,7 +195,7 @@ enum ParentQualification {
 pub struct AptosModuleCacheManager {
     inner: Mutex<ModuleCacheManager<ModuleId, CompiledModule, Module, AptosModuleExtension>>,
     parent_qualification: Mutex<ParentQualification>,
-    spec_verifier: Option<(usize, Vec<u8>)>,
+    spec_verifier: Option<move_bytecode_verifier::verifier::VerifierConfig>,
 }
 
 impl AptosModuleCacheManager {
@@ -209,12 +209,12 @@ impl AptosModuleCacheManager {
         }
     }
 
-    /// Caller must authenticate these bytes against an independent spec pin.
-    pub fn new_with_spec_verifier(limit: usize, verifier_bytes: Vec<u8>) -> Self {
+    /// Caller must derive this configuration from an independently pinned spec.
+    pub fn new_with_spec_verifier(config: move_bytecode_verifier::verifier::VerifierConfig) -> Self {
         Self {
             inner: Mutex::new(ModuleCacheManager::new()),
             parent_qualification: Mutex::new(ParentQualification::Cold),
-            spec_verifier: Some((limit, verifier_bytes)),
+            spec_verifier: Some(config),
         }
     }
 
@@ -256,10 +256,37 @@ impl AptosModuleCacheManager {
         };
         // Get the current environment from storage.
         let storage_environment = match &self.spec_verifier {
-            Some((limit, expected)) => {
-                let environment = AptosEnvironment::new_with_verifier_limit(&state_view, *limit);
-                if environment.vm_config().verifier_config.max_function_definitions != Some(*limit)
-                    || environment.verifier_config_bytes() != expected
+            Some(expected) => {
+                use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
+                let invalid_state = || VMStatus::error(
+                    move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                    Some("missing or invalid state verifier inputs".to_string()),
+                );
+                let features = Features::fetch_config(&state_view).ok_or_else(invalid_state)?;
+                let gas = GasScheduleV2::fetch_config(&state_view).ok_or_else(invalid_state)?;
+                let mut derived = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
+                    gas.feature_version, &features,
+                );
+                derived.max_function_definitions = expected.max_function_definitions;
+                if expected.max_function_definitions.is_none() || expected.verify_nothing() || derived != *expected {
+                    return Err(VMStatus::error(
+                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                        Some("state-derived verifier configuration does not match execution spec".to_string()),
+                    ));
+                }
+                let environment = AptosEnvironment::new_with_verifier_config(&state_view, expected.clone());
+                if environment.features() != &features
+                    || environment.gas_feature_version() != gas.feature_version
+                    || environment.gas_params().is_err()
+                {
+                    return Err(invalid_state());
+                }
+                let expected_bytes = bcs::to_bytes(expected).map_err(|_| VMStatus::error(
+                    move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                    Some("invalid spec verifier encoding".to_string()),
+                ))?;
+                if environment.vm_config().verifier_config != *expected
+                    || environment.verifier_config_bytes() != &expected_bytes
                 {
                     return Err(VMStatus::error(
                         move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,

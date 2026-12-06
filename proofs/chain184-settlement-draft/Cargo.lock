@@ -5873,6 +5873,7 @@ dependencies = [
  "aptos-vm-environment",
  "aptos-vm-types",
  "bcs 0.1.4",
+ "move-bytecode-verifier",
  "move-core-types",
  "move-vm-runtime",
  "move-vm-types",

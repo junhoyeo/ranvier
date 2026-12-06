@@ -23,8 +23,8 @@ pub struct ExecutionSpecV1 {
     pub verifier_implementation_hash: Calibrated<[u8; 32]>,
     pub deserializer_implementation_hash: Calibrated<[u8; 32]>,
     pub native_struct_implementation_hash: Calibrated<[u8; 32]>,
-    /// Exact canonical encoding of the effective verifier configuration.
-    pub verifier_config_bcs: Calibrated<Vec<u8>>,
+    /// Complete canonical verifier configuration, including all effective limits.
+    pub verifier_config: Calibrated<crate::verifier_spec::VerifierConfigV1>,
     /// Exact canonical BCS of the full effective upstream Features value.
     pub features_bcs: Calibrated<Vec<u8>>,
     pub delayed_field_optimization: Calibrated<DelayedFieldOptimizationV1>,
@@ -448,30 +448,33 @@ impl ExecutionSpecV1 {
         Ok(())
     }
 
-    /// Compare the actual runtime verifier with the pinned draft bytes and the
-    /// proposed v3 limit. This check does not alter the environment or establish
-    /// that execution uses it; callers must enforce that binding themselves.
+    /// Build the full verifier config from this spec, failing on placeholders,
+    /// unsupported scope and fields that do not fit the runtime's integer width.
+    pub fn v3_verifier_config(
+        &self,
+    ) -> anyhow::Result<move_bytecode_verifier::verifier::VerifierConfig> {
+        match &self.verifier_config {
+            Calibrated::Value(config) => config.to_move(),
+            Calibrated::Placeholder => anyhow::bail!("verifier configuration uncalibrated"),
+        }
+    }
+
+    /// Compare an actual environment against the entire spec-derived config.
+    /// This does not establish that execution used the environment.
     pub fn check_v3_runtime_verifier(
         &self,
         environment: &aptos_vm_environment::environment::AptosEnvironment,
     ) -> anyhow::Result<()> {
-        let verifier = &environment.vm_config().verifier_config;
+        let expected = self.v3_verifier_config()?;
+        let actual = &environment.vm_config().verifier_config;
         anyhow::ensure!(
-            verifier.max_function_definitions
-                == Some(
-                    crate::proving_cost_policy::PROVISIONAL_COST_ESTIMATES
-                        .max_function_definitions_per_module
-                ),
-            "v3 verifier limit mismatch"
+            actual == &expected,
+            "runtime verifier configuration mismatch"
         );
-        let bytes = bcs::to_bytes(verifier)?;
+        let bytes = bcs::to_bytes(&expected)?;
         anyhow::ensure!(
             &bytes == environment.verifier_config_bytes(),
             "runtime verifier bytes mismatch"
-        );
-        anyhow::ensure!(
-            self.verifier_config_bcs == Calibrated::Value(bytes),
-            "spec verifier bytes mismatch or uncalibrated"
         );
         Ok(())
     }
@@ -543,6 +546,13 @@ pub struct DataAvailabilitySpecV1 {
 mod tests {
     use super::*;
 
+    fn synthetic_verifier() -> crate::verifier_spec::VerifierConfigV1 {
+        bcs::from_bytes(include_bytes!(
+            "../fixtures/v3-diagnostic-spec/verifier.bcs"
+        ))
+        .unwrap()
+    }
+
     fn draft() -> ExecutionSpecV1 {
         ExecutionSpecV1 {
             version: 1,
@@ -555,7 +565,7 @@ mod tests {
             verifier_implementation_hash: Calibrated::Placeholder,
             deserializer_implementation_hash: Calibrated::Placeholder,
             native_struct_implementation_hash: Calibrated::Placeholder,
-            verifier_config_bcs: Calibrated::Placeholder,
+            verifier_config: Calibrated::Placeholder,
             features_bcs: Calibrated::Placeholder,
             delayed_field_optimization: Calibrated::Placeholder,
             builtins: BuiltinOverridesV1 {
@@ -655,7 +665,9 @@ mod tests {
             |s: &mut ExecutionSpecV1| s.native_struct_implementation_hash =
                 Calibrated::Value([1; 32])
         );
-        changes_hash!(|s: &mut ExecutionSpecV1| s.verifier_config_bcs = Calibrated::Value(vec![1]));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.verifier_config = Calibrated::Value(synthetic_verifier())
+        );
         changes_hash!(|s: &mut ExecutionSpecV1| s.features_bcs = Calibrated::Value(vec![1]));
         changes_hash!(|s: &mut ExecutionSpecV1| s.delayed_field_optimization =
             Calibrated::Value(DelayedFieldOptimizationV1::Disabled));
@@ -785,7 +797,7 @@ mod tests {
         spec.verifier_implementation_hash = Calibrated::Value([0x42; 32]);
         spec.deserializer_implementation_hash = Calibrated::Value([0x43; 32]);
         spec.native_struct_implementation_hash = Calibrated::Value([0x44; 32]);
-        spec.verifier_config_bcs = Calibrated::Value(vec![0xaa, 0xbb]);
+        spec.verifier_config = Calibrated::Value(synthetic_verifier());
         // Arbitrary bytes for wire testing only, not an upstream Features value.
         spec.features_bcs = Calibrated::Value(vec![0x24, 0x29]);
         spec.delayed_field_optimization = Calibrated::Value(DelayedFieldOptimizationV1::Disabled);
@@ -832,30 +844,34 @@ mod tests {
             66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67,
             67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67,
             67, 67, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
-            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 2, 36, 41, 1, 0,
-            1, 1, 1, 0, 1, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
+            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 1,
+            128, 0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 4, 0, 0, 0, 0, 0, 0, 0, 4,
+            0, 0, 0, 0, 0, 0, 1, 128, 0, 0, 0, 0, 0, 0, 0, 1, 16, 39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 180, 196, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            1, 0, 180, 196, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 128, 0, 0, 0,
+            0, 0, 0, 0, 1, 20, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 36, 41, 1, 0, 1, 1, 1, 0, 1, 102, 102,
             102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
-            102, 1, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
-            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51,
+            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 1, 119, 119, 119, 119,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51, 51, 51, 51, 51, 51,
             51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85,
+            51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85, 85, 85, 85, 85, 85, 85,
             85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
-            85, 85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0,
-            1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5,
-            0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0,
-            0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0,
-            0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0,
-            0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0,
-            0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0,
+            85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0,
+            0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0,
+            1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1,
+            36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39,
+            0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0,
+            0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0,
+            0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                127, 190, 63, 191, 189, 172, 83, 19, 188, 131, 224, 225, 187, 1, 15, 143, 138, 19,
-                90, 170, 208, 18, 110, 4, 162, 62, 50, 121, 89, 210, 190, 65
+                43, 107, 46, 145, 90, 200, 78, 164, 44, 4, 83, 24, 163, 189, 237, 158, 113, 191,
+                13, 27, 17, 30, 37, 70, 248, 102, 42, 141, 157, 208, 147, 176
             ]
         );
         // Synthetic outer fields with the selected v5 policy. This is a test
@@ -864,8 +880,8 @@ mod tests {
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                131, 145, 95, 76, 84, 238, 35, 68, 35, 104, 102, 54, 240, 200, 30, 237, 187, 38,
-                208, 182, 165, 102, 178, 153, 157, 102, 124, 148, 26, 194, 62, 88
+                165, 150, 60, 136, 157, 184, 43, 130, 214, 154, 237, 27, 77, 34, 235, 224, 168, 83,
+                234, 63, 232, 2, 223, 148, 188, 159, 47, 213, 143, 78, 109, 50
             ]
         );
     }
@@ -946,7 +962,10 @@ mod tests {
         assert!(!runtime.vm_config().delayed_field_optimization_enabled);
         observed.check_runtime(&runtime)?;
         let mut spec = draft();
-        spec.verifier_config_bcs = Calibrated::Value(runtime.verifier_config_bytes().clone());
+        spec.verifier_config =
+            Calibrated::Value(crate::verifier_spec::VerifierConfigV1::from_move(
+                &runtime.vm_config().verifier_config,
+            )?);
         // The upstream runtime has no function-definition limit. Matching its
         // bytes is insufficient: v3 must fail closed until its runtime is wired.
         assert_eq!(
@@ -1051,6 +1070,58 @@ mod tests {
             assert_ne!(changed.draft_hash().unwrap(), pin);
         }
         assert!(spec.validate_for_finalization(&pin).is_err());
+    }
+
+    #[test]
+    fn synthetic_verifier_fixture_matches_actual_runtime() -> anyhow::Result<()> {
+        use crate::authenticated_state::WitnessState;
+        use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
+        use aptos_vm_environment::{
+            environment::AptosEnvironment, prod_configs::aptos_prod_verifier_config,
+        };
+        let root = HashValue::from_hex(
+            "a0b492e09410f2cd7b00eb8ac33176caa672b6321ddfe9da3f1900dff5fd3841",
+        )?;
+        let state = WitnessState::new(
+            root,
+            0,
+            include_bytes!("../fixtures/v3-diagnostic-spec/witness.bcs"),
+        )?;
+        let embedded = CompiledExecutionSpecV1::from_embedded(
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec-digest.bin"),
+        )?;
+        let config = embedded.spec().v3_verifier_config()?;
+        let raw = include_bytes!("../fixtures/v3-diagnostic-spec/verifier.bcs");
+        assert_eq!(bcs::to_bytes(&config)?.as_slice(), raw);
+        assert_eq!(config.max_function_definitions, Some(2_048));
+        let features = Features::fetch_config(&state)
+            .ok_or_else(|| anyhow::anyhow!("fixture Features absent"))?;
+        let gas = GasScheduleV2::fetch_config(&state)
+            .ok_or_else(|| anyhow::anyhow!("fixture GasScheduleV2 absent"))?;
+        let mut production = aptos_prod_verifier_config(gas.feature_version, &features);
+        production.max_function_definitions = Some(2_048);
+        assert_eq!(config, production);
+        let environment = AptosEnvironment::new_with_verifier_config(&state, config);
+        embedded.spec().check_v3_runtime_verifier(&environment)?;
+        assert!(embedded.qualify_for_finalization().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn verifier_config_requires_explicit_safe_scope_and_limit() {
+        use crate::verifier_spec::VerificationScopeV1;
+        let mut spec = draft();
+        assert!(spec.v3_verifier_config().is_err());
+        let mut verifier = synthetic_verifier();
+        assert_eq!(verifier.max_function_definitions, Some(2_048));
+        verifier.max_function_definitions = None;
+        spec.verifier_config = Calibrated::Value(verifier.clone());
+        assert!(spec.v3_verifier_config().is_err());
+        verifier.max_function_definitions = Some(2_048);
+        verifier.scope = VerificationScopeV1::Nothing;
+        spec.verifier_config = Calibrated::Value(verifier);
+        assert!(spec.v3_verifier_config().is_err());
     }
 
     #[test]
@@ -1214,18 +1285,30 @@ mod tests {
             config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata,
         };
         use aptos_vm_environment::environment::AptosEnvironment;
-        let state = LabState(std::collections::HashMap::new());
+        let root = HashValue::from_hex(
+            "a0b492e09410f2cd7b00eb8ac33176caa672b6321ddfe9da3f1900dff5fd3841",
+        )?;
+        let state = crate::authenticated_state::WitnessState::new(
+            root,
+            0,
+            include_bytes!("../fixtures/v3-diagnostic-spec/witness.bcs"),
+        )?;
         let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None)
             .local
             .module_cache_config;
         config.prefetch_framework_code = false;
         let metadata = TransactionSliceMetadata::unknown();
-        let limit = crate::proving_cost_policy::PROVISIONAL_COST_ESTIMATES
-            .max_function_definitions_per_module;
-        let environment = AptosEnvironment::new_with_verifier_limit(&state, limit);
-        let bytes = environment.verifier_config_bytes().clone();
+        let mut actual = AptosEnvironment::new(&state)
+            .vm_config()
+            .verifier_config
+            .clone();
+        // This intentionally differs from the selected 2,048 profile to show
+        // that the per-environment runtime uses the spec value, not a constant.
+        actual.max_function_definitions = Some(17);
+        let environment = AptosEnvironment::new_with_verifier_config(&state, actual.clone());
         let mut spec = draft();
-        spec.verifier_config_bcs = Calibrated::Value(bytes.clone());
+        spec.verifier_config =
+            Calibrated::Value(crate::verifier_spec::VerifierConfigV1::from_move(&actual)?);
         let pin = spec.draft_hash()?;
         let settings = || crate::ExecutionSettings {
             concurrency_level: 1,
@@ -1233,22 +1316,34 @@ mod tests {
         };
         assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &[0; 32]).is_err());
         assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &pin).is_ok());
-        let manager = AptosModuleCacheManager::new_with_spec_verifier(limit, bytes.clone());
+        let manager = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
         let guard = manager
             .try_lock(&state, &config, metadata.clone())
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         spec.check_v3_runtime_verifier(guard.environment())?;
+        assert_eq!(guard.environment().vm_config().verifier_config, actual);
         assert_eq!(
-            guard
-                .environment()
-                .vm_config()
-                .verifier_config
-                .max_function_definitions,
-            Some(limit)
+            guard.environment().verifier_config_bytes(),
+            environment.verifier_config_bytes()
         );
+        let mut altered = spec.clone();
+        if let Calibrated::Value(ref mut verifier) = altered.verifier_config {
+            verifier.max_loop_depth = Some(1);
+        }
+        assert!(altered
+            .check_v3_runtime_verifier(guard.environment())
+            .is_err());
         drop(guard);
-        let invalid = AptosModuleCacheManager::new_with_spec_verifier(limit, vec![0]);
-        assert!(invalid.try_lock(&state, &config, metadata.clone()).is_err());
+        let drift = AptosModuleCacheManager::new_with_spec_verifier(altered.v3_verifier_config()?);
+        assert!(drift.try_lock(&state, &config, metadata.clone()).is_err());
+        let missing = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
+        assert!(missing
+            .try_lock(
+                &LabState(std::collections::HashMap::new()),
+                &config,
+                metadata.clone()
+            )
+            .is_err());
         let legacy = AptosModuleCacheManager::new();
         let legacy_guard = legacy
             .try_lock(&state, &config, metadata)

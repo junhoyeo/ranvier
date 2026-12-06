@@ -17,6 +17,7 @@ mod fast_witness;
 pub mod profile;
 pub mod proving_cost_policy;
 pub mod proving_work_spec;
+pub mod verifier_spec;
 mod snapshot;
 pub mod storage_principal;
 pub mod tao_system_dispatch;
