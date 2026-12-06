@@ -18,9 +18,8 @@ from eth_utils import keccak
 
 TRANSPORT = Path("/Users/junhoyeo/ranvier-worktrees/205-native-loopback-runner")
 RUN = Path("/Users/junhoyeo/ranvier-worktrees/205-native-pilot-4bfd547f")
-sys.path.insert(0, str(TRANSPORT / "qualification/subtensor-grandpa-finality"))
-import native_chain as native
-import live_chain as live
+TRANSPORT_COMMIT = "e8d5eaacadc323eacfcdc71aae7fad492ddd46c2"
+TRANSPORT_DIR = "qualification/subtensor-grandpa-finality"
 
 ADDR = "0x1111111111111111111111111111111111111111"
 MANIFEST_SHA = "0a22b69ea83fc6af0f3b91ff9e0d1a1f4200352157dea48e0a3a9dbbf195426e"
@@ -32,8 +31,25 @@ def main():
     if output.exists():
         raise ValueError("output exists")
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=TRANSPORT, text=True).strip()
-    if rev != "e8d5eaacadc323eacfcdc71aae7fad492ddd46c2":
+    if rev != TRANSPORT_COMMIT:
         raise ValueError("wrong transport revision")
+    # Compare all local transport modules with their committed blobs before
+    # executing any of them, then execute the verified bytes without pyc reuse.
+    import types
+    modules = {}
+    for name in ("capture_grandpa", "live_chain", "native_chain"):
+        relative = f"{TRANSPORT_DIR}/{name}.py"
+        path = TRANSPORT / relative
+        source = subprocess.check_output(["git", "show", f"{TRANSPORT_COMMIT}:{relative}"], cwd=TRANSPORT)
+        if path.read_bytes() != source:
+            raise ValueError(f"modified transport module: {relative}")
+        modules[name] = (path, source)
+    for name, (path, source) in modules.items():
+        module = types.ModuleType(name)
+        module.__file__ = str(path)
+        sys.modules[name] = module
+        exec(compile(source, str(path), "exec"), module.__dict__)
+    native, live = sys.modules["native_chain"], sys.modules["live_chain"]
     data = manifest_path.read_bytes()
     if hashlib.sha256(data).hexdigest() != MANIFEST_SHA:
         raise ValueError("wrong manifest")
@@ -57,11 +73,13 @@ def main():
     try:
         head = rpc("chain_getFinalizedHead")
         header = rpc("chain_getHeader", head)
+        report["substrate_head_code_hash"] = rpc("state_getStorageHash", "0x3a636f6465", head)
         blocknum = header["number"]
         block = rpc("eth_getBlockByNumber", blocknum, False)
         if block is None or block["number"] != blocknum:
             raise ValueError("EVM block unavailable")
-        report.update(substrate_finalized_head=head, evm_block_number=blocknum, evm_block_hash=block["hash"])
+        report.update(substrate_finalized_head=head, evm_block_number=blocknum, evm_block_hash=block["hash"],
+                      correspondence="same height on checked node; no hash-linked EVM finality verified")
         if rpc("eth_getCode", ADDR, blocknum) != "0x":
             raise ValueError("override address occupied")
         call = {"to": ADDR, "data": "0x"}
@@ -96,6 +114,9 @@ def main():
                 sample["methods"].append({"method": name, "digest": None if digest is None else "0x" + digest.hex(),
                     "gasleft_delta": delta, "abi_bytes": len(payload), "zero_bytes": zeros,
                     "nonzero_bytes": len(payload) - zeros, "calldata_4_16_model": zeros * 4 + (len(payload) - zeros) * 16})
+            baseline = sample["methods"][0]["gasleft_delta"]
+            if baseline != 7 or any(row["gasleft_delta"] <= baseline for row in sample["methods"][1:]):
+                raise ValueError(f"unexpected gas delta: {label}")
             report["samples"].append(sample)
         report["outcome"] = "pass"
     except Exception as e:
