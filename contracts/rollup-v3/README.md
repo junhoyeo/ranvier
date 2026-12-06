@@ -41,7 +41,9 @@ or verify these semantics.
 Future work accounting uses the total sealed-batch witness bytes, not per-item
 witness attribution. Forced coverage must satisfy the policy inequality
 `F + W·max_batch_witness + K·(A_max + B·max_tx_bytes + C·gas_limit) <= budget`,
-where the fixed cost, coefficients, maxima and budget are defined and qualified
-by the execution policy. The guest proves the successor cursor; only the vault
-advances the L1 cursor after it accepts the proof. This component does not
-inspect witness rows, enforce the inequality, prove a cursor or advance one.
+where `W` covers authenticated parent-witness staged bytes, and the fixed cost,
+coefficients, maxima and budget are defined and qualified by the execution
+policy. In-batch overlay code must be covered by the `B`/`C` terms or an
+explicit cap. The guest proves the successor cursor; only the vault advances
+the L1 cursor after it accepts the proof. This component does not inspect witness
+rows, enforce the inequality, prove a cursor or advance one.
