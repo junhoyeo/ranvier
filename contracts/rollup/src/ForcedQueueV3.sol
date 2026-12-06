@@ -30,6 +30,10 @@ contract ForcedQueueV3 {
     }
     mapping(uint256 => Checkpoint) public checkpoints;
     mapping(uint256 => uint256) public enqueueBlock;
+    mapping(uint256 => address) public enqueuer;
+    mapping(uint256 => uint256) public entryFee;
+    mapping(uint256 => bool) public refunded;
+    mapping(address => uint256) public credits;
     uint256 public tail;
     uint256 public cursor;
     uint256 public outstandingWork;
@@ -98,6 +102,8 @@ contract ForcedQueueV3 {
         feeBalance += msg.value;
         uint256 index = tail;
         enqueueBlock[index] = block.number;
+        enqueuer[index] = msg.sender;
+        entryFee[index] = msg.value;
         Checkpoint storage previous = checkpoints[index];
         uint256 deadline = block.number + DEADLINE_BLOCKS;
         bytes32 hash = keccak256(abi.encode(previous.hash, index, msg.sender, keccak256(signedTransaction), deadline));
@@ -122,14 +128,17 @@ contract ForcedQueueV3 {
 
     /// `end` is exclusive. A verified proof must bind the queue's domain-bound
     /// prefix hash as well as both indices; the vault is responsible for this.
-    function consume(uint256 start, uint256 end, bytes32 prefixHash) external {
+    function consume(uint256 start, uint256 end, bytes32 prefixHash, address submitter) external {
         require(msg.sender == VAULT, "only vault");
+        require(!closed && submitter != address(0), "invalid recipient");
         require(start == cursor && end >= start && end <= tail, "invalid range");
         Checkpoint storage finish = checkpoints[end];
         require(prefixHash == finish.hash, "prefix mismatch");
         Checkpoint storage begin = checkpoints[start];
-        outstandingWork -= finish.cumulativeWork - begin.cumulativeWork;
+        uint256 work = finish.cumulativeWork - begin.cumulativeWork;
+        outstandingWork -= work;
         outstandingBytes -= finish.cumulativeBytes - begin.cumulativeBytes;
+        credits[submitter] += work * WORK_PRICE;
         cursor = end;
         emit Consumed(start, end, prefixHash);
     }
@@ -139,11 +148,21 @@ contract ForcedQueueV3 {
         closed = true;
     }
 
+    /// Unconsumed fee liability remains refundable after escape.
+    function refund(uint256 index) external {
+        require(closed && index >= cursor && index < tail && !refunded[index], "not refundable");
+        require(msg.sender == enqueuer[index], "only enqueuer");
+        refunded[index] = true;
+        credits[msg.sender] += entryFee[index];
+    }
+
+    /// Pull payments use checks-effects-interactions; revert restores the credit.
     function withdrawFees() external {
-        require(msg.sender == VAULT, "only vault");
-        uint256 amount = feeBalance;
-        feeBalance = 0;
-        (bool ok,) = VAULT.call{value: amount}("");
+        uint256 amount = credits[msg.sender];
+        require(amount != 0, "no credit");
+        credits[msg.sender] = 0;
+        feeBalance -= amount;
+        (bool ok,) = msg.sender.call{value: amount}("");
         require(ok, "fee transfer failed");
     }
 }

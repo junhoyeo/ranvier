@@ -26,7 +26,7 @@ contract ForcedQueueV3Test {
         require(q.outstandingWork() == 28 && q.outstandingBytes() == 6, "accounting");
         vm.roll(block.number + 1);
         require(!tryAdd(hex"01", 13), "queue cap");
-        q.consume(0, 1, hashAt(1));
+        q.consume(0, 1, hashAt(1), address(this));
         add(hex"0506");
         require(q.outstandingWork() == 28 && q.outstandingBytes() == 6, "refill");
         q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 28, 100, 10, 100, 100, 1);
@@ -44,7 +44,7 @@ contract ForcedQueueV3Test {
     function testBlockCapsAndNoResetOnConsume() public {
         q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 200, 200, 2, 100, 100, 1);
         add(hex"01"); add(hex"02");
-        q.consume(0, 2, hashAt(2));
+        q.consume(0, 2, hashAt(2), address(this));
         require(!tryAdd(hex"03", 13), "count cap");
         vm.roll(block.number + 1); add(hex"03");
         q = new ForcedQueueV3(address(this), 10, 2, 1, 1, 100, 100, 10, 14, 100, 1);
@@ -78,15 +78,15 @@ contract ForcedQueueV3Test {
         require(q.feeBalance() == 13 && q.tail() == 1, "fee accounting");
     }
     receive() external payable {}
-    function testFeesWithdrawableBeforeConsumption() public {
+    function testFeesCreditedOnlyAfterConsumption() public {
         add(hex"01");
-        uint256 beforeBalance = address(this).balance;
-        vm.prank(address(0x1234));
         (bool ok,) = address(q).call(abi.encodeCall(q.withdrawFees, ()));
-        require(!ok, "unauthorized withdrawal");
+        require(!ok && q.feeBalance() == 13, "unearned fee");
+        q.consume(0, 1, hashAt(1), address(this));
+        require(q.credits(address(this)) == 13, "credit");
+        uint256 beforeBalance = address(this).balance;
         q.withdrawFees();
         require(address(this).balance == beforeBalance + 13 && q.feeBalance() == 0, "fee payout");
-        require(q.cursor() == 0 && q.outstandingWork() == 13, "payout consumed entry");
     }
     function testDeadlineAndIndependentPrefix() public {
         vm.roll(100);
@@ -109,18 +109,18 @@ contract ForcedQueueV3Test {
         add(hex"01"); add(hex"02");
         bytes32 first = hashAt(1); bytes32 second = hashAt(2);
         vm.prank(address(0x1234));
-        (bool ok,) = address(q).call(abi.encodeCall(q.consume, (0, 1, first)));
+        (bool ok,) = address(q).call(abi.encodeCall(q.consume, (0, 1, first, address(this))));
         require(!ok, "unauthorized");
-        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 2, first)));
+        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 2, first, address(this))));
         require(!ok, "wrong prefix");
-        (ok,) = address(q).call(abi.encodeCall(q.consume, (1, 2, second)));
+        (ok,) = address(q).call(abi.encodeCall(q.consume, (1, 2, second, address(this))));
         require(!ok, "skipped");
-        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 3, second)));
+        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 3, second, address(this))));
         require(!ok, "past tail");
-        q.consume(0, 1, first);
-        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 1, first)));
+        q.consume(0, 1, first, address(this));
+        (ok,) = address(q).call(abi.encodeCall(q.consume, (0, 1, first, address(this))));
         require(!ok, "replay");
-        q.consume(1, 2, second);
+        q.consume(1, 2, second, address(this));
         require(q.outstandingWork() == 0 && q.outstandingBytes() == 0, "outstanding");
     }
 }

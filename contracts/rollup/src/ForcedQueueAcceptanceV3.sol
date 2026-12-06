@@ -78,7 +78,7 @@ abstract contract ForcedQueueAcceptanceV3 {
             address(QUEUE), from, to, anchor, accumulator, digest);
         require(_verifyAcceptance(values, proof), "invalid proof");
         lastAnchor = anchor;
-        QUEUE.consume(from, to, accumulator);
+        QUEUE.consume(from, to, accumulator, msg.sender);
         emit Accepted(from, to, anchor, accumulator, digest);
     }
 
