@@ -288,7 +288,10 @@ contract NativeAtomicVaultV3Test {
         t.executionSpecDigest = 0x6fc6a370e49d874c2aefab78988b4028e0f13e124226778f2bf054e469fe01a0;
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
-        require(vault.acceptedHeight() == 0);
+        require(vault.acceptedHeight() == 0 && vault.acceptedHead() == bytes32(0) && vault.QUEUE().cursor() == 0);
+        t.executionSpecDigest = 0xc4fa450060255adb8bdeba5a7659488ccfadfcbcd075c6f9ad0ff62dac938012;
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.acceptedHeight() == 1 && vault.acceptedHead() == sha256(V.encode(t)));
     }
     function testAnchorAndDirectCallerGuards() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
