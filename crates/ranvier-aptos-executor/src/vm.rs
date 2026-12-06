@@ -760,7 +760,6 @@ mod assumed_parent_output_tests {
         assert_eq!(sparse_lab.outputs, full_lab.outputs);
         assert_eq!(sparse_lab.roots, full_lab.roots);
         assert_eq!(sparse_lab.post_version, full_lab.post_version);
-        witness.ensure_no_extra().unwrap();
         // A later forbidden output invalidates the whole lab result; applying
         // the earlier real publish to the temporary overlay cannot mutate the
         // authenticated parent. The denied output here is synthetic.
@@ -768,6 +767,8 @@ mod assumed_parent_output_tests {
         let later_denied = vec![full_lab.outputs[0].clone(), write(clock, 1)];
         assert!(validate_lab_publish_outputs(&witness, &later_denied).is_err());
         assert_eq!(witness.root(), root);
+        // Close only after all witness-backed output checks and observations.
+        witness.ensure_no_extra().unwrap();
 
         // Withhold a required parent module from the same signed batch: strict
         // execution must reject, even if a loader error could become a VM status.
