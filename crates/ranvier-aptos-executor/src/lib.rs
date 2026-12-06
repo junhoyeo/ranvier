@@ -17,6 +17,8 @@ pub(crate) static VERIFIER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::n
 mod verify_once_tests;
 #[cfg(test)]
 mod lab_public_compare;
+#[cfg(test)]
+mod lab_minimal_public_compare;
 
 pub mod authenticated_state;
 pub mod diagnostic_batch;
