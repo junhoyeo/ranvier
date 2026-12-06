@@ -296,6 +296,7 @@ mod tests {
     // independent sources and verify the witness against the expected root.
     fn bundle_receipt(
         root: HashValue,
+        version: u64,
         signed: &[u8],
         witness: &[u8],
         observations: &[u8],
@@ -303,6 +304,7 @@ mod tests {
         Ok(bcs::to_bytes(&(
             b"ranvier/amm-diagnostic-bundle/v1".to_vec(),
             root.as_ref().to_vec(),
+            version,
             HashValue::sha3_256_of(signed).as_ref().to_vec(),
             HashValue::sha3_256_of(witness).as_ref().to_vec(),
             HashValue::sha3_256_of(observations).as_ref().to_vec(),
@@ -321,6 +323,7 @@ mod tests {
     fn publish_bundle(
         dir: &std::path::Path,
         root: HashValue,
+        version: u64,
         signed: &[u8],
         witness: &[u8],
         observations: &[u8],
@@ -335,7 +338,7 @@ mod tests {
         std::fs::create_dir(dir)?;
         write_new(&dir.join("witness.bcs"), witness)?;
         write_new(&dir.join("observations.bcs"), observations)?;
-        let receipt = bundle_receipt(root, signed, witness, observations)?;
+        let receipt = bundle_receipt(root, version, signed, witness, observations)?;
         write_new(&dir.join("receipt.pending"), &receipt)?;
         // The target cannot preexist in this newly created private directory.
         std::fs::rename(dir.join("receipt.pending"), dir.join("receipt.bcs"))?;
@@ -344,10 +347,14 @@ mod tests {
     fn verify_bundle(
         dir: &std::path::Path,
         root: HashValue,
+        version: u64,
         signed: &[u8],
         expected_observations: HashValue,
     ) -> Result<()> {
         let witness = std::fs::read(dir.join("witness.bcs"))?;
+        // Reauthenticate openings against the externally pinned parent. This
+        // does not replace replay or witness-closure checks by the consumer.
+        WitnessState::new(root, version, &witness)?;
         let observations = std::fs::read(dir.join("observations.bcs"))?;
         ensure!(
             HashValue::sha3_256_of(&observations) == expected_observations,
@@ -355,7 +362,7 @@ mod tests {
         );
         let receipt = std::fs::read(dir.join("receipt.bcs"))?;
         ensure!(
-            receipt == bundle_receipt(root, signed, &witness, &observations)?,
+            receipt == bundle_receipt(root, version, signed, &witness, &observations)?,
             "missing or inconsistent diagnostic receipt"
         );
         Ok(())
@@ -600,36 +607,82 @@ mod tests {
                 publish_bundle(
                     &dir,
                     root,
+                    version,
                     &signed,
                     &captured.witness,
                     &observation_bytes,
                     expected,
                 )?;
-                verify_bundle(&dir, root, &signed, expected)?;
+                verify_bundle(&dir, root, version, &signed, expected)?;
             }
         }
         Ok(())
     }
 
     #[test]
+    fn bundle_requires_complete_receipt_and_external_pins() -> Result<()> {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "ranvier-amm-bundle-test-{}-{unique}",
+            std::process::id()
+        ));
+        let key = StateKey::module(&AccountAddress::ONE, ident_str!("example"));
+        let state: StateSnapshot = [(key.clone(), StateValue::new_legacy(vec![1].into()))]
+            .into_iter()
+            .collect();
+        let root = state_commitment(&state)?;
+        let witness = export(
+            &state,
+            root,
+            [key].into_iter().collect(),
+            &[],
+            CaptureLimits {
+                max_rows: 8,
+                max_bytes: 4096,
+            },
+        )?;
+        let obs = b"observation";
+        let expected = HashValue::sha3_256_of(obs);
+        assert!(
+            publish_bundle(&dir, root, 2, b"signed", &witness, obs, HashValue::zero()).is_err()
+        );
+        assert!(!dir.exists());
+        publish_bundle(&dir, root, 2, b"signed", &witness, obs, expected)?;
+        verify_bundle(&dir, root, 2, b"signed", expected)?;
+        assert!(publish_bundle(&dir, root, 2, b"signed", &witness, obs, expected).is_err());
+        assert!(verify_bundle(&dir, HashValue::zero(), 2, b"signed", expected).is_err());
+        assert!(verify_bundle(&dir, root, 3, b"signed", expected).is_err());
+        assert!(verify_bundle(&dir, root, 2, b"wrong", expected).is_err());
+        assert!(verify_bundle(&dir, root, 2, b"signed", HashValue::zero()).is_err());
+        std::fs::rename(dir.join("receipt.bcs"), dir.join("interrupted-receipt.bcs"))?;
+        assert!(verify_bundle(&dir, root, 2, b"signed", expected).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn diagnostic_receipt_binds_all_bundle_inputs() -> Result<()> {
         let root = HashValue::sha3_256_of(b"root");
-        let baseline = bundle_receipt(root, b"signed", b"witness", b"observations")?;
+        let baseline = bundle_receipt(root, 2, b"signed", b"witness", b"observations")?;
         assert_ne!(
             baseline,
-            bundle_receipt(HashValue::zero(), b"signed", b"witness", b"observations")?
+            bundle_receipt(HashValue::zero(), 2, b"signed", b"witness", b"observations")?
         );
         assert_ne!(
             baseline,
-            bundle_receipt(root, b"other", b"witness", b"observations")?
+            bundle_receipt(root, 2, b"other", b"witness", b"observations")?
         );
         assert_ne!(
             baseline,
-            bundle_receipt(root, b"signed", b"other", b"observations")?
+            bundle_receipt(root, 2, b"signed", b"other", b"observations")?
         );
         assert_ne!(
             baseline,
-            bundle_receipt(root, b"signed", b"witness", b"other")?
+            bundle_receipt(root, 2, b"signed", b"witness", b"other")?
+        );
+        assert_ne!(
+            baseline,
+            bundle_receipt(root, 3, b"signed", b"witness", b"observations")?
         );
         Ok(())
     }
