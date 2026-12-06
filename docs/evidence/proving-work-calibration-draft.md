@@ -335,7 +335,7 @@ and W deliberately overlaps the whole-wrapper D assumption. Witness lineage and
 encoding remain to be confirmed, and neither case represents a finalized
 on-chain deposit or production proof.
 
-## Provisional structural scenario
+## Historical provisional structural scenario
 
 The owner's illustrative profile assumes a 1,500,000,000-PGU batch budget,
 a 4,194,304-byte witness cap, at most one issuance item, and K = 2 forced
