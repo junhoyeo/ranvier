@@ -12,13 +12,16 @@ authenticate the node binary. Do not run `init` or start the node until the
 code, binary, sandbox profile, and chain slot are reviewed. No public endpoints,
 real keys, or real funds.
 
-**Blocked:** the previously proposed `localhost:*` sandbox profile allowed a
-connection to a reachable non-loopback address. A second, inbound-only profile
-denied outbound connections to a reachable non-loopback server and a reachable
-Unix socket, but failed inbound isolation: its sandboxed server bound a
-non-loopback address and served a host HTTP request. Neither profile is a
-loopback-only sandbox. `init` and `serve` remain disabled. No live node has
-been tested. Other local processes can access unsafe RPC
+**Weaker, explicitly accepted boundary:** the inbound-only sandbox profile denied
+outbound connections to reachable non-loopback TCP and Unix socket servers in
+preflight. It does not enforce loopback-only inbound: a sandboxed test server
+bound a non-loopback address and served a host HTTP request. The runner relies on
+node configuration and TCP/UDP socket checks for inbound control, not sandbox
+enforcement. The checks occur at startup and before each command, not
+continuously. This is not equivalent to `--network none`; a transient listener
+between checks is not ruled out. Real-node behavior is untested. Do not start
+until binary, runner, profile and slot are independently reviewed. Other local
+processes can access unsafe RPC
 directly, submit transactions, or modify files. **The operator must ensure
 trusted-local exclusive writer control for the entire run.** This is not
 suitable for mutually untrusted local users or processes. An RPC allowlist on
@@ -43,16 +46,18 @@ persistent supervised shell under `caffeinate -i`. Its one-shot marker forbids
 restart, including after failure. The node runs under `sandbox-exec` with a
 randomly chosen loopback RPC port, no bootnodes,
 reserved-only peers, a fresh `//One` authority keystore and archive state.
-Startup and each command check the pinned genesis, runtime and chain, peer
-count, binary/spec hashes, process identity, directory identities, and TCP
-listeners. Random port selection is not a port reservation across launch;
+Startup and each status, RPC, proof or capture command check the pinned genesis,
+runtime and chain, peer count, binary/spec hashes, process identity, directory
+identities, TCP listeners, and bound UDP sockets. Only IPv4 `127.0.0.1` is
+accepted by these checks. Stop checks process identity without requiring RPC.
+Random port selection is not a port reservation across launch;
 startup fails unless the expected process owns its loopback listener. PID and
 `ps` start time checks are not protection against a malicious same-user process.
 The recorded arguments and sandbox profile are launch records, not independent
 proof of the live process's arguments or sandbox. `proc_pidpath` and hashing the
 file at that path do not independently authenticate mapped executable pages.
 The binary hash is operator-supplied and requires a separate provenance review.
-TCP listener inspection does not check UDP or prove egress isolation. Status
+Socket inspection is a point-in-time check, not proof of egress isolation. Status
 checks RPC identity only and does not verify GRANDPA finality. Capture and verify
 actual signed finality before relying on the chain. The previous profile failed
 the reachable non-loopback positive-control test.

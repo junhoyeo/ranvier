@@ -33,10 +33,18 @@ class NativeRunnerTests(unittest.TestCase):
             meta = {'binary': str(binary), 'binary_sha256': native.digest(binary), 'spec_sha256': native.digest(root / 'spec.json'), 'db_identity': native.identity(root / 'db'), 'keystore_identity': native.identity(root / 'keystore'), 'pid': 42, 'process_start': 'start', 'rpc_port': 12345, 'supervisor_pid': 10, 'supervisor_start': 'sup-start', 'supervisor_executable': '/python'}
             (root / 'native-chain.json').write_text(json.dumps(meta))
             def proc(pid): return ('start', str(binary)) if pid == 42 else ('sup-start', '/python')
-            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', 'p42\nn127.0.0.1:12345\n']):
+            tcp = 'p42\nn127.0.0.1:12345\n'
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, 'p42\nn127.0.0.1:9000\n']):
                 self.assertEqual(native.checked_node(root).url, 'http://127.0.0.1:12345')
-            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', 'p42\nn127.0.0.1:12345\nn*:9999\n']):
-                with self.assertRaises(ValueError): native.checked_node(root)
+            for tcp_result, udp_result in [(tcp + 'n*:9999\n', ''), (tcp, 'p42\nn192.168.0.22:9000\n'), (tcp, 'p42\nn*:9000\n'), (tcp, 'p42\nn[::1]:9000\n')]:
+                with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp_result, udp_result]):
+                    with self.assertRaises(ValueError): native.checked_node(root)
+            empty = native.subprocess.CalledProcessError(1, 'lsof', output='', stderr='')
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, empty]):
+                self.assertEqual(native.checked_node(root).url, 'http://127.0.0.1:12345')
+            failed = native.subprocess.CalledProcessError(1, 'lsof', output='', stderr='permission denied')
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, failed]):
+                with self.assertRaises(native.subprocess.CalledProcessError): native.checked_node(root)
             with patch.object(native, 'process_identity', return_value=('wrong', str(binary))):
                 with self.assertRaises(ValueError): native.checked_node(root)
             binary.write_bytes(b'changed')

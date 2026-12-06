@@ -19,9 +19,10 @@ from pathlib import Path
 import capture_grandpa as c
 import live_chain as live
 
-# Both tested localhost rules failed non-loopback isolation tests.
-# Launch remains disabled until a reviewed enforcement boundary is available.
-PROFILE = None
+# The sandbox denies outbound connections but does not restrict inbound binds
+# to loopback. The operator-approved boundary also requires node bind arguments
+# and per-operation TCP/UDP listener checks, under trusted-local exclusivity.
+PROFILE = '(version 1)(allow default)(deny network*)(allow network-inbound (local ip "localhost:*"))'
 NO_NETWORK = '(version 1)(allow default)(deny network*)'
 SANDBOX = '/usr/bin/sandbox-exec'
 ALLOWED = {'eth_chainId', 'eth_getBalance', 'eth_getTransactionCount', 'eth_getTransactionByHash', 'eth_getTransactionReceipt', 'eth_getBlockByNumber', 'eth_getBlockByHash', 'eth_getCode', 'eth_call', 'eth_estimateGas', 'eth_gasPrice', 'chain_getBlock', 'chain_getBlockHash', 'chain_getHeader', 'chain_getFinalizedHead', 'state_getStorage', 'state_getReadProof', 'state_getRuntimeVersion', 'state_call', 'system_health'}
@@ -89,11 +90,20 @@ def checked_process(directory):
 
 def checked_node(directory):
     meta = checked_process(directory)
-    # lsof only checks TCP listeners; it does not prove sandbox policy.
-    lines = subprocess.check_output(['/usr/sbin/lsof', '-nP', '-a', '-p', str(meta['pid']), '-iTCP', '-sTCP:LISTEN', '-Fn'], text=True).splitlines()
-    listeners = [line[1:] for line in lines if line.startswith('n')]
-    c.check(f"127.0.0.1:{meta['rpc_port']}" in listeners, 'RPC listener not owned by node')
-    c.check(all(x.startswith('127.0.0.1:') or x.startswith('[::1]:') for x in listeners), 'non-loopback TCP listener')
+    def sockets(protocol, *options):
+        args = ['/usr/sbin/lsof', '-nP', '-a', '-p', str(meta['pid']), '-i' + protocol, *options, '-Fn']
+        try:
+            text = subprocess.check_output(args, text=True, stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == 1 and not exc.output and not exc.stderr:
+                return []
+            raise
+        return [line[1:] for line in text.splitlines() if line.startswith('n')]
+
+    tcp = sockets('TCP', '-sTCP:LISTEN')
+    udp = sockets('UDP')
+    c.check(f"127.0.0.1:{meta['rpc_port']}" in tcp, 'RPC listener not owned by node')
+    c.check(all(x.startswith('127.0.0.1:') and '->' not in x for x in tcp + udp), 'non-loopback or connected listener')
     return Node(meta['rpc_port'])
 
 
