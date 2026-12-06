@@ -28,10 +28,10 @@ contract BalanceMock { function getFreeBalance(bytes32 a) external view returns 
 contract TestVault is NativeAtomicVaultV3 {
     constructor(QueueConfig memory c, address verifier)
         payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
-            bytes32(uint256(2)), bytes32(uint256(3)), verifier, verifier.codehash,
+            bytes32(uint256(2)), verifier, verifier.codehash,
             bytes32(uint256(4)), 1, 10, 2, 1) {}
     function _resolveExit(bytes32 root, uint64 version, bytes32 account, bytes calldata witness) internal pure override returns (bytes32, uint64) {
-        require(root == bytes32(uint256(2)) && version == 0, "wrong root or version");
+        require(root == bytes32(uint256(2)) && version == 1, "wrong root or version");
         require(keccak256(witness) == keccak256(abi.encode(account, uint64(4))), "invalid proof");
         return (bytes32(uint256(uint160(address(0x555)))), 4);
     }
@@ -46,6 +46,18 @@ contract TransferMock {
     }
 }
 contract RevertTransferMock { function transferKeepAlive(bytes32, uint256) external pure { revert("transfer"); } }
+contract NoopTransferMock { function transferKeepAlive(bytes32, uint256) external pure {} }
+contract ReentrantTransferMock {
+    function transferKeepAlive(bytes32 recipient, uint256 amount) external {
+        bytes32 second = bytes32(uint256(2));
+        (bool ok,) = msg.sender.call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", second, abi.encode(second, uint64(4))));
+        require(!ok, "reentrant claim accepted");
+        Vm v = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+        address target = address(uint160(uint256(recipient)));
+        v.deal(msg.sender, msg.sender.balance - amount * 1e9);
+        v.deal(target, target.balance + amount * 1e9);
+    }
+}
 contract TestVerifier {
     bytes32 expectedHash;
     bool strict;
@@ -238,6 +250,16 @@ contract NativeAtomicVaultV3Test {
         (bool ok,) = queue.call(abi.encodeWithSignature("withdrawFeeCredit()"));
         require(ok && vault.QUEUE().feeBalance() == 4 && address(queue).balance == 9);
     }
+    function testInstanceDerivationAndBornPair() public view {
+        bytes32 domain = keccak256("ranvier/v3-instance/v1");
+        bytes32 fixedVector = keccak256(abi.encode(domain, uint256(42), address(0x1234), bytes32(uint256(4)), bytes32(uint256(1))));
+        require(fixedVector == 0x93c6f2bb02c2cbda5178256c89108d74969851b8d6731c38db33ea1df7ba39c3);
+        bytes32 actual = keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), vault.genesisRoot()));
+        require(vault.instance() == actual && vault.INBOX().instance() == actual);
+        require(actual != keccak256(abi.encode(domain, block.chainid+1, address(vault), vault.vkey(), vault.genesisRoot())));
+        require(actual != keccak256(abi.encode(domain, block.chainid, address(0x1234), vault.vkey(), vault.genesisRoot())));
+        require(actual != keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), bytes32(uint256(8)))));
+    }
     function testAnchorAndDirectCallerGuards() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         t.anchorBlock = block.number;
@@ -262,23 +284,36 @@ contract NativeAtomicVaultV3Test {
         t.newBoundary.depositsCount = 1;
         (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
         t.newBoundary.supply = 10;
+        t.inputCount = 1; t.keptCount = 1; t.postVersion = 1;
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
         vm.roll(block.number + vault.EXPIRY_WINDOW() + 1); vault.triggerEscape();
         bytes32 a = bytes32(uint256(1)); bytes32 b = bytes32(uint256(2)); bytes32 c = bytes32(uint256(3));
         (bool wrong,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, hex"01")));
         require(!wrong && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
+        vm.deal(address(vault), 10e9);
+        (bool underbacked,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
+        require(!underbacked && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
+        vm.deal(address(vault), 11e9);
+        vm.etch(address(0x800), address(new NoopTransferMock()).code);
+        (bool noDelta,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
+        require(!noDelta && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
         vm.etch(address(0x800), address(new RevertTransferMock()).code);
         (bool failedTransfer,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
         require(!failedTransfer && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
-        vm.etch(address(0x800), address(new TransferMock()).code);
+        vm.etch(address(0x800), address(new ReentrantTransferMock()).code);
         vault.claimEscape(a, abi.encode(a, uint64(4)));
+        require(!vault.escapedAccount(b));
+        vm.etch(address(0x800), address(new TransferMock()).code);
         (bool replay,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
         require(!replay);
         vault.claimEscape(b, abi.encode(b, uint64(4)));
+        require(address(vault).balance == 3e9 && address(0x555).balance == 8e9);
+        // Surplus makes a third transfer payable absent the frozen-supply cap.
+        vm.deal(address(vault), 10e9);
         (bool over,) = address(vault).call(abi.encodeCall(vault.claimEscape,(c, abi.encode(c, uint64(4)))));
         require(!over && vault.paidEscapes() == 8 && !vault.escapedAccount(c));
-        require(address(vault).balance == 3e9 && address(0x555).balance == 8e9);
+        require(address(vault).balance == 10e9 && address(0x555).balance == 8e9);
     }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;

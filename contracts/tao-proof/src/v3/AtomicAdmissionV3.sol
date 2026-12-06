@@ -44,11 +44,11 @@ abstract contract AtomicAdmissionV3 {
     error Invalid();
 
     constructor(QueueConfig memory c, uint256 k, uint256 maxAge, uint256 grace, uint256 maxEnvelope,
-        bytes32 genesisRoot_, uint64 genesisVersion_, bytes32 spec_, bytes32 instance_,
+        bytes32 genesisRoot_, uint64 genesisVersion_, bytes32 spec_,
         address verifier_, bytes32 verifierHash_, bytes32 vkey_)
     {
         if (k == 0 || maxAge == 0 || maxEnvelope == 0 || maxEnvelope > type(uint64).max
-            || genesisRoot_ == bytes32(0) || spec_ == bytes32(0) || instance_ == bytes32(0)
+            || genesisRoot_ == bytes32(0) || spec_ == bytes32(0)
             || verifier_.code.length == 0 || verifierHash_ == bytes32(0) || verifier_.codehash != verifierHash_
             || vkey_ == bytes32(0)) revert Invalid();
         QUEUE = new ForcedQueueV3(address(this), c.maxTxWork, c.workOverhead, c.byteOverhead,
@@ -57,7 +57,8 @@ abstract contract AtomicAdmissionV3 {
         uint256 expiry = QUEUE.DEADLINE_BLOCKS() + maxAge + grace;
         if (expiry >= type(uint256).max - block.number) revert Invalid();
         EXPIRY_WINDOW = expiry;
-        genesisRoot = genesisRoot_; genesisVersion = genesisVersion_; executionSpecHash = spec_; instance = instance_;
+        genesisRoot = genesisRoot_; genesisVersion = genesisVersion_; executionSpecHash = spec_;
+        instance = keccak256(abi.encode(keccak256("ranvier/v3-instance/v1"), block.chainid, address(this), vkey_, genesisRoot_));
         verifier = ISP1Verifier(verifier_); verifierCodehash = verifierHash_; vkey = vkey_;
         acceptedRoot = genesisRoot_; acceptedVersion = genesisVersion_;
         emit Genesis(genesisRoot_, genesisVersion_, spec_);
