@@ -6,6 +6,7 @@ import {ForcedQueueV3} from "../src/ForcedQueueV3.sol";
 
 interface AcceptanceVm {
     function prank(address msgSender, address txOrigin) external;
+    function etch(address target, bytes calldata code) external;
     function roll(uint256) external;
     function deal(address, uint256) external;
 }
@@ -111,6 +112,10 @@ contract ForcedQueueAcceptanceV3Test {
         vm.prank(address(0x1234), address(0x1234));
         (bool ok,) = address(forwarder).call(abi.encodeCall(forwarder.forward, (v, 0, 1, 100, data, proof)));
         require(!ok && q.cursor() == 0, "contract caller accepted");
+        vm.etch(address(0x5678), hex"ef01000000000000000000000000000000000000000001");
+        vm.prank(address(0x5678), address(0x5678));
+        (ok,) = address(v).call(abi.encodeCall(v.accept, (0, 1, 100, data, proof)));
+        require(!ok && q.cursor() == 0, "delegated sender accepted");
         vm.prank(address(0x1234), address(0x1234));
         v.accept(0, 1, 100, data, proof);
         require(q.cursor() == 1, "direct EOA rejected");
