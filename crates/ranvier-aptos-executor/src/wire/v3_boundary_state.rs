@@ -184,6 +184,28 @@ mod tests {
         (state, group, pair, handle)
     }
     #[test]
+    fn reads_aggregator_backed_coin_supply() {
+        let (mut state, _, _, _) = fixture(17, 23);
+        let handle = AccountAddress::ONE;
+        let key = AccountAddress::TEN;
+        let aggregator: Option<(
+            Option<(AccountAddress, AccountAddress, u128)>,
+            Option<(u128, u128)>,
+        )> = Some((Some((handle, key, u128::MAX)), None));
+        put(
+            &mut state,
+            StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)
+                .unwrap(),
+            bcs::to_bytes(&(b"Tao".to_vec(), b"TAO".to_vec(), 9u8, aggregator)).unwrap(),
+        );
+        put(
+            &mut state,
+            StateKey::table_item(&TableHandle(handle), key.as_ref()),
+            bcs::to_bytes(&17u128).unwrap(),
+        );
+        assert_eq!(supply(&state).unwrap(), 40);
+    }
+    #[test]
     fn strict_supply_rejects_ambiguous_or_invalid_state() {
         let (mut state, mut group, pair, handle) = fixture(17, 23);
         assert_eq!(supply(&state).unwrap(), 40);
