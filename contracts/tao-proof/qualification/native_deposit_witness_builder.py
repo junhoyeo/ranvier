@@ -60,7 +60,7 @@ def export_verified(verified):
 
 def run_example(name, args, target_dir):
     command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
-        "/usr/bin/nice", "-n", "10", "cargo", "+1.90.0", "run", "--locked", "--offline", "--example", name, "--"]
+        "/usr/bin/nice", "-n", "10", "cargo", "+1.91.1", "run", "--locked", "--offline", "--example", name, "--"]
     env = dict(os.environ, CARGO_BUILD_JOBS="2", CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(target_dir))
     return subprocess.run(command + [str(x) for x in args], cwd=EXECUTOR, env=env, check=True,
         text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout

@@ -36,7 +36,7 @@ class WitnessBuilderTest(unittest.TestCase):
             self.assertEqual(b.run_example("test-example",["input"],Path("/tmp/attempt-target")),"ok")
         args,kwargs=run.call_args
         self.assertEqual(args[0][:8],["/usr/bin/sandbox-exec","-p",
-            "(version 1)(allow default)(deny network*)","/usr/bin/nice","-n","10","cargo","+1.90.0"])
+            "(version 1)(allow default)(deny network*)","/usr/bin/nice","-n","10","cargo","+1.91.1"])
         self.assertIn("--offline",args[0])
         self.assertEqual(kwargs["env"]["CARGO_BUILD_JOBS"],"2")
         self.assertEqual(kwargs["env"]["CARGO_INCREMENTAL"],"0")
