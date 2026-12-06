@@ -38,6 +38,7 @@ RUNNER_SHA256 = {
 RUN_ID = "native-manifest-sha256:" + RUN_META_SHA256
 # These calls are confined to the inbox of the designated native deployment.
 DEPOSIT_INBOX = "0x5eBA1C5821de8FC5DB70336b286C226120dFf497"
+DEPOSIT_EVIDENCE = RUN_DIR / "settlement-evidence-aeae435"
 
 
 def load_pinned_runner():
@@ -61,6 +62,8 @@ def load_pinned_runner():
 class DepositAuthorizationContext:
     """Input from a future verified gate; this object is not proof by itself."""
     start_nonce: int
+    index: int
+    expected_hash: str
 
 
 def verify_dev_raw(raw_hex, directory, deposit_context=None):
@@ -81,7 +84,8 @@ def verify_dev_raw(raw_hex, directory, deposit_context=None):
     core.run.check(len(matches) == 1, "raw transaction lacks exactly one fsynced intent")
     name, intent = matches[0]
     if name in ("verifier-intent.json", "vault-intent.json"):
-        core.run.check(fields[3] == b"", "CREATE intent cannot authorize a call")
+        core.run.check(deposit_context is None and fields[3] == b"",
+            "CREATE intent cannot authorize a call or a deposit context")
         return
 
     index = 0 if name == "deposit-0-intent.json" else 1
@@ -89,13 +93,26 @@ def verify_dev_raw(raw_hex, directory, deposit_context=None):
     payload = core.run.data("append(bytes32)", receiver)
     value = amount * core.WEI_PER_RAO
     core.run.check(isinstance(deposit_context, DepositAuthorizationContext)
-        and type(deposit_context.start_nonce) is int and deposit_context.start_nonce >= 0,
-        "deposit authorization context unavailable")
+        and type(deposit_context.start_nonce) is int and deposit_context.start_nonce >= 0
+        and type(deposit_context.index) is int and deposit_context.index == index
+        and deposit_context.expected_hash == digest
+        and directory.resolve() == DEPOSIT_EVIDENCE.resolve(),
+        "deposit authorization context unavailable or mismatched")
     nonce = deposit_context.start_nonce + index
-    request = dict(chainId=42, nonce=nonce, gas=10_000_000, gasPrice=20_000_000_000,
-        to=DEPOSIT_INBOX, data=payload, value=value)
-    expected = bytes(core.run.ALITH.sign_transaction(request).raw_transaction)
-    core.run.check(raw == expected and intent.get("chain_id") == 42
+    # Require canonical legacy EIP-155 encoding and a low-S signature. The
+    # journal supplies neither the expected transaction nor the signer.
+    order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+    numeric = (0, 1, 2, 4, 6, 7, 8)
+    canonical = all(fields[i] == b"" or fields[i][0] != 0 for i in numeric)
+    numbers = [int.from_bytes(fields[i], "big") for i in numeric]
+    tx_nonce, gas_price, gas, tx_value, v, r, signature_s = numbers
+    core.run.check(rlp.encode(fields) == raw and canonical
+        and tx_nonce == nonce and gas_price == 20_000_000_000 and gas == 10_000_000
+        and fields[3] == bytes.fromhex(DEPOSIT_INBOX[2:]) and tx_value == value
+        and fields[5] == bytes.fromhex(payload.removeprefix("0x"))
+        and v in (119, 120) and 0 < r < order and 0 < signature_s <= order // 2
+        and type(intent.get("chain_id")) is int and intent["chain_id"] == 42
+        and type(intent.get("nonce")) is int and type(intent.get("value")) is int
         and intent.get("sender") == core.run.ALITH.address and intent.get("nonce") == nonce
         and intent.get("to") == DEPOSIT_INBOX and intent.get("value") == value
         and intent.get("input_sha256") == hashlib.sha256(bytes.fromhex(payload.removeprefix("0x"))).hexdigest(),
