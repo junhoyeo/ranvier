@@ -5,13 +5,15 @@ This branch is not a production execution path and does not authorize a proof,
 deployment, or change to the existing payment guests. It is stacked on #224
 and tracks #225.
 
-The intended new shared native/guest adapter will execute canonical signed
-user batches sequentially against the same authenticated sparse state. It will
-accept a module write only after the same transaction passes the #224 publish
+A new internal laboratory seam executes checked signed user transactions
+sequentially against an opaque, root-pinned authenticated witness. It admits a
+module write only after the same transaction passes the #224 publish
 verification and output-bijection gate. All module writes to `0x0` through
-`0xf` or `0xa11ce` are forbidden. Existing payment and diagnostic wrappers
-continue to reject all module writes. A new adapter must also enforce protected
-config, clock, deposit and system-resource policies on every output.
+`0xf` or `0xa11ce` are forbidden. Every output is checked against #223 policy,
+and exact features, gas, clock and deposit-cursor writes are rejected. Existing
+payment and diagnostic wrappers continue to reject all module writes. The lab
+seam does not implement a complete issuance, supply or settlement policy and is
+not a public admission interface.
 
 Parent modules may be assumed verified only under an independently established
 audited genesis, pinned verifier identity and accepted predecessor chain.
