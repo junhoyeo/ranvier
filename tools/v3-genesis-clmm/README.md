@@ -35,8 +35,17 @@ then materializes the named-address and local-framework substitutions in a new
 output directory. It does not build or sign anything. Its output has not been
 compiled.
 
-Remaining work: resolve the package addresses and compile against the exact
-retained framework; capture and replay setup and AMM inputs; compute the guest
-post-state root, compare full native and guest outputs and roots, and run
-negative controls. Do not claim parity from this source handoff. No proof or
+The unbuilt `v3_clmm_capture` example starts from the pinned genesis bytes, not
+a caller-trusted post-parent. It replays and records the two synthetic deposit
+outputs using a canonical local witness bound to the two local key-derived
+addresses and amounts (10,000,000,000 and 1,000,000,000 rao). It then attempts
+signed package publication, asset issuance, pool setup, a swap and a frozen
+swap control. It writes each transaction vector, parent, output and pre/post
+root separately. The example accepts raw 32-byte test seeds from private files;
+it never records them. The caller must retain and verify bytecode provenance.
+The optional staging source must match the SHA-256 in the preparation script.
+
+Remaining work: compile against the exact retained framework; run setup and AMM
+capture; independently sparse-replay the captured inputs; run guest execution
+and compare full output bytes and computed roots, including the frozen control. Do not claim parity from this source handoff. No proof or
 circuit-cache operation is part of this experiment.
