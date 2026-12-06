@@ -33,7 +33,7 @@ class PublicationTransportTest(unittest.TestCase):
         self.signer=n.core.run.Account.from_key(bytes.fromhex("11"*32))
         for x in (patch.object(n.core.run,"ALITH",self.signer), patch.object(n,"DEPOSIT_EVIDENCE",self.directory)):
             x.start(); self.addCleanup(x.stop)
-        self.checked=FakeChecked(self.directory); self.ordered=bytes.fromhex("22"*32)
+        self.checked=FakeChecked(self.directory); self.ordered=p.EXPECTED_ORDERED_INPUTS
 
     def intent(self, changes=None, signer=None, ordered=None):
         payload=n.core.run.data("publish(bytes32,uint64,bytes32,uint64,uint8)",ordered or self.ordered,2,bytes(32),7,0)
@@ -75,6 +75,12 @@ class PublicationTransportTest(unittest.TestCase):
         for wrong in (p.PublicationContext(bytes.fromhex("44"*32),context.expected_hash),
                       p.PublicationContext(self.ordered,"0x"+"00"*32)):
             with self.assertRaises(ValueError): p.verify_raw(raw,self.directory,wrong)
+
+    def test_other_nonzero_digest_rejected_even_when_journal_and_context_agree(self):
+        wrong=bytes.fromhex("22"*32)
+        raw,context=self.intent(ordered=wrong)
+        with self.assertRaises(ValueError):
+            p.verify_raw(raw,self.directory,p.PublicationContext(wrong,context.expected_hash))
 
     def test_mixed_multiple_and_uncertain_are_one_shot(self):
         raw,context=self.intent()

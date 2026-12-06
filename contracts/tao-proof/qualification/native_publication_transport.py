@@ -17,6 +17,9 @@ from dataclasses import dataclass
 import native_settlement as native
 
 core = native.core
+# SHA3-256 of the fixed two-record #205 issuance envelope, independently
+# checked against the verified-bundle-derived bytes before any publication.
+EXPECTED_ORDERED_INPUTS = bytes.fromhex("47b057eb341ea4e6e2d73b07d56d3bd6b7bd96632354eb0270004b3ea18dc0ea")
 
 
 @dataclass(frozen=True)
@@ -29,7 +32,7 @@ class PublicationContext:
 def verify_raw(raw_hex, directory, context):
     core.run.check(isinstance(context, PublicationContext)
         and isinstance(context.ordered_inputs, bytes) and len(context.ordered_inputs) == 32
-        and context.ordered_inputs != bytes(32), "invalid publication context")
+        and context.ordered_inputs == EXPECTED_ORDERED_INPUTS, "invalid publication context")
     core.run.check(directory.resolve() == native.DEPOSIT_EVIDENCE.resolve(), "wrong evidence directory")
     payload = core.run.data("publish(bytes32,uint64,bytes32,uint64,uint8)",
         context.ordered_inputs, 2, bytes(32), 7, 0)

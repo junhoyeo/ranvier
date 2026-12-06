@@ -50,6 +50,7 @@ def _bundle_identity(verified):
 
 
 def _intent(ordered):
+    core.run.check(ordered == transport.EXPECTED_ORDERED_INPUTS, "wrong issuance digest")
     payload = core.run.data("publish(bytes32,uint64,bytes32,uint64,uint8)", ordered,2,bytes(32),7,0)
     request = dict(chainId=42,nonce=4,gas=10_000_000,gasPrice=20_000_000_000,
         to=native.DEPOSIT_INBOX,data=payload,value=0)
@@ -138,6 +139,7 @@ def execute(bundle):
         verified = retrospective.verify(bundle,RUN)
         issuance = witness.export_verified(verified)
         ordered = hashlib.sha3_256(issuance).digest()
+        core.run.check(ordered == transport.EXPECTED_ORDERED_INPUTS, "wrong verified issuance digest")
         identity = _bundle_identity(verified)
         preflight = EVIDENCE/(PREFIX+"preflight.json"); seal = EVIDENCE/(PREFIX+"seal.json")
         if found:

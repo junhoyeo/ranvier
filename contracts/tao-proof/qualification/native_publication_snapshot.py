@@ -14,6 +14,7 @@ from pathlib import Path
 
 import native_deposit_witness_builder as witness
 import native_frontier_mapping as mapping
+import native_publication_transport as transport
 import native_settlement as native
 import retrospective_deposit_bundle as retrospective
 
@@ -31,6 +32,7 @@ def _snapshot(verified, node):
     core.run.check(set(expected["value_sha256"]) == set(keys), "incomplete authenticated post-state inventory")
     issuance = witness.export_verified(verified)
     ordered = hashlib.sha3_256(issuance).digest()
+    core.run.check(ordered == transport.EXPECTED_ORDERED_INPUTS, "wrong verified issuance digest")
     # A latest header can be fetched without first knowing its hash. Hash its
     # pinned SCALE encoding locally, then anchor every storage read to it. JSON
     # batches need not execute in order: the final head check only detects some
@@ -56,7 +58,7 @@ def _snapshot(verified, node):
     evm = data[0]
     mapped = mapping.map_header(header,block,evm["hash"])
     core.run.check(mapped["number"] == number and int(evm["number"],16) == number
-        and number >= expected["block_number"], "current block mapping mismatch")
+        and number >= expected["block_number"] and number >= 1192, "current block mapping mismatch or immature deposits")
     core.run.check(data[1] == core.L1_GENESIS and data[2] == "0x2a", "wrong chain")
     version = data[3]
     core.run.check(version["specVersion"] == 498 and version["stateVersion"] == 1

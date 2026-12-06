@@ -31,7 +31,10 @@ class PublicationExecuteTest(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.run=Path(self.tmp.name); self.evidence=self.run/"evidence"; self.evidence.mkdir()
         self.chain=FakeChain(); self.signer=e.core.run.Account.from_key(bytes.fromhex("11"*32))
-        self.issuance=b"verified synthetic issuance"; self.ordered=e.hashlib.sha3_256(self.issuance).digest()
+        self.issuance,_,_ = e.core.deposit_input([(e.core.OWNER,e.witness.outcome.ALITH_ACCOUNT,100_000),
+            (e.core.SPONSOR,e.witness.outcome.ALITH_ACCOUNT,1_000_000_000)])
+        self.ordered=e.hashlib.sha3_256(self.issuance).digest()
+        self.assertEqual(self.ordered,e.transport.EXPECTED_ORDERED_INPUTS)
         verified={"input_sha256":{"deposit":"abc"}}
         patches=[patch.object(e,"RUN",self.run),patch.object(e,"EVIDENCE",self.evidence),
             patch.object(e.native,"RUN_DIR",self.run),patch.object(e.native,"DEPOSIT_EVIDENCE",self.evidence),
@@ -46,6 +49,14 @@ class PublicationExecuteTest(unittest.TestCase):
     def observed(self,node,result,digest,ordered):
         self.assertEqual(json.loads((self.evidence/"publication-a-tx.json").read_bytes()),result)
         return {"scope":"provisional", "publication_id":"0x"+"22"*32}
+
+    def test_wrong_derived_issuance_halts_before_signing_or_node_access(self):
+        with patch.object(e.witness,"export_verified",return_value=b"wrong issuance"), \
+             patch.object(e,"_intent") as intent, patch.object(e.native,"load_pinned_runner") as load:
+            with self.assertRaisesRegex(ValueError,"wrong verified issuance digest"):
+                e.execute(Path("bundle"))
+            intent.assert_not_called(); load.assert_not_called()
+        self.assertFalse((self.evidence/"publication-a-intent.json").exists())
 
     def test_one_send_and_read_only_recovery(self):
         with patch.object(e,"_observe",side_effect=self.observed):
