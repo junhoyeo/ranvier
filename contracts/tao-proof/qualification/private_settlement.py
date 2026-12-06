@@ -29,6 +29,7 @@ import run
 
 sys.path.insert(0, str(run.ROOT.parents[1] / "proofs/chain184-settlement-draft"))
 import unified_context
+import decode_public
 
 INSTANCE = bytes.fromhex("888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb")
 GENESIS = bytes.fromhex(unified_context.GENESIS)
@@ -632,6 +633,47 @@ def calldata(abi, name, values):
     types = [collapse_if_tuple(x) for x in entry["inputs"]]
     signature = name + "(" + ",".join(types) + ")"
     return "0x" + (keccak(text=signature)[:4] + encode(types,values)).hex()
+
+
+def prepare_submission(dep, public, proof, leaf=None):
+    """Construct canonical vault calldata only; does not verify SP1 or L1."""
+    parsed = decode_public.decode_public(public)
+    s = parsed["statement"]
+    account = byte32(dep["vault_native"])
+    spec = unified_context.execution_spec(account.hex())
+    run.check(byte32(s["instance"]) == INSTANCE and byte32(s["vkey"]) == VKEY
+        and byte32(s["execution_spec"]) == spec == byte32(dep["execution_spec"])
+        and byte32(s["proof_system"]) == PROOF_SYSTEM and byte32(s["fee_policy"]) == FEE_POLICY
+        and s["mode"] == 0 and s["height"] in (1,2), "statement profile mismatch")
+    run.check(len(proof) == 356 and proof[:4] == bytes.fromhex("4388a21c"), "wrong SP1 proof format")
+    abi = artifact("NativePublicationRedemption.sol/NativePublicationRedemption.json", "src/NativePublicationRedemption.sol")["abi"]
+    pid = bytes.fromhex(parsed["publication_id"])
+    submit = calldata(abi,"submitPublication",(pid,statement_tuple(s),proof))
+    values = calldata(abi,"publicationValues",(pid,statement_tuple(s)))
+    result = {"scope":"calldata preparation only; SP1 and L1 not verified",
+        "publication_id":"0x"+pid.hex(),"statement":s,
+        "public_sha256":hashlib.sha256(public).hexdigest(),"proof_sha256":hashlib.sha256(proof).hexdigest(),
+        "publication_values_calldata":values,"submit_calldata":submit}
+    if s["height"] == 1:
+        run.check(s["outbox_count"] == 0 and byte32(s["outbox_root"]) == bytes(32)
+            and leaf is None, "unexpected issuance outbox")
+    else:
+        run.check(leaf is not None and s["outbox_count"] == 1, "missing single withdrawal")
+        raw = (b"ranvier/tao-obligation/leaf/v1\0" + byte32(leaf["instance"])
+            + int(leaf["epoch"]).to_bytes(8,"big") + int(leaf["height"]).to_bytes(8,"big")
+            + int(leaf["index"]).to_bytes(8,"big") + byte32(leaf["intent"])
+            + int(leaf["kind"]).to_bytes(1,"big") + int(leaf["amount"]).to_bytes(8,"big")
+            + byte32(leaf["beneficiary"]))
+        run.check(byte32(leaf["instance"]) == INSTANCE and leaf["height"] == 2
+            and leaf["epoch"] == s["epoch"] and leaf["index"] == 0 and leaf["kind"] == 0
+            and leaf["amount"] == 40_000 and byte32(leaf["beneficiary"]) != account
+            and leaf.get("siblings") == [] and hashlib.sha256(raw).digest() == byte32(s["outbox_root"]),
+            "withdrawal leaf mismatch")
+        leaf_tuple = (byte32(leaf["instance"]),leaf["epoch"],leaf["height"],leaf["index"],
+            byte32(leaf["intent"]),leaf["kind"],leaf["amount"],byte32(leaf["beneficiary"]))
+        result["claim_calldata"] = calldata(abi,"claim",(leaf_tuple,[]))
+        result["leaf"] = leaf
+    return result
 
 
 def load_deployment(node, directory):

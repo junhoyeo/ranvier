@@ -173,6 +173,33 @@ class PrivateSettlementTest(unittest.TestCase):
         self.assertEqual(int.from_bytes(values[3],"big"),2)
         with self.assertRaises(ValueError): p.publication_words({**pub,"input_count":2**64})
 
+    def test_prepared_submission_binds_profile_and_leaf(self):
+        import copy, json
+        import decode_public, encode as codec
+        artifact_path = p.run.ROOT / "out/NativePublicationRedemption.sol/NativePublicationRedemption.json"
+        if not artifact_path.exists(): self.skipTest("forge build required for ABI")
+        fixture = p.run.ROOT.parents[1] / "fixtures/chain184-prepared-issuance"
+        account = bytes([8])*32
+        dep = {"vault_native":"0x"+account.hex(),
+            "execution_spec":"0x"+p.unified_context.execution_spec(account.hex()).hex()}
+        # Dummy proof exercises only byte construction; it is not a valid proof.
+        proof = bytes.fromhex("4388a21c") + bytes(352)
+        def adjusted(name):
+            raw = (fixture/name).read_bytes(); parsed = decode_public.decode_public(raw)
+            s = parsed["statement"]; s["vkey"] = p.VKEY.hex(); s["execution_spec"] = dep["execution_spec"][2:]
+            return codec.PUBLIC + bytes.fromhex(parsed["publication_id"]) + codec.statement(s)
+        a = adjusted("synthetic-public.bin")
+        result = p.prepare_submission(dep,a,proof)
+        self.assertEqual(result["statement"]["height"],1)
+        b = adjusted("synthetic-signed-public.bin")
+        leaf = json.loads((fixture/"synthetic-withdrawal.json").read_text())
+        result = p.prepare_submission(dep,b,proof,leaf)
+        self.assertEqual(result["statement"]["outbox_count"],1)
+        self.assertTrue(result["claim_calldata"].startswith("0x"))
+        wrong = copy.deepcopy(leaf); wrong["amount"] += 1
+        with self.assertRaises(ValueError): p.prepare_submission(dep,b,proof,wrong)
+        with self.assertRaises(ValueError): p.prepare_submission(dep,a,proof[:-1])
+
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.
         address = p.predicted_create(p.run.ALITH.address, 0)
