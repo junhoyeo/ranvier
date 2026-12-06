@@ -27,18 +27,17 @@ schema, and resource limits are not selected here. The proving-work section
 remains provisional and its uncalibrated fields remain placeholders; do not
 freeze BCS until the reviewed replacement type is integrated.
 
-The draft embeds the gas-owned v4 `ProvingCostPolicy` as its sole proving-cost
-section. The provisional constructor binds the owner-selected numerical estimates
-and two protocol IDs: 0 for single Ed25519 (one signature, cost A) and 1 for an
-Ed25519 sender with a distinct Ed25519 fee payer (two signatures, cost 2A).
-These IDs are not Aptos BCS discriminants. All other forms are excluded; callers
-must classify authenticated transactions, which this draft does not implement.
-The owner selected single Ed25519 only for forced Keeps; other authenticator
-forms must become authenticated forced Discards. This distinction is not yet
-represented in the current evaluator, whose all-kind maximum makes the stated
-reservation exceed budget by 21,477,530. Sponsored verification can involve
-three signature verification attempts for two signatures, so 2A is unqualified
-and must not be treated as a bound. A v3 genesis
+The draft embeds the v5 `ProvingCostPolicy` as its sole proving-cost section.
+The provisional constructor binds the selected numerical estimates and the two
+protocol authenticator kinds: legacy or SingleSender Ed25519 at A, and an
+Ed25519 sender plus Ed25519 fee payer with no secondary signers at 3A. The
+latter allows up to three verification attempts for two signatures. These are
+provisional estimates, not qualified bounds. Only the single kind is eligible
+for a forced Keep. Unsupported forced shapes require an authenticated Discard;
+unsupported ordinary shapes are rejected. The shape classifier itself does not
+verify signatures or authenticate a transaction or queue item. The reservation
+is 1,350,406,078 against a 1,500,000,000 budget, but this arithmetic does not
+establish liveness or cost coverage. A v3 genesis
 feature check requires flags 36, 50, 67, and 68 off. The proposed verifier limit
 is 2,048 function definitions. A fail-closed observer compares the actual
 runtime verifier bytes and limit with the spec, but it does not configure or

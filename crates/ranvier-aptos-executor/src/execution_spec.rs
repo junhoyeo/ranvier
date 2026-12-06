@@ -39,33 +39,30 @@ pub struct ExecutionSpecV1 {
     pub data_availability: DataAvailabilitySpecV1,
 }
 
-/// Evaluator protocol IDs, not Aptos BCS authenticator discriminants. A caller
-/// must classify exact supported transaction authenticators before evaluation.
-pub const AUTH_ED25519_SINGLE: u32 = 0;
-pub const AUTH_ED25519_SPONSORED: u32 = 1;
-
 /// Owner-selected diagnostic policy, not qualified for finalization. The
-/// sponsored variant requires an Ed25519 sender and a distinct Ed25519 payer.
+/// sponsored variant requires an Ed25519 sender and Ed25519 fee payer, with no secondary signers.
 /// All other authenticator forms are outside this inventory.
 pub fn provisional_proving_cost_policy() -> ProvingCostPolicy {
-    use crate::proving_cost_policy::{AuthAllowance, PROVISIONAL_COST_ESTIMATES as e};
+    use crate::proving_cost_policy::{AuthAllowance, AuthKind, PROVISIONAL_COST_ESTIMATES as e};
     let v = Calibrated::Value;
     ProvingCostPolicy {
-        schema_version: 4,
+        schema_version: 5,
         batch_fixed: v(e.batch_fixed),
         issuance_batch_cost: v(e.issuance_item),
         max_issuance_items: v(e.max_issuance_items),
         witness_byte: v(e.witness_byte),
         authenticators: vec![
             AuthAllowance {
-                kind: AUTH_ED25519_SINGLE,
+                kind: AuthKind::SingleEd25519,
                 max_signers: v(1),
+                forced_keep_allowed: Calibrated::Value(true),
                 cost: v(e.auth_per_kept_transaction),
             },
             AuthAllowance {
-                kind: AUTH_ED25519_SPONSORED,
+                kind: AuthKind::FeePayerEd25519,
                 max_signers: v(2),
-                cost: v(e.auth_per_kept_transaction * 2),
+                forced_keep_allowed: Calibrated::Value(false),
+                cost: v(e.fee_payer_auth_per_kept_transaction),
             },
         ],
         signed_byte: v(e.signed_byte),
@@ -396,7 +393,7 @@ mod tests {
                 max_proof_nodes: Calibrated::Placeholder,
             },
             proving_work: ProvingCostPolicy {
-                schema_version: 4,
+                schema_version: 5,
                 batch_fixed: Calibrated::Placeholder,
                 issuance_batch_cost: Calibrated::Placeholder,
                 max_issuance_items: Calibrated::Placeholder,
@@ -513,8 +510,9 @@ mod tests {
         changes_hash!(
             |s: &mut ExecutionSpecV1| s.proving_work.authenticators.push(
                 crate::proving_cost_policy::AuthAllowance {
-                    kind: 1,
+                    kind: crate::proving_cost_policy::AuthKind::SingleEd25519,
                     max_signers: Calibrated::Value(1),
+                    forced_keep_allowed: Calibrated::Value(true),
                     cost: Calibrated::Value(1)
                 }
             )
@@ -648,7 +646,7 @@ mod tests {
             51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
             85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1,
             21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24,
-            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0,
             0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0,
             0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0,
@@ -660,8 +658,18 @@ mod tests {
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                13, 227, 254, 200, 182, 59, 252, 144, 157, 251, 53, 64, 211, 17, 178, 60, 113, 250,
-                49, 16, 217, 54, 188, 110, 152, 245, 251, 151, 49, 19, 6, 180
+                151, 241, 127, 248, 195, 246, 236, 33, 73, 154, 179, 103, 169, 57, 136, 223, 251,
+                9, 6, 96, 27, 51, 116, 231, 218, 220, 126, 112, 203, 188, 27, 190
+            ]
+        );
+        // Synthetic outer fields with the selected v5 policy. This is a test
+        // vector, not an approved spec pin.
+        spec.proving_work = provisional_proving_cost_policy();
+        assert_eq!(
+            spec.draft_hash().unwrap(),
+            [
+                39, 105, 251, 111, 122, 35, 139, 93, 75, 125, 112, 60, 251, 130, 1, 223, 131, 65,
+                62, 67, 167, 26, 67, 35, 139, 235, 186, 25, 106, 118, 159, 84
             ]
         );
     }
@@ -809,23 +817,44 @@ mod tests {
 
     #[test]
     fn provisional_cost_policy_binds_selected_values_without_qualification() {
+        use crate::proving_cost_policy::{AuthKind, PolicyError};
         let policy = provisional_proving_cost_policy();
+        assert_eq!(policy.schema_version, 5);
+        assert_eq!(policy.authenticators[0].kind, AuthKind::SingleEd25519);
+        assert_eq!(
+            policy.authenticators[0].forced_keep_allowed,
+            Calibrated::Value(true)
+        );
         assert_eq!(policy.authenticators[0].cost, Calibrated::Value(85_535_726));
+        assert_eq!(policy.authenticators[1].kind, AuthKind::FeePayerEd25519);
+        assert_eq!(
+            policy.authenticators[1].forced_keep_allowed,
+            Calibrated::Value(false)
+        );
         assert_eq!(
             policy.authenticators[1].cost,
-            Calibrated::Value(171_071_452)
+            Calibrated::Value(256_607_178)
         );
-        // The worst-case reservation exceeds the proposed budget; no liveness
-        // claim is possible until the forced-auth policy or budget is resolved.
+        assert_eq!(policy.validate_structure(), Ok(()));
         assert_eq!(
-            policy.validate_structure(),
-            Err(crate::proving_cost_policy::PolicyError::BudgetExceeded)
+            policy.validate_for_finalization(),
+            Err(PolicyError::NotQualified)
         );
-        assert!(policy.validate_for_finalization().is_err());
         let mut spec = draft();
         let original = spec.draft_hash().unwrap();
         spec.proving_work = policy;
-        assert_ne!(spec.draft_hash().unwrap(), original);
+        let pin = spec.draft_hash().unwrap();
+        assert_ne!(pin, original);
+        for index in 0..2 {
+            let mut changed = spec.clone();
+            changed.proving_work.authenticators[index].forced_keep_allowed =
+                Calibrated::Placeholder;
+            assert_ne!(changed.draft_hash().unwrap(), pin);
+            let mut changed = spec.clone();
+            changed.proving_work.authenticators[index].cost = Calibrated::Placeholder;
+            assert_ne!(changed.draft_hash().unwrap(), pin);
+        }
+        assert!(spec.validate_for_finalization(&pin).is_err());
     }
 
     #[test]
