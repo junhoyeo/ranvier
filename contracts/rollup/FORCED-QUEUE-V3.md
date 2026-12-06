@@ -67,8 +67,10 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   `to`, and the L1 snapshot/block anchor. The vault independently checks the
   anchor is no more than `N` L1 blocks old, that the accumulator equals its
   stored value at `to`, and that the accepted cursor continues from `from`.
-  The anchor is an L1 block number no later than the current block, with age at
-  most `N` and no earlier than the last accepted anchor stored by the vault.
+  The anchor is an L1 block number strictly less than the current block, with
+  `current_block - anchor_block <= N`, and no earlier than the last accepted
+  anchor stored by the vault. Equality with the current block is rejected so
+  the inclusive anchor-block cutoff cannot miss later enqueues in that block.
   Entries have zero-based index `i`. The vault computes `due_at_anchor` as
   the count of entries for which `enqueue_block[i] + delay <= anchor`. Cursors
   are checkpoint counts: the batch commits `(from, to]`, meaning entries
@@ -92,8 +94,8 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   checks, escape and rate/liveness claims are not implemented or tested here.
   Integration tests must cover due exactly at the anchor and one block before
   due, early consumption, post-anchor enqueue rejection, `n > K`, `n < m`,
-  cursor-ahead clamping, future, stale and regressing anchors, same-block index
-  order and cutoff, more than `K` due entries, and the exact
+  cursor-ahead clamping, current-block-equal, future, stale and regressing
+  anchors, same-block index order and cutoff, more than `K` due entries, and the exact
   deadline-plus-`N`-plus-grace escape boundary.
 
 No guest, vault, or v2 behavior is modified by this component.
