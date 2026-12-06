@@ -20,7 +20,7 @@ contract NativeAtomicVaultV3Test {
         AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
         vault = new NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
             bytes32(uint256(2)), bytes32(uint256(3)), address(verifier), address(verifier).codehash,
-            bytes32(uint256(4)), 0, 1, 100, 10);
+            bytes32(uint256(4)), 0, 1, 100, 10, 2);
     }
     function transition(bytes memory envelope) private view returns (V.Transition memory t) {
         t.chainId = block.chainid; t.vault = address(vault); t.queue = address(vault.QUEUE());
@@ -43,8 +43,11 @@ contract NativeAtomicVaultV3Test {
     }
     function testDepositPrefixAndConservation() public {
         address driver = 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac;
-        vm.deal(driver, 10e9); vm.prank(driver);
-        vault.INBOX().append{value: 10e9}(bytes32(uint256(7)));
+        vm.deal(driver, 10e9);
+        address inbox = address(vault.INBOX());
+        vm.prank(driver);
+        (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(sent);
         vm.roll(102);
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         (bytes32 digest, uint128 amount) = vault.INBOX().prefix(1);
@@ -58,16 +61,33 @@ contract NativeAtomicVaultV3Test {
         (uint64 count,,uint128 total,uint128 supply,,,,,) = vault.acceptedBoundary();
         require(count == 1 && total == 10 && supply == 10);
     }
+    function testPermissionlessDepositsAndMinimum() public {
+        address a = address(0x111); address b = address(0x222);
+        address inbox = address(vault.INBOX()); bytes32 receiver = bytes32(uint256(7));
+        vm.deal(a, 10e9); vm.deal(b, 10e9);
+        vm.prank(a); (bool tooSmall,) = inbox.call{value: 1e9}(abi.encodeWithSignature("append(bytes32)", receiver));
+        require(!tooSmall && vault.INBOX().count() == 0);
+        vm.prank(a); (bool okA,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", receiver));
+        require(okA);
+        bytes32 first = sha256(abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), vault.instance(), bytes32(0), uint64(0), receiver, bytes32(uint256(uint160(a))), uint64(2)));
+        (bytes32 digestA, uint128 totalA) = vault.INBOX().prefix(1);
+        require(digestA == first && totalA == 2);
+        vm.prank(b); (bool okB,) = inbox.call{value: 3e9}(abi.encodeWithSignature("append(bytes32)", receiver));
+        require(okB);
+        bytes32 second = sha256(abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), vault.instance(), first, uint64(1), receiver, bytes32(uint256(uint160(b))), uint64(3)));
+        (bytes32 digestB, uint128 totalB) = vault.INBOX().prefix(2);
+        require(digestB == second && totalB == 5);
+    }
     function testForcedDiscardAdvancesCursorAndOverdueFreezes() public {
         vm.deal(address(this), 10 ether);
-        vault.QUEUE().enqueue{value: 4}(hex"11");
+        vault.QUEUE().enqueue{value: 3}(hex"11");
         vm.roll(102);
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         t.postRoot = t.preRoot; t.forcedTo = 1;
         (t.forcedAccTo,,,) = vault.QUEUE().checkpoints(1);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.QUEUE().cursor() == 1 && vault.acceptedRoot() == t.preRoot);
-        vault.QUEUE().enqueue{value: 4}(hex"12");
+        vault.QUEUE().enqueue{value: 3}(hex"12");
         vm.roll(block.number + vault.EXPIRY_WINDOW());
         (bool early,) = address(vault).call(abi.encodeCall(vault.triggerEscape,()));
         require(!early && !vault.escaped());

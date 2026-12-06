@@ -54,7 +54,9 @@ abstract contract AtomicAdmissionV3 {
         QUEUE = new ForcedQueueV3(address(this), c.maxTxWork, c.workOverhead, c.byteOverhead,
             c.workPerByte, c.batchWork, c.batchBytes, c.blockEntryCap, c.blockWorkCap, c.blockByteCap, c.workPrice);
         K = k; MAX_ANCHOR_AGE = maxAge; MAX_ENVELOPE_BYTES = maxEnvelope;
-        EXPIRY_WINDOW = QUEUE.DEADLINE_BLOCKS() + maxAge + grace;
+        uint256 expiry = QUEUE.DEADLINE_BLOCKS() + maxAge + grace;
+        if (expiry >= type(uint256).max - block.number) revert Invalid();
+        EXPIRY_WINDOW = expiry;
         genesisRoot = genesisRoot_; genesisVersion = genesisVersion_; executionSpecHash = spec_; instance = instance_;
         verifier = ISP1Verifier(verifier_); verifierCodehash = verifierHash_; vkey = vkey_;
         acceptedRoot = genesisRoot_; acceptedVersion = genesisVersion_;

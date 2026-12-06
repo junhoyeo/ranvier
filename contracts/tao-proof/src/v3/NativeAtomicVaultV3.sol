@@ -6,8 +6,8 @@ import {NativePublicationInboxV3} from "./NativePublicationInboxV3.sol";
 import {V3Transition as V} from "./V3Transition.sol";
 import {TaoProofStatement as S} from "../TaoProofStatement.sol";
 
-/// PRIVATE DEVELOPMENT ONLY. Deposit source copies the #205 driver-limited
-/// fixture. There is no withdrawal, refund, or JMT escape payout. Native
+/// PRIVATE DEVELOPMENT ONLY. Deposit source adapts the #205 fixture to
+/// permissionless deposits with a deployment-pinned minimum. There is no withdrawal, refund, or JMT escape payout. Native
 /// runtime behavior, a real v3 proof and the deployment are unqualified.
 /// Never deploy or fund on a public chain.
 contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
@@ -17,11 +17,11 @@ contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
 
     constructor(QueueConfig memory c, uint256 k, uint256 maxAge, uint256 grace, uint256 maxEnvelope,
         bytes32 root, uint64 version, bytes32 spec, bytes32 instance_, address verifier_,
-        bytes32 verifierHash, bytes32 vkey_, uint64 inboxEpoch, uint256 maturity, uint256 window, uint64 limit)
+        bytes32 verifierHash, bytes32 vkey_, uint64 inboxEpoch, uint256 maturity, uint256 window, uint64 limit, uint64 minDepositRao)
         AtomicAdmissionV3(c, k, maxAge, grace, maxEnvelope, root, version, spec, instance_, verifier_, verifierHash, vkey_)
     {
         INBOX = new NativePublicationInboxV3(instance_, vkey_, verifier_, verifierHash, inboxEpoch,
-            maturity, window, limit, address(this));
+            maturity, window, limit, minDepositRao, address(this));
     }
 
     receive() external payable { if (msg.sender != address(INBOX)) revert Invalid(); }
@@ -43,11 +43,12 @@ contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
         uint256 maturity = INBOX.maturity();
         uint64 lo;
         uint64 hi = count;
-        if (anchor < maturity) revert Invalid();
-        uint256 cutoff = anchor - maturity;
-        while (lo < hi) {
-            uint64 mid = lo + (hi - lo) / 2 + 1;
-            if (INBOX.prefixHeight(mid) <= cutoff) lo = mid; else hi = mid - 1;
+        if (anchor >= maturity) {
+            uint256 cutoff = anchor - maturity;
+            while (lo < hi) {
+                uint64 mid = lo + (hi - lo) / 2 + 1;
+                if (INBOX.prefixHeight(mid) <= cutoff) lo = mid; else hi = mid - 1;
+            }
         }
         if (oldB.depositsCount > lo) revert Invalid();
         uint64 available = lo - oldB.depositsCount;

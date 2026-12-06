@@ -31,7 +31,6 @@ interface SettlementHeadV3 {
 /// the zero genesis, never seeded. Do not deploy or fund it on a public
 /// chain.
 contract NativePublicationInboxV3 {
-    address private constant DRIVER = 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac;
     address private constant MAPPING_PRECOMPILE = address(0x80c);
     address private constant BALANCE_PRECOMPILE = address(0x80e);
     uint256 private constant WEI_PER_RAO = 1e9;
@@ -60,6 +59,7 @@ contract NativePublicationInboxV3 {
     ISP1Verifier public immutable verifier;
     uint64 public immutable epoch;
     uint256 public immutable maturity;
+    uint64 public immutable MIN_DEPOSIT_RAO;
     uint256 public immutable window;
     uint64 public immutable limit;
     address public immutable VAULT;
@@ -83,19 +83,21 @@ contract NativePublicationInboxV3 {
         uint256 maturity_,
         uint256 window_,
         uint64 limit_,
+        uint64 minDepositRao_,
         address vault_
     ) {
         if (
             block.chainid != 42 || instance_ == bytes32(0) || vkey_ == bytes32(0) || verifier_ == address(0)
                 || verifier_.code.length == 0 || verifierCodehash_ == bytes32(0)
                 || verifier_.codehash != verifierCodehash_ || maturity_ == 0 || window_ == 0 || limit_ == 0
-                || vault_ == address(0) || msg.sender != vault_
+                || minDepositRao_ == 0 || vault_ == address(0) || msg.sender != vault_
         ) revert Invalid();
         instance = instance_;
         vkey = vkey_;
         verifier = ISP1Verifier(verifier_);
         epoch = epoch_;
         maturity = maturity_;
+        MIN_DEPOSIT_RAO = minDepositRao_;
         window = window_;
         limit = limit_;
         VAULT = vault_;
@@ -129,7 +131,7 @@ contract NativePublicationInboxV3 {
     /// Unsolicited transfers do not reach this path and stay outside the book.
     function append(bytes32 receiver) external payable {
         if (
-            !SettlementHeadV3(VAULT).admissionOpen() || msg.sender != DRIVER || receiver == bytes32(0) || msg.value == 0 || msg.value % WEI_PER_RAO != 0
+            !SettlementHeadV3(VAULT).admissionOpen() || receiver == bytes32(0) || msg.value < uint256(MIN_DEPOSIT_RAO) * WEI_PER_RAO || msg.value % WEI_PER_RAO != 0
                 || msg.value / WEI_PER_RAO > type(uint64).max || records.length > type(uint64).max
         ) revert Invalid();
         uint256 quotient = msg.value / WEI_PER_RAO;
@@ -148,66 +150,5 @@ contract NativePublicationInboxV3 {
         emit Deposit(index, receiver, refund, rao, digest);
     }
 
-    /// A publication has no exclusive reservation and no proof authority. It
-    /// extends the paired settlement's current accepted head, read live at
-    /// publish time: at genesis that head is the zero empty-outbox root, and
-    /// after a proof advances it, only the new head is publishable, so the
-    /// publication chain follows the proven history from genesis and is never
-    /// seeded. A publication left behind by a later advance simply fails the
-    /// settlement's own predecessor check.
-    function publish(bytes32 orderedInputs, uint64 inputCount, bytes32 predecessor, uint64 epoch_, uint8 mode)
-        external
-        returns (bytes32 id)
-    {
-        if (
-            orderedInputs == bytes32(0) || predecessor != SettlementHeadV3(VAULT).acceptedHead() || epoch_ != epoch
-                || mode != 0 || block.number < maturity
-        ) revert Invalid();
-        uint64 visible = count();
-        uint256 cutoff = block.number - maturity;
-        // Heights are monotonic because append records the inclusion block.
-        uint64 lo = 0;
-        uint64 hi = visible;
-        while (lo < hi) {
-            uint64 mid = lo + (hi - lo) / 2 + 1;
-            if (records[mid].height <= cutoff) lo = mid;
-            else hi = mid - 1;
-        }
-        Publication memory p = Publication(
-            orderedInputs, predecessor, epoch_, inputCount, mode, visible, lo, block.number, block.timestamp, cutoff
-        );
-        id = publicationId(block.chainid, address(this), instance, p);
-        if (publications[id].orderedInputs != bytes32(0)) revert Invalid();
-        publications[id] = p;
-    }
 
-    /// Fixed-width packed bytes; u256 values are 32-byte big endian.
-    function publicationId(uint256 chainId, address vault, bytes32 instance_, Publication memory p)
-        public
-        pure
-        returns (bytes32)
-    {
-        return sha256(
-            bytes.concat(
-                abi.encodePacked(
-                    "ranvier/local-native-inbox-publication/v1", bytes1(0), chainId, vault, instance_, p.orderedInputs
-                ),
-                abi.encodePacked(
-                    p.inputCount,
-                    p.predecessor,
-                    p.epoch,
-                    p.mode,
-                    p.visibleCount,
-                    p.eligibleCount,
-                    p.height,
-                    p.timestamp,
-                    p.cutoff
-                )
-            )
-        );
-    }
-
-    function publication(bytes32 id) external view returns (Publication memory) {
-        return publications[id];
-    }
 }
