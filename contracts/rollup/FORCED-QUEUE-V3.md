@@ -19,13 +19,13 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
 
 ## Required integration
 
-- The guest must verify the exact signed bytes and signature, enforce signed
-  `max_gas_amount` and the same pinned per-transaction proving maximum. After
-  valid authentication and prologue, exhaustion of the deterministic guest
-  proving meter is `OUT_OF_GAS` (Keep). Decode, authentication, outcome
-  recording, and epilogue work require separately bounded budgets. A host prover
-  failure or timeout must never become a charged Keep. Test relaying, tampering,
-  state preservation, and the signed budget in the integrated guest.
+- The guest must bind exact queue bytes and re-verify outcomes, including
+  signatures where applicable. The proposed batch cost uses the canonical gas
+  used by Kept transactions, not a separate guest proving meter. An Aptos
+  `OUT_OF_GAS` retains ordinary Keep semantics; an over-budget batch is invalid,
+  not a synthetic charged OOG. Overflow fails closed. Host prover failure or
+  timeout must never become a charged Keep. Test relaying, tampering, state
+  preservation, and signed gas semantics in the integrated guest.
 - The paired vault must verify a proof binding the exact FIFO start, end and
   domain-bound prefix commitment before calling `consume`; authorization by
   address alone is not proof verification. Deadline enforcement and liveness
@@ -41,17 +41,21 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   enters the sealed batch. The L1 reservation fee is separate from L2 gas and
   never replaces it; there is no zero-fee execution path. These semantics are
   required but not implemented by this component.
-- The work bound uses total sealed batch witness bytes, not per-transaction
-  witness attribution. The proposed forced-coverage inequality is
-  `F + W * max_batch_witness + K * (A_max + B * max_tx_bytes + C * gas_limit)
-  <= budget`. `W` covers authenticated parent-witness staged-module bytes;
-  there is no separate `S` term. `K` includes attempted forced entries that
-  produce `Discard`, and the total witness bound includes their witness rows.
-  In-batch-generated overlay code must be bounded by `B` and `C` or an explicit
-  cap. Integration must pin units, caps, and checked overflow behavior, and
-  account for mandatory deposits and system work in the batch budget. All
-  bounds and coefficients need calibration. This prototype's reservation is
-  not established sound under that model.
+- The owner-selected, uncalibrated model in `docs/design/PROVING-COST-BOUND.md`
+  charges one consumed-item sum: `F + W * total_batch_witness_bytes` plus
+  `A[auth_kind] + B * signed_bytes + C * gas_used` for each Keep and
+  `D_discard + B * signed_bytes` for each forced Discard. The proposed forced
+  liveness inequality is `F + W * max_batch_witness_bytes + K *
+  (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <=
+  batch_budget`. `K` counts both forced Keeps and Discards. The sequencer must
+  consume the first `min(K, number_due)` authenticated queue items before
+  ordinary transactions; the guest verifies that exact prefix. `W` covers the
+  entire canonical sealed witness, including forced Discard rows and staged
+  modules read from authenticated parent state; no per-item attribution or `S`
+  term applies. Overlay-generated code requires `B`/`C` coverage or a cap.
+  Integration must pin units, caps and checked overflow behavior and account
+  for mandatory deposits and system work. All bounds and coefficients need
+  calibration. This prototype's reservation is not established sound.
 - The guest must prove the successor cursor as part of the transition. Only the
   paired vault may update the L1 cursor after verifying that proof; the guest
   does not update L1 state directly.
