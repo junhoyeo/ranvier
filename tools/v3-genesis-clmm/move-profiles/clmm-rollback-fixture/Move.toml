@@ -1,0 +1,10 @@
+[package]
+name = "CLMMRollbackFixture"
+version = "0.1.0"
+
+[addresses]
+rollback_fixture = "_"
+
+[dependencies]
+RanvierCLMM = { local = "../../move-packages/ranvier-clmm" }
+RanvierDefiLocal = { local = "../defi-local" }
