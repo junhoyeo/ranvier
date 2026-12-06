@@ -38,12 +38,14 @@ against the forced reservation. Merely advancing a cursor or repeating a
 caller-supplied reason is not sufficient. This primitive does not implement
 or verify these semantics.
 
-Future work accounting uses the total sealed-batch witness bytes, not per-item
-witness attribution. Forced coverage must satisfy the policy inequality
+Future work accounting uses the total batch witness bytes, including rows for
+forced Discards outside the sealed transaction list, not per-item witness
+attribution. Forced coverage must satisfy the policy inequality
 `F + W·max_batch_witness + K·(A_max + B·max_tx_bytes + C·gas_limit) <= budget`,
-where `W` covers authenticated parent-witness staged bytes, and the fixed cost,
-coefficients, maxima and budget are defined and qualified by the execution
-policy. In-batch overlay code must be covered by the `B`/`C` terms or an
-explicit cap. The guest proves the successor cursor; only the vault advances
+where `K` is the policy's required forced-item coverage and `W` covers
+authenticated parent-witness staged bytes. The fixed cost, coefficients,
+maxima and budget must be defined and qualified by the execution policy.
+In-batch overlay code must be covered by the `B`/`C` terms or an explicit cap.
+The guest computes and proves the successor cursor; only the vault advances
 the L1 cursor after it accepts the proof. This component does not inspect witness
 rows, enforce the inequality, prove a cursor or advance one.
