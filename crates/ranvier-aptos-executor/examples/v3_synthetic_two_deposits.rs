@@ -62,6 +62,8 @@ fn main() -> Result<()> {
     ensure!(format!("{:x}", HashValue::sha3_256_of(feature_bytes)) ==
         "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0", "features mismatch");
     let features: Features = bcs::from_bytes(feature_bytes)?;
+    ensure!(features.is_enabled(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE),
+        "implicit accounts are disabled");
     for flag in [FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS, FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
         FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE, FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE] {
         ensure!(!features.is_enabled(flag), "unexpected concurrent feature");
