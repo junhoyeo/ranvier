@@ -44,6 +44,7 @@ contract ForcedQueueAcceptanceV3Test {
     AcceptanceVm constant vm = AcceptanceVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     TestAcceptance v;
     ForcedQueueV3 q;
+    receive() external payable {}
     function setUp() public { vm.deal(address(this), 1 ether); v = new TestAcceptance(); q = v.QUEUE(); }
     function add() internal { q.enqueue{value: 13}(hex"01"); }
     function proofFor(uint256 from, uint256 to, uint256 anchor, bytes memory da) internal view returns (bytes memory) {
