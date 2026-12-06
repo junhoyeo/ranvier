@@ -415,6 +415,28 @@ contract NativeAtomicVaultV3Test {
         require(vault.frozenRoot() == frozen && vault.paidWithdrawals() == 6 && address(vault).balance == 5e9);
         require(address(0xaaa).balance == 2e9 && vault.spentPosition(1, 1));
     }
+    function testIssuedRefundOutboxCap() public {
+        address depositor = address(0x111); address inbox = address(vault.INBOX());
+        vm.deal(depositor, 10e9); vm.prank(depositor);
+        (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(sent); vm.roll(103);
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        t.newBoundary.depositsCount = 1;
+        (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
+        t.newBoundary.supply = 6; t.newBoundary.issuedDepositRefunds = 4;
+        // Test-only inconsistent guest output: two distinct leaves total 8,
+        // but issued refunds are 4; validates the independent delivery cap.
+        S.Obligation[] memory leaves = new S.Obligation[](2);
+        leaves[0] = S.Obligation(vault.instance(), 0, 1, 0, bytes32(uint256(20)), 1, 4, bytes32(uint256(0x777)));
+        leaves[1] = S.Obligation(vault.instance(), 0, 1, 1, bytes32(uint256(21)), 1, 4, bytes32(uint256(0x888)));
+        t.outboxCount = 2; t.outboxRoot = S.outboxRoot(leaves);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        vault.claimOutbox(leaves[0], S.siblingsOf(leaves, 0));
+        require(vault.paidIssuedRefunds() == 4 && vault.paidWithdrawals() == 0 && address(vault).balance == 7e9);
+        bytes32[] memory secondProof = S.siblingsOf(leaves, 1);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(leaves[1], secondProof);
+        require(!vault.spentPosition(1,1) && !vault.spentIntent(leaves[1].intent));
+    }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
