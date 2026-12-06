@@ -333,6 +333,8 @@ pub(crate) struct MockIncarnation<K, E> {
     // For testing get_module_or_build_with and insert_verified_module interfaces.
     pub(crate) module_reads: Vec<ModuleId>,
     pub(crate) module_writes: BTreeMap<K, ModuleWrite<ValueType>>,
+    /// Synthetic attempt-local signal for sequential precommit tests only.
+    pub(crate) publish_candidates: Option<Vec<(ModuleId, [u8; 32])>>,
     /// Keys to query group size for - false is querying size, true is querying metadata.
     pub(crate) group_queries: Vec<(K, bool)>,
     /// A vector of keys and corresponding deltas to be produced during mock incarnation
@@ -365,6 +367,7 @@ impl<K, E> MockIncarnation<K, E> {
             group_queries: vec![],
             module_reads: vec![],
             module_writes: BTreeMap::new(),
+            publish_candidates: None,
             deltas,
             events,
             metadata_seeds,
@@ -387,6 +390,7 @@ impl<K, E> MockIncarnation<K, E> {
             group_queries: vec![],
             module_reads: vec![],
             module_writes: BTreeMap::new(),
+            publish_candidates: None,
             deltas,
             events,
             metadata_seeds: [0; 3],

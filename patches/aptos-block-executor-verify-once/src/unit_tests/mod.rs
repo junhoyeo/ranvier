@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod code_cache_tests;
+mod precommit_publish_tests;
 
 use crate::{
     code_cache_global_manager::AptosModuleCacheManagerGuard,

@@ -137,6 +137,7 @@ pub(crate) struct MockOutput<K, E> {
         BTreeMap<u32, (ValueType, Option<TriompheArc<MoveTypeLayout>>)>,
     )>,
     pub(crate) module_writes: BTreeMap<K, ModuleWrite<ValueType>>,
+    pub(crate) publish_candidates: Option<Vec<(ModuleId, [u8; 32])>>,
     pub(crate) deltas: Vec<(K, DeltaOp, Option<(DelayedFieldID, bool)>)>,
     pub(crate) events: Vec<E>,
     pub(crate) read_results: Vec<Option<Vec<u8>>>,
@@ -177,6 +178,7 @@ impl<K: Ord + Clone + Debug + Eq + PartialEq + Hash, E: Clone> MockOutputBuilder
                 .collect(),
             group_writes: Vec::with_capacity(mock_incarnation.group_writes.len()),
             module_writes: mock_incarnation.module_writes.clone().into_iter().collect(),
+            publish_candidates: mock_incarnation.publish_candidates.clone(),
             deltas: Vec::with_capacity(mock_incarnation.deltas.len()),
             events: mock_incarnation.events.to_vec(),
             read_results: Vec::with_capacity(mock_incarnation.resource_reads.len()),
@@ -651,6 +653,7 @@ impl<K, E> MockOutput<K, E> {
             aggregator_v1_writes: vec![],
             group_writes: vec![],
             module_writes: BTreeMap::new(),
+            publish_candidates: None,
             deltas: vec![],
             events: vec![],
             read_results: vec![],
@@ -675,6 +678,7 @@ impl<K, E> MockOutput<K, E> {
             aggregator_v1_writes: vec![],
             group_writes: vec![],
             module_writes: BTreeMap::new(),
+            publish_candidates: None,
             deltas: vec![],
             events: vec![],
             read_results: vec![],
@@ -719,6 +723,10 @@ where
     type AfterMaterializationGuard<'a> = &'a Self;
     type BeforeMaterializationGuard<'a> = &'a Self;
     type Txn = MockTransaction<K, E>;
+
+    fn publish_candidates(&self) -> Option<&[(ModuleId, [u8; 32])]> {
+        self.publish_candidates.as_deref()
+    }
 
     fn committed_output(&self) -> &OnceCell<aptos_types::transaction::TransactionOutput> {
         unimplemented!("Not used in tests");
