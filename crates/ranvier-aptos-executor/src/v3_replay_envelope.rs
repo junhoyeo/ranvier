@@ -99,6 +99,24 @@ impl<'a> DecodedReplay<'a> {
         let ReplayEnvelope::V1(body) = &self.envelope;
         forced_checkpoint(body)
     }
+
+    /// Fold the exact ordered deposit records against a proposed old prefix.
+    /// The vault must independently validate old/new prefixes and maturity;
+    /// this operation does not authenticate either the prefix or records.
+    pub fn deposit_prefix(
+        &self,
+        old: ranvier_core::tao_deposits::DepositPrefix,
+    ) -> Result<ranvier_core::tao_deposits::DepositPrefix> {
+        use ranvier_core::tao_deposits::TaoDeposit;
+        let ReplayEnvelope::V1(body) = &self.envelope;
+        body.issuance.iter().try_fold(old, |prefix, item| {
+            prefix.append(&body.instance, &TaoDeposit {
+                move_receiver: item.receiver,
+                native_refund_account: item.refund,
+                amount_rao: item.amount_rao,
+            }).context("deposit prefix overflow or zero amount")
+        })
+    }
 }
 
 impl ReplayEnvelope {
@@ -344,6 +362,30 @@ mod tests {
             decode_hex(vector["da_commitment_hex"].as_str().unwrap()));
         assert!(ReplayEnvelope::decode(&bytes, &Limits { max_forced_signed_bytes: 1, ..limits }).is_err());
         assert!(ReplayEnvelope::decode(&bytes, &Limits { max_ordinary_items: 127, ..limits }).is_err());
+    }
+    #[test]
+    fn deposit_fold_matches_independent_sha256_vector_and_checks_overflow() {
+        use ranvier_core::tao_deposits::DepositPrefix;
+        let vector: serde_json::Value = serde_json::from_str(include_str!(
+            "../fixtures/v3-replay-envelope/carry.json"
+        )).unwrap();
+        let bytes = decode_hex(vector["envelope_bcs_hex"].as_str().unwrap());
+        let limits = Limits { max_envelope_bytes: 4096, max_deposit_items: 4,
+            max_forced_items: 2, max_ordinary_items: 128,
+            max_forced_signed_bytes: 8, max_ordinary_signed_bytes: 2 };
+        let replay = DecodedReplay::decode(&bytes, &limits).unwrap();
+        let old = DepositPrefix { count: 7, digest: [0x24; 32], cumulative_rao: 1000 };
+        let end = replay.deposit_prefix(old).unwrap();
+        assert_eq!(end.count, 9);
+        assert_eq!(end.cumulative_rao, 1579);
+        assert_eq!(end.digest.as_slice(), decode_hex(vector["deposit_end_digest_hex"].as_str().unwrap()));
+        assert!(replay.deposit_prefix(DepositPrefix { count: u64::MAX, ..old }).is_err());
+        assert!(replay.deposit_prefix(DepositPrefix { cumulative_rao: u128::MAX, ..old }).is_err());
+        let (empty, empty_bytes, _) = fixture();
+        let encoded = bcs::to_bytes(&empty).unwrap();
+        assert_eq!(empty_bytes, encoded);
+        let empty = DecodedReplay::decode(&encoded, &limits).unwrap();
+        assert_eq!(empty.deposit_prefix(old).unwrap(), old);
     }
     #[test]
     fn deposit_counts_are_bounded_and_allow_odd_tail() {
