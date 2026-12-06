@@ -8,12 +8,14 @@ Nothing here establishes that version 3 has been implemented or proved.
 
 ## Published data and replay
 
-Each accepted batch must be accompanied by the exact canonical replay data in
-L1 transaction calldata. The guest computes a domain-separated digest of the
-same bytes it consumes; the version 3 vault computes it from calldata and
-requires equality with the proof public values. Keccak-256 is the planned
-commitment. This digest is separate from the existing SHA3-256 `orderedInputs`:
-EVM Keccak is not SHA3-256.
+Each accepted batch must include the exact canonical replay data in calldata of
+the same L1 transaction that submits its proof. The guest commits the digest
+of the same bytes it consumes in its public values. The version 3 vault
+recomputes the digest from that submission's calldata, verifies equality and
+the proof, and advances the accepted head atomically. The decided commitment is
+`Keccak256("ranvier/da-envelope/v1" || 0x00 || u64be(byte_length) || envelope)`.
+This digest is separate from the existing SHA3-256 `orderedInputs`: EVM Keccak
+is not SHA3-256.
 
 On identical legacy BCS hash-size controls of 989, 10,166, and 102,374 bytes,
 the reviewed guest measurements at `2538515` for patched Keccak were 20,106,
@@ -34,8 +36,9 @@ size dominates hash cost in these controls. Guest evidence is recorded in
 reviewed L1 probe and raw results are in #217 at commit `d3f4ef7`.
 The replay encoding must include the execution and fee spec identities, parent
 root and version, ordered signed transaction bytes, all required L1 deposit and
-forced-inclusion records, and deterministic block context. The precise codec
-and hash preimage remain to be frozen with cross-language vectors.
+forced-inclusion records, and deterministic block context. The precise replay
+codec and full public-values layout remain to be frozen; the commitment needs
+independent cross-language vectors.
 
 A replay tool starts from the pinned, independently available genesis and
 processes finalized L1 data in canonical order. It checks every accepted proof
