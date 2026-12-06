@@ -161,6 +161,8 @@ aptos move test --package-dir /path/to/source-with-tests/aptos-move/framework/ap
 - `ranvier-node execute --backend` and `benchmark --backend` have no value for
   this profile.
 - The Aptos CLI compile is not compared with the release-bundle bytecode.
-- No guest build, no guest execution, no cycle count.
+- No wallet-profile guest was built or executed. The only cycle count is for
+  the two natives in a standalone guest (`proofs/wallet-auth-cost`); the Move
+  VM part of a wallet transaction is not measured.
 - CI does not build this profile or run `tests/chain184_wallet.rs` against a
   freshly built bundle; the test uses the committed genesis.

@@ -78,7 +78,7 @@ Tested in `crates/ranvier-node/tests/native_wallet.rs` (3 passed) on committed f
 
 Limits: loopback, one host, no restart or crash-recovery run on this profile, and the offline `execute`/`benchmark` commands have no value for it. The funded parent in the test is the profile genesis plus three recorded system-deposit write sets; the deposits themselves are not replayed by the node.
 
-### What a settlement guest would need (not implemented, not measured)
+### What a settlement guest would need (not implemented)
 
 The guest was not changed. To prove a range containing a wallet transfer it would need:
 
@@ -88,4 +88,18 @@ The guest was not changed. To prove a range containing a wallet transfer it woul
 4. **Natives.** `secp256k1::ecdsa_recover` (upstream uses `libsecp256k1` 0.7.2, pure Rust, no SP1 precompile patch exists in `patches/`), `aptos_hash::keccak256` (upstream uses `tiny-keccak`, which `patches/tiny-keccak` already routes to the SP1 keccak-f precompile), the account-abstraction dispatch native and the `transaction_context` natives. Whether the last two are present in the guest's restricted native table was not checked.
 5. **Statement.** The fee payer is the sender, not a pinned sponsor, so the per-range fee and balance facts need a per-transaction payer. TaoCoin transfer effects need rows in the public statement if they are to be bound.
 
-Expected extra work per wallet transaction, counted from the Move source and not measured: one secp256k1 public-key recovery and 12 `keccak256` calls, about 18 keccak-f permutations (the 289-byte type string and the 512-byte encoded struct take 3 and 4 blocks). The recovery is the unknown: without a precompile it is software field arithmetic in RV64. **No executor cycle number exists.** Measuring needs an RV64 guest build of the executor graph, which did not fit the disk budget on the build host.
+### Measured executor cost of the two natives
+
+Measured with a small standalone guest, `proofs/wallet-auth-cost`, not with a wallet-profile settlement guest: that guest does not exist and the production guest was not changed. The standalone guest makes the calls the authenticator makes of its natives for one typed action (12 `keccak256` for a `Transfer`, 13 for a `Supply`, one `secp256k1::ecdsa_recover`) with the same crates and versions (`libsecp256k1` 0.7.2, `tiny-keccak` 2.0.2 through `patches/tiny-keccak`), on the ethers vectors, and its public output must equal the vector's digest and wallet address. SP1 6.10.0 executor only, no proof.
+
+| per wallet `Transfer` | executor cycles |
+|---|---:|
+| EIP-712 hashing, 11 `keccak256` | 19,878 |
+| one recovery plus the address `keccak256` | 1,870,335 |
+| total | **1,890,213** |
+
+Against one payment in the current guest at about 38.6M cycles, that is 4.9% more (5.6% against the 33,858,653 recorded for one payment in `BATCH-PROFILE.md`). The recovery is 98.9% of it. Hashing is small because keccak-f already goes through the precompile; with software keccak-f the same hashing is 136,818 cycles.
+
+This is a floor, not the cost of a wallet transaction. It leaves out interpreting the authenticator's Move bytecode, loading and verifying `eip712_account` and the modules it pulls in, BCS parsing in Move, the AA dispatch, and the extra witness openings listed above. Those need a wallet-profile guest to measure.
+
+What a secp256k1 precompile would save: the same recovery through `k256` 0.13.4 with Succinct's patch (`sp1-patches/elliptic-curves`, tag `patch-k256-13.4-sp1-6.10.0`, commit `cd63f2b5a832e15fa98cedb73df2ce89bb1a032a`) measured 35,073 cycles and returned the same address, 1,835,262 fewer (98.1%); hashing plus that recovery is 54,951 cycles, 0.14% of 38.6M. That figure is for a different library than the one the pinned Aptos native calls. There is no SP1 patch for `libsecp256k1`, so getting it means replacing the native's library and qualifying that both agree on every input, including malformed and high-S signatures; the patched `k256` also takes inverses and square roots from host hints, which was not reviewed. Cycles are not proving cost: precompile calls add their own chips, and `proofs/keccak-qualification/RESULTS.md` has a case where fewer cycles gave a larger, slower proof. No trace area, precompile event count or proof was taken. Commands and the full table are in `proofs/wallet-auth-cost/README.md`.

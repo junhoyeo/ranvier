@@ -1,0 +1,18 @@
+[workspace]
+[package]
+name = "wallet-auth-cost"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+# Measurement guest only. Same crates and versions the pinned Aptos natives
+# use: libsecp256k1 0.7.2 (pure Rust, no SP1 patch exists for it) and
+# tiny-keccak 2.0.2 through the repository's keccak-f precompile routing.
+[dependencies]
+sp1-zkvm = "=6.10.0"
+libsecp256k1 = { version = "=0.7.2", default-features = false, features = ["static-context"] }
+tiny-keccak = { version = "=2.0.2", features = ["keccak"] }
+
+[patch.crates-io]
+tiny-keccak = { path = "../../patches/tiny-keccak" }
