@@ -6,11 +6,15 @@ checks, or VM call site. The added function cannot be reached. No v3 profile is
 qualified by this patch. Legacy VM behavior is unchanged.
 
 `python3 tools/v3-vm-draft/prepare.py <aptos-checkout-at-e33e3c1> <new-output-dir>`
-extracts the pinned Git tree, checks its root manifest digest, resolves workspace
-inheritance using the existing overlay resolver, and applies the draft patch.
-It reads Git objects, not the checkout worktree. The generated directory is not
-selected by any Cargo manifest. Do not use a caller-selected path or chain ID as
-a substitute for authenticated profile admission.
+disables Git replacement refs, verifies the pinned commit tree and every extracted
+source blob, resolves workspace inheritance with `resolve.py`, applies the
+contextual patch, and verifies the generated tree digest. It reads Git objects,
+not the checkout worktree. Workspace dependency features and dev-dependencies
+are preserved, but this is not a locked Cargo build graph. Workspace-root patches,
+lockfiles, feature unification, and generated output integration have not been
+qualified. The generated directory is not selected by any Cargo manifest. Do not
+use a caller-selected path or chain ID as a substitute for authenticated profile
+admission. No claim is made that the generated VM tests compile.
 
 The patch also copies the tested per-key metadata observer into the VM as an
 uncalled private module. Its readers still require authenticated prestate.

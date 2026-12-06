@@ -1,6 +1,9 @@
 --- a/src/transaction_validation.rs
 +++ b/src/transaction_validation.rs
-@@ -447,0 +448,42 @@
+@@ -445,6 +445,48 @@
+         .map(|_return_vals| ())
+         .map_err(expect_no_verification_errors)
+         .or_else(|err| convert_prologue_error(err, log_context))
 +}
 +
 +// Inert draft: no VM path calls this function. Selection must be bound to a
@@ -43,11 +46,20 @@
 +    }
 +    maybe_raise_injected_error(InjectedError::EndOfRunEpilogue)?;
 +    Ok(())
+ }
+ 
+ fn run_epilogue(
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -122,0 +123,2 @@
+@@ -120,6 +120,8 @@
+ pub mod system_module_names;
+ pub mod testing;
+ pub mod transaction_metadata;
 +#[allow(dead_code)]
 +mod storage_footprint;
+ mod transaction_validation;
+ pub mod validator_txns;
+ pub mod verifier;
 --- /dev/null
 +++ b/src/storage_footprint.rs
 @@ -0,0 +1,435 @@
