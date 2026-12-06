@@ -166,14 +166,18 @@ contains exactly two deposits and occurs at most once; this restriction and
 all coefficients need qualification. Enforce the pinned structural caps and
 commit the checked result as `proving_cost_total`. The vault relies on
 the proof and pinned spec digest, not an independent reconstruction of this
-cost. The spec pins `max_function_definitions = 2048` per compiled module,
-enforced by the verifier; it does not impose a per-transaction aggregate
+cost. The spec must pin `max_function_definitions = 2048` in the effective
+Move verifier configuration for each compiled module; the cost schema alone
+does not enforce it. It does not impose a per-transaction aggregate
 function limit or module-count cap. The signed path has a proposed maximum of
 65,536 transaction bytes, and staged and in-batch bytes are subject to the
 proposed 4 MiB batch witness cap; B and W price these bytes. The representation
 and coverage of in-batch-generated code must be demonstrated, not assumed.
 Proving coefficients and structural limits remain unqualified until calibrated
-and must prevent spec finalization. The guest executes and proves the entire selected authenticated FIFO forced
+and must prevent spec finalization. Carry schema v4's distinct ordinary and
+forced signed-byte and external execution/IO caps and repin the spec digest;
+renaming the schema does not enforce those limits. Test the 2,048/2,049 module
+boundary and multiple modules. The guest executes and proves the entire selected authenticated FIFO forced
 prefix before ordinary items. Forced Discard is an independently verified
 consumed-item outcome with unchanged root, not an ordinary included Discard;
 ordinary Discards and Retry are invalid. Before spec finalization, establish
