@@ -4,7 +4,9 @@ This isolated guest package is not a v3 transition or an admission program. It
 uses its own staged graph, keeping legacy guest dependencies unchanged. Its
 small execution adapter follows `AptosExecutor`'s cold sequential block path:
 signature-verifying transactions, one worker, no fallback or framework prefetch,
-and the v3-patched manager with the full compiled spec verifier config. This
+and the v3-patched manager with the full compiled spec verifier config. The
+actual manager acquisition checks the compiled gas-schedule hash and minimum
+against its state-derived runtime environment. This
 thin adapter duplicates the block-executor setup because the shared executor's
 v3 constructor is native-only and legacy guest overlays do not contain that
 manager API. Parity with the shared native executor is not established.

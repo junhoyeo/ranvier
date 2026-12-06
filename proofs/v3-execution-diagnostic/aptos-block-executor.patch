@@ -1,33 +1,37 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 02fcbfe..08b1741 100644
+index 02fcbfea..08b17410 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -40,0 +41 @@ move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "
 +move-bytecode-verifier = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 diff --git a/src/code_cache_global_manager.rs b/src/code_cache_global_manager.rs
-index dc13495..324ee5f 100644
+index dc134953..89c0ea1c 100644
 --- a/src/code_cache_global_manager.rs
 +++ b/src/code_cache_global_manager.rs
 @@ -197,0 +198 @@ pub struct AptosModuleCacheManager {
-+    spec_verifier: Option<move_bytecode_verifier::verifier::VerifierConfig>,
-@@ -206,0 +208,10 @@ impl AptosModuleCacheManager {
++    spec_verifier: Option<(move_bytecode_verifier::verifier::VerifierConfig, u64, [u8; 32])>,
+@@ -206,0 +208,14 @@ impl AptosModuleCacheManager {
 +            spec_verifier: None,
 +        }
 +    }
 +
 +    /// Caller must derive this configuration from an independently pinned spec.
-+    pub fn new_with_spec_verifier(config: move_bytecode_verifier::verifier::VerifierConfig) -> Self {
++    pub fn new_with_spec_verifier(
++        config: move_bytecode_verifier::verifier::VerifierConfig,
++        minimum_gas_price: u64,
++        gas_schedule_hash: [u8; 32],
++    ) -> Self {
 +        Self {
 +            inner: Mutex::new(ModuleCacheManager::new()),
 +            parent_qualification: Mutex::new(ParentQualification::Cold),
-+            spec_verifier: Some(config),
-@@ -216,0 +228 @@ impl AptosModuleCacheManager {
++            spec_verifier: Some((config, minimum_gas_price, gas_schedule_hash)),
+@@ -216,0 +232 @@ impl AptosModuleCacheManager {
 +            spec_verifier: None,
-@@ -246,2 +258,48 @@ impl AptosModuleCacheManager {
+@@ -246,2 +262,63 @@ impl AptosModuleCacheManager {
 -        let storage_environment =
 -            AptosEnvironment::new_with_delayed_field_optimization_enabled(&state_view);
 +        let storage_environment = match &self.spec_verifier {
-+            Some(expected) => {
++            Some((expected, minimum_gas_price, gas_schedule_hash)) => {
 +                use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
 +                let invalid_state = || VMStatus::error(
 +                    move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
@@ -35,6 +39,13 @@ index dc13495..324ee5f 100644
 +                );
 +                let features = Features::fetch_config(&state_view).ok_or_else(invalid_state)?;
 +                let gas = GasScheduleV2::fetch_config(&state_view).ok_or_else(invalid_state)?;
++                let gas_bytes = bcs::to_bytes(&gas).map_err(|_| invalid_state())?;
++                if aptos_crypto::HashValue::sha3_256_of(&gas_bytes).as_ref() != gas_schedule_hash {
++                    return Err(VMStatus::error(
++                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                        Some("v3 gas schedule hash mismatch".to_string()),
++                    ));
++                }
 +                let mut derived = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
 +                    gas.feature_version, &features,
 +                );
@@ -51,6 +62,14 @@ index dc13495..324ee5f 100644
 +                    || environment.gas_params().is_err()
 +                {
 +                    return Err(invalid_state());
++                }
++                let observed_minimum: u64 = environment.gas_params().as_ref()
++                    .map_err(|_| invalid_state())?.vm.txn.min_price_per_gas_unit.into();
++                if *minimum_gas_price == 0 || observed_minimum != *minimum_gas_price {
++                    return Err(VMStatus::error(
++                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                        Some("v3 minimum gas price mismatch".to_string()),
++                    ));
 +                }
 +                if environment.vm_config().delayed_field_optimization_enabled {
 +                    return Err(VMStatus::error(

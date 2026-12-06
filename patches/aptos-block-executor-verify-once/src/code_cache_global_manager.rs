@@ -195,7 +195,7 @@ enum ParentQualification {
 pub struct AptosModuleCacheManager {
     inner: Mutex<ModuleCacheManager<ModuleId, CompiledModule, Module, AptosModuleExtension>>,
     parent_qualification: Mutex<ParentQualification>,
-    spec_verifier: Option<move_bytecode_verifier::verifier::VerifierConfig>,
+    spec_verifier: Option<(move_bytecode_verifier::verifier::VerifierConfig, u64, [u8; 32])>,
 }
 
 impl AptosModuleCacheManager {
@@ -210,11 +210,15 @@ impl AptosModuleCacheManager {
     }
 
     /// Caller must derive this configuration from an independently pinned spec.
-    pub fn new_with_spec_verifier(config: move_bytecode_verifier::verifier::VerifierConfig) -> Self {
+    pub fn new_with_spec_verifier(
+        config: move_bytecode_verifier::verifier::VerifierConfig,
+        minimum_gas_price: u64,
+        gas_schedule_hash: [u8; 32],
+    ) -> Self {
         Self {
             inner: Mutex::new(ModuleCacheManager::new()),
             parent_qualification: Mutex::new(ParentQualification::Cold),
-            spec_verifier: Some(config),
+            spec_verifier: Some((config, minimum_gas_price, gas_schedule_hash)),
         }
     }
 
@@ -256,7 +260,7 @@ impl AptosModuleCacheManager {
         };
         // Get the current environment from storage.
         let storage_environment = match &self.spec_verifier {
-            Some(expected) => {
+            Some((expected, minimum_gas_price, gas_schedule_hash)) => {
                 use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
                 let invalid_state = || VMStatus::error(
                     move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
@@ -264,6 +268,13 @@ impl AptosModuleCacheManager {
                 );
                 let features = Features::fetch_config(&state_view).ok_or_else(invalid_state)?;
                 let gas = GasScheduleV2::fetch_config(&state_view).ok_or_else(invalid_state)?;
+                let gas_bytes = bcs::to_bytes(&gas).map_err(|_| invalid_state())?;
+                if aptos_crypto::HashValue::sha3_256_of(&gas_bytes).as_ref() != gas_schedule_hash {
+                    return Err(VMStatus::error(
+                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                        Some("v3 gas schedule hash mismatch".to_string()),
+                    ));
+                }
                 let mut derived = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
                     gas.feature_version, &features,
                 );
@@ -280,6 +291,14 @@ impl AptosModuleCacheManager {
                     || environment.gas_params().is_err()
                 {
                     return Err(invalid_state());
+                }
+                let observed_minimum: u64 = environment.gas_params().as_ref()
+                    .map_err(|_| invalid_state())?.vm.txn.min_price_per_gas_unit.into();
+                if *minimum_gas_price == 0 || observed_minimum != *minimum_gas_price {
+                    return Err(VMStatus::error(
+                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                        Some("v3 minimum gas price mismatch".to_string()),
+                    ));
                 }
                 if environment.vm_config().delayed_field_optimization_enabled {
                     return Err(VMStatus::error(

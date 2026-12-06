@@ -105,8 +105,16 @@ pub fn main() {
     let mut config = BlockExecutorConfig::new_maybe_block_limit(1, Some(ExecutionSettings::default().max_gas_per_block));
     config.local.allow_fallback = false;
     config.local.module_cache_config.prefetch_framework_code = false;
+    let minimum_gas_price = match &spec.spec().minimum_user_gas_unit_price {
+        Calibrated::Value(value) if *value > 0 => *value,
+        _ => panic!("missing spec minimum gas price"),
+    };
+    let gas_schedule_hash = match &spec.spec().gas_schedule_hash {
+        Calibrated::Value(value) => *value,
+        _ => panic!("missing spec gas schedule hash"),
+    };
     let manager = AptosModuleCacheManager::new_with_spec_verifier(
-        spec.spec().v3_verifier_config().expect("spec verifier"));
+        spec.spec().v3_verifier_config().expect("spec verifier"), minimum_gas_price, gas_schedule_hash);
     assert_eq!(spec.spec().delayed_field_optimization,
         Calibrated::Value(DelayedFieldOptimizationV1::Disabled), "unsupported delayed policy");
     let outputs = AptosVMBlockExecutorWrapper::execute_block_on_thread_pool::<
