@@ -112,11 +112,11 @@ the admission cap boundary. Exact accounting and limits remain to be specified
 with proving-gas.
 The per-block enqueue cap and per-item fee must be sized so the qualified
 worst-case arrival rate is below K per qualified batch interval. This alone does
-not guarantee that batches are produced. If the oldest due item's deadline
-plus a grace period passes without its consumption, the vault enters escape
-mode after `enqueue_block + delay + N + grace`. The grace period and rates
-remain uncalibrated. Absent a prover or L1
-access, rejection of successors is a safety property, not a guarantee of
+not guarantee that batches are produced. If the oldest item's
+`enqueue_block + delay + N + grace` has passed without its consumption, the
+vault enters escape mode. The grace period and rates remain uncalibrated.
+Absent a prover or L1 access, rejection of successors is a safety property,
+not a guarantee of
 execution by a deadline. The implementation must settle exact interactions with
 the deposit FIFO and anchor staleness without allowing a deadline to reset.
 
