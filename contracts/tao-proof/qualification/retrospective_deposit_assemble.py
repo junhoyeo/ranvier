@@ -11,6 +11,8 @@ separate retrospective verifier can authenticate finality, receipts and state.
 import argparse
 import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 
 import native_deployment_receipt as receipt
@@ -22,24 +24,46 @@ import retrospective_deposit_bundle as bundle
 import retrospective_deposit_collect as collector
 
 
+STAGE_MANIFEST_SHA256 = "4420b0c96b9dd0f74000d0a4dccf1cbcad66d787969e442be82577875eeeaa19"
+RAW_MANIFEST_SHA256 = "44f33c39bd031833d8303442f90fb8c2864d6998856a82efd24e178dd0e00502"
+
+
 def digest(data): return hashlib.sha256(data).hexdigest()
 def encode(value): return (json.dumps(value,indent=2,sort_keys=True)+"\n").encode()
+
+
+def read_no_symlinks(path):
+    """Open each path component relative to its checked directory descriptor."""
+    parts=Path(os.path.abspath(path)).parts
+    fd=os.open(parts[0],os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in parts[1:-1]:
+            next_fd=os.open(part,os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd); fd=next_fd
+        file_fd=os.open(parts[-1],os.O_RDONLY | os.O_NOFOLLOW,dir_fd=fd)
+        with os.fdopen(file_fd,"rb") as f:
+            core.run.check(stat.S_ISREG(os.fstat(f.fileno()).st_mode), "input is not a regular file")
+            return f.read()
+    finally:
+        os.close(fd)
 
 
 def assemble(capture, evidence, stages, raw):
     """Return snapshotted bundle files and unverified source hashes, no writes."""
     capture,evidence,stages,raw=map(Path,(capture,evidence,stages,raw))
     check=core.run.check
-    files={"manifest.json":(evidence/"deployment.json").read_bytes(),
-        "finality/capture.json":(capture/"capture.json").read_bytes(),
-        "finality/export.bin":(capture/"export.bin").read_bytes()}
+    stage_manifest_bytes=read_no_symlinks(stages/"manifest.json")
+    raw_manifest_bytes=read_no_symlinks(raw/"manifest.json")
+    check(digest(stage_manifest_bytes) == STAGE_MANIFEST_SHA256, "wrong pinned stage manifest")
+    check(digest(raw_manifest_bytes) == RAW_MANIFEST_SHA256, "wrong pinned raw manifest")
+    stage_manifest=json.loads(stage_manifest_bytes); raw_manifest=json.loads(raw_manifest_bytes)
+    files={"manifest.json":read_no_symlinks(evidence/"deployment.json"),
+        "finality/capture.json":read_no_symlinks(capture/"capture.json"),
+        "finality/export.bin":read_no_symlinks(capture/"export.bin")}
     for i in range(2):
         for kind in ("intent","tx"):
-            name=f"deposit-{i}-{kind}.json"; files[name]=(evidence/name).read_bytes()
-    stage_manifest_bytes=(stages/"manifest.json").read_bytes()
-    raw_manifest_bytes=(raw/"manifest.json").read_bytes()
-    stage_manifest=json.loads(stage_manifest_bytes); raw_manifest=json.loads(raw_manifest_bytes)
-    observation_bytes=[(evidence/f"deposit-{i}-observation.json").read_bytes() for i in range(2)]
+            name=f"deposit-{i}-{kind}.json"; files[name]=read_no_symlinks(evidence/name)
+    observation_bytes=[read_no_symlinks(evidence/f"deposit-{i}-observation.json") for i in range(2)]
     observations=[json.loads(data) for data in observation_bytes]
     check(digest(files["manifest.json"]) == outcome.MANIFEST_SHA256, "wrong deployment manifest")
     meta=json.loads(files["finality/capture.json"])
@@ -73,7 +97,7 @@ def assemble(capture, evidence, stages, raw):
         entry=stage_manifest["stages"][source_name]; block=stage_hashes[stage]
         check(entry["block"] == block and set(entry["files"]) == set(keys), "stage block or inventory mismatch")
         for name,key in keys.items():
-            data=(stages/source_name/(name+".json")).read_bytes(); row=json.loads(data)
+            data=read_no_symlinks(stages/source_name/(name+".json")); row=json.loads(data)
             check(entry["files"][name] == {"key":key,"sha256":digest(data)}
                 and row["key"] == key and row["result"]["at"] == block
                 and isinstance(row["result"]["proof"],list), "stage proof mismatch")
@@ -84,7 +108,7 @@ def assemble(capture, evidence, stages, raw):
     required={f"block{h}-{kind}.json" for h in heights for kind in ("block","code","pending","receipts")}
     required |= {f"parent{h}-{kind}.json" for h in heights for kind in ("code","pending")}
     check(len(entries) == len(byname) and set(byname) == required, "raw proof inventory mismatch")
-    raw_bytes={name:(raw/name).read_bytes() for name in required}
+    raw_bytes={name:read_no_symlinks(raw/name) for name in required}
     for name,data in raw_bytes.items():
         check(digest(data) == byname[name]["sha256"], "raw proof hash mismatch")
     for i,height in enumerate(heights):
@@ -126,7 +150,9 @@ def main():
     parser.add_argument("output",type=Path,help="new output directory within pinned run")
     args=parser.parse_args()
     core.run.check(not args.output.is_symlink(),"output is a symlink")
-    capture,output=native.in_run(args.capture),native.in_run(args.output)
+    capture=Path(os.path.abspath(args.capture))
+    core.run.check(capture.is_relative_to(native.RUN_DIR), "capture outside pinned run")
+    output=native.in_run(args.output)
     core.run.check(not output.exists(),"output exists")
     files,report=assemble(capture,native.DEPOSIT_EVIDENCE,native.RUN_DIR/"deposit-stage-proofs",
         native.RUN_DIR/"deposit-raw-proofs")

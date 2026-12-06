@@ -15,7 +15,7 @@ import retrospective_deposit_assemble as a
 class AssemblyTest(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        base=Path(self.tmp.name)
+        base=Path(self.tmp.name).resolve()
         self.cap=base/"capture"; self.ev=base/"evidence"; self.st=base/"stages"; self.raw=base/"raw"
         for p in (self.cap,self.ev,self.st,self.raw): p.mkdir()
         (self.cap/"capture.json").write_text(json.dumps({"genesis":a.core.L1_GENESIS,"finalized_number":2000,
@@ -60,6 +60,8 @@ class AssemblyTest(unittest.TestCase):
         (self.st/"manifest.json").write_text(json.dumps({"stages":stage_entries}))
         (self.raw/"manifest.json").write_text(json.dumps({"files":raw_entries}))
         patches=[patch.object(a.outcome,"MANIFEST_SHA256",hashlib.sha256(b"fake-manifest").hexdigest()),
+                 patch.object(a,"STAGE_MANIFEST_SHA256",hashlib.sha256((self.st/"manifest.json").read_bytes()).hexdigest()),
+                 patch.object(a,"RAW_MANIFEST_SHA256",hashlib.sha256((self.raw/"manifest.json").read_bytes()).hexdigest()),
                  patch.object(a.native,"verify_signed_deposit_intent",side_effect=lambda b,**kw:self.hashes[kw["nonce"]-2])]
         for p in patches:p.start(); self.addCleanup(p.stop)
     def assemble(self): return a.assemble(self.cap,self.ev,self.st,self.raw)
@@ -78,6 +80,35 @@ class AssemblyTest(unittest.TestCase):
     def test_mutated_raw_capture_rejected(self):
         self.raw_proof.write_bytes(b"{}")
         with self.assertRaises(ValueError): self.assemble()
+    def test_altered_and_rehashed_manifest_is_rejected(self):
+        for manifest, proof, kind in ((self.st/"manifest.json",self.stage_proof,"stage"),
+                                       (self.raw/"manifest.json",self.raw_proof,"raw")):
+            original=manifest.read_bytes(); old=proof.read_bytes(); changed=old+b" "
+            proof.write_bytes(changed); data=json.loads(original)
+            if kind == "stage":
+                for item in data["stages"].values():
+                    if item["block"] == json.loads(old)["result"]["at"]:
+                        name=proof.stem
+                        if name in item["files"]: item["files"][name]["sha256"]=hashlib.sha256(changed).hexdigest()
+            else:
+                for item in data["files"]:
+                    if item["file"]==proof.name: item["sha256"]=hashlib.sha256(changed).hexdigest()
+            manifest.write_text(json.dumps(data))
+            with self.subTest(kind=kind), self.assertRaises(ValueError): self.assemble()
+            proof.write_bytes(old); manifest.write_bytes(original)
+
+    def test_symlinked_input_files_and_ancestors_rejected(self):
+        for path in (self.cap/"capture.json", self.ev/"deposit-0-intent.json", self.stage_proof, self.raw_proof,
+                     self.st/"manifest.json", self.raw/"manifest.json"):
+            data=path.read_bytes(); target=path.with_name(path.name+"-target"); target.write_bytes(data)
+            path.unlink(); path.symlink_to(target)
+            with self.subTest(path=path), self.assertRaises(OSError): self.assemble()
+            path.unlink(); path.write_bytes(data)
+        for path in (self.cap,self.ev,self.st,self.raw):
+            link=path.parent/(path.name+"-link"); link.symlink_to(path,target_is_directory=True)
+            args=[self.cap,self.ev,self.st,self.raw]; args[args.index(path)]=link
+            with self.subTest(directory=path), self.assertRaises(OSError): a.assemble(*args)
+
     def test_missing_evidence_or_early_capture_rejected(self):
         path=self.cap/"capture.json"; meta=json.loads(path.read_text()); meta["finalized_number"]=1024
         path.write_text(json.dumps(meta))
