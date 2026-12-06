@@ -4,13 +4,18 @@ import {NativeAtomicVaultV3} from "../../src/v3/NativeAtomicVaultV3.sol";
 import {AtomicAdmissionV3} from "../../src/v3/AtomicAdmissionV3.sol";
 import {V3Transition as V} from "../../src/v3/V3Transition.sol";
 import {DAEnvelopeCommitment as DA} from "../../src/v3/DAEnvelopeCommitment.sol";
-interface Vm { function roll(uint256) external; function chainId(uint256) external; function prank(address,address) external; function expectRevert(bytes4) external; }
+interface Vm { function roll(uint256) external; function chainId(uint256) external; function prank(address,address) external; function prank(address) external; function expectRevert(bytes4) external; function etch(address,bytes calldata) external; function deal(address,uint256) external; }
+// Test controls do not establish target-runtime precompile behavior.
+contract MappingMock { function addressMapping(address a) external pure returns (bytes32) { return bytes32(uint256(uint160(a))); } }
+contract BalanceMock { function getFreeBalance(bytes32 a) external view returns (uint256) { return address(uint160(uint256(a))).balance / 1e9; } }
 contract TestVerifier { function verifyProof(bytes32, bytes calldata, bytes calldata proof) external pure { require(proof.length == 0, "proof"); } }
 contract NativeAtomicVaultV3Test {
     Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
     NativeAtomicVaultV3 vault;
     function setUp() public {
         vm.chainId(42); vm.roll(100);
+        vm.etch(address(0x80c), address(new MappingMock()).code);
+        vm.etch(address(0x80e), address(new BalanceMock()).code);
         TestVerifier verifier = new TestVerifier();
         AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
         vault = new NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
@@ -35,6 +40,23 @@ contract NativeAtomicVaultV3Test {
         t = transition(e); t.postRoot = bytes32(uint256(3));
         vm.prank(address(123),address(123)); (bool ok,) = address(vault).call(abi.encodeCall(vault.submitV3,(t,e,hex"01")));
         require(!ok && vault.acceptedHeight() == 1 && vault.acceptedRoot() == bytes32(uint256(2)));
+    }
+    function testDepositPrefixAndConservation() public {
+        address driver = 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac;
+        vm.deal(driver, 10e9); vm.prank(driver);
+        vault.INBOX().append{value: 10e9}(bytes32(uint256(7)));
+        vm.roll(102);
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        (bytes32 digest, uint128 amount) = vault.INBOX().prefix(1);
+        t.newBoundary.depositsCount = 1; t.newBoundary.depositsDigest = digest;
+        t.newBoundary.depositsCumulative = amount; t.newBoundary.supply = amount;
+        t.newBoundary.supply++;
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        t.newBoundary.supply--;
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        (uint64 count,,uint128 total,uint128 supply,,,,,) = vault.acceptedBoundary();
+        require(count == 1 && total == 10 && supply == 10);
     }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
