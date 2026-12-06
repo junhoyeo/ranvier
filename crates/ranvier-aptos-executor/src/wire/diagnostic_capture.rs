@@ -81,6 +81,10 @@ where
 }
 
 #[cfg(test)]
+#[path = "load_calls_diagnostic.rs"]
+mod load_calls_diagnostic;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
