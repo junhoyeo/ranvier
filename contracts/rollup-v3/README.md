@@ -26,3 +26,19 @@ format, guest key and accepted proof association are not frozen. In particular,
 this temporary sequential ID and Solidity struct are internal bookkeeping, not
 a proposed cross-language wire encoding. Publication time and height are
 captured by L1 and are not included in the caller's precomputed envelope.
+
+## Required future replay semantics
+
+The future typed replay format must distinguish forced queue entries from the
+sealed transaction list. An ordinary `Discard` is excluded from the sealed
+transaction list. A forced `Discard` is a separate proof-bound consumed-item
+outcome: the guest re-verifies the discard reason, advances the forced cursor,
+and leaves the execution state root unchanged for that item. Its work counts
+against the forced reservation. Merely advancing a cursor or repeating a
+caller-supplied reason is not sufficient. This primitive does not implement
+or verify these semantics.
+
+For a future work-accounting format, attribute shared witness rows to the first
+transaction that opens them. The guest and its independent replay must use the
+same deterministic rule. The exact encoding and limits remain to be specified
+and qualified; this component does not inspect or authenticate witness rows.
