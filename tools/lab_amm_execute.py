@@ -15,6 +15,7 @@ import re
 import selectors
 import signal
 import stat
+import sys
 from pathlib import Path
 
 ROOT = bytes.fromhex("3a437d36ed6a9b9dfd35b983f9026c41bf096ffc75cb60d1ca429cd0be42ce86")
@@ -46,10 +47,11 @@ def hex_pin(value):
     return value
 
 
-def bounded_read(path, max_size, exact_size=None):
+def bounded_read(path, max_size, exact_size=None, durable=False):
     # Inspect the opened file, not a separately resolved path; retain and use
     # exactly the bytes hashed here rather than reopening the source later.
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    flags = os.O_RDWR if durable else os.O_RDONLY
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as f:
         info = os.fstat(f.fileno())
         if not stat.S_ISREG(info.st_mode):
@@ -58,6 +60,8 @@ def bounded_read(path, max_size, exact_size=None):
         if size > max_size or (exact_size is not None and size != exact_size):
             raise ValueError(f"invalid file size: {path}")
         data = f.read(max_size + 1)
+        if durable:
+            os.fsync(f.fileno())
     if len(data) != size:
         raise ValueError(f"file changed or exceeded limit while reading: {path}")
     return data
@@ -149,6 +153,13 @@ def run_capped(args, out_dir, stdout_max, prefix):
         if pid is not None:
             try:
                 os.killpg(pid, signal.SIGKILL)
+            except PermissionError:
+                # On macOS an already-exited child can transiently report
+                # EPERM for its group. Try the owned child before reaping.
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
             except ProcessLookupError:
                 pass
             reap(pid)
@@ -156,6 +167,20 @@ def run_capped(args, out_dir, stdout_max, prefix):
             selector.close()
         for fd in list(fds):
             close_fd(fd)
+
+
+def file_limited_command(argv, max_file_bytes):
+    """Set an exact per-child RLIMIT_FSIZE before exec, not in this parent."""
+    code = ("import os,resource,sys; "
+            "n=int(sys.argv[1]); resource.setrlimit(resource.RLIMIT_FSIZE,(n,n)); "
+            "os.execv(sys.argv[2],sys.argv[2:])")
+    return [sys.executable, "-c", code, str(max_file_bytes), *argv]
+
+
+def compare_interpreter_public(path, expected):
+    actual = bounded_read(path, len(expected), len(expected), durable=True)
+    if actual != expected:
+        raise RuntimeError("PGU host and interpreter public bytes differ")
 
 
 def publish_completion(out_dir, result):
@@ -254,14 +279,12 @@ def main():
     # Independently measure SP1 interpreter global_clk on the same copied ELF
     # and exact same ordered input bytes; do not equate instructions with cycles.
     interpreter_public = a.out / "interpreter.public"
-    interpreter_args = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
-                        str((a.out / "interpreter").resolve()), str((a.out / "guest.elf").resolve()),
-                        str(interpreter_public.resolve()), str((a.out / "witness.bcs").resolve()),
-                        str((a.out / "signed.bcs").resolve())]
+    interpreter_args = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"] + file_limited_command(
+        [str((a.out / "interpreter").resolve()), str((a.out / "guest.elf").resolve()),
+         str(interpreter_public.resolve()), str((a.out / "witness.bcs").resolve()),
+         str((a.out / "signed.bcs").resolve())], public_size)
     run_capped(interpreter_args, a.out, STDERR_MAX, "interpreter")
-    interpreter_bytes = bounded_read(interpreter_public, public_size, public_size)
-    if interpreter_bytes != public:
-        raise RuntimeError("PGU host and interpreter public bytes differ")
+    compare_interpreter_public(interpreter_public, public)
     interpreter_log = bounded_read(a.out / "interpreter.stderr.log", STDERR_MAX).decode("utf-8")
     clocks = re.findall(r"^SP1 execution: exit=0, global_clk=([0-9]{1,20}), elapsed_ms=[0-9]{1,20}, public_bytes=([0-9]{1,20})$", interpreter_log, re.MULTILINE)
     if len(clocks) != 1 or int(clocks[0][1]) != public_size:

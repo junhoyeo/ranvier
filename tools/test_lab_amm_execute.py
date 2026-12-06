@@ -75,6 +75,30 @@ class CappedHostTests(unittest.TestCase):
                 raise RuntimeError("injected live failure")
         self.assert_failure_reaps_child(BrokenSelector)
 
+    def test_interpreter_file_limit_and_mismatch_cannot_complete(self):
+        d = self.new_dir()
+        output = d / "interpreter.public"
+        command = runner.file_limited_command(
+            [sys.executable, "-c", "import sys;open(sys.argv[1],'wb').write(b'x'*4096)", str(output)], 16)
+        # Some runtimes exit zero after a buffered close reports EFBIG; the
+        # host must reject the resulting short output independently of exit.
+        try:
+            runner.run_capped(command, d, 1000, "test")
+        except RuntimeError:
+            pass
+        self.assertLessEqual(output.stat().st_size, 16)
+        with self.assertRaisesRegex(ValueError, "invalid file size"):
+            runner.compare_interpreter_public(output, bytes(4096))
+        self.assertFalse((d / "COMPLETE").exists())
+        wrong = self.new_dir()
+        (wrong / "interpreter.public").write_bytes(b"wrong")
+        with self.assertRaisesRegex(RuntimeError, "public bytes differ"):
+            runner.compare_interpreter_public(wrong / "interpreter.public", b"right")
+        self.assertFalse((wrong / "COMPLETE").exists())
+        with self.assertRaisesRegex(ValueError, "invalid file size"):
+            runner.compare_interpreter_public(wrong / "interpreter.public", b"x")
+        self.assertFalse((wrong / "COMPLETE").exists())
+
     def test_completion_marker_atomic_publish_and_failure(self):
         d = self.new_dir()
         with patch.object(runner.os, "link", side_effect=OSError("injected")):
