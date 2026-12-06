@@ -47,6 +47,27 @@ sidecar, not a value committed by a generic replay guest. Its receipt uses the
 bundle; consumers must verify the expected domain. The replay-only witness is
 not interchangeable with the observation-inclusive guest input.
 
+For local pin preparation, `calibration_inventory` reads a separately pinned
+JSON object mapping every published CLMM `.mv` filename to its SHA3-256. It
+checks the exact directory set, decodes module IDs and emits sorted BCS
+`(ModuleId, [u8; 32])` pairs. The operator must establish the catalog and its
+pin independently; generating a catalog from the same files is not independent
+provenance. `calibration_observation` reconstructs the observation from a
+separately pinned complete parent, complete outputs, both post-roots and pool
+hash. It applies outputs rather than executing transactions. This is a
+separate reconstruction, not an independent VM execution or chain anchor.
+Both examples create new output files and print their SHA3-256.
+
+```sh
+cd crates/ranvier-aptos-executor
+cargo +1.90.0 run --locked --example calibration_inventory -- \
+  "$CLMM_MODULE_DIR" "$REVIEWED_CATALOG_JSON" "$CATALOG_SHA3" "$PUBLISHER" "$NEW_INVENTORY_BCS"
+cargo +1.90.0 run --locked --example calibration_observation -- \
+  "$PARENT_BCS" "$PARENT_SHA3" "$PARENT_ROOT" "$PARENT_VERSION" \
+  "$OUTPUTS_BCS" "$OUTPUTS_SHA3" "$ROOT_AFTER_PUBLISH" "$ROOT_AFTER_CALL" \
+  "$PUBLISHER" "$CALLER" "$POOL_SHA3" "$NEW_OBSERVATION_BCS"
+```
+
 The new guest uses the same shared lab execution, tick observer and closure as
 `lab-minimal-amm`. It reads three raw records: fixed-size BCS `Case`, witness,
 and signed transactions. The operator must independently authenticate the
