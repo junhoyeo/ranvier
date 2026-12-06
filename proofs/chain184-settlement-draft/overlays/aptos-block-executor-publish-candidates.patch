@@ -9,6 +9,83 @@ index 02fcbfe..1083bce 100644
 -testing = []
 +testing = ["move-vm-runtime/testing"]
  fuzzing = ["criterion", "proptest", "proptest-derive"]
+diff --git a/src/code_cache.rs b/src/code_cache.rs
+index 4421659..291eca0 100644
+--- a/src/code_cache.rs
++++ b/src/code_cache.rs
+@@ -20,7 +20,7 @@ use aptos_vm_types::module_and_script_storage::module_storage::AptosModuleStorag
+ #[cfg(test)]
+ use fail::fail_point;
+ use move_binary_format::{
+-    errors::{Location, PartialVMResult, VMResult},
++    errors::{Location, PartialVMError, PartialVMResult, VMResult},
+     file_format::CompiledScript,
+     CompiledModule,
+ };
+@@ -33,7 +33,7 @@ use move_vm_runtime::{
+ };
+ use move_vm_types::code::{
+     ambassador_impl_ScriptCache, Code, ModuleCache, ModuleCode, ModuleCodeBuilder, ScriptCache,
+-    WithBytes,
++    WithBytes, WithHash,
+ };
+ use std::sync::Arc;
+ 
+@@ -145,6 +145,7 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> ModuleCache for LatestView<'_,
+             Self::Version,
+         )>,
+     > {
++        let result = (|| -> VMResult<_> {
+         match &self.latest_view {
+             ViewState::Sync(state) => {
+                 // Check the transaction-level cache with already read modules first.
+@@ -190,6 +191,15 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> ModuleCache for LatestView<'_,
+                 Ok(read)
+             },
+         }
++        })();
++        let result = result.map_err(|err| {
++            self.runtime_environment().reject_and_record_unqualified_module();
++            err
++        })?;
++        self.runtime_environment().check_strict_module_version(
++            key, result.is_some(), result.as_ref().and_then(|(_, version)| *version),
++        )?;
++        Ok(result)
+     }
+ 
+     fn num_modules(&self) -> usize {
+@@ -204,9 +214,29 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> AptosModuleStorage for LatestV
+         module_name: &IdentStr,
+     ) -> PartialVMResult<Option<StateValueMetadata>> {
+         let id = ModuleId::new(*address, module_name.to_owned());
++        let runtime = self.runtime_environment();
+         let result = self
+             .get_module_or_build_with(&id, self)
+-            .map_err(|err| err.to_partial())?;
++            .map_err(|err| {
++                runtime.reject_and_record_unqualified_module();
++                err.to_partial()
++            })?;
++        if let Some((module, _)) = &result {
++            runtime.check_strict_cached_module(
++                module.code().deserialized(), &id, module.extension().bytes(), module.extension().hash(),
++            ).map_err(|err| err.to_partial())?;
++        } else {
++            runtime.check_strict_module_absence(&id).map_err(|err| err.to_partial())?;
++        }
++        if runtime.strict_parent_scope_active() {
++            let metadata = result.as_ref().map(|(module, _)| module.extension().state_value_metadata());
++            let encoded = metadata.map(|value| bcs::to_bytes(&value.clone().into_persistable())).transpose().map_err(|err| {
++                runtime.reject_and_record_unqualified_module();
++                PartialVMError::new(move_core_types::vm_status::StatusCode::STORAGE_ERROR)
++                    .with_message(format!("module metadata encoding failed: {err}"))
++            })?;
++            runtime.check_strict_module_metadata(&id, encoded.as_deref()).map_err(|err| err.to_partial())?;
++        }
+ 
+         // In order to test the module cache with combinatorial tests, we embed the version
+         // information into the state value metadata (execute_transaction has access via
 diff --git a/src/code_cache_global_manager.rs b/src/code_cache_global_manager.rs
 index dc13495..9f071a4 100644
 --- a/src/code_cache_global_manager.rs
@@ -72,7 +149,7 @@ index dc13495..9f071a4 100644
      fn test_try_lock_inner_single_thread() {
          let manager = AptosModuleCacheManager::new();
 diff --git a/src/executor.rs b/src/executor.rs
-index 25fb792..569c8fb 100644
+index 25fb792..463d2a6 100644
 --- a/src/executor.rs
 +++ b/src/executor.rs
 @@ -80,6 +80,97 @@ use std::{
@@ -173,11 +250,32 @@ index 25fb792..569c8fb 100644
  struct SharedSyncParams<'a, T, E, S>
  where
      T: BlockExecutableTransaction,
-@@ -2281,6 +2372,21 @@ where
+@@ -2207,6 +2298,7 @@ where
+         drop(init_timer);
+ 
+         let runtime_environment = environment.runtime_environment();
++        let enforce_scoped_gate = runtime_environment.has_assumed_verified_parent();
+         #[cfg(target_os = "zkvm")]
+         assert!(!environment.features().is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS) && !environment.vm_config().delayed_field_optimization_enabled, "delayed-field optimization must be off");
+         #[cfg(not(target_os = "zkvm"))]
+@@ -2246,6 +2338,11 @@ where
+             );
+             let res =
+                 executor.execute_transaction(&latest_view, txn, &auxiliary_info, idx as TxnIndex);
++            if enforce_scoped_gate && (!runtime_environment.has_assumed_verified_parent()
++                || runtime_environment.has_scoped_provenance_violation())
++            {
++                return Err(code_invariant_error("verified parent scope lost or module unqualified").into());
++            }
+             let must_skip = matches!(res, ExecutionStatus::SkipRest(_));
+             match res {
+                 ExecutionStatus::Abort(err) => {
+@@ -2281,6 +2378,38 @@ where
                  },
                  ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
                      let output_before_guard = output.before_materialization()?;
-+                    if runtime_environment.has_assumed_verified_parent() {
++                    let mut committed_module_metadata = Vec::new();
++                    if enforce_scoped_gate {
 +                        let candidates = output.publish_candidates().ok_or_else(|| {
 +                            code_invariant_error("publish candidates unavailable or invalid")
 +                        })?;
@@ -191,22 +289,48 @@ index 25fb792..569c8fb 100644
 +                                )
 +                            }),
 +                        )?;
++                        if runtime_environment.strict_parent_scope_active() {
++                            let hashes: BTreeMap<_, _> = candidates.iter().cloned().collect();
++                            for write in output_before_guard.module_write_set().values() {
++                                let id = write.module_id();
++                                let metadata = write.write_op().as_state_value_metadata().ok_or_else(|| {
++                                    code_invariant_error("module write has no state metadata")
++                                })?;
++                                let encoded = bcs::to_bytes(&metadata.into_persistable()).map_err(|err| {
++                                    code_invariant_error(format!("module metadata encoding failed: {err}"))
++                                })?;
++                                let hash = *hashes.get(id).ok_or_else(|| {
++                                    code_invariant_error("module write lacks verified hash")
++                                })?;
++                                committed_module_metadata.push((id.clone(), hash, encoded));
++                            }
++                        }
 +                    }
                      #[cfg(target_os = "zkvm")]
                      assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
                      // Calculating the accumulated gas costs of the committed txns.
-@@ -2506,6 +2612,18 @@ where
+@@ -2506,6 +2635,28 @@ where
                          );
                      }
  
-+                    if runtime_environment.has_assumed_verified_parent() {
++                    if enforce_scoped_gate {
++                        if !runtime_environment.has_assumed_verified_parent()
++                            || runtime_environment.has_scoped_provenance_violation()
++                        {
++                            return Err(code_invariant_error("verified parent scope lost or module unqualified during materialization").into());
++                        }
 +                        let candidates = output.publish_candidates().ok_or_else(|| {
 +                            code_invariant_error("publish candidates unavailable at commit")
 +                        })?;
-+                        if !candidates.is_empty()
-+                            && !runtime_environment.record_assumed_verified_publish(candidates)
-+                        {
-+                            return Err(code_invariant_error("publish qualification scope changed").into());
++                        if !candidates.is_empty() {
++                            let recorded = if runtime_environment.strict_parent_scope_active() {
++                                runtime_environment.record_assumed_verified_publish_with_metadata(idx as TxnIndex, &committed_module_metadata)
++                            } else {
++                                runtime_environment.record_assumed_verified_publish(candidates)
++                            };
++                            if !recorded {
++                                return Err(code_invariant_error("publish qualification scope changed").into());
++                            }
 +                        }
 +                    }
 +                    #[cfg(feature = "testing")]
@@ -214,7 +338,7 @@ index 25fb792..569c8fb 100644
                      if let Some(commit_hook) = &self.transaction_commit_hook {
                          commit_hook
                              .on_transaction_committed(idx as TxnIndex, output.committed_output());
-@@ -2573,6 +2691,12 @@ where
+@@ -2573,6 +2724,12 @@ where
  
          #[cfg(target_os = "zkvm")]
          assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");

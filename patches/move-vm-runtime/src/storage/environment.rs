@@ -35,7 +35,7 @@ use move_vm_types::{
     module_id_interner::InternedModuleIdPool,
     ty_interner::InternedTypePool,
 };
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 use hashbrown::HashSet;
 use move_bytecode_verifier::VerifierConfig;
@@ -80,11 +80,39 @@ impl ScopedModuleObserver {
     }
 }
 
+/// Independently pinned override behavior and built-in module hashes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StrictOverridePins {
+    pub enable_enum_option: bool,
+    pub enable_framework_for_option: bool,
+    pub option_builtin_hash: [u8; 32],
+    pub mem_builtin_hash: [u8; 32],
+}
+
+#[derive(Clone)]
+struct AssumedModuleIdentity {
+    raw_hash: [u8; 32],
+    effective_hash: [u8; 32],
+    // None means the authenticated parent; Some is the committed txn index.
+    overlay_version: Option<u32>,
+    // Canonical state-value metadata bytes, supplied by the authenticated wrapper.
+    metadata: Option<Vec<u8>>,
+}
+
 #[derive(Clone)]
 pub struct AssumedVerifiedParentModules {
     identity: VerifierIdentity,
-    modules: HashSet<(ModuleId, [u8; 32])>,
+    // Some(identity) is a present row; None is a proven absence. A missing
+    // key is unknown and is never treated as absence in strict mode.
+    modules: BTreeMap<ModuleId, Option<AssumedModuleIdentity>>,
+    inventory_has_duplicates: bool,
+    strict_inventory_ready: bool,
+    parent_root: Option<[u8; 32]>,
+    // Expected VM flags and both built-in hashes are supplied by trusted spec,
+    // independently of witness rows. None denotes the legacy diagnostic mode.
+    override_policy: Option<StrictOverridePins>,
     reject_config_mismatch: bool,
+    reject_unqualified_modules: bool,
     #[cfg(any(test, feature = "testing"))]
     observer: Option<Arc<ScopedModuleObserver>>,
 }
@@ -96,10 +124,22 @@ impl AssumedVerifiedParentModules {
         identity: VerifierIdentity,
         modules: impl IntoIterator<Item = (ModuleId, [u8; 32])>,
     ) -> Self {
+        let mut inventory = BTreeMap::new();
+        let mut inventory_has_duplicates = false;
+        for (id, hash) in modules {
+            if inventory.insert(id, Some(AssumedModuleIdentity { raw_hash: hash, effective_hash: hash, overlay_version: None, metadata: None })).is_some() {
+                inventory_has_duplicates = true;
+            }
+        }
         Self {
             identity,
-            modules: modules.into_iter().collect(),
+            modules: inventory,
+            inventory_has_duplicates,
+            strict_inventory_ready: false,
+            parent_root: None,
+            override_policy: None,
             reject_config_mismatch: false,
+            reject_unqualified_modules: false,
             #[cfg(any(test, feature = "testing"))]
             observer: None,
         }
@@ -119,18 +159,78 @@ impl AssumedVerifiedParentModules {
         self
     }
 
+    /// Bind independently authenticated nonmembership rows and parent root.
+    /// This method does not itself authenticate either input.
+    pub fn with_authenticated_parent(
+        mut self,
+        parent_root: [u8; 32],
+        absent_modules: impl IntoIterator<Item = ModuleId>,
+        module_metadata: impl IntoIterator<Item = (ModuleId, Vec<u8>)>,
+        override_pins: StrictOverridePins,
+    ) -> Self {
+        self.parent_root = Some(parent_root);
+        self.override_policy = Some(override_pins);
+        if override_pins.enable_enum_option && !override_pins.enable_framework_for_option {
+            if let Some(Some(entry)) = self.modules.get_mut(&*OPTION_MODULE_ID) {
+                entry.effective_hash = override_pins.option_builtin_hash;
+            }
+            if let Some(Some(entry)) = self.modules.get_mut(&*MEM_MODULE_ID) {
+                entry.effective_hash = override_pins.mem_builtin_hash;
+            }
+        }
+        for id in absent_modules {
+            if self.modules.insert(id, None).is_some() {
+                self.inventory_has_duplicates = true;
+            }
+        }
+        let mut remaining = self.modules.values().filter(|entry| entry.is_some()).count();
+        for (id, metadata) in module_metadata {
+            match self.modules.get_mut(&id) {
+                Some(Some(entry)) if entry.metadata.is_none() => {
+                    entry.metadata = Some(metadata);
+                    remaining -= 1;
+                },
+                _ => self.inventory_has_duplicates = true,
+            }
+        }
+        self.strict_inventory_ready = remaining == 0;
+        self
+    }
+
+    /// Reject unqualified parent loads instead of performing cold verification.
+    /// The caller must still establish genesis and predecessor provenance.
+    pub fn reject_unqualified_modules(mut self) -> Self {
+        self.reject_unqualified_modules = true;
+        self
+    }
+
     /// Whether this execution spec requires the actual configuration to match.
     pub fn rejects_config_mismatch(&self) -> bool { self.reject_config_mismatch }
 
     /// Compare the complete verifier and deserializer configs, not a caller-supplied hash.
     pub fn matches_config(&self, config: &VMConfig) -> bool {
-        self.identity.verifier == config.verifier_config && self.identity.deserializer == config.deserializer_config
+        !self.inventory_has_duplicates
+            && (!self.reject_unqualified_modules || (self.parent_root.is_some() && self.strict_inventory_ready
+                && self.override_policy.is_some_and(|pins|
+                    pins.enable_enum_option == config.enable_enum_option
+                        && pins.enable_framework_for_option == config.enable_framework_for_option)))
+            && self.identity.verifier == config.verifier_config
+            && self.identity.deserializer == config.deserializer_config
     }
+}
+
+struct ScopedBytesBinding {
+    bytes: Bytes,
+    hash: [u8; 32],
 }
 
 struct ScopedVerifiedParent {
     qualification: AssumedVerifiedParentModules,
     generation: Option<u64>,
+    provenance_violation: bool,
+    checked_bytes: BTreeMap<ModuleId, BTreeMap<(usize, usize), ScopedBytesBinding>>,
+    #[cfg(any(test, feature = "testing"))]
+    checked_byte_hashes: u64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -323,11 +423,24 @@ impl RuntimeEnvironment {
     ) -> bool {
         let config = &self.vm_config.verifier_config;
         let generation = VERIFIED_MODULES_CACHE.activate_config(config);
-        let eligible = qualification.matches_config(&self.vm_config) && !config.verify_nothing() && generation.is_some();
+        let builtin_pins_match = if qualification.reject_unqualified_modules {
+            qualification.override_policy.is_some_and(|pins| {
+                move_vm_types::sha3_256(&self.get_option_module_bytes()) == pins.option_builtin_hash
+                    && move_vm_types::sha3_256(&self.get_mem_module_bytes()) == pins.mem_builtin_hash
+            })
+        } else {
+            true
+        };
+        let eligible = qualification.matches_config(&self.vm_config)
+            && builtin_pins_match && !config.verify_nothing() && generation.is_some();
         let mut scope = self.assumed_verified_parent.lock();
         *scope = Some(ScopedVerifiedParent {
             qualification,
             generation: if eligible { generation } else { None },
+            provenance_violation: false,
+            checked_bytes: BTreeMap::new(),
+            #[cfg(any(test, feature = "testing"))]
+            checked_byte_hashes: 0,
         });
         eligible
     }
@@ -336,6 +449,21 @@ impl RuntimeEnvironment {
     /// The caller must first validate this attempt's successful output and the
     /// exact module writes. This does not establish production provenance.
     pub fn record_assumed_verified_publish(&self, modules: &[(ModuleId, [u8; 32])]) -> bool {
+        let entries = modules.iter().map(|(id, hash)| (id.clone(), *hash, None)).collect();
+        self.record_publish_entries(entries, None)
+    }
+
+    /// Records metadata from the same validated committed module writes.
+    pub fn record_assumed_verified_publish_with_metadata(
+        &self,
+        txn_index: u32,
+        modules: &[(ModuleId, [u8; 32], Vec<u8>)],
+    ) -> bool {
+        let entries = modules.iter().map(|(id, hash, metadata)| (id.clone(), *hash, Some(metadata.clone()))).collect();
+        self.record_publish_entries(entries, Some(txn_index))
+    }
+
+    fn record_publish_entries(&self, entries: Vec<(ModuleId, [u8; 32], Option<Vec<u8>>)>, overlay_version: Option<u32>) -> bool {
         let generation = VERIFIED_MODULES_CACHE.generation();
         let mut scope = self.assumed_verified_parent.lock();
         let Some(scope) = scope.as_mut() else { return false; };
@@ -344,9 +472,17 @@ impl RuntimeEnvironment {
         {
             return false;
         }
-        for (id, hash) in modules {
-            scope.qualification.modules.retain(|(existing, _)| existing != id);
-            scope.qualification.modules.insert((id.clone(), *hash));
+        let mut seen = std::collections::BTreeSet::new();
+        if entries.iter().any(|(id, _, metadata)| {
+            !seen.insert(id.clone()) || (scope.qualification.reject_unqualified_modules
+                && (!scope.qualification.modules.contains_key(id) || metadata.is_none() || overlay_version.is_none()))
+        }) {
+            scope.provenance_violation = true;
+            return false;
+        }
+        for (id, hash, metadata) in entries {
+            scope.checked_bytes.remove(&id);
+            scope.qualification.modules.insert(id, Some(AssumedModuleIdentity { raw_hash: hash, effective_hash: hash, overlay_version, metadata }));
         }
         true
     }
@@ -361,10 +497,212 @@ impl RuntimeEnvironment {
                 let authorized = generation.is_some()
                     && scope.generation == generation
                     && scope.qualification.matches_config(&self.vm_config)
-                    && scope.qualification.modules.contains(&(observer.id.clone(), observer.hash));
+                    && scope.qualification.modules.get(&observer.id).and_then(Option::as_ref)
+                        .is_some_and(|entry| entry.effective_hash == observer.hash);
                 observer.observations.lock().push((txn_index, authorized));
             }
         }
+    }
+
+    /// A rejected scoped load must invalidate the whole block, even if the VM
+    /// converts the underlying error into a transaction outcome.
+    pub fn has_scoped_provenance_violation(&self) -> bool {
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
+            scope.provenance_violation
+                || (scope.qualification.reject_unqualified_modules
+                    && (generation.is_none() || scope.generation != generation
+                        || !scope.qualification.matches_config(&self.vm_config)))
+        })
+    }
+
+    /// Latch a strict parent lookup failure; this does not confer authority.
+    pub fn reject_and_record_unqualified_module(&self) -> bool {
+        let mut scope = self.assumed_verified_parent.lock();
+        let Some(scope) = scope.as_mut() else { return false; };
+        if scope.qualification.reject_unqualified_modules {
+            scope.provenance_violation = true;
+            return true;
+        }
+        false
+    }
+
+    /// Whether this diagnostic execution requires strict parent provenance.
+    pub fn strict_parent_scope_active(&self) -> bool {
+        self.assumed_verified_parent.lock().as_ref()
+            .is_some_and(|scope| scope.qualification.reject_unqualified_modules)
+    }
+
+    /// Absence is valid for a new publish only when the trusted scope does not
+    /// already contain this module and the generation remains live.
+    pub fn check_strict_module_absence(&self, id: &ModuleId) -> VMResult<()> {
+        if !self.strict_parent_scope_active() {
+            return Ok(());
+        }
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
+            generation.is_some() && scope.generation == generation
+                && scope.qualification.matches_config(&self.vm_config)
+                && matches!(scope.qualification.modules.get(id), Some(None))
+        });
+        if valid { return Ok(()); }
+        self.reject_and_record_unqualified_module();
+        Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+            .with_message("inconsistent module absence in strict parent scope".to_string())
+            .finish(Location::Undefined))
+    }
+
+    /// Match the parent or committed in-block module-cache version.
+    pub fn check_strict_module_version(&self, id: &ModuleId, exists: bool, version: Option<u32>) -> VMResult<()> {
+        if !self.strict_parent_scope_active() { return Ok(()); }
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
+            if generation.is_none() || scope.generation != generation
+                || !scope.qualification.matches_config(&self.vm_config)
+            {
+                return false;
+            }
+            match (scope.qualification.modules.get(id), exists) {
+                (Some(None), false) => version.is_none(),
+                (Some(Some(entry)), true) => entry.overlay_version == version,
+                _ => false,
+            }
+        });
+        if valid { return Ok(()); }
+        self.reject_and_record_unqualified_module();
+        Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+            .with_message("unqualified module version in strict parent scope".to_string())
+            .finish(Location::Undefined))
+    }
+
+    /// Match the exact canonical state-value metadata for a module row.
+    /// `None` is accepted only for an explicitly authenticated absence.
+    pub fn check_strict_module_metadata(&self, id: &ModuleId, metadata: Option<&[u8]>) -> VMResult<()> {
+        if !self.strict_parent_scope_active() { return Ok(()); }
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
+            if generation.is_none() || scope.generation != generation
+                || !scope.qualification.matches_config(&self.vm_config)
+            {
+                return false;
+            }
+            match (scope.qualification.modules.get(id), metadata) {
+                (Some(None), None) => true,
+                (Some(Some(entry)), Some(actual)) => entry.metadata.as_deref() == Some(actual),
+                _ => false,
+            }
+        });
+        if valid { return Ok(()); }
+        self.reject_and_record_unqualified_module();
+        Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+            .with_message("unqualified module metadata in strict parent scope".to_string())
+            .finish(Location::Undefined))
+    }
+
+    /// Check an effective executable cache entry against this live strict
+    /// scope. Staged modules use their separate full-verification path.
+    pub fn check_strict_cached_module(
+        &self,
+        module: &CompiledModule,
+        requested_id: &ModuleId,
+        bytes: &Bytes,
+        hash: &[u8; 32],
+    ) -> VMResult<()> {
+        if !self.strict_parent_scope_active() || self.is_staged_module(module, hash) {
+            return Ok(());
+        }
+        self.check_strict_bound_bytes(module, requested_id, bytes, Some(hash), false)
+    }
+
+    /// Check stored raw module bytes separately from their effective override.
+    pub fn check_strict_raw_module(
+        &self,
+        module: &CompiledModule,
+        requested_id: &ModuleId,
+        bytes: &Bytes,
+    ) -> VMResult<()> {
+        if !self.strict_parent_scope_active() { return Ok(()); }
+        self.check_strict_bound_bytes(module, requested_id, bytes, None, true)
+    }
+
+    fn strict_expected_hash(
+        &self,
+        module: &CompiledModule,
+        id: &ModuleId,
+        generation: Option<u64>,
+        raw: bool,
+    ) -> Option<[u8; 32]> {
+        let generation = generation?;
+        let expected = {
+            let scope = self.assumed_verified_parent.lock();
+            let scope = scope.as_ref()?;
+            if scope.generation != Some(generation)
+                || !scope.qualification.matches_config(&self.vm_config)
+                || checked_module_id(module).as_ref() != Some(id)
+            {
+                return None;
+            }
+            let entry = scope.qualification.modules.get(id)?.as_ref()?;
+            if raw { entry.raw_hash } else { entry.effective_hash }
+        };
+        (VERIFIED_MODULES_CACHE.generation() == Some(generation)).then_some(expected)
+    }
+
+    fn check_strict_bound_bytes(
+        &self,
+        module: &CompiledModule,
+        id: &ModuleId,
+        bytes: &Bytes,
+        claimed_hash: Option<&[u8; 32]>,
+        raw: bool,
+    ) -> VMResult<()> {
+        let generation = VERIFIED_MODULES_CACHE.generation();
+        let expected = self.strict_expected_hash(module, id, generation, raw);
+        if let Some(expected) = expected {
+            if claimed_hash.is_none_or(|hash| *hash == expected) {
+                let buffer_key = (bytes.as_ptr() as usize, bytes.len());
+                let already_checked = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
+                    scope.checked_bytes.get(id).and_then(|bindings| bindings.get(&buffer_key))
+                        .is_some_and(|binding| binding.hash == expected
+                            && binding.bytes.len() == bytes.len()
+                            && binding.bytes.as_ptr() == bytes.as_ptr())
+                });
+                if already_checked { return Ok(()); }
+                #[cfg(any(test, feature = "testing"))]
+                if let Some(scope) = self.assumed_verified_parent.lock().as_mut() {
+                    scope.checked_byte_hashes += 1;
+                }
+                if move_vm_types::sha3_256(bytes) == expected
+                    && self.strict_expected_hash(module, id, VERIFIED_MODULES_CACHE.generation(), raw) == Some(expected)
+                {
+                    let mut scope = self.assumed_verified_parent.lock();
+                    if let Some(scope) = scope.as_mut() {
+                        let current = scope.qualification.modules.get(id).and_then(Option::as_ref)
+                            .map(|entry| if raw { entry.raw_hash } else { entry.effective_hash });
+                        if scope.generation == generation && scope.qualification.matches_config(&self.vm_config)
+                            && current == Some(expected)
+                        {
+                            // Keep this immutable allocation alive so pointer
+                            // identity cannot refer to recycled storage.
+                            scope.checked_bytes.entry(id.clone()).or_default().insert(
+                                buffer_key, ScopedBytesBinding { bytes: bytes.clone(), hash: expected },
+                            );
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+        self.reject_and_record_unqualified_module();
+        Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+            .with_message("unqualified module bytes in strict parent scope".to_string())
+            .finish(Location::Undefined))
+    }
+
+    /// Execution-local instrumentation for tests; not a gas or work meter.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_scoped_byte_hash_count(&self) -> Option<u64> {
+        self.assumed_verified_parent.lock().as_ref().map(|scope| scope.checked_byte_hashes)
     }
 
     /// Explicitly drops this environment's parent qualification.
@@ -391,7 +729,8 @@ impl RuntimeEnvironment {
             let Some(id) = checked_module_id(module) else { return ParentDecision::Cold; };
             let Some(requested_id) = requested_id else { return ParentDecision::Cold; };
             if &id != requested_id { return ParentDecision::Cold; }
-            scope.qualification.modules.contains(&(id, *hash))
+            scope.qualification.modules.get(&id).and_then(Option::as_ref)
+                .is_some_and(|entry| entry.effective_hash == *hash)
         };
         // No scope lock is held while taking the global cache lock.
         if qualified && VERIFIED_MODULES_CACHE.generation() == Some(generation) {
@@ -456,13 +795,25 @@ impl RuntimeEnvironment {
         let config = &self.vm_config.verifier_config;
         let generation = VERIFIED_MODULES_CACHE.activate_config(config);
         if config.verify_nothing() {
+            if self.reject_and_record_unqualified_module() {
+                return Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+                    .with_message("verification disabled in strict parent scope".to_string())
+                    .finish(Location::Undefined));
+            }
             // Preserve config-change invalidation, but never cache a result
             // produced with the test-only no-verification scope.
             return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash);
         }
         match self.parent_decision(compiled_module.as_ref(), requested_id, module_hash, generation) {
             ParentDecision::Warm => return Ok(LocallyVerifiedModule(compiled_module, module_size)),
-            ParentDecision::Cold => return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash),
+            ParentDecision::Cold => {
+                if self.reject_and_record_unqualified_module() {
+                    return Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+                        .with_message("unqualified module in strict parent scope".to_string())
+                        .finish(Location::Undefined));
+                }
+                return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash);
+            },
             ParentDecision::NoScope => (),
         }
         if !VERIFIED_MODULES_CACHE.contains(config, module_hash) {

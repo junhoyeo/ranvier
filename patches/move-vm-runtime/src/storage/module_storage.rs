@@ -28,6 +28,35 @@ use move_vm_types::{
 };
 use std::sync::Arc;
 
+/// Every returned cache entry, including verified hits and staging dependencies,
+/// must be tied to the current strict parent scope. A missing entry remains
+/// distinct from a lookup/decoding failure so proven absence can be observed.
+fn get_scoped_module<T, E, V>(
+    storage: &T,
+    id: &ModuleId,
+) -> VMResult<Option<(Arc<ModuleCode<CompiledModule, Module, E>>, V)>>
+where
+    T: WithRuntimeEnvironment
+        + ModuleCache<Key = ModuleId, Deserialized = CompiledModule, Verified = Module, Extension = E, Version = V>
+        + ModuleCodeBuilder<Key = ModuleId, Deserialized = CompiledModule, Verified = Module, Extension = E>,
+    E: WithBytes + WithSize + WithHash,
+    V: Clone + Default + Ord,
+{
+    let runtime = storage.runtime_environment();
+    let found = storage.get_module_or_build_with(id, storage).map_err(|err| {
+        runtime.reject_and_record_unqualified_module();
+        err
+    })?;
+    if let Some((module, _)) = &found {
+        runtime.check_strict_cached_module(
+            module.code().deserialized(), id, module.extension().bytes(), module.extension().hash(),
+        )?;
+    } else {
+        runtime.check_strict_module_absence(id)?;
+    }
+    Ok(found)
+}
+
 /// Represents module storage backend, abstracting away any caching behaviour. The clients can
 /// implement their own module storage to pass to the VM to resolve code.
 #[delegatable_trait]
@@ -194,7 +223,7 @@ where
         module_name: &IdentStr,
     ) -> VMResult<bool> {
         let id = ModuleId::new(*address, module_name.to_owned());
-        Ok(self.get_module_or_build_with(&id, self)?.is_some())
+        Ok(get_scoped_module(self, &id)?.is_some())
     }
 
     fn unmetered_get_module_bytes(
@@ -203,8 +232,7 @@ where
         module_name: &IdentStr,
     ) -> VMResult<Option<Bytes>> {
         let id = ModuleId::new(*address, module_name.to_owned());
-        Ok(self
-            .get_module_or_build_with(&id, self)?
+        Ok(get_scoped_module(self, &id)?
             .map(|(module, _)| module.extension().bytes().clone()))
     }
 
@@ -214,8 +242,7 @@ where
         module_name: &IdentStr,
     ) -> VMResult<Option<usize>> {
         let id = ModuleId::new(*address, module_name.to_owned());
-        Ok(self
-            .get_module_or_build_with(&id, self)?
+        Ok(get_scoped_module(self, &id)?
             .map(|(module, _)| module.extension().bytes().len()))
     }
 
@@ -225,8 +252,7 @@ where
         module_name: &IdentStr,
     ) -> VMResult<Option<Arc<CompiledModule>>> {
         let id = ModuleId::new(*address, module_name.to_owned());
-        Ok(self
-            .get_module_or_build_with(&id, self)?
+        Ok(get_scoped_module(self, &id)?
             .map(|(module, _)| module.code().deserialized().clone()))
     }
 
@@ -239,7 +265,7 @@ where
 
         // Look up the verified module in cache, if it is not there, or if the module is not yet
         // verified, we need to load & verify its transitive dependencies.
-        let (module, version) = match self.get_module_or_build_with(&id, self)? {
+        let (module, version) = match get_scoped_module(self, &id)? {
             Some(module_and_version) => module_and_version,
             None => return Ok(None),
         };
@@ -270,7 +296,7 @@ where
         let id = ModuleId::new(*address, module_name.to_owned());
 
         // Look up the module in cache, if it is not there, we need to load it
-        let (module, version) = match self.get_module_or_build_with(&id, self)? {
+        let (module, version) = match get_scoped_module(self, &id)? {
             Some(module_and_version) => module_and_version,
             None => return Ok(None),
         };
@@ -296,7 +322,7 @@ where
         &self,
         module_id: &ModuleId,
     ) -> VMResult<Option<Arc<Module>>> {
-        let (module, version) = match self.get_module_or_build_with(module_id, self)? {
+        let (module, version) = match get_scoped_module(self, module_id)? {
             Some(module_and_version) => module_and_version,
             None => return Ok(None),
         };
@@ -388,8 +414,7 @@ where
     for (addr, name) in locally_verified_code.immediate_dependencies_iter() {
         let dependency_id = ModuleId::new(*addr, name.to_owned());
 
-        let (dependency, dependency_version) = module_cache_with_context
-            .get_module_or_build_with(&dependency_id, module_cache_with_context)?
+        let (dependency, dependency_version) = get_scoped_module(module_cache_with_context, &dependency_id)?
             .ok_or_else(|| module_linker_error!(addr, name))?;
 
         // Dependency is already verified!
@@ -462,8 +487,7 @@ where
     for (addr, name) in module.code().deserialized().immediate_dependencies_iter() {
         let dependency_id = ModuleId::new(*addr, name.to_owned());
 
-        let (dependency, dependency_version) = module_cache_with_context
-            .get_module_or_build_with(&dependency_id, module_cache_with_context)?
+        let (dependency, dependency_version) = get_scoped_module(module_cache_with_context, &dependency_id)?
             .ok_or_else(|| module_linker_error!(addr, name))?;
 
         // If dependency is already loaded, use it

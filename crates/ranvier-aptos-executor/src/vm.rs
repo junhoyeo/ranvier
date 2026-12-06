@@ -18,12 +18,15 @@ use aptos_types::{
 };
 use aptos_vm::block_executor::AptosVMBlockExecutorWrapper;
 use std::sync::Arc;
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 use move_vm_runtime::{AssumedVerifiedParentModules, VerifierIdentity};
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 use crate::authenticated_state::WitnessState;
 
 #[derive(Clone)]
 enum ParentExecution {
     Cold,
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
     Assumed(AssumedVerifiedParentModules),
 }
 
@@ -194,19 +197,30 @@ impl AptosExecutor {
     /// state and module inventory; the inventory alone conveys no authority.
     /// Parent verification is assumed, not proven. Until strict provenance and
     /// protected-output policy are implemented, module writes remain rejected.
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
     pub(crate) fn execute_checked_assuming_verified_publishes(
         &self,
         state: &(impl StateView + Sync),
         transactions: Vec<CheckedForExecution>,
         verifier_identity: VerifierIdentity,
+        parent_root: [u8; 32],
         assumed_parent_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
+        authenticated_absent_modules: Vec<move_core_types::language_storage::ModuleId>,
+        authenticated_module_metadata: Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>,
+        override_pins: move_vm_runtime::StrictOverridePins,
     ) -> Result<Vec<TransactionOutput>> {
+        ensure!(
+            !self.config.local.module_cache_config.prefetch_framework_code,
+            "strict parent execution requires on-demand module loading"
+        );
         let count = u32::try_from(transactions.len())?;
         let verified = transactions.into_iter()
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
             .collect();
         let assumption = AssumedVerifiedParentModules::new(verifier_identity, assumed_parent_modules)
-            .require_matching_config();
+            .with_authenticated_parent(parent_root, authenticated_absent_modules, authenticated_module_metadata, override_pins)
+            .require_matching_config()
+            .reject_unqualified_modules();
         let outputs = self.execute_verified(state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
         reject_module_and_verifier_config_writes(&outputs)?;
         Ok(outputs)
@@ -281,6 +295,7 @@ impl AptosExecutor {
         config.local.concurrency_level = workers;
         let manager = match assumption {
             ParentExecution::Cold => AptosModuleCacheManager::new(),
+            #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
             ParentExecution::Assumed(qualification) => AptosModuleCacheManager::new_assuming_verified_parent(qualification),
         };
         let output = AptosVMBlockExecutorWrapper::execute_block_on_thread_pool::<

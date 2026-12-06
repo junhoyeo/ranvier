@@ -20,7 +20,7 @@ use aptos_vm_types::module_and_script_storage::module_storage::AptosModuleStorag
 #[cfg(test)]
 use fail::fail_point;
 use move_binary_format::{
-    errors::{Location, PartialVMResult, VMResult},
+    errors::{Location, PartialVMError, PartialVMResult, VMResult},
     file_format::CompiledScript,
     CompiledModule,
 };
@@ -33,7 +33,7 @@ use move_vm_runtime::{
 };
 use move_vm_types::code::{
     ambassador_impl_ScriptCache, Code, ModuleCache, ModuleCode, ModuleCodeBuilder, ScriptCache,
-    WithBytes,
+    WithBytes, WithHash,
 };
 use std::sync::Arc;
 
@@ -145,6 +145,7 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> ModuleCache for LatestView<'_,
             Self::Version,
         )>,
     > {
+        let result = (|| -> VMResult<_> {
         match &self.latest_view {
             ViewState::Sync(state) => {
                 // Check the transaction-level cache with already read modules first.
@@ -190,6 +191,15 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> ModuleCache for LatestView<'_,
                 Ok(read)
             },
         }
+        })();
+        let result = result.map_err(|err| {
+            self.runtime_environment().reject_and_record_unqualified_module();
+            err
+        })?;
+        self.runtime_environment().check_strict_module_version(
+            key, result.is_some(), result.as_ref().and_then(|(_, version)| *version),
+        )?;
+        Ok(result)
     }
 
     fn num_modules(&self) -> usize {
@@ -204,9 +214,29 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> AptosModuleStorage for LatestV
         module_name: &IdentStr,
     ) -> PartialVMResult<Option<StateValueMetadata>> {
         let id = ModuleId::new(*address, module_name.to_owned());
+        let runtime = self.runtime_environment();
         let result = self
             .get_module_or_build_with(&id, self)
-            .map_err(|err| err.to_partial())?;
+            .map_err(|err| {
+                runtime.reject_and_record_unqualified_module();
+                err.to_partial()
+            })?;
+        if let Some((module, _)) = &result {
+            runtime.check_strict_cached_module(
+                module.code().deserialized(), &id, module.extension().bytes(), module.extension().hash(),
+            ).map_err(|err| err.to_partial())?;
+        } else {
+            runtime.check_strict_module_absence(&id).map_err(|err| err.to_partial())?;
+        }
+        if runtime.strict_parent_scope_active() {
+            let metadata = result.as_ref().map(|(module, _)| module.extension().state_value_metadata());
+            let encoded = metadata.map(|value| bcs::to_bytes(&value.clone().into_persistable())).transpose().map_err(|err| {
+                runtime.reject_and_record_unqualified_module();
+                PartialVMError::new(move_core_types::vm_status::StatusCode::STORAGE_ERROR)
+                    .with_message(format!("module metadata encoding failed: {err}"))
+            })?;
+            runtime.check_strict_module_metadata(&id, encoded.as_deref()).map_err(|err| err.to_partial())?;
+        }
 
         // In order to test the module cache with combinatorial tests, we embed the version
         // information into the state value metadata (execute_transaction has access via

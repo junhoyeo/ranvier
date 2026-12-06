@@ -73,6 +73,34 @@ impl WitnessState {
         }).collect()
     }
 
+    /// Canonical metadata for authenticated present module rows.
+    pub fn authenticated_module_metadata(&self) -> Result<Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>> {
+        use aptos_types::state_store::state_key::inner::StateKeyInner;
+        self.rows.iter().filter_map(|(key, row)| {
+            let value = row.value.as_ref()?;
+            match key.inner() {
+                StateKeyInner::AccessPath(path) => {
+                    let id = path.try_get_module_id()?;
+                    Some(bcs::to_bytes(&value.metadata().clone().into_persistable()).map(|metadata| (id, metadata)).map_err(Into::into))
+                },
+                _ => None,
+            }
+        }).collect()
+    }
+
+    /// Module IDs whose nonmembership rows were authenticated by this witness.
+    /// An ID omitted from the witness is unknown, not absent.
+    pub fn authenticated_absent_module_rows(&self) -> Vec<move_core_types::language_storage::ModuleId> {
+        use aptos_types::state_store::state_key::inner::StateKeyInner;
+        self.rows.iter().filter_map(|(key, row)| {
+            if row.value.is_some() { return None; }
+            match key.inner() {
+                StateKeyInner::AccessPath(path) => path.try_get_module_id(),
+                _ => None,
+            }
+        }).collect()
+    }
+
     /// Hashes retained for the fixed payment profile's diagnostic checks.
     pub fn module_row_hashes(&self) -> Result<Vec<HashValue>> {
         Ok(self.authenticated_module_rows().into_iter().map(|(_, hash)| HashValue::new(hash)).collect())
