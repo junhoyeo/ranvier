@@ -31,12 +31,12 @@ fn digest(s: &str) -> Result<[u8; 32]> {
 fn replay_genesis(genesis_bytes: &[u8], records_bytes: &[u8], publisher: AccountAddress) -> Result<Parent> {
     ensure!(format!("{:x}", HashValue::sha3_256_of(genesis_bytes)) ==
         "35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e", "wrong #222 genesis");
-    let mut parent: Parent = bcs::from_bytes(genesis_bytes)?;
+    let mut parent: Parent = bcs::from_bytes(genesis_bytes).context("decode pinned genesis")?;
     ensure!(parent.tag == *b"RVAPAR01" && parent.version == 0 && bcs::to_bytes(&parent)? == genesis_bytes,
         "noncanonical genesis");
     ensure!(format!("{:x}", state_commitment(&parent.values)?) ==
         "a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5", "wrong genesis root");
-    let input: DepositInput = serde_json::from_slice(records_bytes)?;
+    let input: DepositInput = serde_json::from_slice(records_bytes).context("decode synthetic records")?;
     ensure!(input.deposits.len() == 2, "expected exactly two synthetic records");
     let instance = digest(&input.instance)?;
     let mut prefix = DepositPrefix::default();
@@ -93,7 +93,7 @@ fn main() -> Result<()> {
         anyhow::bail!("usage: v3_local_publish_call GENESIS RECORDS_JSON POST_DEPOSIT_PARENT EXPECTED_ROOT TEST_KEY METADATA_BCS MODULE_MV GUEST_SPEC GUEST_PIN EMPTY_OUTPUT_DIR");
     };
     let parent_bytes = fs::read(parent_path)?;
-    let mut parent: Parent = bcs::from_bytes(&parent_bytes)?;
+    let mut parent: Parent = bcs::from_bytes(&parent_bytes).context("decode post-deposit parent")?;
     ensure!(parent.tag == *b"RVAPAR01" && parent.version == 2 && bcs::to_bytes(&parent)? == parent_bytes, "invalid post-deposit parent");
     let root = state_commitment(&parent.values)?;
     ensure!(format!("{root:x}") == expected_root.to_string_lossy().to_lowercase(), "parent root mismatch");
@@ -108,7 +108,7 @@ fn main() -> Result<()> {
     let module = fs::read(module_path)?;
     ensure!(!metadata.is_empty() && !module.is_empty(), "empty package artifact");
     let module_id: ModuleId = format!("{}::diagnostic", publisher.address().to_hex_literal()).parse()?;
-    ensure!(CompiledModule::deserialize(&module)?.self_id() == module_id, "module ID differs from diagnostic publisher");
+    ensure!(CompiledModule::deserialize(&module).context("decode compiled module")?.self_id() == module_id, "module ID differs from diagnostic publisher");
     let module_key = StateKey::module_id(&module_id);
     let marker_tag: StructTag = format!("{}::diagnostic::Marker", publisher.address().to_hex_literal()).parse()?;
     let marker_key = StateKey::resource(publisher.address(), &marker_tag)?;

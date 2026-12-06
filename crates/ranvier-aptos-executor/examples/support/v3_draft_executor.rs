@@ -10,7 +10,7 @@ use std::{ffi::OsStr, fs};
 pub fn executor(spec_path: &OsStr, pin_path: &OsStr, chain_id: u8, features: &[u8], gas: &[u8]) -> Result<AptosExecutor> {
     let bytes = fs::read(spec_path)?;
     ensure!(bytes.len() <= ranvier_aptos_executor::execution_spec::MAX_EMBEDDED_EXECUTION_SPEC_BYTES, "spec too large");
-    let spec: ExecutionSpecV1 = bcs::from_bytes(&bytes)?;
+    let spec: ExecutionSpecV1 = bcs::from_bytes(&bytes).context("decode guest execution spec")?;
     ensure!(bcs::to_bytes(&spec)? == bytes, "noncanonical execution spec");
     let pin: [u8; 32] = fs::read(pin_path)?.try_into().map_err(|_| anyhow::anyhow!("expected 32-byte spec pin"))?;
     spec.check_v3_execution_mode(ranvier_core::Mode::SequentialOnly)?;

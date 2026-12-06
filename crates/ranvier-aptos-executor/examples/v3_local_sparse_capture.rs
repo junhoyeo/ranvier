@@ -11,14 +11,14 @@ use anyhow::{ensure, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
     on_chain_config::OnChainConfig,
-    state_store::{state_key::StateKey, state_slot::StateSlot,
+    state_store::{state_key::StateKey, state_slot::StateSlot, state_value::StateValue,
         state_storage_usage::StateStorageUsage, StateViewResult, TStateView},
     transaction::{SignedTransaction, TransactionStatus},
 };
-use ranvier_aptos_executor::{apply_outputs, authenticated_state::WitnessState,
-    state_commitment, StateSnapshot};
+use ranvier_aptos_executor::{apply_outputs, authenticated_state::{CumulativeOverlay, WitnessState},
+    execution_spec::ExecutionSpecV1, state_commitment, wire::general_user_output, StateSnapshot};
 use ranvier_core::Mode;
-use std::{collections::BTreeSet, fs::{self, OpenOptions}, io::Write, path::Path, sync::Mutex};
+use std::{collections::{BTreeMap, BTreeSet}, fs::{self, OpenOptions}, io::Write, path::Path, sync::Mutex};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Parent { tag: [u8; 8], version: u64, values: StateSnapshot }
@@ -33,6 +33,18 @@ impl TStateView for Recording<'_> {
             "poisoned reads".into()))?.insert(key.clone());
         Ok(StateSlot::from_db_get(self.parent.values.get(key).cloned()
             .map(|value| (self.parent.version, value))))
+    }
+}
+struct RecordingOverlay<'a> { base: &'a Recording<'a>, writes: BTreeMap<StateKey, Option<StateValue>> }
+impl TStateView for RecordingOverlay<'_> {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 { self.base.next_version() }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> { self.base.get_usage() }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        match self.writes.get(key) {
+            Some(value) => Ok(StateSlot::from_db_get(value.clone().map(|v| (self.base.parent.version, v)))),
+            None => self.base.get_state_slot(key),
+        }
     }
 }
 fn write_new(path: &Path, data: &[u8]) -> Result<()> {
@@ -67,6 +79,16 @@ fn main() -> Result<()> {
     ensure!(outputs.len() == txs.len(), "output count mismatch");
     ensure!(outputs.iter().all(|out| matches!(out.status(), TransactionStatus::Keep(_))),
         "discard or retry is outside this local capture");
+    let spec: ExecutionSpecV1 = bcs::from_bytes(&fs::read(spec_path)?)?;
+    let reserved: Vec<_> = spec.reserved_addresses.iter().copied()
+        .map(move_core_types::account_address::AccountAddress::new).collect();
+    let mut guard = RecordingOverlay { base: &view, writes: BTreeMap::new() };
+    for output in &outputs {
+        general_user_output::check_user_output(&guard, output, &reserved)?;
+        for (key, op) in output.write_set().write_op_iter() {
+            guard.writes.insert(key.clone(), op.as_state_value());
+        }
+    }
     let mut keys = view.reads.into_inner().map_err(|_| anyhow::anyhow!("poisoned reads"))?;
     keys.extend([feature_key.clone(), gas_key.clone(), chain_key.clone()]);
     for output in &outputs { keys.extend(output.write_set().write_op_iter().map(|(key, _)| key.clone())); }
@@ -78,6 +100,11 @@ fn main() -> Result<()> {
     for key in [&feature_key, &gas_key, &chain_key] { sparse.get_state_slot(key)?; }
     let sparse_outputs = vm.execute(&sparse, txs, Mode::SequentialOnly)?;
     ensure!(sparse_outputs == outputs, "sparse output mismatch");
+    let mut before = CumulativeOverlay::new(&sparse);
+    for output in &sparse_outputs {
+        general_user_output::check_user_output(&before, output, &reserved)?;
+        before.apply(output)?;
+    }
     let roots = sparse.roots_after(&sparse_outputs)?;
     let mut post = parent.values.clone();
     apply_outputs(&mut post, &outputs);
