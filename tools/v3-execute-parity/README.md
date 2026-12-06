@@ -40,8 +40,8 @@ balance, sender net fee, and sequence, but has not been built or run. Guest
 parity remains unverified. Preserve the issuance output directory as one lineage; do not
 substitute a pre-existing funded parent.
 
-Payment and AMM setup adapters for the #222 genesis are not yet available.
-The genesis has no funded accounts or supplied keys. A fixture must use approved
+The payment fixture is source-only and unbuilt. An AMM setup adapter is being
+developed separately. The genesis has no funded accounts or supplied keys. A fixture must use approved
 local test-only keys and explicitly replay documented synthetic issuance and
 setup before signed transactions; it must not reuse a prior parent or imply
 that local synthetic issuance is authorized in production. Keep keys, snapshots

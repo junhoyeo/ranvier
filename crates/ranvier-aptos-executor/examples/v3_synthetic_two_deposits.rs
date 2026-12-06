@@ -71,6 +71,8 @@ fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 fn main() -> Result<()> {
+    const GAS_UNIT_PRICE: u64 = 100;
+    const MAX_GAS_AMOUNT: u64 = 2_000_000;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let (genesis_path, records_path, output_dir, payment) = match args.as_slice() {
         [g, r, o] => (g, r, o, None),
@@ -162,7 +164,7 @@ fn main() -> Result<()> {
         let initial_sender = balance(&before, *sender.address())?;
         ensure!(initial_recipient == 0 && account_sequence(&parent, sender.address())?.unwrap_or(0) == 0,
             "recipient has funds or sender sequence is nonzero");
-        let max_fee = 2_000_000u64.checked_mul(100).context("max fee overflow")?;
+        let max_fee = MAX_GAS_AMOUNT.checked_mul(GAS_UNIT_PRICE).context("max fee overflow")?;
         ensure!(initial_sender >= amount.checked_add(max_fee).context("budget overflow")?,
             "sender lacks payment plus maximum gas budget");
         let payload = EntryFunction::new(
@@ -171,7 +173,7 @@ fn main() -> Result<()> {
             vec![bcs::to_bytes(&recipient)?, bcs::to_bytes(&amount)?],
         );
         let tx = sender.transaction().sequence_number(0).chain_id(ChainId::new(184))
-            .gas_unit_price(100).max_gas_amount(2_000_000).entry_function(payload).sign();
+            .gas_unit_price(GAS_UNIT_PRICE).max_gas_amount(MAX_GAS_AMOUNT).entry_function(payload).sign();
         tx.verify_signature().map_err(|_| anyhow::anyhow!("invalid test signature"))?;
         let vm = AptosExecutor::new(ExecutionSettings { concurrency_level: 1, ..Default::default() })?;
         let payment_outputs = vm.execute(&before, vec![tx.clone()], ranvier_core::Mode::SequentialOnly)?;
@@ -183,7 +185,7 @@ fn main() -> Result<()> {
         let final_recipient = balance(&View(&post), recipient)?;
         let final_sender = balance(&View(&post), *sender.address())?;
         let fee = strict_fee_statement::extract(&payment_outputs[0])?;
-        let gross = u128::from(fee.gas_used()).checked_mul(100).context("gas charge overflow")?;
+        let gross = u128::from(fee.gas_used()).checked_mul(u128::from(tx.gas_unit_price())).context("gas charge overflow")?;
         let before_with_refund = u128::from(initial_sender).checked_add(u128::from(fee.storage_fee_refund()))
             .context("refund overflow")?;
         let after_with_charge = u128::from(final_sender).checked_add(u128::from(amount))
@@ -194,7 +196,7 @@ fn main() -> Result<()> {
         let observation = serde_json::json!({"synthetic":true,"sender":sender.address().to_hex_literal(),
             "recipient":recipient.to_hex_literal(),"amount":amount,"sender_before":initial_sender,
             "sender_after":final_sender,"recipient_before":initial_recipient,"recipient_after":final_recipient,
-            "sequence_before":0,"sequence_after":1,"gas_units":fee.gas_used(),"gas_unit_price":100,
+            "sequence_before":0,"sequence_after":1,"gas_units":fee.gas_used(),"gas_unit_price":tx.gas_unit_price(),
             "gross_rao":gross.to_string(),"storage_refund_rao":fee.storage_fee_refund()});
         Some((bcs::to_bytes(&vec![tx])?, bcs::to_bytes(&payment_outputs)?,
             *state_commitment(&post.values)?.as_ref(), serde_json::to_vec_pretty(&observation)?))
