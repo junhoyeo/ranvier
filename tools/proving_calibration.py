@@ -85,8 +85,8 @@ def prepare(a):
         inputs["observations"] = Path(a.observations).resolve()
     if a.native_parent:
         inputs["native_parent"] = Path(a.native_parent).resolve()
-    if a.family == "260" and not a.native_parent:
-        raise ValueError("family 260 requires the native parent artifact")
+    if a.family in ("260", "io") and not a.native_parent:
+        raise ValueError("family 260 and io require the native parent artifact")
     data = {name: path.read_bytes() for name, path in inputs.items()}
     if a.capture_recipe == "amm-replay-observed-v1" and not data["observations"]:
         raise ValueError("observed recipe requires nonempty observation bytes")

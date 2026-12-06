@@ -45,13 +45,17 @@ been compiled, so commands and feasibility are not yet validated.
    `proving_calibration.py compare` for each execute-host public file with the
    independently recorded manifest SHA-256. Also compare the proving-gas host
    `public_hex` to those same expected bytes.
-6. Use `check_pair.py --help` to pass the two setup, capture, prepared, public,
-   proving-gas log and execute-host log paths. It checks identical parent bytes,
-   equal signed lengths, N/10N counts, expected public values from both hosts,
-   and prints the descriptive residual. The separate manifest comparisons are
-   mandatory: the pair checker alone does not bind preparation to captures or
-   prove provenance. Retain all failures and do not report a residual from a
-   failed or incomplete pair.
+6. Generate each operator receipt using `make_receipt.py --help`, giving the
+   actual host binaries, ELF, exact ordered inputs, public bytes and both logs.
+   This records operator-supplied hashes; it cannot attest which executable ran.
+   Use `check_pair.py --help` to pass both cases, the separately recorded
+   manifest pins and receipts, and a new output path. It checks input hashes,
+   same ELF/host identities, same parent and transaction skeleton, equal
+   signed lengths, N/10N counts and both public outputs. Only a successful
+   check creates the pair completion JSON. Retain all failures; a case-level
+   COMPLETE marker alone is not pair completion. The synthetic shared parent
+   is not an authenticated chain anchor. Independent review and log provenance
+   remain necessary.
 
 Both cases use the same prestate and transaction shape, but the count and signed
 bytes, outputs and post-roots differ. Loop work, execution gas, witness size,

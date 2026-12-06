@@ -108,7 +108,18 @@ fn full_and_sparse_io() -> Result<()> {
         expected.len() == count as usize,
         "duplicate measured resources"
     );
+    txns[0].verify_signature()?;
+    let tx_bytes = bcs::to_bytes(&txns[0])?;
     let chain = txns[0].chain_id().id();
+    let skeleton = serde_json::json!({
+        "sender": txns[0].sender().to_hex_literal(),
+        "sequence_number": txns[0].sequence_number(), "chain_id": chain,
+        "max_gas_amount": txns[0].max_gas_amount(),
+        "gas_unit_price": txns[0].gas_unit_price(),
+        "expiration": txns[0].expiration_timestamp_secs(),
+        "module": "io_probe", "function": "run",
+        "addresses": addresses.iter().map(|a| a.to_hex_literal()).collect::<Vec<_>>(),
+    });
     let features = fs::read(dir.join("features.bcs"))?;
     let gas = fs::read(dir.join("gas-v2.bcs"))?;
     let gas_v1 = if dir.join("gas-v1.bcs").exists() {
@@ -169,9 +180,14 @@ fn full_and_sparse_io() -> Result<()> {
             }
         }
     }
+    let cell_reads: BTreeSet<_> = keys
+        .iter()
+        .filter(|key| population.contains(*key))
+        .cloned()
+        .collect();
     ensure!(
-        expected.iter().all(|key| keys.contains(key)),
-        "not all measured cells were read"
+        cell_reads == expected,
+        "cold Cell reads differ from expected prefix"
     );
     use aptos_types::write_set::TransactionWrite;
     let writes: BTreeSet<_> = oracle[0]
@@ -255,7 +271,8 @@ fn full_and_sparse_io() -> Result<()> {
     let facts = serde_json::json!({
         "parent_root": format!("{root:x}"), "parent_version": version,
         "chain_id": chain, "count": count, "population": addresses.len(),
-        "signed_bytes": signed.len(), "witness_bytes": captured.witness.len(),
+        "signed_vector_bytes": signed.len(), "signed_transaction_bytes": tx_bytes.len(),
+        "skeleton": skeleton, "witness_bytes": captured.witness.len(),
         "gas_used": fee.gas_used(), "execution_gas": fee.execution_gas_used(),
         "io_gas": fee.io_gas_used(), "storage_fee_octas": fee.storage_fee_used(),
         "storage_refund_octas": fee.storage_fee_refund(),
