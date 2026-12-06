@@ -47,6 +47,15 @@ authenticate original fields against the adjacent prefixes. There is no
 qualified escape redemption. Freeze
 protects future intake; escape accounting has no production resolver.
 
+For the approved v3 fee policy, the guest must derive gross gas charge G and
+refund R: `feeAccountTransferred` increases by `max(G - R, 0)`, while
+`escrowRefunded` increases by the full R. When R exceeds G, the holder's
+physical net outflow is R - G and must be checked separately. Donations must
+not be attributed as fees. The L1 admission checks only cumulative
+monotonicity and escrow bounds; it cannot derive these physical or attributed
+values from gas units. A real guest, cross-checked state deltas, and reserve
+tests remain required. The frozen #205 encoding is unchanged.
+
 Anchor-based maturity differs from #205 publication-block timing and still
 requires guest interoperability review. The queue is a draft #219 snapshot and must be reconciled with upstream before
 merging. The transition codec imports the merged canonical #270 library.
