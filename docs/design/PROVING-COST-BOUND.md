@@ -105,12 +105,15 @@ F + W * max_batch_witness_bytes
   <= batch_budget
 ```
 
-`max_forced_gas_limit` is the independently pinned maximum admissible per
-forced item, including malformed inputs whose gas field cannot be decoded; it
-is not an attacker-supplied value. The whole-witness byte cap is applied to the
+`max_forced_gas_limit` is the independently pinned maximum admissible for the
+forced Keep branch, not an attacker-supplied value. It is not decoded or
+charged for a malformed Discard. The whole-witness byte cap is applied to the
 sealed witness, so no per-item witness attribution is required. The remaining
 budget can be used by ordinary accepted transactions. Every forced Discard's
-verification must demonstrably fit its reservation. The inequality, its
+verification must demonstrably fit its reservation. A forced Keep also needs
+authenticated queue membership, prefix and cursor work; assign that cost to
+the existing F/W/B/A terms, including queue proof bytes when W covers them,
+before treating the reservation as sufficient. The inequality, its
 integer widths, maximums and overflow handling require an actual cross-layer
 implementation and adversarial tests; it is not sufficient to assume queue
 admission has done this. Due forced items enter the single sum first; ordinary
