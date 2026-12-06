@@ -205,7 +205,8 @@ The verify-once assumptions in the design still require qualification.
 ## Direct verifier-boundary comparisons
 
 The [direct verifier-boundary experiment](https://github.com/junhoyeo/ranvier/pull/273)
-uses a research VM configuration with 2,048 maximum function definitions per
+reports evidence at commit `8430c63`, using capture source `d4b4f4e9d0816c17260bb69f571ca0538f2e4e85`.
+It uses a research VM configuration with 2,048 maximum function definitions per
 compiled module; the upstream constructor at the pinned revision sets that
 option to `None`. It is not production enforcement. Evidence is documented in
 `/Users/junhoyeo/ranvier-worktrees/verifier-boundary-diagnostic/docs/evidence/verifier-boundary-direct.md`;
@@ -214,7 +215,8 @@ artifacts, capture reports, profile manifests, and execute-only logs are under
 The typed native fee extraction is `fee-diagnostic-0a33dc9.log` in that
 artifact directory. Each case is one signed transaction: the retained signed
 vector has a one-byte BCS vector prefix, excluded from the signed byte counts
-below. F and one A are assumed for each kept transaction; witness encoding
+below. The scenario assumes F once per batch and A once per qualifying kept
+transaction; each of these batches contains one transaction. Witness encoding
 and future meter attribution still require qualification.
 
 | Case | Native status | Signed / witness bytes | Exec / IO gas | Scenario PGU | Observed PGU |
