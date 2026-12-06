@@ -46,7 +46,7 @@ fn guest_public_matches_independent_amm_oracle() -> Result<()> {
     ensure!(
         HashValue::sha3_256_of(&manifest)
             == HashValue::from_hex(
-                "279346b33f6bf58f84b5c38335ff5e51a9e0ebb21bf0c945b46514f3a23a7179"
+                "99e9a9a562b836d1c25f7d92ecd3180a3240cffa846cd6204f3b590117712b39"
             )?,
         "manifest pin mismatch"
     );
@@ -67,7 +67,7 @@ fn guest_public_matches_independent_amm_oracle() -> Result<()> {
         "wrong domain"
     );
     let parent =
-        HashValue::from_hex("3a437d36ed6a9b9dfd35b983f9026c41bf096ffc75cb60d1ca429cd0be42ce86")?;
+        HashValue::from_hex("19fe833bf3a51d590fc1b599a280fcc366560743f442ff1e20d25a25a5f817e9")?;
     ensure!(
         root.as_slice() == parent.as_ref() && version == 2,
         "wrong parent"

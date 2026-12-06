@@ -11,18 +11,22 @@ caps before starting the guest, and forced-entry queue caps must be enforced
 separately. This host preflight is not implemented here.
 
 Fixture assumptions are copied from the independent #235 native full-state
-capture at b6cbed6, upstream Aptos chain 4 (not Ranvier genesis): parent root
-`3a437d36ed6a9b9dfd35b983f9026c41bf096ffc75cb60d1ca429cd0be42ce86`,
+capture at bc3f709, upstream Aptos chain 4 (not Ranvier genesis): parent root
+`19fe833bf3a51d590fc1b599a280fcc366560743f442ff1e20d25a25a5f817e9`,
 version 2, 24 transactions, block gas threshold 100000000. The transaction BCS
 is 171820 bytes with SHA3-256
 `e92dda86ff523ba9906055712dd2eb0ac17f03486ca45a2750256e8118952997`.
-These are lab fixture values, not consensus limits. `pins/features.bcs` and
-`pins/gas-v2.bcs` are independently recorded from that full parent; SHA-256
-`fb9ba6b964ad9f2869ea0d2baee740c0c74a60580fb4a2060f9563d29e5dc12d` and
+These are lab fixture values, not consensus limits. The source fixture has
+feature 36 off and feature 41 on; effective delayed-field optimization was
+observed false in the native oracle. `pins/features-no-delayed.bcs` and
+`pins/gas-v2.bcs` are recorded from that full parent; SHA-256
+`9f320b621f2d193e27508b56fce86ad7b325a218889e43765b3adcc7c0777933` and
 `d2e247ca8d365f7f46ebe859fa7750b1e69978789dbf904c9a24b635d5153c31`.
 Gas v1 is pinned absent. This local consistency evidence does not establish prior
-module verification or genesis induction. Other VM environment inputs, the
-implementation identity and overridden builtin module identities remain open.
+module verification or genesis induction. The earlier `pins/features.bcs` is
+retained only as evidence of the superseded profile; it is not used by this
+guest. Other VM environment inputs, the implementation identity and validation
+of the pinned builtin identities remain open.
 
 The guest reads witness and signed BCS as two SP1 byte vectors; it commits a
 BCS tuple containing, in order: domain, parent root bytes, parent version,
