@@ -30,6 +30,7 @@ rayon = "1"
 bcs = { path = "../../patches/bcs" }
 
 [patch."https://github.com/aptos-labs/aptos-core"]
+"move-bytecode-verifier" = { path = "../../patches/move-bytecode-verifier" }
 "aptos-vm-environment" = { path = "../../patches/aptos-vm-environment-boundary" }
 "aptos-vm" = { path = "../../.v3-execution-guest/aptos-vm" }
 "aptos-block-executor" = { path = "../../.v3-execution-guest/aptos-block-executor" }

@@ -6,12 +6,13 @@ use aptos_block_executor::{code_cache_global_manager::AptosModuleCacheManager,
     txn_commit_hook::NoOpTransactionCommitHook, txn_provider::default::DefaultTxnProvider};
 use aptos_crypto::HashValue;
 use aptos_types::{block_executor::{config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata},
-    transaction::{signature_verified_transaction::SignatureVerifiedTransaction, AuxiliaryInfo,
+    chain_id::ChainId, on_chain_config::{Features, GasScheduleV2, OnChainConfig},
+    state_store::{state_key::StateKey, TStateView}, transaction::{signature_verified_transaction::SignatureVerifiedTransaction, AuxiliaryInfo,
         ExecutionStatus, PersistedAuxiliaryInfo, SignedTransaction, Transaction, TransactionStatus},
     vm_status::VMStatus};
 use aptos_vm::block_executor::AptosVMBlockExecutorWrapper;
 use ranvier_aptos_executor::{authenticated_state::WitnessState, execution_spec::CompiledExecutionSpecV1,
-    v3_cost_facts, ExecutionSettings};
+    proving_work_spec::Calibrated, v3_cost_facts, ExecutionSettings};
 use std::sync::Arc;
 
 sp1_zkvm::entrypoint!(main);
@@ -23,6 +24,8 @@ struct DiagnosticInput {
     parent_root: [u8; 32],
     parent_version: u64,
     signed_transactions: Vec<Vec<u8>>,
+    expected_outputs_sha3: [u8; 32],
+    expected_post_root: [u8; 32],
 }
 
 pub fn main() {
@@ -37,9 +40,19 @@ pub fn main() {
         "diagnostic input too large");
     let input: DiagnosticInput = bcs::from_bytes(&input_bytes).expect("diagnostic input");
     assert_eq!(bcs::to_bytes(&input).expect("input encoding"), input_bytes);
-    assert!(input.parent_version < u64::MAX && input.signed_transactions.len() == 2);
+    let post_version = input.parent_version.checked_add(2).expect("version overflow");
+    assert_eq!(input.signed_transactions.len(), 2);
     let state = WitnessState::new(HashValue::new(input.parent_root), input.parent_version, &witness_bytes)
         .expect("sparse witness");
+    let feature_key = StateKey::on_chain_config::<Features>().expect("features key");
+    let feature_value = state.get_state_value(&feature_key).expect("features read").expect("missing features");
+    assert_eq!(spec.spec().features_bcs, Calibrated::Value(feature_value.bytes().to_vec()), "features mismatch");
+    let gas_key = StateKey::on_chain_config::<GasScheduleV2>().expect("gas key");
+    let gas_value = state.get_state_value(&gas_key).expect("gas read").expect("missing gas schedule");
+    assert_eq!(spec.spec().gas_schedule_hash,
+        Calibrated::Value(*HashValue::sha3_256_of(gas_value.bytes()).as_ref()), "gas hash mismatch");
+    let chain_id = ChainId::fetch_config(&state).expect("chain id");
+    assert_eq!(spec.spec().chain_id, Calibrated::Value(chain_id.id()), "chain id mismatch");
     let mut transactions = Vec::new();
     for bytes in &input.signed_transactions {
         let transaction: SignedTransaction = bcs::from_bytes(bytes).expect("signed transaction");
@@ -69,6 +82,10 @@ pub fn main() {
     }
     let roots = state.roots_after(&outputs).expect("post roots");
     assert_eq!(roots.len(), outputs.len());
+    assert_eq!(roots.last().expect("missing post root").as_ref(), &input.expected_post_root);
+    let output_bytes = bcs::to_bytes(&outputs).expect("output encoding");
+    assert_eq!(HashValue::sha3_256_of(&output_bytes).as_ref(), &input.expected_outputs_sha3);
+    assert_eq!(post_version, input.parent_version + outputs.len() as u64);
     state.ensure_no_extra().expect("witness closure");
     assert!(spec.spec().validate_for_finalization(spec.digest()).is_err());
     // No public values: root, queue, effects and spec are not yet qualified.
