@@ -35,6 +35,9 @@ PREFIX = "submission-a-"
 GAS = 10_000_000
 GAS_PRICE = 20_000_000_000
 NONCE = 5
+CALLDATA_SELECTOR = bytes.fromhex("18b4d61d")
+CALLDATA_SIZE = 1732
+CALLDATA_SHA256 = "53ab53ce9f7dc250f1f59eaf0748f8d94d9d8999aa955e4c629384ebc2f2b067"
 INPUT_SIZES = {"proof":2567,"proof.solidity":356,"expected":873,"elf":26914064}
 
 
@@ -74,6 +77,15 @@ def proof_inputs():
     return inputs
 
 
+def _check_calldata(payload):
+    core.run.check(isinstance(payload,str) and re.fullmatch(r"0x[0-9a-f]+",payload) is not None,
+        "invalid submission calldata")
+    data = bytes.fromhex(payload[2:])
+    core.run.check(len(data) == CALLDATA_SIZE and data[:4] == CALLDATA_SELECTOR
+        and hashlib.sha256(data).hexdigest() == CALLDATA_SHA256, "submission calldata pin mismatch")
+    return data
+
+
 def prepare(inputs, authenticated, dep):
     prepared = core.prepare_submission(dep,inputs["expected"],inputs["proof.solidity"])
     s = prepared["statement"]
@@ -84,6 +96,7 @@ def prepare(inputs, authenticated, dep):
         and s["height"] == 1 and s["epoch"] == p["epoch"] == core.EPOCH
         and s["mode"] == p["mode"] == 0 and s["input_count"] == p["input_count"] == 2,
         "submission public does not match verified publication")
+    _check_calldata(prepared["submit_calldata"])
     return prepared
 
 
@@ -102,6 +115,7 @@ def _inventory():
 
 
 def _validate_intent(payload):
+    _check_calldata(payload)
     data = (EVIDENCE/(PREFIX+"intent.json")).read_bytes()
     intent = json.loads(data)
     digest = native.verify_signed_deposit_intent(data, signer=core.run.ALITH.address, chain_id=42,
@@ -121,6 +135,7 @@ def _batch_results(node, calls):
 
 
 def _dry_run(node, payload, dep):
+    _check_calldata(payload)
     head = node.rpc("eth_getBlockByNumber","latest",False)
     block_hash = head["hash"]
     core.run.check(isinstance(block_hash,str) and re.fullmatch(r"0x[0-9a-fA-F]{64}",block_hash),
@@ -210,8 +225,13 @@ def _observe(node,result,prepared,digest):
         and logs[0]["blockNumber"] == receipt["blockNumber"]
         and logs[0]["transactionIndex"] == receipt["transactionIndex"]
         and logs[0].get("removed") is False, "wrong HeadAccepted log")
-    decoded=core.decode(["bytes32","uint64","uint64","bytes32","bytes32","uint64","uint128"],
-        bytes.fromhex(logs[0]["data"].removeprefix("0x")))
+    event_types=["bytes32","uint64","uint64","bytes32","bytes32","uint64","uint128"]
+    encoded_data=logs[0]["data"]
+    core.run.check(isinstance(encoded_data,str) and encoded_data.startswith("0x"), "invalid HeadAccepted data")
+    event_data=bytes.fromhex(encoded_data[2:])
+    core.run.check(len(event_data) == 224, "wrong HeadAccepted data length")
+    decoded=core.decode(event_types,event_data)
+    core.run.check(core.encode(event_types,decoded) == event_data, "noncanonical HeadAccepted data")
     core.run.check(decoded == (bytes.fromhex(head[2:]),s["epoch"],s["outbox_count"],core.byte32(s["outbox_root"]),
         core.byte32(s["post_state_root"]),s["post_version"],s["new"]["supply"]), "wrong accepted event")
     number=int(receipt["blockNumber"],16)
@@ -266,6 +286,7 @@ def execute():
             dry_head=_dry_run(node,payload,dep)
             core.run.check(proof_inputs()==inputs, "proof snapshot changed before signing")
             _recheck_head_nonce(node,dry_head)
+            _check_calldata(payload)
             request=dict(chainId=42,nonce=NONCE,gas=GAS,gasPrice=GAS_PRICE,
                 to=outcome.VAULT,data=payload,value=0)
             raw=bytes(core.run.ALITH.sign_transaction(request).raw_transaction)

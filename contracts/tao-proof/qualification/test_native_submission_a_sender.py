@@ -71,16 +71,17 @@ class SenderTests(unittest.TestCase):
                 if self.error: rows[2]={"jsonrpc":"2.0","id":2,"error":{"code":-1}}
                 return rows
         dep={"vault_runtime_sha256":hashlib.sha256(bytes.fromhex("11")).hexdigest()}
-        n=Node(); self.assertEqual(sender._dry_run(n,"0x1234",dep),head)
-        calls=n.calls[-1][1]; selector={"blockHash":head,"requireCanonical":True}
-        self.assertEqual(len(calls),10)
-        self.assertTrue(all(params[-1] == selector for method,params in calls[:7]))
-        request=calls[6][1][0]
-        self.assertEqual(request["to"],sender.outcome.VAULT)
-        self.assertEqual(request["data"],"0x1234")
-        self.assertEqual(request["value"],"0x0")
-        with self.assertRaisesRegex(ValueError,"head changed"): sender._dry_run(Node(drift=True),"0x1234",dep)
-        with self.assertRaisesRegex(ValueError,"batch"): sender._dry_run(Node(error=True),"0x1234",dep)
+        with patch.object(sender,"_check_calldata"):
+            n=Node(); self.assertEqual(sender._dry_run(n,"0x1234",dep),head)
+            calls=n.calls[-1][1]; selector={"blockHash":head,"requireCanonical":True}
+            self.assertEqual(len(calls),10)
+            self.assertTrue(all(params[-1] == selector for method,params in calls[:7]))
+            request=calls[6][1][0]
+            self.assertEqual(request["to"],sender.outcome.VAULT)
+            self.assertEqual(request["data"],"0x1234")
+            self.assertEqual(request["value"],"0x0")
+            with self.assertRaisesRegex(ValueError,"head changed"): sender._dry_run(Node(drift=True),"0x1234",dep)
+            with self.assertRaisesRegex(ValueError,"batch"): sender._dry_run(Node(error=True),"0x1234",dep)
 
     def test_final_head_nonce_recheck_batches_and_rejects_drift(self):
         head="0x"+"aa"*32
@@ -95,6 +96,22 @@ class SenderTests(unittest.TestCase):
             sender._recheck_head_nonce(Node(["0x5","0x6",{"hash":head}]),head)
         with self.assertRaisesRegex(ValueError,"head or signer nonce"):
             sender._recheck_head_nonce(Node(["0x5","0x5",{"hash":"0x"+"bb"*32}]),head)
+
+    def test_calldata_pin_rejects_mutation_wrong_length_selector_and_encoding(self):
+        data=bytes.fromhex("18b4d61d")+bytes(range(32))
+        with patch.multiple(sender,CALLDATA_SIZE=len(data),CALLDATA_SHA256=hashlib.sha256(data).hexdigest()):
+            self.assertEqual(sender._check_calldata("0x"+data.hex()),data)
+            for bad in (data[:-1],data+b"x",bytes([data[0]^1])+data[1:],data[:-1]+b"x"):
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError,"calldata pin"):
+                    sender._check_calldata("0x"+bad.hex())
+            with self.assertRaisesRegex(ValueError,"invalid submission calldata"):
+                sender._check_calldata("0xNOTHEX")
+            class NoNode:
+                def rpc(self,*args): raise AssertionError("untrusted calldata reached RPC")
+            with self.assertRaisesRegex(ValueError,"calldata pin"):
+                sender._dry_run(NoNode(),"0x"+data[:-1].hex(),{})
+            with self.assertRaisesRegex(ValueError,"calldata pin"):
+                sender._validate_intent("0x"+data[:-1].hex())
 
     def test_transport_consumes_authority_even_when_validation_fails(self):
         with patch.object(sender,"_validate_intent",side_effect=ValueError("bad journal")):
@@ -145,6 +162,16 @@ class SenderTests(unittest.TestCase):
             self.assertEqual(observed["publication_id"],"0xpub")
             self.assertEqual(observed["substrate_parent_mapping"]["number"],15)
             self.assertEqual(observed["boundary"],boundary)
+            for malformed in (data[:-1],data+b"\0"):
+                receipt["logs"][0]["data"]="0x"+malformed.hex()
+                with self.assertRaisesRegex(ValueError,"wrong HeadAccepted data length"):
+                    sender._observe(Node(),result,prepared,digest)
+            noncanonical=bytearray(data); noncanonical[32]=1
+            receipt["logs"][0]["data"]="0x"+noncanonical.hex()
+            from eth_abi.exceptions import NonEmptyPaddingBytes
+            with self.assertRaises(NonEmptyPaddingBytes):
+                sender._observe(Node(),result,prepared,digest)
+            receipt["logs"][0]["data"]="0x"+data.hex()
             values["boundaryAt(uint64)"]=(tuple([0]+list(sender.core.boundary_tuple(boundary)[1:])),)
             with self.assertRaisesRegex(ValueError,"accepted state mismatch"):
                 sender._observe(Node(),result,prepared,digest)
