@@ -51,7 +51,15 @@
  fn run_epilogue(
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -120,6 +120,8 @@
+@@ -105,6 +105,7 @@
+ #[macro_use]
+ pub mod counters;
+ pub mod data_cache;
++pub mod diagnostic_v3;
+ 
+ pub mod aptos_vm;
+ pub mod block_executor;
+@@ -120,6 +121,8 @@
  pub mod system_module_names;
  pub mod testing;
  pub mod transaction_metadata;
@@ -826,5 +834,106 @@
 +            .insert(StateKey::raw(b"unchanged"), deposits, deposits)
 +            .unwrap();
 +        assert_eq!(footprint, StorageFootprint::default());
++    }
++}
+--- /dev/null
++++ b/src/diagnostic_v3.rs
+@@ -0,0 +1,98 @@
++// Copyright © Aptos Foundation
++// SPDX-License-Identifier: Apache-2.0
++
++//! Fixed, local-only diagnostic state. No funded or production admission.
++//! No execution API is exposed until the v3 cleanup path is complete.
++use anyhow::{ensure, Context, Result};
++use aptos_crypto::HashValue;
++use aptos_types::{
++    on_chain_config::{Features, GasScheduleV2},
++    state_store::{state_key::StateKey, state_value::StateValue},
++};
++use move_core_types::{account_address::AccountAddress, ident_str};
++use serde::{Deserialize, Serialize};
++use std::collections::BTreeMap;
++
++const PARENT: &str = "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
++const FEE: &str = "e88c4a5f186d0833ac39c1811f0f8d76878dbe2abc375ff413ede9fd8c5f347c";
++const VALIDATION: &str = "2d93ff2ae2809c6dc3f3b9f4edcb36f2228d80d50572ffeb7e9fe8ffbd13141b";
++const FEATURES: &str = "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0";
++const GAS: &str = "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc";
++
++#[derive(Deserialize, Serialize)]
++struct Parent {
++    tag: [u8; 8],
++    version: u64,
++    values: BTreeMap<StateKey, StateValue>,
++}
++
++/// Private mutable state cannot be replaced by callers with an unverified successor.
++#[allow(dead_code)]
++pub struct DiagnosticExecutor {
++    parent: Parent,
++}
++
++impl DiagnosticExecutor {
++    /// Opens only the compiled-in version-zero diagnostic genesis.
++    /// No external parent hash, root, selector or trusted flag is accepted.
++    pub fn open(bytes: &[u8]) -> Result<Self> {
++        ensure!(
++            HashValue::sha3_256_of(bytes) == HashValue::from_hex(PARENT)?,
++            "wrong diagnostic parent bytes"
++        );
++        let parent: Parent = bcs::from_bytes(bytes).context("invalid diagnostic parent")?;
++        ensure!(
++            parent.tag == *b"RVAPAR01" && parent.version == 0 && bcs::to_bytes(&parent)? == bytes,
++            "noncanonical diagnostic parent"
++        );
++        // The pinned bytes commit all keys, values and metadata. The VM does
++        // not independently recompute their sparse-Merkle root: the upstream
++        // scratchpad depends on aptos-vm and cannot be linked here cyclically.
++        let check = |key: StateKey, expected: &str| -> Result<()> {
++            let value = parent
++                .values
++                .get(&key)
++                .context("missing diagnostic state value")?;
++            ensure!(
++                HashValue::sha3_256_of(value.bytes()) == HashValue::from_hex(expected)?,
++                "wrong diagnostic state value"
++            );
++            Ok(())
++        };
++        check(
++            StateKey::module(&AccountAddress::ONE, ident_str!("transaction_fee")),
++            FEE,
++        )?;
++        check(
++            StateKey::module(&AccountAddress::ONE, ident_str!("transaction_validation")),
++            VALIDATION,
++        )?;
++        check(StateKey::on_chain_config::<Features>()?, FEATURES)?;
++        check(StateKey::on_chain_config::<GasScheduleV2>()?, GAS)?;
++        Ok(Self { parent })
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    #[ignore = "requires the independently built diagnostic genesis parent"]
++    fn accepts_saved_genesis_and_rejects_changes() -> Result<()> {
++        let bytes = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_V3_PARENT")?)?;
++        DiagnosticExecutor::open(&bytes)?;
++        let mut parent: Parent = bcs::from_bytes(&bytes)?;
++        parent.values.remove(&StateKey::module(
++            &AccountAddress::ONE,
++            ident_str!("transaction_fee"),
++        ));
++        assert!(DiagnosticExecutor::open(&bcs::to_bytes(&parent)?).is_err());
++        Ok(())
++    }
++
++    #[test]
++    fn rejects_unpinned_genesis() {
++        assert!(DiagnosticExecutor::open(&[]).is_err());
 +    }
 +}

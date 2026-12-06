@@ -1,8 +1,10 @@
 # Inert v3 VM ABI draft
 
-This is **not an executable refund integration**. It has no compiled framework
-identity, authenticated profile/anchor, selector, metadata accounting, cleanup
-checks, or VM call site. The added function cannot be reached. No v3 profile is
+This is **not an executable refund integration**. The diagnostic opener pins
+the exact local genesis bytes and checks its module/config hashes; it exposes no
+execution method. Its byte hash authenticates all state and metadata but the VM
+does not independently recompute the sparse-Merkle root. The adapter separately
+checks the root. There is no v3 selector or VM call site, and no v3 profile is
 qualified by this patch. Legacy VM behavior is unchanged.
 
 `python3 tools/v3-vm-draft/prepare.py <aptos-checkout-at-e33e3c1> <new-output-dir>`

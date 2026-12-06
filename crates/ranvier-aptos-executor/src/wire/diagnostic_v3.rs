@@ -60,6 +60,27 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires the independently built diagnostic genesis parent"]
+    fn accepts_saved_genesis_and_rejects_mutated_state() -> Result<()> {
+        let bytes = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_V3_PARENT")?)?;
+        verify_genesis(&bytes)?;
+        for key in [
+            StateKey::module(&AccountAddress::ONE, ident_str!("transaction_fee")),
+            StateKey::module(&AccountAddress::ONE, ident_str!("transaction_validation")),
+            StateKey::on_chain_config::<Features>()?,
+            StateKey::on_chain_config::<GasScheduleV2>()?,
+        ] {
+            let mut parent: Parent = bcs::from_bytes(&bytes)?;
+            assert!(parent.values.remove(&key).is_some());
+            assert!(verify_genesis(&bcs::to_bytes(&parent)?).is_err());
+        }
+        let mut parent: Parent = bcs::from_bytes(&bytes)?;
+        parent.version = 1;
+        assert!(verify_genesis(&bcs::to_bytes(&parent)?).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn rejects_unpinned_parent() {
         assert!(verify_genesis(&[]).is_err());
     }
