@@ -58,6 +58,7 @@ pub(crate) fn reject_module_and_verifier_config_writes(outputs: &[TransactionOut
 pub(crate) struct AuthenticatedParent<'a, S: StateView + Sync> {
     state: &'a S,
     root: [u8; 32],
+    version: u64,
     present_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
     absent_modules: Vec<move_core_types::language_storage::ModuleId>,
     module_metadata: Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>,
@@ -73,7 +74,7 @@ impl<'a> AuthenticatedParent<'a, WitnessState> {
         ensure!(state.root().as_ref() == &expected_root && state.version() == expected_version,
             "authenticated parent does not match the independent pin");
         let (present_modules, absent_modules, module_metadata) = state.strict_module_inventory()?;
-        Ok(Self { state, root: expected_root, present_modules, absent_modules, module_metadata })
+        Ok(Self { state, root: expected_root, version: expected_version, present_modules, absent_modules, module_metadata })
     }
 }
 
@@ -143,8 +144,66 @@ impl<'a> AuthenticatedParent<'a, AuthenticatedFullRecordingView> {
             ensure!(seen.insert(id.clone()) && !state.values.contains_key(&StateKey::module_id(id)),
                 "full parent module absence is duplicate or false");
         }
-        Ok(Self { state, root: state.root, present_modules, absent_modules, module_metadata })
+        Ok(Self { state, root: state.root, version: state.version, present_modules, absent_modules, module_metadata })
     }
+}
+
+/// Independently pinned laboratory config. This type is deliberately not
+/// deserializable from a witness and does not establish production authority.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub(crate) struct LabPinnedConfig {
+    root: [u8; 32],
+    version: u64,
+    chain_id: u8,
+    features: Vec<u8>,
+    gas_v1: Option<Vec<u8>>,
+    gas_v2: Vec<u8>,
+    identity: VerifierIdentity,
+    override_pins: move_vm_runtime::StrictOverridePins,
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+impl LabPinnedConfig {
+    /// Inputs must be independently fixed by the lab executable/harness.
+    pub(crate) fn new(
+        root: [u8; 32], version: u64, chain_id: u8, features: Vec<u8>,
+        gas_v1: Option<Vec<u8>>, gas_v2: Vec<u8>,
+        override_pins: move_vm_runtime::StrictOverridePins,
+    ) -> Result<Self> {
+        use aptos_types::on_chain_config::{Features, GasSchedule, GasScheduleV2};
+        ensure!(chain_id != 0, "zero chain id is invalid");
+        let fixed_features: Features = bcs::from_bytes(&features)?;
+        let fixed_gas: GasScheduleV2 = bcs::from_bytes(&gas_v2)?;
+        ensure!(bcs::to_bytes(&fixed_features)? == features && bcs::to_bytes(&fixed_gas)? == gas_v2,
+            "noncanonical pinned features or gas v2");
+        if let Some(bytes) = &gas_v1 {
+            let fixed: GasSchedule = bcs::from_bytes(bytes)?;
+            ensure!(bcs::to_bytes(&fixed)? == *bytes, "noncanonical pinned gas v1");
+        }
+        let identity = VerifierIdentity::new(
+            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(fixed_gas.feature_version, &fixed_features),
+            aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&fixed_features),
+        );
+        Ok(Self { root, version, chain_id, features, gas_v1, gas_v2, identity, override_pins })
+    }
+}
+
+/// Authenticate exact fixed keys against the attempt's own view before VM work.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+fn preflight_lab_config<S: StateView + Sync>(parent: &AuthenticatedParent<'_, S>, pins: &LabPinnedConfig) -> Result<()> {
+    use aptos_types::{chain_id::ChainId, on_chain_config::{Features, GasSchedule, GasScheduleV2}, state_store::{state_key::StateKey, TStateView}};
+    ensure!(parent.root == pins.root && parent.version == pins.version, "lab parent pin mismatch");
+    let get = |key: StateKey| -> Result<Option<Vec<u8>>> {
+        Ok(parent.state.get_state_value(&key)?.map(|value| value.bytes().to_vec()))
+    };
+    let chain_bytes = get(StateKey::on_chain_config::<ChainId>()?)?
+        .ok_or_else(|| anyhow::anyhow!("missing chain id"))?;
+    let chain: ChainId = bcs::from_bytes(&chain_bytes)?;
+    ensure!(bcs::to_bytes(&chain)? == chain_bytes && chain.id() == pins.chain_id, "chain pin mismatch");
+    ensure!(get(StateKey::on_chain_config::<Features>()?)?.as_deref() == Some(pins.features.as_slice()), "features pin mismatch");
+    ensure!(get(StateKey::on_chain_config::<GasSchedule>()?)?.as_deref() == pins.gas_v1.as_deref(), "gas v1 pin mismatch");
+    ensure!(get(StateKey::on_chain_config::<GasScheduleV2>()?)?.as_deref() == Some(pins.gas_v2.as_slice()), "gas v2 pin mismatch");
+    Ok(())
 }
 
 /// VM-derived laboratory output. This is not a settlement statement.
@@ -247,6 +306,8 @@ impl CheckedForExecution {
 pub struct AptosExecutor {
     pool: Arc<rayon::ThreadPool>,
     config: BlockExecutorConfig,
+    #[cfg(test)]
+    vm_executions: std::sync::atomic::AtomicUsize,
 }
 
 impl AptosExecutor {
@@ -291,7 +352,12 @@ impl AptosExecutor {
         let mut config =
             BlockExecutorConfig::new_maybe_block_limit(workers, Some(settings.max_gas_per_block));
         config.local.allow_fallback = false;
-        Ok(Self { pool, config })
+        Ok(Self {
+            pool,
+            config,
+            #[cfg(test)]
+            vm_executions: std::sync::atomic::AtomicUsize::new(0),
+        })
     }
 
     /// Local sparse qualification only: use the same upstream on-demand module
@@ -379,20 +445,20 @@ impl AptosExecutor {
         &self,
         parent: &AuthenticatedParent<'_, S>,
         transactions: Vec<CheckedForExecution>,
-        verifier_identity: VerifierIdentity,
-        override_pins: move_vm_runtime::StrictOverridePins,
+        pins: &LabPinnedConfig,
     ) -> Result<Vec<TransactionOutput>> {
         ensure!(
             !self.config.local.module_cache_config.prefetch_framework_code,
             "strict parent execution requires on-demand module loading"
         );
+        preflight_lab_config(parent, pins)?;
         let count = u32::try_from(transactions.len())?;
         ensure!(count > 0, "empty lab batch");
         let verified = transactions.into_iter()
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
             .collect();
-        let assumption = AssumedVerifiedParentModules::new(verifier_identity, parent.present_modules.clone())
-            .with_authenticated_parent(parent.root, parent.absent_modules.clone(), parent.module_metadata.clone(), override_pins)
+        let assumption = AssumedVerifiedParentModules::new(pins.identity.clone(), parent.present_modules.clone())
+            .with_authenticated_parent(parent.root, parent.absent_modules.clone(), parent.module_metadata.clone(), pins.override_pins)
             .require_matching_config()
             .reject_unqualified_modules();
         let outputs = self.execute_verified(parent.state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
@@ -409,18 +475,18 @@ impl AptosExecutor {
         &self,
         parent: &AuthenticatedParent<'_, WitnessState>,
         transactions: Vec<CheckedForExecution>,
-        verifier_identity: VerifierIdentity,
-        override_pins: move_vm_runtime::StrictOverridePins,
+        pins: &LabPinnedConfig,
     ) -> Result<LabWitnessPublishOutput> {
         let witness = parent.state.fresh_execution();
         let attempt_parent = AuthenticatedParent {
             state: &witness,
             root: parent.root,
+            version: parent.version,
             present_modules: parent.present_modules.clone(),
             absent_modules: parent.absent_modules.clone(),
             module_metadata: parent.module_metadata.clone(),
         };
-        let outputs = self.execute_lab_publish_core(&attempt_parent, transactions, verifier_identity, override_pins)?;
+        let outputs = self.execute_lab_publish_core(&attempt_parent, transactions, pins)?;
         let roots = validate_lab_publish_outputs(&witness, &outputs)?;
         let post_version = witness.version().checked_add(u64::try_from(outputs.len())?)
             .ok_or_else(|| anyhow::anyhow!("parent version overflow"))?;
@@ -433,10 +499,9 @@ impl AptosExecutor {
         &self,
         parent: &AuthenticatedParent<'_, AuthenticatedFullRecordingView>,
         transactions: Vec<CheckedForExecution>,
-        verifier_identity: VerifierIdentity,
-        override_pins: move_vm_runtime::StrictOverridePins,
+        pins: &LabPinnedConfig,
     ) -> Result<LabPublishOutput> {
-        let outputs = self.execute_lab_publish_core(parent, transactions, verifier_identity, override_pins)?;
+        let outputs = self.execute_lab_publish_core(parent, transactions, pins)?;
         let roots = validate_full_lab_publish_outputs(parent.state, &outputs)?;
         let post_version = parent.state.version.checked_add(u64::try_from(outputs.len())?)
             .ok_or_else(|| anyhow::anyhow!("parent version overflow"))?;
@@ -470,6 +535,8 @@ impl AptosExecutor {
         mode: ranvier_core::Mode,
         assumption: ParentExecution,
     ) -> Result<Vec<TransactionOutput>> {
+        #[cfg(test)]
+        self.vm_executions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let info = (0..count)
             .map(|transaction_index| {
                 AuxiliaryInfo::new(PersistedAuxiliaryInfo::V1 { transaction_index }, None)
@@ -760,10 +827,52 @@ mod assumed_parent_output_tests {
         let lab_full_parent = AuthenticatedParent::from_full_recording(
             &lab_full_view, full_parent.absent_modules.clone(),
         ).unwrap();
+        // Fixture values are fixed from the separately root-checked full parent;
+        // production callers must obtain their pins from trusted spec, not input.
+        let fixed = |key: StateKey| lab_full_view.snapshot().get(&key).map(|value| value.bytes().to_vec());
+        let lab_pins = LabPinnedConfig::new(
+            full_root, 0, aptos_types::chain_id::ChainId::test().id(),
+            fixed(StateKey::on_chain_config::<Features>().unwrap()).unwrap(),
+            fixed(StateKey::on_chain_config::<GasSchedule>().unwrap()),
+            fixed(StateKey::on_chain_config::<GasScheduleV2>().unwrap()).unwrap(), pins,
+        ).unwrap();
+        // Each mismatched but canonical fixed profile must fail before the VM
+        // is invoked, on the same owned full view used by the lab seam.
+        let make_pins = |root, version, chain_id, features: Vec<u8>, gas_v1: Option<Vec<u8>>, gas_v2: Vec<u8>| {
+            LabPinnedConfig::new(root, version, chain_id, features, gas_v1, gas_v2, pins).unwrap()
+        };
+        let mut other_features: Features = bcs::from_bytes(&lab_pins.features).unwrap();
+        if other_features.features.is_empty() { other_features.features.push(1); } else { other_features.features[0] ^= 1; }
+        let mut other_gas: GasScheduleV2 = bcs::from_bytes(&lab_pins.gas_v2).unwrap();
+        other_gas.feature_version ^= 1;
+        let other_v1 = if lab_pins.gas_v1.is_some() { None } else {
+            Some(bcs::to_bytes(&GasSchedule { entries: vec![] }).unwrap())
+        };
+        let invalid_pins = vec![
+            make_pins([0; 32], 0, lab_pins.chain_id, lab_pins.features.clone(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone()),
+            make_pins(full_root, 1, lab_pins.chain_id, lab_pins.features.clone(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone()),
+            make_pins(full_root, 0, lab_pins.chain_id ^ 1, lab_pins.features.clone(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone()),
+            make_pins(full_root, 0, lab_pins.chain_id, bcs::to_bytes(&other_features).unwrap(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone()),
+            make_pins(full_root, 0, lab_pins.chain_id, lab_pins.features.clone(), other_v1, lab_pins.gas_v2.clone()),
+            make_pins(full_root, 0, lab_pins.chain_id, lab_pins.features.clone(), lab_pins.gas_v1.clone(), bcs::to_bytes(&other_gas).unwrap()),
+        ];
+        assert!(LabPinnedConfig::new(full_root, 0, lab_pins.chain_id, vec![0xff], lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone(), pins).is_err());
+        assert!(LabPinnedConfig::new(full_root, 0, 0, lab_pins.features.clone(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone(), pins).is_err());
+        let failure_view = AuthenticatedFullRecordingView::new(lab_full_view.snapshot().clone(), 0, full_root).unwrap();
+        let failure_parent = AuthenticatedParent::from_full_recording(&failure_view, full_parent.absent_modules.clone()).unwrap();
+        let vm_calls = executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed);
+        for bad in &invalid_pins {
+            let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+            assert!(executor.execute_checked_full_assuming_verified_publishes(&failure_parent, checked, bad).is_err());
+            assert_eq!(executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), vm_calls);
+        }
+        let code_id: ModuleId = "0x1::code".parse().unwrap();
+        assert!(!failure_view.accessed_keys().unwrap().contains(&StateKey::module_id(&code_id)));
+        assert!(lab_full_view.accessed_keys().unwrap().is_empty());
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
         let full_lab = executor.execute_checked_full_assuming_verified_publishes(
-            &lab_full_parent, checked, identity.clone(), pins,
+            &lab_full_parent, checked, &lab_pins,
         ).unwrap();
         assert_eq!(full_lab.outputs, strict);
         assert_eq!(full_lab.post_version, 4);
@@ -777,12 +886,28 @@ mod assumed_parent_output_tests {
             crate::test_sparse_openings::opening(lab_full_view.snapshot(), &leaves, root, key).unwrap()
         }).collect::<Vec<_>>();
         let witness_bytes = bcs::to_bytes(&rows).unwrap();
+        let gas_v1_key = StateKey::on_chain_config::<GasSchedule>().unwrap();
+        assert!(rows.iter().any(|row| row.key == gas_v1_key));
+        let missing_v1_rows = rows.iter().filter(|row| row.key != gas_v1_key).cloned().collect::<Vec<_>>();
+        let missing_v1 = WitnessState::new(root, 0, &bcs::to_bytes(&missing_v1_rows).unwrap()).unwrap();
+        let missing_parent = AuthenticatedParent::from_witness(&missing_v1, full_root, 0).unwrap();
+        let vm_calls = executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed);
+        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        assert!(executor.execute_checked_assuming_verified_publishes(&missing_parent, checked, &lab_pins).is_err());
+        assert_eq!(executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), vm_calls);
         let witness = WitnessState::new(root, 0, &witness_bytes).unwrap();
         let sparse_parent = AuthenticatedParent::from_witness(&witness, full_root, 0).unwrap();
+        let vm_calls = executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed);
+        for bad in &invalid_pins {
+            let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+            assert!(executor.execute_checked_assuming_verified_publishes(&sparse_parent, checked, bad).is_err());
+            assert_eq!(executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), vm_calls);
+        }
+        assert!(witness.accessed_keys().unwrap().is_empty());
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
         let sparse_lab = executor.execute_checked_assuming_verified_publishes(
-            &sparse_parent, checked, identity.clone(), pins,
+            &sparse_parent, checked, &lab_pins,
         ).unwrap();
         assert_eq!(sparse_lab.execution.outputs, full_lab.outputs);
         assert_eq!(sparse_lab.execution.roots, full_lab.roots);
@@ -813,7 +938,7 @@ mod assumed_parent_output_tests {
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
         let extra_lab = executor.execute_checked_assuming_verified_publishes(
-            &extra_parent, checked, identity.clone(), pins,
+            &extra_parent, checked, &lab_pins,
         ).unwrap();
         assert_eq!(extra_lab.execution.outputs, full_lab.outputs);
         assert!(extra_lab.witness.ensure_no_extra().is_err());

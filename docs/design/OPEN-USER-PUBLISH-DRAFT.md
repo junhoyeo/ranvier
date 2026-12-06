@@ -37,6 +37,13 @@ native adapter must separately integrate and test the paired VM, VM-types, and
 block-executor overlays at the root workspace; the test-only native driver does
 not establish that integration.
 
+Before either full or sparse VM execution, the same typed lab preflight reads
+chain ID, Features, GasSchedule V1 presence/value and GasSchedule V2 from that
+attempt's own view and compares independently pinned canonical bytes. It derives
+the expected verifier/deserializer identity from the fixed bytes; the runtime
+manager separately compares its effective config and pinned builtin behavior.
+These checks do not bind every VM environment input or establish an execution spec.
+
 Each witness execution uses a fresh audit tracker and returns that attempt's
 witness to the caller. The caller must use the returned witness for every later
 observation and enforce its closure after all output and observation reads;
