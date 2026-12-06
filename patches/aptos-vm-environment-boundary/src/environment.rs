@@ -324,7 +324,7 @@ pub mod tests {
     fn test_new_environment() {
         // This creates an empty state.
         let state_view = MockStateView::empty();
-        let env = Environment::new(&state_view, false, None);
+        let env = Environment::new(&state_view, false, None, None);
 
         // Check default values.
         assert_eq!(&env.features, &Features::default());
