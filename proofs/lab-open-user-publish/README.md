@@ -2,8 +2,9 @@
 # Open-user-publish lab guest (source only)
 
 This is an inactive diagnostic, not an accepted root, proof, finality or production
-admission. The #236 scoped method still rejects module writes. No successful
-publish execution or native/RV64 parity is claimed. Inputs are not safe for
+admission. The #236 laboratory seam permits only guarded module writes; this
+fixture has not executed through it. No successful publish execution or
+native/RV64 parity is claimed. Inputs are not safe for
 untrusted callers: SP1 `read_vec` allocates before length checks.
 
 Fixture assumptions are copied from the independent #235 native full-state

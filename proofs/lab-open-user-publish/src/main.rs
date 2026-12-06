@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! SOURCE ONLY: no proof, finality, or production authority. The scoped executor
-//! still rejects module writes; this guest cannot yet complete the publish case.
+//! SOURCE ONLY: no proof, finality, or production authority. The scoped publish
+//! path is unqualified for this fixture; no successful guest run is claimed.
 #![no_main]
 #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
 core::arch::global_asm!(include_str!("../../chain184-settlement-draft/src/memcmp.s"));
@@ -14,7 +14,7 @@ use move_core_types::account_address::AccountAddress;
 use ranvier_aptos_executor::{
     authenticated_state::{CumulativeOverlay, WitnessState},
     lab_amm_observation::{check_swap, observe, AMM_FIXTURE_VIEW_GAS},
-    lab_publish_batch::{execute_on_assumed_witness, LabBatchContext},
+    lab_publish_batch::{execute_on_assumed_witness, LabBatchContext, StrictOverridePins},
 };
 
 pub fn main() {
@@ -42,7 +42,22 @@ pub fn main() {
         fixed_features_bcs: include_bytes!("../pins/features.bcs").to_vec(),
         fixed_gas_v2_bcs: include_bytes!("../pins/gas-v2.bcs").to_vec(),
         fixed_gas_v1_bcs: None,
+        override_pins: StrictOverridePins {
+            enable_enum_option: true,
+            enable_framework_for_option: true,
+            option_builtin_hash: *HashValue::from_hex(
+                "4ce5980ecbbb1c3e6e791609dac6d37f4cca1dbe2d9a1b00b517dcd095a12aae",
+            )
+            .unwrap()
+            .as_ref(),
+            mem_builtin_hash: *HashValue::from_hex(
+                "2bfb709b92928d7749b65e6f62e2203f51599bb51fdc97340907d9c3a18be2ea",
+            )
+            .unwrap()
+            .as_ref(),
+        },
         max_transactions: 24,
+        max_signed_bytes: 171_820,
         max_gas_per_block: 100_000_000,
     };
     let profile = bcs::to_bytes(&(
@@ -54,7 +69,12 @@ pub fn main() {
         context.fixed_gas_v2_bcs.clone(),
         context.fixed_gas_v1_bcs.clone(),
         context.max_transactions as u64,
+        context.max_signed_bytes as u64,
         context.max_gas_per_block,
+        context.override_pins.enable_enum_option,
+        context.override_pins.enable_framework_for_option,
+        context.override_pins.option_builtin_hash,
+        context.override_pins.mem_builtin_hash,
     ))
     .expect("profile BCS");
     let profile_digest = HashValue::sha3_256_of(&profile);
@@ -130,7 +150,7 @@ pub fn main() {
             && swaps[1] < result.outputs.len(),
         "invalid observation positions"
     );
-    let mut overlay = CumulativeOverlay::new(&witness);
+    let mut overlay = CumulativeOverlay::new(&result.witness);
     let (observations, probe, pool_hashes) = observe(
         &mut overlay,
         &result.outputs,
@@ -191,6 +211,6 @@ pub fn main() {
     ))
     .expect("lab result BCS");
     // Closure must be enforced after every output and observation postcheck.
-    witness.ensure_no_extra().expect("witness closure");
+    result.witness.ensure_no_extra().expect("witness closure");
     sp1_zkvm::io::commit_slice(&public);
 }
