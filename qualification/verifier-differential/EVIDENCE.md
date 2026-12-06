@@ -28,8 +28,9 @@ stack overflow. Logs are retained locally under
 
 With the default and unbounded verifier configs (which are identical here and
 are not production configs), separate binaries compared full accessible error
-details for 436 diagnostic cases, 10 generic cases, 6 malformed cases and 46
-captured-workload compiler outputs, with no reported differences. Among 69 pool
+details over 436 diagnostic rows (218 module paths), 10 generic rows (5 paths),
+6 malformed rows (3 paths), and 46 captured-workload rows (23 paths), with no
+reported differences. Each path was checked under both identical profiles. Among 69 pool
 mutation attempts, 62 reached their intended status and seven rejected
 otherwise. The 20 CLMM and three asset modules are hash-matched compiler build
 outputs for a workload, not independently extracted signed payloads. Finite
@@ -63,8 +64,10 @@ Original ELF SHA-256 `71e0f82f21f66540021dd5d7a7b9bbeeb0013e00caec1d46c70713dd9d
 patched ELF SHA-256 `fd54bf7d489fd885893aa0dfde14ede5c0caf3af54a2e17c38f43e0057fedc1b`.
 Gas host SHA-256 `5fb25308ac47e73aa9ea88007606c127189e886a46f44759096835acff37d462`;
 clock host SHA-256 `f9ebcb3492b9e243608afaaea8c1eae73c6daeb0e3e6d507a97578cc72e9e635`.
-The exact inputs, hashes, commands and logs are retained locally in
-`/Users/junhoyeo/ranvier-worktrees/evidence-publish-cal-29485ce/FIXED-RERUN.md`.
+Inputs, hashes and logs are retained locally under
+`/Users/junhoyeo/ranvier-worktrees/evidence-publish-cal-29485ce`. Its
+`FIXED-RERUN.md` is the runbook for the 1,000- and 2,350-function cases;
+logs for all four cases are adjacent in that directory.
 The same host-side input artifacts must be independently pinned; a separate
 host calibration tool change exists between the measured source revisions.
 The 100- and 500-function reruns also matched the pinned native comparators.
