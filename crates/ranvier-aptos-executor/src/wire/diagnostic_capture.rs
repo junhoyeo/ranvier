@@ -85,6 +85,10 @@ where
 mod load_calls_diagnostic;
 
 #[cfg(test)]
+#[path = "verifier_boundary_diagnostic.rs"]
+mod verifier_boundary_diagnostic;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{

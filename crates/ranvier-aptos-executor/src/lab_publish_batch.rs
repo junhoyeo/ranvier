@@ -33,6 +33,19 @@ pub struct LabBatchContext {
     pub max_gas_per_block: u64,
 }
 
+/// Canonical verifier configuration for the research boundary guest and host.
+/// This is not a production ExecutionSpec or proof of parent-module validity.
+pub fn boundary_verifier_config_bcs(features: &[u8], gas_v2: &[u8]) -> Result<Vec<u8>> {
+    use aptos_types::on_chain_config::{Features, GasScheduleV2};
+    let features: Features = bcs::from_bytes(features)?;
+    let gas: GasScheduleV2 = bcs::from_bytes(gas_v2)?;
+    let config = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
+        gas.feature_version, &features,
+    );
+    ensure!(config.max_function_definitions == Some(2048), "boundary verifier configuration not active");
+    Ok(bcs::to_bytes(&config)?)
+}
+
 fn fixed_config(
     context: &LabBatchContext,
     root: HashValue,

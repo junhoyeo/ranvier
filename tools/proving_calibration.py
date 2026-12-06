@@ -67,6 +67,8 @@ def prepare(a):
     inputs[root_source] = Path(getattr(a, root_source)).resolve()
     if a.gas_v1:
         inputs["gas_v1"] = Path(a.gas_v1).resolve()
+    if a.verifier_config:
+        inputs["verifier_config"] = Path(a.verifier_config).resolve()
     if a.family == "260" and not a.capture_recipe:
         raise ValueError("family 260 requires an explicit replay capture recipe")
     if a.family != "260" and (a.capture_recipe or a.replay_receipt or a.observations):
@@ -142,10 +144,13 @@ def prepare(a):
                + number(a.block_gas, 8) + bytes([a.enable_enum_option, a.enable_framework_for_option])
                + fixed_hex(a.option_builtin_hash) + fixed_hex(a.mem_builtin_hash)
                + vector(data["outputs"]) + data["roots"])
-    public = (vector(b"ranvier/lab-calibration/v1")
+    domain = b"ranvier/verifier-boundary/v1" if a.verifier_config else b"ranvier/lab-calibration/v1"
+    public = (vector(domain)
               + vector(hashlib.sha3_256(profile).digest())
               + vector(hashlib.sha3_256(data["signed"]).digest())
               + root + version + vector(data["outputs"]) + data["roots"] + post_version)
+    if a.verifier_config:
+        public += vector(data["verifier_config"])
     out = Path(a.out)
     out.mkdir()
     write_new(out / "profile.bcs", profile)
@@ -203,6 +208,7 @@ def main():
     prep.add_argument("--observations", help="sidecar for observed recipe only")
     prep.add_argument("--native-parent", help="capture parent artifact for provenance")
     prep.add_argument("--gas-v1", help="omit to pin authenticated absence")
+    prep.add_argument("--verifier-config", help="native verifier BCS; selects the separate boundary guest format")
     for name in ("parent-version", "chain-id", "count", "block-gas"):
         prep.add_argument("--" + name, type=int, required=True)
     for name in ("enable-enum-option", "enable-framework-for-option"):

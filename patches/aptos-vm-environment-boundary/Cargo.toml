@@ -1,3 +1,4 @@
+# Modified for the research verifier-boundary diagnostic.
 [package]
 name = "aptos-vm-environment"
 description = "Aptos VM environment"

@@ -1,5 +1,6 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
+// Modified for the research verifier-boundary diagnostic.
 
 use crate::{
     gas::get_gas_parameters,

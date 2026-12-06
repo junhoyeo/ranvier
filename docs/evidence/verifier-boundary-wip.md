@@ -23,5 +23,18 @@ provenance, the new ELF hash, full/sparse outputs and roots, witness closure,
 exact guest public values, and classifications for each direct publication.
 Kept VM aborts are distinct from invalid batches and successful publication.
 An upgrade can be blocked before compatibility checking; record the actual phase.
-The lockfiles and capture harness have not yet been updated or validated.
+The lockfile path entries were edited but not yet validated by Cargo. The direct
+fixture preparation and capture tests, and separate `verifier_boundary` guest
+entrypoint, are source-only and unvalidated. The upgrade setup records the
+base publication status and stops if it is not successful. The capture writes a
+cold status and only exports a witness if strict full and sparse replay agree;
+a non-Keep or gate error is a blocked capture, not a verifier classification.
+The separate guest reads profile, witness, signed transaction and native verifier
+BCS in that order, compares the complete configuration bytes and commits them
+in its boundary-domain public tuple. Use `proving_calibration.py prepare` with
+`--verifier-config` and separately pin the resulting manifest, capture files,
+feature/gas inputs, new ELF and build revision. Native fixture setup uses a
+2,000,000 transaction gas cap and a 100,000,000 block gas cap. Transaction
+size, gas, and package policy may block before the verifier or compatibility
+check; never infer a rejection phase without observed status.
 No heavy build or execution should be started until review and notification.
