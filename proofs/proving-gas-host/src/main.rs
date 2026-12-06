@@ -39,5 +39,15 @@ fn main() -> Result<()> {
         report.total_instruction_count(),
         report.exit_code
     );
+    let mut syscalls: Vec<_> = report
+        .syscall_counts
+        .iter()
+        .filter(|(_, count)| **count != 0)
+        .map(|(code, count)| (format!("{code:?}"), *count))
+        .collect();
+    syscalls.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    for (name, count) in syscalls {
+        println!("syscall={name} count={count}");
+    }
     Ok(())
 }
