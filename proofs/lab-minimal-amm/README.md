@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Minimal initial CLMM lab profile (source preparation only)
 
-This separate profile describes #252's independently recorded native fixture;
-it does not alter the 24-transaction guest. There is no guest driver, sparse
+This separate profile records lab integrity locks from #252's local native
+fixture; it does not authenticate a chain head or alter the 24-transaction guest. There is no guest driver, sparse
 capture, native/guest parity, proof, accepted head, or production claim yet.
 Feature 36 is off and feature 41 on in the upstream Aptos chain-4 lab parent.
 The parent root/version and config bytes are local fixture assumptions, not a
