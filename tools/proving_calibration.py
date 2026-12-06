@@ -67,20 +67,37 @@ def prepare(a):
     inputs[root_source] = Path(getattr(a, root_source)).resolve()
     if a.gas_v1:
         inputs["gas_v1"] = Path(a.gas_v1).resolve()
-    if bool(a.replay_receipt) != bool(a.observations):
-        raise ValueError("replay receipt and observations must be supplied together")
-    if (root_source == "roots_manifest" or a.family == "260") and not a.replay_receipt:
-        raise ValueError("this case requires replay-only receipt and observations")
+    if a.family == "260" and not a.capture_recipe:
+        raise ValueError("family 260 requires an explicit replay capture recipe")
+    if a.family != "260" and (a.capture_recipe or a.replay_receipt or a.observations):
+        raise ValueError("AMM replay recipes are restricted to family 260")
+    if a.capture_recipe and not a.replay_receipt:
+        raise ValueError("capture recipe requires replay-only receipt")
+    if a.replay_receipt and not a.capture_recipe:
+        raise ValueError("replay receipt requires explicit capture recipe")
+    if a.capture_recipe == "amm-replay-observed-v1" and not a.observations:
+        raise ValueError("observed recipe requires observation sidecar")
+    if a.capture_recipe != "amm-replay-observed-v1" and a.observations:
+        raise ValueError("observations only apply to the observed recipe")
     if a.replay_receipt:
         inputs["replay_receipt"] = Path(a.replay_receipt).resolve()
+    if a.observations:
         inputs["observations"] = Path(a.observations).resolve()
+    if a.native_parent:
+        inputs["native_parent"] = Path(a.native_parent).resolve()
+    if a.family == "260" and not a.native_parent:
+        raise ValueError("family 260 requires the native parent artifact")
     data = {name: path.read_bytes() for name, path in inputs.items()}
+    if a.capture_recipe == "amm-replay-observed-v1" and not data["observations"]:
+        raise ValueError("observed recipe requires nonempty observation bytes")
     if a.replay_receipt:
+        # Empty bytes are a receipt placeholder, not an observation oracle.
+        sidecar = data["observations"] if a.observations else b""
         receipt = (vector(b"ranvier/amm-replay-only-bundle/v1")
                    + vector(fixed_hex(a.parent_root)) + number(a.parent_version, 8)
                    + vector(hashlib.sha3_256(data["signed"]).digest())
                    + vector(hashlib.sha3_256(data["witness"]).digest())
-                   + vector(hashlib.sha3_256(data["observations"]).digest()))
+                   + vector(hashlib.sha3_256(sidecar).digest()))
         if data["replay_receipt"] != receipt:
             raise ValueError("replay-only receipt mismatch")
     if root_source == "roots_manifest":
@@ -180,8 +197,11 @@ def main():
     root_args = prep.add_mutually_exclusive_group(required=True)
     root_args.add_argument("--roots", help="native canonical BCS roots vector")
     root_args.add_argument("--roots-manifest", help="native JSON manifest with ordered roots_after")
+    prep.add_argument("--capture-recipe", choices=("amm-replay-empty-v1", "amm-replay-observed-v1"),
+                      help="explicit replay-only bundle receipt recipe")
     prep.add_argument("--replay-receipt", help="replay-only bundle receipt")
-    prep.add_argument("--observations", help="native observation sidecar bound by receipt")
+    prep.add_argument("--observations", help="sidecar for observed recipe only")
+    prep.add_argument("--native-parent", help="capture parent artifact for provenance")
     prep.add_argument("--gas-v1", help="omit to pin authenticated absence")
     for name in ("parent-version", "chain-id", "count", "block-gas"):
         prep.add_argument("--" + name, type=int, required=True)

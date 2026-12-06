@@ -47,11 +47,15 @@ and independently pin that manifest and the original capture before running the
 guest. Supply either `--roots` for a native BCS roots vector or explicitly
 select `--roots-manifest` for ordered `roots_after` in the native JSON manifest.
 The latter checks root count, parent root/version, chain and transaction count,
-records the source manifest and conversion recipe, and requires the replay-only
-receipt and observations sidecar. Family `260` requires that receipt regardless
-of root source. It verifies the complete receipt using domain
-`ranvier/amm-replay-only-bundle/v1` and rejects the legacy observed receipt.
-This receipt is integrity metadata, not an attestation.
+and records the source manifest and conversion recipe. Family `260` requires the
+native parent artifact, replay-only receipt and an explicit `--capture-recipe`.
+`amm-replay-empty-v1` checks the receipt's SHA3 of empty bytes: this is a
+placeholder, not an observation, and no observation oracle or observation file
+is required. `amm-replay-observed-v1` instead binds an explicitly supplied
+sidecar. Both verify the complete receipt using domain
+`ranvier/amm-replay-only-bundle/v1` and reject the legacy observed domain.
+Artifact and receipt hashes are run provenance, not an attestation; the parent
+artifact's root is not independently recomputed by this adapter.
 
 `tools/proving_calibration.py compare --prepared DIR --public FILE
 --manifest-sha256 PIN` requires the independently pinned SHA-256 of the exact
