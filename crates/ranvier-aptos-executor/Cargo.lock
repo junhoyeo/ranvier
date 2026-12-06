@@ -706,6 +706,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "aptos-resource-viewer"
+version = "0.1.0"
+source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
+dependencies = [
+ "anyhow",
+ "aptos-logger",
+ "aptos-types",
+ "aptos-vm",
+ "aptos-vm-environment",
+ "aptos-vm-logging",
+ "move-binary-format",
+ "move-bytecode-utils",
+ "move-core-types",
+ "move-resource-viewer",
+ "move-vm-runtime",
+ "move-vm-types",
+]
+
+[[package]]
 name = "aptos-runtimes"
 version = "0.1.0"
 source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
@@ -6260,6 +6279,7 @@ dependencies = [
  "aptos-metrics-core",
  "aptos-move-stdlib",
  "aptos-native-interface",
+ "aptos-resource-viewer",
  "aptos-scratchpad",
  "aptos-storage-interface",
  "aptos-transaction-simulation",
