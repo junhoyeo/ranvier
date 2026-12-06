@@ -2378,6 +2378,7 @@ where
                 },
                 ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
                     let output_before_guard = output.before_materialization()?;
+                    let mut committed_module_metadata = Vec::new();
                     if enforce_scoped_gate {
                         let candidates = output.publish_candidates().ok_or_else(|| {
                             code_invariant_error("publish candidates unavailable or invalid")
@@ -2392,6 +2393,22 @@ where
                                 )
                             }),
                         )?;
+                        if runtime_environment.strict_parent_scope_active() {
+                            let hashes: BTreeMap<_, _> = candidates.iter().cloned().collect();
+                            for write in output_before_guard.module_write_set().values() {
+                                let id = write.module_id();
+                                let metadata = write.write_op().as_state_value_metadata().ok_or_else(|| {
+                                    code_invariant_error("module write has no state metadata")
+                                })?;
+                                let encoded = bcs::to_bytes(&metadata.into_persistable()).map_err(|err| {
+                                    code_invariant_error(format!("module metadata encoding failed: {err}"))
+                                })?;
+                                let hash = *hashes.get(id).ok_or_else(|| {
+                                    code_invariant_error("module write lacks verified hash")
+                                })?;
+                                committed_module_metadata.push((id.clone(), hash, encoded));
+                            }
+                        }
                     }
                     #[cfg(target_os = "zkvm")]
                     assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
@@ -2627,10 +2644,15 @@ where
                         let candidates = output.publish_candidates().ok_or_else(|| {
                             code_invariant_error("publish candidates unavailable at commit")
                         })?;
-                        if !candidates.is_empty()
-                            && !runtime_environment.record_assumed_verified_publish(candidates)
-                        {
-                            return Err(code_invariant_error("publish qualification scope changed").into());
+                        if !candidates.is_empty() {
+                            let recorded = if runtime_environment.strict_parent_scope_active() {
+                                runtime_environment.record_assumed_verified_publish_with_metadata(idx as TxnIndex, &committed_module_metadata)
+                            } else {
+                                runtime_environment.record_assumed_verified_publish(candidates)
+                            };
+                            if !recorded {
+                                return Err(code_invariant_error("publish qualification scope changed").into());
+                            }
                         }
                     }
                     #[cfg(feature = "testing")]

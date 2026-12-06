@@ -15,12 +15,13 @@ use aptos_types::{
 };
 use bytes::Bytes;
 use move_binary_format::{
-    errors::{PartialVMResult, VMResult},
+    errors::{PartialVMError, PartialVMResult, VMResult},
     file_format::CompiledScript,
     CompiledModule,
 };
 use move_core_types::{
     account_address::AccountAddress, identifier::IdentStr, language_storage::ModuleId,
+    vm_status::StatusCode,
 };
 use move_vm_runtime::{
     ambassador_impl_ModuleStorage, ambassador_impl_WithRuntimeEnvironment, AsUnsyncCodeStorage,
@@ -180,18 +181,26 @@ impl<S: StateView, E: WithRuntimeEnvironment> AptosModuleStorage
             })?;
         if runtime.strict_parent_scope_active() {
             let id = ModuleId::new(*address, module_name.to_owned());
+            runtime.check_strict_module_version(&id, value.is_some(), None)
+                .map_err(|err| err.to_partial())?;
             if let Some(state_value) = &value {
                 let bytes = state_value.bytes();
                 let module = runtime.deserialize_into_compiled_module(bytes).map_err(|err| {
                     runtime.reject_and_record_unqualified_module();
                     err.to_partial()
                 })?;
-                let hash = move_vm_types::sha3_256(bytes);
-                runtime.check_strict_cached_module(&module, &id, bytes, &hash)
+                runtime.check_strict_raw_module(&module, &id, bytes)
                     .map_err(|err| err.to_partial())?;
             } else {
                 runtime.check_strict_module_absence(&id).map_err(|err| err.to_partial())?;
             }
+            let metadata = value.as_ref().map(|state_value| state_value.metadata());
+            let encoded = metadata.map(|value| bcs::to_bytes(&value.clone().into_persistable())).transpose().map_err(|err| {
+                runtime.reject_and_record_unqualified_module();
+                PartialVMError::new(StatusCode::STORAGE_ERROR)
+                    .with_message(format!("module metadata encoding failed: {err}"))
+            })?;
+            runtime.check_strict_module_metadata(&id, encoded.as_deref()).map_err(|err| err.to_partial())?;
         }
         Ok(value.map(|state_value| state_value.into_metadata()))
     }

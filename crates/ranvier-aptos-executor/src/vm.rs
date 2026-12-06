@@ -204,7 +204,11 @@ impl AptosExecutor {
         state: &(impl StateView + Sync),
         transactions: Vec<CheckedForExecution>,
         verifier_identity: VerifierIdentity,
+        parent_root: [u8; 32],
         assumed_parent_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
+        authenticated_absent_modules: Vec<move_core_types::language_storage::ModuleId>,
+        authenticated_module_metadata: Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>,
+        override_pins: move_vm_runtime::StrictOverridePins,
     ) -> Result<Vec<TransactionOutput>> {
         ensure!(
             !self.config.local.module_cache_config.prefetch_framework_code,
@@ -215,6 +219,7 @@ impl AptosExecutor {
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
             .collect();
         let assumption = AssumedVerifiedParentModules::new(verifier_identity, assumed_parent_modules)
+            .with_authenticated_parent(parent_root, authenticated_absent_modules, authenticated_module_metadata, override_pins)
             .require_matching_config()
             .reject_unqualified_modules();
         let outputs = self.execute_verified(state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;

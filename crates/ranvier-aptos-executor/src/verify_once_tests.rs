@@ -30,6 +30,26 @@ fn fresh_environment(lazy: bool) -> RuntimeEnvironment {
 fn identity(env: &RuntimeEnvironment) -> VerifierIdentity {
     VerifierIdentity::new(env.vm_config().verifier_config.clone(), env.vm_config().deserializer_config.clone())
 }
+fn fixture_override_pins(env: &RuntimeEnvironment) -> move_vm_runtime::StrictOverridePins {
+    move_vm_runtime::StrictOverridePins {
+        enable_enum_option: env.vm_config().enable_enum_option,
+        enable_framework_for_option: env.vm_config().enable_framework_for_option,
+        option_builtin_hash: sha3_256(&env.get_option_module_bytes()),
+        mem_builtin_hash: sha3_256(&env.get_mem_module_bytes()),
+    }
+}
+fn strict_qualification(
+    env: &RuntimeEnvironment,
+    present: Vec<(ModuleId, [u8; 32])>,
+    absent: Vec<ModuleId>,
+) -> AssumedVerifiedParentModules {
+    let value = aptos_types::state_store::state_value::StateValue::new_legacy(Bytes::new());
+    let metadata = bcs::to_bytes(&value.metadata().clone().into_persistable()).unwrap();
+    let metadata_rows = present.iter().map(|(id, _)| (id.clone(), metadata.clone())).collect::<Vec<_>>();
+    AssumedVerifiedParentModules::new(identity(env), present)
+        .with_authenticated_parent([0; 32], absent, metadata_rows, fixture_override_pins(env))
+        .require_matching_config().reject_unqualified_modules()
+}
 fn clear() {
     RuntimeEnvironment::flush_verified_module_cache();
     let _ = move_vm_runtime::take_verified_module_cache_misses();
@@ -347,18 +367,14 @@ fn scoped_strict_parent_rejects_missing_or_mismatched_provenance() {
     let env = fresh_environment(true);
     let (module, bytes, hash) = module_bytes();
     let id = module.self_id();
-    let qualification = AssumedVerifiedParentModules::new(identity(&env), [])
-        .require_matching_config()
-        .reject_unqualified_modules();
+    let qualification = strict_qualification(&env, vec![], vec![]);
     assert!(env.install_assumed_verified_parent(qualification));
     assert!(load(&env, &id, &bytes).is_err());
     assert!(env.has_scoped_provenance_violation());
     assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
     env.clear_assumed_verified_parent();
     assert!(!env.has_scoped_provenance_violation());
-    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(id.clone(), hash)])
-        .require_matching_config()
-        .reject_unqualified_modules();
+    let qualification = strict_qualification(&env, vec![(id.clone(), hash)], vec![]);
     assert!(env.install_assumed_verified_parent(qualification));
     assert!(load(&env, &id, &bytes).unwrap().is_some());
     assert!(!env.has_scoped_provenance_violation());
@@ -372,8 +388,7 @@ fn scoped_strict_cache_hits_flush_absence_and_malformed_rows() {
     let env = fresh_environment(true);
     let (module, bytes, hash) = module_bytes();
     let id = module.self_id();
-    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(id.clone(), hash)])
-        .require_matching_config().reject_unqualified_modules();
+    let qualification = strict_qualification(&env, vec![(id.clone(), hash)], vec![]);
     assert!(env.install_assumed_verified_parent(qualification));
     let storage = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
     let cached = storage.as_unsync_module_storage();
@@ -386,14 +401,15 @@ fn scoped_strict_cache_hits_flush_absence_and_malformed_rows() {
     assert!(env.has_scoped_provenance_violation());
 
     clear();
-    let qualification = AssumedVerifiedParentModules::new(identity(&env), [])
-        .require_matching_config().reject_unqualified_modules();
-    assert!(env.install_assumed_verified_parent(qualification));
     let missing: ModuleId = "0x10::absent".parse().unwrap();
+    let unknown: ModuleId = "0x10::unknown".parse().unwrap();
+    let qualification = strict_qualification(&env, vec![], vec![missing.clone()]);
+    assert!(env.install_assumed_verified_parent(qualification));
     assert!(!cached.unmetered_check_module_exists(missing.address(), missing.name()).unwrap());
     assert!(!env.has_scoped_provenance_violation());
-    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(missing.clone(), [1; 32])])
-        .require_matching_config().reject_unqualified_modules();
+    assert!(cached.unmetered_check_module_exists(unknown.address(), unknown.name()).is_err());
+    assert!(env.has_scoped_provenance_violation());
+    let qualification = strict_qualification(&env, vec![(missing.clone(), [1; 32])], vec![]);
     assert!(env.install_assumed_verified_parent(qualification));
     assert!(cached.unmetered_check_module_exists(missing.address(), missing.name()).is_err());
     assert!(env.has_scoped_provenance_violation());
@@ -401,16 +417,14 @@ fn scoped_strict_cache_hits_flush_absence_and_malformed_rows() {
     clear();
     let bad: Bytes = vec![0xff, 0x00].into();
     let bad_hash = sha3_256(&bad);
-    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(id.clone(), bad_hash)])
-        .require_matching_config().reject_unqualified_modules();
+    let qualification = strict_qualification(&env, vec![(id.clone(), bad_hash)], vec![]);
     assert!(env.install_assumed_verified_parent(qualification));
     assert!(load(&env, &id, &bad).is_err());
     assert!(env.has_scoped_provenance_violation());
 
     clear();
     let wrong: ModuleId = "0x10::wrong".parse().unwrap();
-    let qualification = AssumedVerifiedParentModules::new(identity(&env), [(wrong.clone(), hash)])
-        .require_matching_config().reject_unqualified_modules();
+    let qualification = strict_qualification(&env, vec![(wrong.clone(), hash)], vec![]);
     assert!(env.install_assumed_verified_parent(qualification));
     assert!(load(&env, &wrong, &bytes).is_err());
     assert!(env.has_scoped_provenance_violation());
@@ -430,8 +444,8 @@ fn scoped_staged_parent_dependency_violation_latches_outer_scope() {
         dependency.serialize(&mut bytes).unwrap();
         let storage = SingleStorage { environment: &env, key: id, bytes: bytes.into() };
         let parent = storage.as_unsync_module_storage();
-        let qualification = AssumedVerifiedParentModules::new(identity(&env), [])
-            .require_matching_config().reject_unqualified_modules();
+        let child_id = ModuleId::new(address, Identifier::new("child").unwrap());
+        let qualification = strict_qualification(&env, vec![], vec![child_id]);
         assert!(env.install_assumed_verified_parent(qualification));
         let staged = empty_module_with_dependencies_and_friends_at_addr(address, "child", ["dep"], []);
         let mut staged_bytes = Vec::new();
@@ -466,20 +480,20 @@ fn scoped_module_metadata_enforces_existing_absent_and_malformed_rows() {
     let env = AptosEnvironment::new(&state);
     let runtime = env.runtime_environment();
     let storage = state.as_aptos_code_storage(&env);
-    let qualification = AssumedVerifiedParentModules::new(identity(runtime), [])
-        .require_matching_config().reject_unqualified_modules();
+    let qualification = strict_qualification(runtime, vec![], vec![]);
     assert!(runtime.install_assumed_verified_parent(qualification));
     assert!(storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).is_err());
     assert!(runtime.has_scoped_provenance_violation());
 
     clear();
-    let qualification = AssumedVerifiedParentModules::new(identity(runtime), [(id.clone(), hash)])
-        .require_matching_config().reject_unqualified_modules();
+    let absent: ModuleId = "0x10::absent".parse().unwrap();
+    let qualification = strict_qualification(runtime, vec![(id.clone(), hash)], vec![absent.clone()]);
     assert!(runtime.install_assumed_verified_parent(qualification));
     assert!(storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).unwrap().is_some());
-    let absent: ModuleId = "0x10::absent".parse().unwrap();
     assert!(storage.unmetered_get_module_state_value_metadata(absent.address(), absent.name()).unwrap().is_none());
     assert!(!runtime.has_scoped_provenance_violation());
+    assert!(runtime.check_strict_module_metadata(&id, Some(&[0xff])).is_err());
+    assert!(runtime.has_scoped_provenance_violation());
 
     clear();
     let bad_state = OneState { key: StateKey::module_id(&id), bytes: vec![0xff].into() };
@@ -487,9 +501,114 @@ fn scoped_module_metadata_enforces_existing_absent_and_malformed_rows() {
     let bad_runtime = bad_env.runtime_environment();
     let bad_storage = bad_state.as_aptos_code_storage(&bad_env);
     let bad_hash = sha3_256(&[0xff]);
-    let qualification = AssumedVerifiedParentModules::new(identity(bad_runtime), [(id.clone(), bad_hash)])
-        .require_matching_config().reject_unqualified_modules();
+    let qualification = strict_qualification(bad_runtime, vec![(id.clone(), bad_hash)], vec![]);
     assert!(bad_runtime.install_assumed_verified_parent(qualification));
     assert!(bad_storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).is_err());
     assert!(bad_runtime.has_scoped_provenance_violation());
+
+    for (enum_option, framework_option) in [(false, false), (true, true), (true, false)] {
+        clear();
+        let mut config = VMConfig::default();
+        config.enable_enum_option = enum_option;
+        config.enable_framework_for_option = framework_option;
+        let enabled = enum_option && !framework_option;
+        let runtime = RuntimeEnvironment::new_with_config(Vec::new(), config);
+        let option: ModuleId = "0x1::option".parse().unwrap();
+        let mem: ModuleId = "0x1::mem".parse().unwrap();
+        let other: ModuleId = "0x1::other".parse().unwrap();
+        assert_eq!(runtime.get_module_bytes_override(option.address(), option.name()).is_some(), enabled);
+        assert_eq!(runtime.get_module_bytes_override(mem.address(), mem.name()).is_some(), enabled);
+        assert!(runtime.get_module_bytes_override(other.address(), other.name()).is_none());
+        let mut stored = move_binary_format::file_format::empty_module();
+        stored.address_identifiers[0] = *option.address();
+        stored.identifiers[0] = option.name().to_owned();
+        let mut raw = Vec::new();
+        stored.serialize(&mut raw).unwrap();
+        if enabled {
+            assert_ne!(raw.as_slice(), runtime.get_module_bytes_override(option.address(), option.name()).unwrap().as_ref());
+        }
+        let raw_hash = sha3_256(&raw);
+        let state = OneState { key: StateKey::module_id(&option), bytes: raw.into() };
+        let storage = state.as_aptos_code_storage(&runtime);
+        let qualification = strict_qualification(&runtime, vec![(option.clone(), raw_hash)], vec![]);
+        assert!(runtime.install_assumed_verified_parent(qualification));
+        assert!(storage.unmetered_get_module_state_value_metadata(option.address(), option.name()).unwrap().is_some());
+        assert!(storage.unmetered_get_deserialized_module(option.address(), option.name()).unwrap().is_some());
+        assert!(!runtime.has_scoped_provenance_violation());
+        let value = StateValue::new_legacy(Bytes::new());
+        let metadata = bcs::to_bytes(&value.metadata().clone().into_persistable()).unwrap();
+        let mut wrong_pins = fixture_override_pins(&runtime);
+        wrong_pins.option_builtin_hash[0] ^= 1;
+        let bad_pin = AssumedVerifiedParentModules::new(identity(&runtime), [(option.clone(), raw_hash)])
+            .with_authenticated_parent([0; 32], [], [(option.clone(), metadata.clone())], wrong_pins)
+            .require_matching_config().reject_unqualified_modules();
+        assert!(!runtime.install_assumed_verified_parent(bad_pin));
+        let mut wrong_flags = fixture_override_pins(&runtime);
+        wrong_flags.enable_enum_option = !enum_option;
+        let bad_flags = AssumedVerifiedParentModules::new(identity(&runtime), [(option.clone(), raw_hash)])
+            .with_authenticated_parent([0; 32], [], [(option.clone(), metadata)], wrong_flags)
+            .require_matching_config().reject_unqualified_modules();
+        assert!(!runtime.install_assumed_verified_parent(bad_flags));
+    }
+}
+
+#[test]
+fn scoped_index_reuses_only_immutable_bound_bytes_and_replaces_on_commit() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let env = fresh_environment(true);
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    assert!(env.check_strict_module_version(&id, true, None).is_ok());
+    assert!(env.check_strict_cached_module(&module, &id, &bytes, &hash).is_ok());
+    assert_eq!(env.test_scoped_byte_hash_count(), Some(1));
+    assert!(env.check_strict_cached_module(&module, &id, &bytes.clone(), &hash).is_ok());
+    assert_eq!(env.test_scoped_byte_hash_count(), Some(1));
+    let separate = Bytes::copy_from_slice(&bytes);
+    assert_ne!(separate.as_ptr(), bytes.as_ptr());
+    assert!(env.check_strict_cached_module(&module, &id, &separate, &hash).is_ok());
+    assert_eq!(env.test_scoped_byte_hash_count(), Some(2));
+    // Both immutable buffers stay recognized without rehashing.
+    assert!(env.check_strict_cached_module(&module, &id, &bytes, &hash).is_ok());
+    assert_eq!(env.test_scoped_byte_hash_count(), Some(2));
+    let mut modified = module.as_ref().clone();
+    modified.metadata.push(move_core_types::metadata::Metadata { key: b"fixture".to_vec(), value: vec![1] });
+    let mut upgraded = Vec::new();
+    modified.serialize(&mut upgraded).unwrap();
+    let upgraded: Bytes = upgraded.into();
+    let upgraded_hash = sha3_256(&upgraded);
+    let empty_value = aptos_types::state_store::state_value::StateValue::new_legacy(Bytes::new());
+    let metadata = bcs::to_bytes(&empty_value.metadata().clone().into_persistable()).unwrap();
+    assert!(env.record_assumed_verified_publish_with_metadata(2, &[(id.clone(), upgraded_hash, metadata.clone())]));
+    assert!(env.check_strict_module_version(&id, true, Some(2)).is_ok());
+    assert!(env.check_strict_module_metadata(&id, Some(&metadata)).is_ok());
+    assert!(env.check_strict_cached_module(&modified, &id, &upgraded, &upgraded_hash).is_ok());
+    assert_eq!(env.test_scoped_byte_hash_count(), Some(3));
+    assert!(env.check_strict_module_version(&id, true, None).is_err());
+    assert!(env.check_strict_cached_module(&module, &id, &bytes, &hash).is_err());
+    assert!(env.has_scoped_provenance_violation());
+}
+
+#[test]
+fn scoped_index_rejects_duplicate_and_conflicting_rows() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let env = fresh_environment(true);
+    let (module, _, hash) = module_bytes();
+    let id = module.self_id();
+    assert!(!env.install_assumed_verified_parent(strict_qualification(
+        &env, vec![(id.clone(), hash), (id.clone(), hash)], vec![],
+    )));
+    assert!(!env.install_assumed_verified_parent(strict_qualification(
+        &env, vec![(id.clone(), hash)], vec![id.clone()],
+    )));
+    let pins = fixture_override_pins(&env);
+    let missing_root = AssumedVerifiedParentModules::new(identity(&env), [(id.clone(), hash)])
+        .require_matching_config().reject_unqualified_modules();
+    assert!(!env.install_assumed_verified_parent(missing_root));
+    let missing_metadata = AssumedVerifiedParentModules::new(identity(&env), [(id, hash)])
+        .with_authenticated_parent([0; 32], [], [], pins)
+        .require_matching_config().reject_unqualified_modules();
+    assert!(!env.install_assumed_verified_parent(missing_metadata));
 }
