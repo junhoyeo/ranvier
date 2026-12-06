@@ -35,12 +35,13 @@ supply:u128 || issued_withdrawals:u128 || issued_deposit_refunds:u128 ||
 fee_account_transferred:u128 || escrow_deposited:u128 || escrow_refunded:u128`.
 The cumulative fee and escrow totals are old/new boundary values; derive the
 checked per-batch fee inflow/refund deltas from these, not caller estimates.
-For v3 escrow accounting, `fee_account_transferred` advances by the attributed
-physical inbound net `max(G - R, 0)`, while `escrow_deposited` advances by the
-full deposit D and `escrow_refunded` by the full refund R. When R exceeds G,
-validate the physical outgoing net `R - G` separately. Donations are not
-committed as these fee totals. The v2 codec and its historical semantics remain
-unchanged.
+For the v3 frozen-holder escrow policy, `fee_account_transferred` advances by
+gross G, `escrow_deposited` by D, and `escrow_refunded` by R. At each batch the
+frozen holder balance H must equal cumulative `fee_account_transferred` minus
+cumulative `escrow_refunded`. The guest derives and checks these flows; the
+vault must not infer them from the informational gas total. The v2 codec and
+its historical R=0 behavior remain unchanged. This policy and its freeze and
+capability assumptions require independent audit and a newly pinned spec.
 `input_count` counts canonical VM transaction inputs, including system inputs;
 `kept_count` counts Keep outputs that advance the version. A separately proven
 forced Discard is not a member of that VM input/output vector, but is included
