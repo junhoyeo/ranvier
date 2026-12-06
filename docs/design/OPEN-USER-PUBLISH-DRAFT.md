@@ -37,8 +37,11 @@ native adapter must separately integrate and test the paired VM, VM-types, and
 block-executor overlays at the root workspace; the test-only native driver does
 not establish that integration.
 
-The caller must enforce witness closure after all output and observation reads.
-Post-validation runs after VM execution; it is not a pre-execution work or DoS
+Each witness execution uses a fresh audit tracker and returns that attempt's
+witness to the caller. The caller must use the returned witness for every later
+observation and enforce its closure after all output and observation reads;
+reads on the original caller-owned witness do not count. Post-validation runs
+after VM execution; it is not a pre-execution work or DoS
 bound. Whether a post-version of `u64::MAX` is permitted by the eventual spec
 is unresolved. The lab checks arithmetic overflow but may produce that terminal
 version; no successor can use the current witness constructor at that version.

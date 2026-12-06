@@ -68,6 +68,20 @@ impl WitnessState {
     pub fn version(&self) -> u64 {
         self.version
     }
+
+    /// Copy already-authenticated rows into an independent execution audit.
+    /// Prior reads and missing-key observations are never inherited.
+    pub(crate) fn fresh_execution(&self) -> Self {
+        Self {
+            root: self.root,
+            version: self.version,
+            rows: self.rows.clone(),
+            proof_by_hash: self.proof_by_hash.clone(),
+            used: Mutex::new(BTreeSet::new()),
+            missing: Mutex::new(BTreeSet::new()),
+        }
+    }
+
     /// Module identities and byte hashes from rows authenticated by this
     /// witness. Authentication does not establish prior verifier validity.
     pub fn authenticated_module_rows(&self) -> Vec<(move_core_types::language_storage::ModuleId, [u8; 32])> {

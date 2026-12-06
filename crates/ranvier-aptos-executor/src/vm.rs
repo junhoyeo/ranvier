@@ -101,6 +101,11 @@ impl AuthenticatedFullRecordingView {
     }
 
     pub(crate) fn snapshot(&self) -> &crate::StateSnapshot { &self.values }
+
+    fn record_postcheck_reads(&self, keys: std::collections::BTreeSet<aptos_types::state_store::state_key::StateKey>) -> Result<()> {
+        self.reads.lock().map_err(|_| anyhow::anyhow!("poisoned read set"))?.extend(keys);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -149,6 +154,14 @@ pub(crate) struct LabPublishOutput {
     pub(crate) outputs: Vec<TransactionOutput>,
     pub(crate) roots: Vec<aptos_crypto::HashValue>,
     pub(crate) post_version: u64,
+}
+
+/// A witness execution owns its fresh audit tracker. All later observations
+/// and final witness closure must use this attempt, not the caller's view.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub(crate) struct LabWitnessPublishOutput {
+    pub(crate) execution: LabPublishOutput,
+    pub(crate) witness: WitnessState,
 }
 
 /// Output checks below are not publish authority. They must only be called
@@ -214,6 +227,7 @@ fn validate_full_lab_publish_outputs(state: &AuthenticatedFullRecordingView, out
         crate::apply_outputs(&mut overlay.values, std::slice::from_ref(output));
         roots.push(crate::state_commitment(&overlay.values)?);
     }
+    state.record_postcheck_reads(overlay.accessed_keys()?)?;
     Ok(roots)
 }
 
@@ -398,12 +412,20 @@ impl AptosExecutor {
         transactions: Vec<CheckedForExecution>,
         verifier_identity: VerifierIdentity,
         override_pins: move_vm_runtime::StrictOverridePins,
-    ) -> Result<LabPublishOutput> {
-        let outputs = self.execute_lab_publish_core(parent, transactions, verifier_identity, override_pins)?;
-        let roots = validate_lab_publish_outputs(parent.state, &outputs)?;
-        let post_version = parent.state.version().checked_add(u64::try_from(outputs.len())?)
+    ) -> Result<LabWitnessPublishOutput> {
+        let witness = parent.state.fresh_execution();
+        let attempt_parent = AuthenticatedParent {
+            state: &witness,
+            root: parent.root,
+            present_modules: parent.present_modules.clone(),
+            absent_modules: parent.absent_modules.clone(),
+            module_metadata: parent.module_metadata.clone(),
+        };
+        let outputs = self.execute_lab_publish_core(&attempt_parent, transactions, verifier_identity, override_pins)?;
+        let roots = validate_lab_publish_outputs(&witness, &outputs)?;
+        let post_version = witness.version().checked_add(u64::try_from(outputs.len())?)
             .ok_or_else(|| anyhow::anyhow!("parent version overflow"))?;
-        Ok(LabPublishOutput { outputs, roots, post_version })
+        Ok(LabWitnessPublishOutput { execution: LabPublishOutput { outputs, roots, post_version }, witness })
     }
 
     /// Test-only full-state driver using the same strict VM and output policy.
@@ -733,21 +755,27 @@ mod assumed_parent_output_tests {
         // Exercise the actual lab seams against the same full parent and an
         // independently opened sparse witness. This remains local evidence,
         // not a trusted genesis or settlement statement.
+        let lab_full_view = AuthenticatedFullRecordingView::new(
+            strict_full_view.snapshot().clone(), 0, full_root,
+        ).unwrap();
+        let lab_full_parent = AuthenticatedParent::from_full_recording(
+            &lab_full_view, full_parent.absent_modules.clone(),
+        ).unwrap();
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
         let full_lab = executor.execute_checked_full_assuming_verified_publishes(
-            &full_parent, checked, identity.clone(), pins,
+            &lab_full_parent, checked, identity.clone(), pins,
         ).unwrap();
         assert_eq!(full_lab.outputs, strict);
         assert_eq!(full_lab.post_version, 4);
-        let mut needed = strict_full_view.accessed_keys().unwrap();
+        let mut needed = lab_full_view.accessed_keys().unwrap();
         for output in &full_lab.outputs {
             needed.extend(output.write_set().write_op_iter().map(|(key, _)| key.clone()));
         }
         let root = aptos_crypto::HashValue::new(full_root);
-        let leaves = crate::test_sparse_openings::leaves(strict_full_view.snapshot()).unwrap();
-        let rows = needed.into_iter().map(|key| {
-            crate::test_sparse_openings::opening(strict_full_view.snapshot(), &leaves, root, key).unwrap()
+        let leaves = crate::test_sparse_openings::leaves(lab_full_view.snapshot()).unwrap();
+        let rows = needed.iter().cloned().map(|key| {
+            crate::test_sparse_openings::opening(lab_full_view.snapshot(), &leaves, root, key).unwrap()
         }).collect::<Vec<_>>();
         let witness_bytes = bcs::to_bytes(&rows).unwrap();
         let witness = WitnessState::new(root, 0, &witness_bytes).unwrap();
@@ -757,18 +785,42 @@ mod assumed_parent_output_tests {
         let sparse_lab = executor.execute_checked_assuming_verified_publishes(
             &sparse_parent, checked, identity.clone(), pins,
         ).unwrap();
-        assert_eq!(sparse_lab.outputs, full_lab.outputs);
-        assert_eq!(sparse_lab.roots, full_lab.roots);
-        assert_eq!(sparse_lab.post_version, full_lab.post_version);
-        // A later forbidden output invalidates the whole lab result; applying
-        // the earlier real publish to the temporary overlay cannot mutate the
-        // authenticated parent. The denied output here is synthetic.
+        assert_eq!(sparse_lab.execution.outputs, full_lab.outputs);
+        assert_eq!(sparse_lab.execution.roots, full_lab.roots);
+        assert_eq!(sparse_lab.execution.post_version, full_lab.post_version);
+        sparse_lab.witness.ensure_no_extra().unwrap();
+
+        // Use a separate view for this synthetic denied-output rollback test.
+        let synthetic_witness = WitnessState::new(root, 0, &witness_bytes).unwrap();
         let clock = StateKey::on_chain_config::<aptos_types::on_chain_config::CurrentTimeMicroseconds>().unwrap();
         let later_denied = vec![full_lab.outputs[0].clone(), write(clock, 1)];
-        assert!(validate_lab_publish_outputs(&witness, &later_denied).is_err());
-        assert_eq!(witness.root(), root);
-        // Close only after all witness-backed output checks and observations.
-        witness.ensure_no_extra().unwrap();
+        assert!(validate_lab_publish_outputs(&synthetic_witness, &later_denied).is_err());
+        assert_eq!(synthetic_witness.root(), root);
+
+        // A caller pre-read cannot satisfy another attempt's closure. The
+        // independent postcheck below intentionally reads a distinct proven
+        // absent account resource; this is not a supply or settlement check.
+        use aptos_types::state_store::TStateView;
+        let audit_owner: AccountAddress = "0xd00d".parse().unwrap();
+        let audit_key = StateKey::resource(&audit_owner, &"0x1::account::Account".parse().unwrap()).unwrap();
+        assert!(!needed.contains(&audit_key) && !lab_full_view.snapshot().contains_key(&audit_key));
+        let mut extra_rows = rows.clone();
+        extra_rows.push(crate::test_sparse_openings::opening(lab_full_view.snapshot(), &leaves, root, audit_key.clone()).unwrap());
+        extra_rows.sort_by(|a, b| a.key.cmp(&b.key));
+        let extra_bytes = bcs::to_bytes(&extra_rows).unwrap();
+        let pre_read_witness = WitnessState::new(root, 0, &extra_bytes).unwrap();
+        assert!(pre_read_witness.get_state_value(&audit_key).unwrap().is_none());
+        let extra_parent = AuthenticatedParent::from_witness(&pre_read_witness, full_root, 0).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let extra_lab = executor.execute_checked_assuming_verified_publishes(
+            &extra_parent, checked, identity.clone(), pins,
+        ).unwrap();
+        assert_eq!(extra_lab.execution.outputs, full_lab.outputs);
+        assert!(extra_lab.witness.ensure_no_extra().is_err());
+        assert!(extra_lab.witness.get_state_value(&audit_key).unwrap().is_none());
+        assert!(extra_lab.witness.missing_keys().unwrap().is_empty());
+        extra_lab.witness.ensure_no_extra().unwrap();
 
         // Withhold a required parent module from the same signed batch: strict
         // execution must reject, even if a loader error could become a VM status.
