@@ -221,17 +221,31 @@ mod tests {
         overlay: &mut O,
         outputs: &[TransactionOutput],
         swaps: [usize; 2],
+        version_calls: [usize; 2],
         publisher: AccountAddress,
         caller: AccountAddress,
         gas: u64,
         mut apply: F,
-    ) -> Result<(Vec<(Snapshot, Snapshot)>, Option<StateValue>)>
+    ) -> Result<(
+        Vec<(Snapshot, Snapshot)>,
+        Option<StateValue>,
+        Vec<HashValue>,
+    )>
     where
         O: TStateView<Key = StateKey>,
         F: FnMut(&mut O, &TransactionOutput) -> Result<()>,
     {
+        use anyhow::Context;
         let mut observations = Vec::new();
+        let mut pool_hashes = Vec::new();
+        let pool_key = StateKey::module(&publisher, ident_str!("pool"));
         for (i, out) in outputs.iter().enumerate() {
+            if version_calls.contains(&i) {
+                let module = overlay
+                    .get_state_value(&pool_key)?
+                    .context("missing pool module")?;
+                pool_hashes.push(HashValue::sha3_256_of(module.bytes()));
+            }
             let before = if swaps.contains(&i) {
                 Some(snapshot(overlay, publisher, caller, gas)?)
             } else {
@@ -243,7 +257,7 @@ mod tests {
             }
         }
         let probe = StateKey::module(&publisher, ident_str!("upgrade_probe"));
-        Ok((observations, overlay.get_state_value(&probe)?))
+        Ok((observations, overlay.get_state_value(&probe)?, pool_hashes))
     }
     fn check_swap(before: &Snapshot, after: &Snapshot) -> Result<()> {
         use anyhow::{ensure, Context};
@@ -274,7 +288,7 @@ mod tests {
         count: usize,
         publisher: AccountAddress,
         caller: AccountAddress,
-    ) -> Result<[usize; 2]> {
+    ) -> Result<([usize; 2], [usize; 2])> {
         use anyhow::{ensure, Context};
         use aptos_types::{
             state_store::state_key::inner::StateKeyInner,
@@ -300,7 +314,8 @@ mod tests {
             )),
             "AMM corpus contains a non-success output"
         );
-        let (mut initial, mut stages, mut swaps) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut initial, mut stages, mut swaps, mut versions) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (i, tx) in txns.iter().enumerate() {
             let TransactionPayload::EntryFunction(entry) = tx.payload() else {
                 continue;
@@ -324,12 +339,24 @@ mod tests {
             if tx.sender() == caller
                 && *module.address() == publisher
                 && module.name().as_str() == "fixture"
-                && function == "swap"
             {
-                swaps.push(i);
+                if function == "swap" {
+                    swaps.push(i);
+                }
+                if function == "assert_pool_version" {
+                    ensure!(
+                        entry.ty_args().is_empty() && entry.args().len() == 1,
+                        "invalid version call"
+                    );
+                    versions.push((i, bcs::from_bytes::<u64>(&entry.args()[0])?));
+                }
             }
         }
         ensure!(swaps.len() == 2, "expected two caller swaps");
+        ensure!(
+            versions.len() == 2 && versions[0].1 == 1 && versions[1].1 == 2,
+            "expected signed caller version assertions 1 then 2"
+        );
         let initial = *initial.first().context("missing publisher publication")?;
         let first_stage = *stages
             .iter()
@@ -339,6 +366,13 @@ mod tests {
             .iter()
             .find(|&&i| swaps[0] < i && i < swaps[1])
             .context("missing staged upgrade")?;
+        ensure!(
+            swaps[0] < versions[0].0
+                && versions[0].0 < upgrade
+                && upgrade < versions[1].0
+                && versions[1].0 < swaps[1],
+            "version call order mismatch"
+        );
         let has_published_module = |out: &TransactionOutput| {
             out.write_set().write_op_iter().any(|(key, op)| {
             matches!(key.inner(), StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some_and(|id| *id.address() == publisher))
@@ -372,7 +406,7 @@ mod tests {
                 .any(|(key, op)| key == &probe && op.as_state_value().is_some()),
             "upgrade probe missing from staged publication"
         );
-        Ok([swaps[0], swaps[1]])
+        Ok(([swaps[0], swaps[1]], [versions[0].0, versions[1].0]))
     }
 
     /// Explicitly pinned inputs are supplied by the diagnostic operator. The
@@ -448,7 +482,11 @@ mod tests {
         let signed = read_pinned("transactions.bcs", "RANVIER_AMM_TRANSACTIONS_SHA3")?;
         let expected_outputs = read_pinned("outputs.bcs", "RANVIER_AMM_OUTPUTS_SHA3")?;
         let manifest_bytes = read_pinned("manifest.json", "RANVIER_AMM_MANIFEST_SHA3")?;
-        let swaps = check_amm_corpus(&signed, &expected_outputs, count, publisher, caller)?;
+        let (swaps, version_calls) =
+            check_amm_corpus(&signed, &expected_outputs, count, publisher, caller)?;
+        let pool_v1 = HashValue::from_hex(&env::var("RANVIER_AMM_POOL_V1_SHA3")?)?;
+        let pool_v2 = HashValue::from_hex(&env::var("RANVIER_AMM_POOL_V2_SHA3")?)?;
+        ensure!(pool_v1 != pool_v2, "pool upgrade must change module bytes");
         let final_parent = read_pinned("final-parent.bcs", "RANVIER_AMM_FINAL_PARENT_SHA3")?;
         let final_rows = crate::wire::decode_snapshot(&final_parent)?;
         ensure!(
@@ -466,6 +504,19 @@ mod tests {
             .find(|(key, _)| key == &probe_bcs)
             .context("oracle missing upgraded probe")?;
         let final_probe: StateValue = bcs::from_bytes(&final_probe.1)?;
+        let pool_key = bcs::to_bytes(&StateKey::module(&publisher, ident_str!("pool")))?;
+        let final_pool: StateValue = bcs::from_bytes(
+            &final_rows
+                .entries
+                .iter()
+                .find(|(key, _)| key == &pool_key)
+                .context("oracle missing pool module")?
+                .1,
+        )?;
+        ensure!(
+            HashValue::sha3_256_of(final_pool.bytes()) == pool_v2,
+            "oracle pool module pin mismatch"
+        );
         let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)?;
         let oracle_roots: Vec<HashValue> = manifest["roots_after"]
             .as_array()
@@ -494,6 +545,7 @@ mod tests {
                 &mut overlay,
                 &outputs,
                 swaps,
+                version_calls,
                 publisher,
                 caller,
                 view_gas,
@@ -531,6 +583,7 @@ mod tests {
             &mut sparse_overlay,
             &replay.outputs,
             swaps,
+            version_calls,
             publisher,
             caller,
             view_gas,
@@ -552,6 +605,10 @@ mod tests {
         for (before, after) in &sparse_observations.0 {
             check_swap(before, after)?;
         }
+        ensure!(
+            sparse_observations.2 == vec![pool_v1, pool_v2],
+            "pool module code differs from independently pinned versions"
+        );
         ensure!(
             sparse_observations.1 == Some(final_probe),
             "upgraded module differs from pinned final state"
