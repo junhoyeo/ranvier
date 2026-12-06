@@ -216,7 +216,7 @@ pub fn forced_genesis(chain_id: [u8; 32], queue: [u8; 20]) -> [u8; 32] {
 /// collision/second-preimage resistance and the unambiguous ABI encoding. An
 /// empty range has the identity checkpoint. This helper alone authenticates
 /// neither records nor queue history.
-pub fn forced_checkpoint(body: &ReplayEnvelopeV1) -> Result<([u8; 32], [u8; 32])> {
+fn forced_checkpoint(body: &ReplayEnvelopeV1) -> Result<([u8; 32], [u8; 32])> {
     let mut index = body.forced_from;
     let mut accumulator = body.forced_acc_from;
     for item in &body.forced {
