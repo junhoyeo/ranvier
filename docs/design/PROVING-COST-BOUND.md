@@ -63,13 +63,17 @@ fields remain `Placeholder` and finalization fails closed until qualification.
   prover-supplied estimate. Validate output/transaction correspondence. The C
   coefficient is an upper-bound hypothesis; measured examples do not prove it.
 
-Before ordinary transactions, the sequencer consumes a FIFO prefix of at most K
-items from the authenticated queue head. Early consumption is allowed; the
-required minimum is `min(K, max(0, due_at_anchor - from))`, where `from` is
-the current cursor and `due_at_anchor` is the authenticated due cutoff. The
-anchor must be at least the last accepted anchor, not in the future, and no
-older than the pinned age limit N. The guest must authenticate and enforce
-these conditions; this queue design is not yet implemented or qualified.
+Before ordinary transactions, the selected model reserves for a FIFO forced
+prefix of at most K items. Early consumption is allowed; the required minimum
+is `min(K, max(0, due_at_anchor - from))`, where `from` is the current cursor
+and `due_at_anchor` is the authenticated due cutoff. The vault must check
+`from` against its current cursor, the anchor against its last accepted anchor,
+and that the anchor is not in the future or older than the pinned age limit N.
+The guest verifies the authenticated prefix and cutoff against the proof-bound
+inputs; it cannot independently check live L1 freshness or the vault's current
+state. Whether optional post-anchor items are allowed and whether K caps the
+entire prefix remain cross-workstream decisions; this model must be reconciled
+with the queue design before integration. Neither is implemented or qualified.
 The sequencer executes natively before sealing, and admits ordinary transactions
 only while the same checked sum including the final canonical witness fits.
 The guest recomputes that one sum and enforces the forced prefix: no skipping,
