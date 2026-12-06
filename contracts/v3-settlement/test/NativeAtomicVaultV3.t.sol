@@ -280,6 +280,10 @@ contract NativeAtomicVaultV3Test {
         t.instance = keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), bytes32(uint256(8))));
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        t.instance = vault.instance();
+        t.executionSpecDigest = bytes32(uint256(2)); // raw full-spec SHA3 is not the commitment.
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.acceptedHeight() == 0);
     }
     function testAnchorAndDirectCallerGuards() public {
