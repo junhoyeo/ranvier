@@ -28,9 +28,13 @@ currently uncalled diagnostic VM constructor requires a private capability and
 marks all epilogue sessions as requiring charged state. Draft success and failure
 cleanup paths capture metadata, call the v3 ABI, and check the post-squash map;
 diagnostic invariant failures are discarded rather than reentering kept cleanup.
-A state-owning single-transaction step is staged but remains crate-private and
-uncalled until an adapter-root-checking harness is wired. It rejects table and
-raw writes, multisig, lazy-account abort hooks, and reserved-address writes
-except the fee escrow resource. These restrictions may block valid diagnostics.
-Successor-root validation, fixed issuance setup, locked native graph and real
-failure-flow tests remain unimplemented. This patch has not been compiled or tested.
+A state-owning single-transaction preview remains crate-private and uncalled.
+The exact-signed-transaction hash allowlist is empty, so no signed transaction
+is accepted; candidate actor pairs and Ed25519 fee-payer authenticators are
+checked separately. A kept output stages a private successor without advancing
+current state; no commit API exists until a root-checking harness is wired.
+The draft also rejects table/raw writes, multisig, lazy-account abort hooks and
+writes outside a narrow diagnostic key allowlist, and checks escrow deltas.
+These restrictions may block valid diagnostics. Successor-root validation,
+fixed issuance setup, locked graph and real failure-flow tests remain
+unimplemented. This patch has not been compiled or tested.

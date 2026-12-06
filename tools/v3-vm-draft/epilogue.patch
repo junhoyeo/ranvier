@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,422 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1162,8 +1162,9 @@
 +        StateView, StateViewResult, TStateView,
 +    },
 +    transaction::{
-+        signature_verified_transaction::SignatureVerifiedTransaction, AuxiliaryInfo,
-+        PersistedAuxiliaryInfo, SignedTransaction, Transaction, TransactionStatus,
++        authenticator::{AccountAuthenticator, TransactionAuthenticator},
++        signature_verified_transaction::SignatureVerifiedTransaction,
++        AuxiliaryInfo, PersistedAuxiliaryInfo, SignedTransaction, Transaction, TransactionStatus,
 +    },
 +    write_set::TransactionWrite,
 +};
@@ -1173,6 +1174,14 @@
 +use move_core_types::{account_address::AccountAddress, ident_str};
 +use serde::{Deserialize, Serialize};
 +use std::collections::BTreeMap;
++
++// No transaction is accepted until the independently built signed fixture
++// bytes are pinned here. The list is not caller-supplied.
++const PINNED_SIGNED_SHA3: &[&str] = &[];
++const PUBLISHER: &str = "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
++const CREATOR: &str = "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718";
++const CREATE_SPONSOR: &str = "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685";
++const DELETE_SPONSOR: &str = "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60";
 +
 +const PARENT: &str = "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
 +const FEE: &str = "e88c4a5f186d0833ac39c1811f0f8d76878dbe2abc375ff413ede9fd8c5f347c";
@@ -1211,6 +1220,7 @@
 +#[allow(dead_code)]
 +pub struct DiagnosticExecutor {
 +    parent: Parent,
++    pending: Option<Parent>,
 +    capability: DiagnosticCapability,
 +}
 +
@@ -1253,6 +1263,7 @@
 +        check(StateKey::on_chain_config::<GasScheduleV2>()?, GAS)?;
 +        Ok(Self {
 +            parent,
++            pending: None,
 +            capability: DiagnosticCapability { _private: () },
 +        })
 +    }
@@ -1262,9 +1273,18 @@
 +        Ok(bcs::to_bytes(&self.parent)?)
 +    }
 +
++    /// Preview only. No caller can install this state as current yet.
++    pub(crate) fn pending_parent_bcs(&self) -> Result<Option<Vec<u8>>> {
++        self.pending
++            .as_ref()
++            .map(bcs::to_bytes)
++            .transpose()
++            .map_err(Into::into)
++    }
++
 +    /// Apply one verified signed user transaction. The diagnostic harness must
 +    /// independently recompute and compare the resulting sparse-Merkle root
-+    /// from this committed write set and parent bytes before calling again.
++    /// from this staged write set and parent bytes before accepting a successor.
 +    /// This interface does not authorize production state or funds.
 +    pub(crate) fn step(
 +        &mut self,
@@ -1274,8 +1294,17 @@
 +        aptos_types::transaction::TransactionOutput,
 +    )> {
 +        ensure!(
++            self.pending.is_none(),
++            "diagnostic successor awaiting root verification"
++        );
++        ensure!(
 +            self.parent.version < u64::MAX,
 +            "diagnostic version exhausted"
++        );
++        let digest = format!("{:x}", HashValue::sha3_256_of(signed_bytes));
++        ensure!(
++            PINNED_SIGNED_SHA3.contains(&digest.as_str()),
++            "unapproved diagnostic transaction"
 +        );
 +        let txn: SignedTransaction =
 +            bcs::from_bytes(signed_bytes).context("invalid signed transaction")?;
@@ -1283,6 +1312,33 @@
 +            bcs::to_bytes(&txn)? == signed_bytes && txn.chain_id().id() == 184,
 +            "noncanonical or wrong-chain transaction"
 +        );
++        let creator: AccountAddress = CREATOR.parse()?;
++        let publisher: AccountAddress = PUBLISHER.parse()?;
++        let create_sponsor: AccountAddress = CREATE_SPONSOR.parse()?;
++        let delete_sponsor: AccountAddress = DELETE_SPONSOR.parse()?;
++        match txn.authenticator_ref() {
++            TransactionAuthenticator::FeePayer {
++                sender: AccountAuthenticator::Ed25519 { .. },
++                secondary_signer_addresses,
++                secondary_signers,
++                fee_payer_address,
++                fee_payer_signer: AccountAuthenticator::Ed25519 { .. },
++            } => {
++                ensure!(
++                    secondary_signer_addresses.is_empty() && secondary_signers.is_empty(),
++                    "secondary signers unsupported"
++                );
++                ensure!(
++                    (txn.sender() == creator
++                        && (*fee_payer_address == create_sponsor
++                            || *fee_payer_address == delete_sponsor))
++                        || (txn.sender() == publisher && *fee_payer_address == create_sponsor),
++                    "unapproved actor pair"
++                );
++            }
++            _ => anyhow::bail!("unsupported diagnostic authenticator"),
++        }
++        let gas_price = txn.gas_unit_price();
 +        let verified = SignatureVerifiedTransaction::from(Transaction::UserTransaction(txn));
 +        ensure!(verified.is_valid(), "invalid transaction signature");
 +        let (status, output) = {
@@ -1310,9 +1366,38 @@
 +                .map_err(anyhow::Error::new)?;
 +            (status, output)
 +        };
-+        if !matches!(output.status(), TransactionStatus::Keep(_)) {
-+            // A discarded transaction never advances state or version.
-+            return Ok((status, output));
++        use aptos_types::transaction::ExecutionStatus;
++        use move_core_types::vm_status::{StatusCode, VMStatus};
++        match (&status, output.status()) {
++            (VMStatus::Executed, TransactionStatus::Keep(ExecutionStatus::Success)) => {}
++            (
++                VMStatus::MoveAbort(location, code),
++                TransactionStatus::Keep(ExecutionStatus::MoveAbort {
++                    location: result_location,
++                    code: result_code,
++                    ..
++                }),
++            ) if location == result_location && code == result_code => {}
++            (
++                VMStatus::Error {
++                    status_code: StatusCode::OUT_OF_GAS,
++                    ..
++                }
++                | VMStatus::ExecutionFailure {
++                    status_code: StatusCode::OUT_OF_GAS,
++                    ..
++                },
++                TransactionStatus::Keep(ExecutionStatus::OutOfGas),
++            ) => {}
++            (_, TransactionStatus::Discard(code)) if *code == status.status_code() => {
++                ensure!(
++                    output.write_set().write_op_iter().next().is_none()
++                        && output.events().is_empty(),
++                    "discard has effects"
++                );
++                return Ok((status, output));
++            }
++            _ => anyhow::bail!("unsupported or inconsistent diagnostic VM status/output"),
 +        }
 +        let protected = [
 +            StateKey::on_chain_config::<Features>()?,
@@ -1320,23 +1405,78 @@
 +            StateKey::on_chain_config::<ChainId>()?,
 +            StateKey::on_chain_config::<CurrentTimeMicroseconds>()?,
 +        ];
++        use aptos_types::account_config::{
++            primary_apt_store, AccountResource, ObjectGroupResource,
++        };
++        use move_core_types::move_resource::MoveStructType;
++        let holding: AccountAddress =
++            "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
 +        let escrow_key = StateKey::resource(
 +            &AccountAddress::ONE,
 +            &"0x1::transaction_fee::StorageEscrow".parse()?,
 +        )?;
++        let mut allowed = std::collections::BTreeSet::new();
++        allowed.insert(escrow_key.clone());
++        for actor in [publisher, creator, create_sponsor, delete_sponsor] {
++            allowed.insert(StateKey::resource_typed::<AccountResource>(&actor)?);
++            allowed.insert(StateKey::resource_group(
++                &primary_apt_store(actor),
++                &ObjectGroupResource::struct_tag(),
++            ));
++        }
++        allowed.insert(StateKey::resource_group(
++            &primary_apt_store(holding),
++            &ObjectGroupResource::struct_tag(),
++        ));
++        allowed.insert(StateKey::module(&publisher, ident_str!("refund_slot")));
++        allowed.insert(StateKey::resource(
++            &publisher,
++            &"0x1::code::PackageRegistry".parse()?,
++        )?);
++        allowed.insert(StateKey::resource(
++            &creator,
++            &format!("{}::refund_slot::Slot", publisher.to_hex_literal()).parse()?,
++        )?);
 +        let mut next = self.parent.values.clone();
++        let mut added = 0u64;
++        let mut removed = 0u64;
 +        for (key, op) in output.write_set().write_op_iter() {
 +            ensure!(!protected.contains(key), "diagnostic profile config write");
++            ensure!(
++                allowed.contains(key),
++                "write outside diagnostic key allowlist"
++            );
++            ensure!(
++                key != &escrow_key || op.is_modification(),
++                "escrow must be modified, never created or deleted"
++            );
 +            match key.inner() {
-+                StateKeyInner::AccessPath(path) => ensure!(
-+                    !path.address.is_special() || key == &escrow_key,
-+                    "unsupported reserved-address write"
-+                ),
++                StateKeyInner::AccessPath(_) => {}
 +                StateKeyInner::TableItem { .. } | StateKeyInner::Raw(_) => {
 +                    anyhow::bail!("table and raw writes unsupported in diagnostic v3");
 +                }
 +            }
-+            match op.as_state_value() {
++            let previous = self.parent.values.get(key);
++            let successor = op.as_state_value();
++            let deposits = |value: Option<&StateValue>| {
++                value.map_or((0, 0), |v| {
++                    (v.metadata().slot_deposit(), v.metadata().bytes_deposit())
++                })
++            };
++            let before = deposits(previous);
++            let after = deposits(successor.as_ref());
++            for (old, new) in [(before.0, after.0), (before.1, after.1)] {
++                if new >= old {
++                    added = added
++                        .checked_add(new - old)
++                        .context("storage addition overflow")?;
++                } else {
++                    removed = removed
++                        .checked_add(old - new)
++                        .context("storage removal overflow")?;
++                }
++            }
++            match successor {
 +                Some(value) => {
 +                    next.insert(key.clone(), value);
 +                }
@@ -1345,13 +1485,57 @@
 +                }
 +            }
 +        }
++        #[derive(Deserialize)]
++        struct Escrow {
++            reserved: u64,
++            earned: u64,
++        }
++        let read_escrow = |values: &BTreeMap<StateKey, StateValue>| -> Result<Escrow> {
++            Ok(bcs::from_bytes(
++                values
++                    .get(&escrow_key)
++                    .context("missing diagnostic escrow")?
++                    .bytes(),
++            )?)
++        };
++        let old_escrow = read_escrow(&self.parent.values)?;
++        let new_escrow = read_escrow(&next)?;
++        let fees = output
++            .try_extract_fee_statement()?
++            .context("missing fee statement")?;
++        ensure!(
++            fees.gas_used() == output.gas_used() && fees.storage_fee_refund() == removed,
++            "diagnostic fee mismatch"
++        );
++        let gross = fees
++            .gas_used()
++            .checked_mul(gas_price)
++            .context("gross overflow")?;
++        let reserved = old_escrow
++            .reserved
++            .checked_sub(removed)
++            .and_then(|v| v.checked_add(added))
++            .context("invalid reserve delta")?;
++        let earned = old_escrow
++            .earned
++            .checked_add(gross.checked_sub(added).context("deposit exceeds gross")?)
++            .context("invalid earned delta")?;
++        ensure!(
++            new_escrow.reserved == reserved && new_escrow.earned == earned,
++            "diagnostic escrow allocation mismatch"
++        );
 +        let next_version = self
 +            .parent
 +            .version
 +            .checked_add(1)
 +            .context("diagnostic version overflow")?;
-+        self.parent.values = next;
-+        self.parent.version = next_version;
++        self.pending = Some(Parent {
++            tag: self.parent.tag,
++            version: next_version,
++            values: next,
++        });
++        // No commit API is exposed yet. A future harness must verify the root
++        // against the write set before it can make this successor current.
 +        Ok((status, output))
 +    }
 +}
