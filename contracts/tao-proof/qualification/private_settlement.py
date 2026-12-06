@@ -18,6 +18,7 @@ import secrets
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -311,39 +312,50 @@ def pinned_binary(directory, name, digest):
 
 
 def verify_ancestor(directory, capture, block_hash, vault, alias_proof, code_proof):
-    """Authenticate an ancestor root, then independently verify alias and code.
+    """Authenticate an ancestor using one immutable snapshot of each input.
 
-    The supplied capture hash is not trusted: the GRANDPA verifier checks it
-    against the pinned genesis and authorities. Every RPC proof must be for the
-    exact ancestor, not merely for some node-reported finalized head.
+    Capture/export and proofs are copied once to a private temporary directory;
+    block/key checks, subprocesses and reported hashes all use those same bytes.
+    Caller still establishes runtime/host provenance and local writer isolation.
     """
-    meta = json.loads((capture / "capture.json").read_text())
+    meta_bytes = (capture / "capture.json").read_bytes()
+    export_bytes = (capture / "export.bin").read_bytes()
+    alias_bytes = alias_proof.read_bytes()
+    code_bytes = code_proof.read_bytes()
+    meta = json.loads(meta_bytes)
     target = meta["finalized_head"]
-    grandpa = pinned_binary(directory, "subtensor-grandpa-finality-qualification", GRANDPA_VERIFY_SHA256)
-    output = subprocess.check_output([grandpa, "--export", str(capture / "export.bin"),
-        "--finalized-hash", target, "--ancestor-hash", block_hash], text=True)
-    verified = json.loads(output)
-    ancestor = verified["ancestor"]
-    run.check(ancestor["block_hash"] == block_hash, "wrong authenticated ancestor")
-    root = ancestor["state_root"]
-    alias = json.loads(alias_proof.read_text())
+    alias = json.loads(alias_bytes)
     run.check(alias.get("result",{}).get("at") == block_hash
         and alias.get("key") == alias_key(vault), "alias proof binding mismatch")
-    alias_bin = pinned_binary(directory, "alias_absence-6a0dbff", ALIAS_VERIFY_SHA256)
-    alias_output = subprocess.check_output([alias_bin, root, vault, str(alias_proof)], text=True)
-    keys = [line.removeprefix("storage_key=") for line in alias_output.splitlines() if line.startswith("storage_key=")]
-    run.check(keys == [alias_key(vault)], "alias verifier key mismatch")
-    code = json.loads(code_proof.read_text())
+    code = json.loads(code_bytes)
     run.check(code.get("result",{}).get("at") == block_hash
         and code.get("key") == "0x3a636f6465", "runtime proof binding mismatch")
+    grandpa = pinned_binary(directory, "subtensor-grandpa-finality-qualification", GRANDPA_VERIFY_SHA256)
+    alias_bin = pinned_binary(directory, "alias_absence-6a0dbff", ALIAS_VERIFY_SHA256)
     trie_bin = pinned_binary(directory, "read_proof", TRIE_VERIFY_SHA256)
-    code_output = json.loads(subprocess.check_output([trie_bin,root,block_hash,"0x3a636f6465",str(code_proof)], text=True))
-    run.check(hashlib.sha256(bytes.fromhex(code_output["value"].removeprefix("0x"))).hexdigest() == WASM_SHA256,
-        "authenticated runtime Wasm mismatch")
+    with tempfile.TemporaryDirectory(prefix="ranvier-deployment-proof-") as temporary:
+        scratch = Path(temporary)
+        export_snapshot,alias_snapshot,code_snapshot = (scratch/"export.bin",scratch/"alias.json",scratch/"code.json")
+        export_snapshot.write_bytes(export_bytes)
+        alias_snapshot.write_bytes(alias_bytes)
+        code_snapshot.write_bytes(code_bytes)
+        output = subprocess.check_output([grandpa, "--export", str(export_snapshot),
+            "--finalized-hash", target, "--ancestor-hash", block_hash], text=True)
+        verified = json.loads(output)
+        ancestor = verified["ancestor"]
+        run.check(ancestor["block_hash"] == block_hash, "wrong authenticated ancestor")
+        root = ancestor["state_root"]
+        alias_output = subprocess.check_output([alias_bin, root, vault, str(alias_snapshot)], text=True)
+        keys = [line.removeprefix("storage_key=") for line in alias_output.splitlines() if line.startswith("storage_key=")]
+        run.check(keys == [alias_key(vault)], "alias verifier key mismatch")
+        code_output = json.loads(subprocess.check_output([trie_bin,root,block_hash,"0x3a636f6465",str(code_snapshot)], text=True))
+        run.check(hashlib.sha256(bytes.fromhex(code_output["value"].removeprefix("0x"))).hexdigest() == WASM_SHA256,
+            "authenticated runtime Wasm mismatch")
     return {"finalized_hash":target, "ancestor":ancestor, "alias_verifier":alias_output.strip(),
-        "grandpa_export_sha256":hashlib.sha256((capture / "export.bin").read_bytes()).hexdigest(),
-        "alias_proof_sha256":hashlib.sha256(alias_proof.read_bytes()).hexdigest(),
-        "code_proof_sha256":hashlib.sha256(code_proof.read_bytes()).hexdigest(), "runtime_sha256":WASM_SHA256}
+        "grandpa_export_sha256":hashlib.sha256(export_bytes).hexdigest(),
+        "capture_metadata_sha256":hashlib.sha256(meta_bytes).hexdigest(),
+        "alias_proof_sha256":hashlib.sha256(alias_bytes).hexdigest(),
+        "code_proof_sha256":hashlib.sha256(code_bytes).hexdigest(), "runtime_sha256":WASM_SHA256}
 
 
 def plan_deployment(node, directory, run_identity):
@@ -435,13 +447,18 @@ def storage_proof(node, key, block_hash):
 
 
 def optional_proved(directory, root, block_hash, key, proof):
-    data = json.loads(proof.read_text())
+    proof_bytes = proof.read_bytes()
+    data = json.loads(proof_bytes)
     run.check(data.get("key") == key and data.get("result",{}).get("at") == block_hash,
         "storage proof binding mismatch")
     binary = pinned_binary(directory,"read_proof_optional",OPTIONAL_TRIE_VERIFY_SHA256)
-    result = json.loads(subprocess.check_output([binary,root,block_hash,key,str(proof)],text=True))
+    with tempfile.TemporaryDirectory(prefix="ranvier-slot-proof-") as temporary:
+        snapshot = Path(temporary)/"proof.json"
+        snapshot.write_bytes(proof_bytes)
+        result = json.loads(subprocess.check_output([binary,root,block_hash,key,str(snapshot)],text=True))
     value = result["value"]
-    return None if value is None else bytes.fromhex(value.removeprefix("0x"))
+    return (None if value is None else bytes.fromhex(value.removeprefix("0x")),
+        hashlib.sha256(proof_bytes).hexdigest())
 
 
 def deployment(node, directory, destination, plan_sha256, capture, alias_proof, runtime_proof, run_identity):
@@ -765,10 +782,11 @@ def inspect_deployment_state(node, directory, chain_dir, capture, manifest_sha25
     root = post["ancestor"]["state_root"]
     block = dep["deployment_substrate_hash"]
     proved = {}
+    proof_hashes = {}
     for name,key in [("verifier-code",evm_code_key(dep["verifier"])), ("vault-code",evm_code_key(dep["vault"])),
         ("inbox-code",evm_code_key(dep["inbox"])), ("accepted-root",evm_storage_key(dep["vault"],9)),
         ("accepted-version",evm_storage_key(dep["vault"],10))]:
-        proved[name] = optional_proved(chain_dir,root,block,key,directory/f"{name}-proof.json")
+        proved[name],proof_hashes[name] = optional_proved(chain_dir,root,block,key,directory/f"{name}-proof.json")
     run.check(proved["verifier-code"] is not None and proved["vault-code"] is not None
         and proved["inbox-code"] is not None and proved["accepted-root"] == GENESIS
         and proved["accepted-version"] in (None,bytes(32)), "authenticated deployment state mismatch")
@@ -792,6 +810,7 @@ def inspect_deployment_state(node, directory, chain_dir, capture, manifest_sha25
     return dep, {"scope":"read-only deployment state inspection; not deposit authorization",
         "predeploy":pre, "deploy":post,
         "deployment_manifest_sha256":manifest_sha256,
+        "deployment_storage_proof_sha256":proof_hashes,
         "verifier_runtime_sha256":hashlib.sha256(verifier_code).hexdigest(),
         "vault_runtime_sha256":hashlib.sha256(vault_code).hexdigest(),
         "inbox_runtime_sha256":hashlib.sha256(inbox_code).hexdigest()}

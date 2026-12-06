@@ -89,6 +89,59 @@ class PrivateSettlementTest(unittest.TestCase):
             p.inbox_immutable_words(dep["verifier"],dep["vault"]))
         # The code came from RPC; this test does not authenticate its state root.
 
+    def test_finality_verifier_uses_one_snapshot_per_input(self):
+        import hashlib, json, tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        block = "0x"+"11"*32; root = "0x"+"22"*32; vault = "0x"+"33"*20
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp); capture = d/"capture"; capture.mkdir()
+            (capture/"capture.json").write_text(json.dumps({"finalized_head":block}))
+            export = capture/"export.bin"; export.write_bytes(b"original-export")
+            alias = d/"alias.json"; code = d/"code.json"
+            alias.write_text(json.dumps({"key":p.alias_key(vault),"result":{"at":block,"proof":["0x01"]}}))
+            code.write_text(json.dumps({"key":"0x3a636f6465","result":{"at":block,"proof":["0x02"]}}))
+            original_export,original_alias,original_code = export.read_bytes(),alias.read_bytes(),code.read_bytes()
+            def fake(args, **_):
+                if args[0] == "grandpa":
+                    self.assertEqual(Path(args[2]).read_bytes(),original_export)
+                    export.write_bytes(b"replacement-export"); alias.write_text("{}")
+                    code.write_text("{}")
+                    return json.dumps({"ancestor":{"block_hash":block,"state_root":root}})
+                if args[0] == "alias":
+                    self.assertEqual(Path(args[3]).read_bytes(),original_alias)
+                    return "storage_key="+p.alias_key(vault)+"\n"
+                if args[0] == "trie":
+                    self.assertEqual(Path(args[4]).read_bytes(),original_code)
+                    return json.dumps({"value":"0x"+b"wasm".hex()})
+                raise AssertionError(args)
+            def binary(_,name,__):
+                return {"subtensor-grandpa-finality-qualification":"grandpa", "alias_absence-6a0dbff":"alias", "read_proof":"trie"}[name]
+            with patch.object(p,"pinned_binary",side_effect=binary), patch.object(p.subprocess,"check_output",side_effect=fake), \
+                 patch.object(p,"WASM_SHA256",hashlib.sha256(b"wasm").hexdigest()):
+                result = p.verify_ancestor(d,capture,block,vault,alias,code)
+                self.assertEqual(result["grandpa_export_sha256"],hashlib.sha256(original_export).hexdigest())
+                self.assertEqual(result["alias_proof_sha256"],hashlib.sha256(original_alias).hexdigest())
+                self.assertEqual(result["code_proof_sha256"],hashlib.sha256(original_code).hexdigest())
+
+    def test_optional_proof_verifies_and_hashes_same_bytes(self):
+        import hashlib, json, tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        block = "0x"+"11"*32; root = "0x"+"22"*32; key = "0x1234"
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp); proof=d/"proof.json"
+            proof.write_text(json.dumps({"key":key,"result":{"at":block,"proof":["0x01"]}}))
+            original=proof.read_bytes()
+            def fake(args, **_):
+                proof.write_text("{}")
+                self.assertEqual(Path(args[4]).read_bytes(),original)
+                return json.dumps({"value":"0x1234"})
+            with patch.object(p,"pinned_binary",return_value="trie"), patch.object(p.subprocess,"check_output",side_effect=fake):
+                value,digest=p.optional_proved(d,root,block,key,proof)
+                self.assertEqual(value,bytes.fromhex("1234"))
+                self.assertEqual(digest,hashlib.sha256(original).hexdigest())
+
     def test_signed_intent_is_synced_and_retry_reuses_same_bytes(self):
         import json, tempfile
         from pathlib import Path

@@ -45,13 +45,15 @@ def run(capture, output):
     deployment = chain / "settlement-evidence-aeae435"
     extra = chain / "deployment-extra-proofs"
     manifest_path = deployment / "deployment.json"
-    core.run.check(hashlib.sha256(manifest_path.read_bytes()).hexdigest() == MANIFEST_SHA256,
+    manifest_bytes = manifest_path.read_bytes()
+    core.run.check(hashlib.sha256(manifest_bytes).hexdigest() == MANIFEST_SHA256,
         "deployment manifest changed")
-    dep = json.loads(manifest_path.read_text())
+    dep = json.loads(manifest_bytes)
     plan_path = deployment / "plan.json"
-    core.run.check(hashlib.sha256(plan_path.read_bytes()).hexdigest() == PLAN_SHA256
+    plan_bytes = plan_path.read_bytes()
+    core.run.check(hashlib.sha256(plan_bytes).hexdigest() == PLAN_SHA256
         and dep["plan_sha256"] == PLAN_SHA256, "plan changed")
-    plan = json.loads(plan_path.read_text())
+    plan = json.loads(plan_bytes)
     core.run.check(plan["run_identity"] == native.RUN_ID and plan["verifier_nonce"] == 0
         and plan["vault_nonce"] == 1 and dep["vkey"] == "0x"+core.VKEY.hex(), "wrong run or guest pin")
     verifier_art = core.artifact("v6.1.0-498/SP1VerifierGroth16.sol/SP1Verifier.json", "upstream/src/v6.1.0-498/SP1VerifierGroth16.sol")
@@ -67,7 +69,9 @@ def run(capture, output):
     ]
     core.run.check([t["hash"] for t in transactions] == [dep["verifier_tx"]["hash"],dep["vault_tx"]["hash"]],
         "manifest and signed journals differ")
-    capture_meta = json.loads((capture/"capture.json").read_text())
+    capture_meta_bytes = (capture/"capture.json").read_bytes()
+    export_bytes = (capture/"export.bin").read_bytes()
+    capture_meta = json.loads(capture_meta_bytes)
     target = capture_meta["finalized_head"]
     native_module,_ = native.load_pinned_runner()
     block62 = dep["immediate_predeploy_hash"]; block63 = dep["deployment_substrate_hash"]
@@ -79,6 +83,13 @@ def run(capture, output):
     ]
     core.run.check(not output.exists(), "output exists")
     output.mkdir(parents=True)
+    # The receipt verifier opens only this retained snapshot. Report the hash
+    # of those same bytes, never of a later read of the source capture.
+    export_snapshot = output/"export.bin"
+    with export_snapshot.open("xb") as f:
+        f.write(export_bytes); f.flush()
+        import os
+        os.fsync(f.fileno())
     binary = core.pinned_binary(chain,"frontier-receipt-f48e25c",RECEIPT_BIN_SHA256)
     results = []
     for (number,block_hash,block_file,parent_code,target_code,parent_pending,target_pending,receipt_file), transaction in zip(configs,transactions):
@@ -92,7 +103,7 @@ def run(capture, output):
         extrinsics = block["extrinsics"]
         core.run.check(len(extrinsics) == 3, "unexpected private block body shape")
         txhash = transaction["hash"]
-        evidence = {"export":str((capture/"export.bin").resolve()), "finalized_hash":target,
+        evidence = {"export":str(export_snapshot.resolve()), "finalized_hash":target,
             "block_hash":block_hash,"header_scale":"0x"+encoded_header.hex(),
             "extrinsic_index":2,"extrinsic_scale":extrinsics[2],"transaction_hash":txhash,
             "allowed_transaction_hashes":[txhash],
@@ -111,7 +122,9 @@ def run(capture, output):
         results.append({"block":number,"input_sha256":hashlib.sha256(input_path.read_bytes()).hexdigest(),
             "transaction_hash":txhash,"status":result["status"]})
     core.write_new(output/"receipt-check-summary.json",{"scope":"conditional offline receipt check; not deposit authorization",
-        "finalized_hash":target,"results":results,"binary_sha256":RECEIPT_BIN_SHA256})
+        "finalized_hash":target,"results":results,"binary_sha256":RECEIPT_BIN_SHA256,
+        "export_sha256":hashlib.sha256(export_bytes).hexdigest(),
+        "capture_metadata_sha256":hashlib.sha256(capture_meta_bytes).hexdigest()})
     print(json.dumps(results))
 
 
