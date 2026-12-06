@@ -8,7 +8,15 @@ interface Vm { function roll(uint256) external; function chainId(uint256) extern
 // Test controls do not establish target-runtime precompile behavior.
 contract MappingMock { function addressMapping(address a) external pure returns (bytes32) { return bytes32(uint256(uint160(a))); } }
 contract BalanceMock { function getFreeBalance(bytes32 a) external view returns (uint256) { return address(uint160(uint256(a))).balance / 1e9; } }
-contract TestVerifier { function verifyProof(bytes32, bytes calldata, bytes calldata proof) external pure { require(proof.length == 0, "proof"); } }
+contract TestVerifier {
+    bytes32 expectedHash;
+    bool strict;
+    function expect(bytes32 h) external { expectedHash = h; strict = true; }
+    function verifyProof(bytes32 key, bytes calldata values, bytes calldata proof) external view {
+        require(proof.length == 0 && key == bytes32(uint256(4)), "proof");
+        if (strict) require(sha256(values) == expectedHash, "public values");
+    }
+}
 contract NativeAtomicVaultV3Test {
     Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
     NativeAtomicVaultV3 vault;
@@ -40,6 +48,17 @@ contract NativeAtomicVaultV3Test {
         t = transition(e); t.postRoot = bytes32(uint256(3));
         vm.prank(address(123),address(123)); (bool ok,) = address(vault).call(abi.encodeCall(vault.submitV3,(t,e,hex"01")));
         require(!ok && vault.acceptedHeight() == 1 && vault.acceptedRoot() == bytes32(uint256(2)));
+    }
+    function testVerifierReceivesExactCanonicalValues() public {
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        TestVerifier verifier = TestVerifier(address(vault.verifier()));
+        verifier.expect(sha256(V.encode(t)));
+        V.Transition memory altered = t; altered.alphaEffects = bytes32(uint256(8));
+        vm.prank(address(123),address(123));
+        (bool ok,) = address(vault).call(abi.encodeCall(vault.submitV3,(altered,e,bytes(""))));
+        require(!ok && vault.acceptedHeight() == 0);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.acceptedHead() == sha256(V.encode(t)));
     }
     function testDepositPrefixAndConservation() public {
         address driver = 0xf24FF3a9CF04c71Dbc94D0b566f7A27B94566cac;
