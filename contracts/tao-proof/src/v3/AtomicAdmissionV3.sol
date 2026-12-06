@@ -128,7 +128,7 @@ abstract contract AtomicAdmissionV3 {
         acceptedHead = sha256(values); acceptedHeight = t.height; acceptedEpoch = t.epoch;
         acceptedRoot = t.postRoot; acceptedVersion = t.postVersion; acceptedBoundary = n;
         outboxRoot[t.height] = t.outboxRoot; outboxCount[t.height] = t.outboxCount; lastAnchor = t.anchorBlock;
-        QUEUE.consume(t.forcedFrom, t.forcedTo, acc);
+        QUEUE.consume(t.forcedFrom, t.forcedTo, acc, msg.sender);
         emit HeadAccepted(t.height, acceptedHead, t.daCommitment);
     }
 }

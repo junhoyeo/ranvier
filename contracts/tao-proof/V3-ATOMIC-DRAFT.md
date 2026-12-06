@@ -12,10 +12,12 @@ not interpret tests as approval of any amount.
 
 The isolated inbox adapts #205's native-value forwarding and deposit prefix
 semantics to permissionless callers, preserving refund identity via 0x80c.
-The isolated queue adapts #219 only for Solidity 0.8.30; its fee withdrawal
-path is not exposed by the vault, so fees are currently locked. No fee policy
-or destination is assumed. Do not fund or enqueue value until an approved
-fee policy and payout design exists. There are no outbox payout, refund, or
+The isolated queue adapts #219 for Solidity 0.8.30 and fee credits: each
+consumed item's fee is credited to the batch submitter, and each unconsumed
+item's fee can be credited to its original payer after escape. Credits are
+withdrawn separately from TAO principal. This policy and transfer behavior
+still require independent review and native-runtime qualification; do not fund
+or enqueue value. There are no outbox payout, refund, or
 escape redemption entrypoints. Freeze protects future intake but does not
 recover any existing principal. Later refunds must authenticate all original
 deposit fields against adjacent prefixes or retained on-chain records.

@@ -21,6 +21,7 @@ contract TestVerifier {
 contract NativeAtomicVaultV3Test {
     Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
     NativeAtomicVaultV3 vault;
+    receive() external payable {}
     function setUp() public {
         vm.chainId(42); vm.roll(100);
         vm.etch(address(0x80c), address(new MappingMock()).code);
@@ -120,6 +121,7 @@ contract NativeAtomicVaultV3Test {
         (t.forcedAccTo,,,) = vault.QUEUE().checkpoints(1);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.QUEUE().cursor() == 1 && vault.acceptedRoot() == t.preRoot);
+        require(vault.QUEUE().feeCredit(address(123)) == 3 && vault.QUEUE().feeBalance() == 3);
         vault.QUEUE().enqueue{value: 3}(hex"12");
         address depositor = address(0x111); address inbox = address(vault.INBOX());
         vm.deal(depositor, 2e9); vm.prank(depositor);
@@ -138,6 +140,16 @@ contract NativeAtomicVaultV3Test {
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         vault.triggerEscape();
         require(vault.escaped() && vault.QUEUE().closed() && vault.frozenInboxTail() == 1);
+        require(vault.QUEUE().feeCredit(address(123)) == 3);
+        vault.QUEUE().claimEscapedFee(1);
+        require(vault.QUEUE().feeCredit(address(this)) == 3 && vault.QUEUE().feeBalance() == 6);
+        (bool replay,) = address(vault.QUEUE()).call(abi.encodeWithSignature("claimEscapedFee(uint256)", 1));
+        require(!replay);
+        uint256 beforePayer = address(this).balance;
+        vault.QUEUE().withdrawFeeCredit();
+        require(address(this).balance == beforePayer + 3 && vault.QUEUE().feeBalance() == 3);
+        vm.prank(address(123)); vault.QUEUE().withdrawFeeCredit();
+        require(vault.QUEUE().feeBalance() == 0 && vault.QUEUE().feeCredit(address(123)) == 0);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
     }
