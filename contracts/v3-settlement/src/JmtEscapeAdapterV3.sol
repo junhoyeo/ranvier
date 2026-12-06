@@ -36,6 +36,13 @@ abstract contract JmtEscapeAdapterV3 is NativeAtomicVaultV3 {
         internal view override returns (bytes32 recipient, uint64 amount)
     {
         if (msg.data.length > MAX_EXIT_CALLDATA) revert Invalid();
+        uint256 dataOffset;
+        assembly ("memory-safe") { dataOffset := witness.offset }
+        uint256 padded = (witness.length + 31) & ~uint256(31);
+        if (dataOffset != 100 || msg.data.length != 100 + padded) revert Invalid();
+        for (uint256 i = dataOffset + witness.length; i < msg.data.length; ++i) {
+            if (msg.data[i] != 0) revert Invalid();
+        }
         WitnessBoundsV3.check(witness, MAX_EXIT_ROWS, MAX_EXIT_VALUE_BYTES, MAX_EXIT_SIBLINGS);
         _assertPinnedEscapeProfile(root, version);
         (TaoExitBalance.Witness memory balance, bytes memory persisted, JMT.Proof memory recipientProof) =
