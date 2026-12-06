@@ -64,16 +64,18 @@ fn sequence(state: &InMemoryStateStore, who: &Account) -> Result<u64> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let [genesis_path, deposit_path, setup_tx_path, sender_key, sponsor_key, out_dir, count, abort_index, withdraw_arg] =
+    let [genesis_path, deposit_path, setup_tx_path, sender_key, sponsor_key, out_dir, count, abort_index, withdraw_arg, expiry_arg] =
         args.as_slice()
     else {
         bail!(
-            "usage: chain184_batch_fixture GENESIS DEPOSIT_INPUT SETUP_TXS SENDER_KEY SPONSOR_KEY OUT_DIR COUNT ABORT_INDEX(-1 for none) WITHDRAW(0 to disable)"
+            "usage: chain184_batch_fixture GENESIS DEPOSIT_INPUT SETUP_TXS SENDER_KEY SPONSOR_KEY OUT_DIR COUNT ABORT_INDEX(-1 for none) WITHDRAW(0 to disable) EXPIRY_SECS"
         );
     };
     let count: usize = count.parse().context("bad COUNT")?;
     let abort_index: i64 = abort_index.parse().context("bad ABORT_INDEX")?;
     let withdraw: u64 = withdraw_arg.parse().context("bad WITHDRAW")?;
+    let expiry: u64 = expiry_arg.parse().context("bad EXPIRY_SECS")?;
+    ensure!(expiry > 0, "zero expiry");
     ensure!(
         count >= 1 && count <= ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS,
         "COUNT out of prototype bounds"
@@ -149,7 +151,7 @@ fn main() -> Result<()> {
         -> Result<EntryFunction> { Ok(EntryFunction::new(m, Identifier::new(name)?, types, args)) };
     let sign = |sender: &Account, seq, payload, sponsor: &Account| {
         let builder = sender.transaction().sequence_number(seq).chain_id(ChainId::new(184))
-            .gas_unit_price(100).entry_function(payload);
+            .gas_unit_price(100).ttl(expiry).entry_function(payload);
         if sender.address() == sponsor.address() { builder.sign() }
         else { builder.fee_payer(sponsor.clone()).sign_fee_payer() }
     };
@@ -291,6 +293,7 @@ fn main() -> Result<()> {
         "abort_index": abort_index,
         "withdraw": if withdraw > 0 { withdraw_amount } else { 0 },
         "payment_amount": PAYMENT_AMOUNT,
+        "expiry_secs": expiry,
         "budget": budget,
         "parent_version": version,
         "parent_root": format!("{root:x}"),
