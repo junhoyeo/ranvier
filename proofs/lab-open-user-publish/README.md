@@ -21,9 +21,13 @@ module verification or genesis induction. Other VM environment inputs, the
 implementation identity and overridden builtin module identities remain open.
 
 The guest reads witness and signed BCS as two SP1 byte vectors; it commits a
-BCS tuple containing domain, parent root/version, transaction SHA3, a lab
-profile SHA3, complete output BCS and ordered `(post_root_bytes, version)` after witness closure. An
-independent host must compare all bytes and roots to the full-state oracle.
+BCS tuple containing, in order: domain, parent root bytes, parent version,
+transaction SHA3 bytes, lab profile SHA3 bytes, complete output BCS, ordered
+`(post_root_bytes, version)` pairs, swap observations, pool module hash bytes,
+and probe hash bytes. It commits only after witness closure. The guest checks
+the final root, not each intermediate root. An independent host must compare
+every output byte, each of the 24 ordered roots and versions, and the observation
+fields to the full-state oracle before claiming parity.
 A complete sparse witness has not yet been generated for this fixture. The
 guest now invokes #237's shared cumulative-overlay balance, price and code
 observer before closure and checks the locally recorded module hashes and
