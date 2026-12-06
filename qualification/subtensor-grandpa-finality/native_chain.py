@@ -19,8 +19,9 @@ from pathlib import Path
 import capture_grandpa as c
 import live_chain as live
 
-# Disabled: the localhost rule allowed a reachable non-loopback connection.
-# Replace only after a reviewed positive-control isolation test.
+# A candidate with no outbound allowance passed socket preflight, but has not
+# been reviewed or tested with the node. Launch remains disabled.
+CANDIDATE_PROFILE = '(version 1)(allow default)(deny network*)(allow network-inbound (local ip "localhost:*"))'
 PROFILE = None
 NO_NETWORK = '(version 1)(allow default)(deny network*)'
 SANDBOX = '/usr/bin/sandbox-exec'

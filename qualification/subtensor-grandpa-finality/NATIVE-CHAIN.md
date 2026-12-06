@@ -13,9 +13,13 @@ code, binary, sandbox profile, and chain slot are reviewed. No public endpoints,
 real keys, or real funds.
 
 **Blocked:** the previously proposed `localhost:*` sandbox profile allowed a
-connection to a reachable non-loopback address. `init` and `serve` are disabled
-until a replacement profile passes a reviewed positive-control isolation test.
-No live node has been tested. Other local processes can access unsafe RPC
+connection to a reachable non-loopback address. A candidate without any
+outbound network allowance has passed socket preflight: a host loopback client
+reached its sandboxed listener, while the sandboxed client got EPERM connecting
+to a non-loopback local server that returned HTTP 200 outside the sandbox, and
+to 1.1.1.1:443. This is not a node test or proof about Unix sockets. `init` and
+`serve` remain disabled pending review and live validation. No live node has
+been tested. Other local processes can access unsafe RPC
 directly, submit transactions, or modify files. **The operator must ensure
 trusted-local exclusive writer control for the entire run.** This is not
 suitable for mutually untrusted local users or processes. An RPC allowlist on
