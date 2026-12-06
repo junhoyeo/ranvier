@@ -34,10 +34,16 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   abort, and `OUT_OF_GAS` run the normal L2 epilogue, including gas payment,
   sequence advancement, and applicable state-root writes. A forced `Discard`
   (such as an invalid signature, expired transaction, invalid sequence, or
-  inability to fund gas) is recorded and consumed without a state change; its
-  state root remains unchanged. `Retry` is invalid. Ordinary sealed `Discard`
-  is invalid. The L1 reservation fee is separate from L2 gas and never replaces
-  it; there is no zero-fee execution path. These semantics are required but not
-  implemented by this component.
+  inability to fund gas) is a separate proof-bound consumed-item outcome, not
+  an ordinary sealed transaction. The guest re-verifies the discard reason,
+  advances the cursor, and charges the work to the forced reservation; the
+  state root remains unchanged. `Retry` is invalid. Ordinary `Discard` never
+  enters the sealed batch. The L1 reservation fee is separate from L2 gas and
+  never replaces it; there is no zero-fee execution path. These semantics are
+  required but not implemented by this component.
+- Shared witness rows are deterministically attributed to the first transaction
+  that opens them. Both sides must use the same attribution rule when enforcing
+  proving-work bounds. The reservation model, including staged-module bounds,
+  is not yet established or calibrated.
 
 No guest, vault, or v2 behavior is modified by this component.
