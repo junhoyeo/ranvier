@@ -12,14 +12,20 @@ not interpret tests as approval of any amount.
 
 The isolated inbox adapts #205's native-value forwarding and deposit prefix
 semantics to permissionless callers, preserving refund identity via 0x80c.
+The settlement/custody base is abstract and cannot be deployed. Its escape
+accounting depends on an unimplemented internal resolver: only the test
+subclass supplies a mock. No deployable production implementation or real
+JMT balance proof exists here. The constructor's existential reserve amount
+is an unqualified parameter and must be tied to the finalized spec.
+
 The isolated queue adapts #219 for Solidity 0.8.30 and fee credits: each
 consumed item's fee is credited to the batch submitter, and each unconsumed
 item's fee can be credited to its original payer after escape. Credits are
 withdrawn separately from TAO principal. This policy and transfer behavior
 still require independent review and native-runtime qualification; do not fund
 or enqueue value. There are no outbox payout, refund, or
-escape redemption entrypoints. Freeze protects future intake but does not
-recover any existing principal. Later refunds must authenticate all original
+qualified escape redemption. Freeze protects future intake, but the only
+implemented escape accounting path has no production resolver. Later refunds must authenticate all original
 deposit fields against adjacent prefixes or retained on-chain records.
 
 Anchor-based maturity differs from #205 publication-block timing and still
