@@ -33,7 +33,7 @@ contract WitnessBoundsV3Test {
     TestVm constant vm = TestVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     // Current wire format has five balance rows plus recipient, exactly six.
     event Size(uint256 sixRowsFullCall);
-    function setUp() public { h = new BoundsHarness(131072); }
+    function setUp() public { h = new BoundsHarness(81920); }
     function row(uint256 n, uint256 valueLen) internal pure returns (B.Row memory r) {
         r.exists = true; r.value = new bytes(valueLen); r.proof.siblings = new bytes32[](n);
     }
@@ -51,7 +51,7 @@ contract WitnessBoundsV3Test {
         bytes memory encoded = witness(256,4096);
         uint256 actual = abi.encodeCall(h.check,(bytes32(0), encoded)).length;
         emit Size(actual);
-        require(actual == 75716 && actual <= 131072 && callCheck(encoded));
+        require(actual == 75716 && actual <= 81920 && callCheck(encoded));
     }
     function testIndividualCapsAndBadOffsets() public view {
         require(callCheck(witness(256,4096)));
@@ -101,7 +101,7 @@ contract WitnessBoundsV3Test {
         (ok,err) = address(adapter).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
         require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
         require(!adapter.escapedAccount(bytes32(uint256(9))) && adapter.paidEscapes() == 0);
-        ActualAdapterHarness fullCap = new ActualAdapterHarness{value: 1e9}(c, address(verifier), 131072);
+        ActualAdapterHarness fullCap = new ActualAdapterHarness{value: 1e9}(c, address(verifier), 81920);
         fullCap.freezeForTest();
         b = witness(256,4096);
         (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
@@ -121,9 +121,9 @@ contract WitnessBoundsV3Test {
     function testCallLengthCapAndPlusOne() public {
         bytes memory b = witness(0,0);
         bytes memory raw = abi.encodeCall(h.check,(bytes32(0), b));
-        // Calldata for this canonical ABI is 4 modulo 32, so exactly 131072
+        // Calldata for this canonical ABI is 4 modulo 32, so exactly 81920
         // cannot be canonical. Trailing bytes exercise the outer cap guard.
-        bytes memory atCap = bytes.concat(raw, new bytes(131072 - raw.length));
+        bytes memory atCap = bytes.concat(raw, new bytes(81920 - raw.length));
         bytes memory over = bytes.concat(atCap, hex"00");
         (bool ok,) = address(h).staticcall(atCap); require(!ok);
         (ok,) = address(h).staticcall(over); require(!ok);
