@@ -38,6 +38,11 @@ and stored SHA-256s in `sha256.json`. Large artifacts are losslessly gzip
 compressed. The original files remain in
 `~/ranvier-worktrees/205-native-pilot-4bfd547f/`.
 
+The retained `deployment-extra-proofs/block62-rpc.json` and
+`block63-rpc.json` are unverified raw block RPC observations. Each reports
+three extrinsics, but neither the header's ordered extrinsics root nor the
+candidate Ethereum transaction/receipt is authenticated by this observation.
+
 The block-1 preflight GRANDPA export and alias / runtime proofs were verified
 before CREATE. The exact deployment-block proofs have only been collected;
 they must be authenticated against a later independently verified GRANDPA

@@ -1,4 +1,16 @@
 {
+  "deployment-extra-proofs/block62-rpc.json": {
+    "bytes": 15330,
+    "sha256": "84c198c011fd2a6b604bb728940d59f87ca9d875c5c9e778dd0d9c14ae781d30",
+    "stored_as": "deployment-extra-proofs/block62-rpc.json",
+    "stored_sha256": "84c198c011fd2a6b604bb728940d59f87ca9d875c5c9e778dd0d9c14ae781d30"
+  },
+  "deployment-extra-proofs/block63-rpc.json": {
+    "bytes": 50042,
+    "sha256": "4084b51d4ded24fbae205e0fe0739f1b5219c104af21c9c0dc0e2ee8d88f8a14",
+    "stored_as": "deployment-extra-proofs/block63-rpc.json",
+    "stored_sha256": "4084b51d4ded24fbae205e0fe0739f1b5219c104af21c9c0dc0e2ee8d88f8a14"
+  },
   "deployment-extra-proofs/code-parent61.json": {
     "bytes": 5946372,
     "sha256": "df9d6405979a55d3e8748cb48d7108d089f69a26424e4b3f7c15aefaf5c0ecbc",
