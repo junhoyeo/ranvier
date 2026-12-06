@@ -35,8 +35,8 @@ fixed-width checked arithmetic and rounding. F, W and B must cover the
 applicable DA and framing work, not just the fixed hash base. A witness never supplies spec
 values. A v3 vault pins the spec hash and the guest commits it. Calibration
 fields remain `Placeholder` and finalization fails closed until qualification.
-The policy's version 3 BCS schema replaces all earlier draft layouts, including
-intermediate version 2 drafts. Those drafts are abandoned; their spec digests
+The policy's version 4 BCS schema replaces all earlier draft layouts, including
+intermediate version 2 and 3 drafts. Those drafts are abandoned; their spec digests
 are not valid for this layout. A new execution-spec digest is required and
 there is no implicit migration.
 
@@ -134,9 +134,19 @@ batch, and requires the spec-level checked inequality:
 ```text
 F + D_issue_batch * max_issuance_items
   + W * max_batch_witness_bytes
-  + K * (B * max_tx_bytes + max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas))
+  + K * (B * max_forced_tx_bytes + max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas))
   <= batch_budget
 ```
+
+Forced signed bytes have their own independently pinned maximum, no greater
+than the ordinary maximum; both Keeps and Discards must respect it. User Keeps
+must respect the separate ordinary execution and IO component maxima; forced
+Keeps must also respect their tighter maxima. These are bounds on external
+FeeStatement components, not on the signed transaction's max gas. If a gas
+schedule execution limit is proposed in external units, its conversion to
+internal units must be verified against the independently pinned scale. No gas
+schedule change is made by this draft. K caps consumed forced items; it does
+not define which queue entries are due or prove the FIFO prefix is available.
 
 The pinned issuance item cap is at most one for the current guest. The
 nonnegative item cost and cap use checked multiplication and addition; the

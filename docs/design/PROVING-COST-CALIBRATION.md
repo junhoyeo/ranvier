@@ -63,7 +63,7 @@ is not yet implemented in this lab and may block these runs.
 Exercise mixed forced Keep/Discard and ordinary Keeps against the one
 recomputed sum using the final canonical witness. Test the exact due FIFO
 prefix and the spec inequality using K and
-`max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas)`. Independently establish
+`max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas)`, with forced signed bytes separately capped. Independently establish
 that each reported gas-component limit holds independently under the pinned meter, including rounding and OOG. Do not assume their sum equals total gas. Also establish
 that the prefix actually fits byte/witness/shape caps; arithmetic alone does
 not prove liveness. No new VM observer is implied.
