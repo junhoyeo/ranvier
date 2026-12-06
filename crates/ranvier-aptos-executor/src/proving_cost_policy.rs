@@ -612,6 +612,18 @@ mod tests {
     }
 
     #[test]
+    fn auth_kind_wire_ids_are_stable() {
+        assert_eq!(bcs::to_bytes(&AuthKind::SingleEd25519).unwrap(), vec![0]);
+        assert_eq!(bcs::to_bytes(&AuthKind::FeePayerEd25519).unwrap(), vec![1]);
+        let mut policy = sample();
+        policy.schema_version = 4;
+        assert_eq!(
+            policy.validate_structure(),
+            Err(PolicyError::UnsupportedVersion)
+        );
+    }
+
+    #[test]
     fn authenticator_shape_mapping_is_explicit() {
         use aptos_crypto::ed25519::{Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature};
         use aptos_types::transaction::authenticator::{
@@ -676,6 +688,22 @@ mod tests {
             fee_payer_signer: account.clone(),
         };
         assert_eq!(classify_authenticator_shape(&secondary), None);
+        let addresses_only = TransactionAuthenticator::FeePayer {
+            sender: account.clone(),
+            secondary_signer_addresses: vec![AccountAddress::ONE],
+            secondary_signers: vec![],
+            fee_payer_address: AccountAddress::ONE,
+            fee_payer_signer: account.clone(),
+        };
+        let signers_only = TransactionAuthenticator::FeePayer {
+            sender: account.clone(),
+            secondary_signer_addresses: vec![],
+            secondary_signers: vec![account.clone()],
+            fee_payer_address: AccountAddress::ONE,
+            fee_payer_signer: account.clone(),
+        };
+        assert_eq!(classify_authenticator_shape(&addresses_only), None);
+        assert_eq!(classify_authenticator_shape(&signers_only), None);
         let other_payer = TransactionAuthenticator::FeePayer {
             sender: account.clone(),
             secondary_signer_addresses: vec![],

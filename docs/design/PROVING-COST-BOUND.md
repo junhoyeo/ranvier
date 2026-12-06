@@ -73,7 +73,8 @@ there is no implicit migration.
   and SingleSender containing AccountAuthenticator::Ed25519. FeePayer requires
   Ed25519 sender and payer and empty secondary-address and signer vectors.
   All other shapes are rejected for ordinary Keeps and become authenticated
-  Discards when forced. Native fee-payer verification may check the sender
+  policy Discards when forced, not necessarily Aptos VM Discard statuses. The
+  guest must authenticate queue bytes and prove the policy-discard reason. Native fee-payer verification may check the sender
   twice before verifying the payer; 3A reflects up to three verification
   attempts but is not a benchmark-proven bound. In pinned Aptos revision
   `e33e3c1`, `types/src/transaction/authenticator.rs:171-175,241,765-771`
@@ -167,6 +168,9 @@ subset, not the ordinary fee-payer allowance. The policy must guarantee at least
 one forced-Keep kind, and the current rule permits only single Ed25519. A forced
 unsupported authenticator uses the separate D_discard branch, not a Keep.
 D_discard remains unmeasured and does not prove forced-discard liveness.
+Generic structural validation permits a single-only inventory and arbitrary
+allowance amounts; finalization must separately compare the complete owner-
+selected inventory and A/3A amounts against the independently pinned profile.
 
 The pinned issuance item cap is at most one for the current guest. The
 nonnegative item cost and cap use checked multiplication and addition; the
