@@ -64,11 +64,23 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
 - The guest must prove the DA digest, forced range `(from, to]`, accumulator at
   `to`, and the L1 snapshot/block anchor. The vault independently checks the
   anchor is no more than `N` L1 blocks old, that the accumulator equals its
-  stored value at `to`, that the accepted cursor continues from `from`, and
-  that every entry due at the actual L1 block has index at most `to`. `N` is an
-  uncalibrated placeholder. Only the paired vault advances the L1 cursor after
-  proof admission; the guest does not update L1 state directly. The mapping
-  between this boundary notation and the queue's exclusive `end` must be pinned
-  at integration. None of these anchor checks is implemented here.
+  stored value at `to`, and that the accepted cursor continues from `from`.
+  At acceptance the vault requires the oldest FIFO prefix to consume at least
+  `min(K, due_at_acceptance)` entries; if more than `K` are due, it consumes
+  exactly `K` and can accept the batch. The guest proves the successor cursor;
+  only the paired vault advances the L1 cursor after proof admission. The
+  mapping between this boundary notation and the queue's exclusive `end` must
+  be pinned at integration. None of these anchor checks is implemented here.
+- While the due backlog is at least `K`, qualified accepted batches consume at
+  least `K` items each. L1 has a per-block admission cap and a per-item fee;
+  the arrival rate must be sized below `K` per qualified batch interval. This
+  does not guarantee batches will be available. If the oldest due entry remains
+  unconsumed past its deadline plus grace, escape must be triggered. Anchor
+  freshness `N` must be at least the qualified proving latency. `N`, grace,
+  rates and the qualified interval are uncalibrated placeholders. The anchor,
+  acceptance-time due check, escape trigger, and rate/liveness claims are not
+  implemented or tested in this component. Integration tests must cover more
+  than `K` due entries, exactly `K` consumption, new entries becoming due
+  between anchor and acceptance, stale anchors, and deadline-plus-grace escape.
 
 No guest, vault, or v2 behavior is modified by this component.
