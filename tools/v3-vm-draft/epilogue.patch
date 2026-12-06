@@ -1,0 +1,45 @@
+--- a/src/transaction_validation.rs
++++ b/src/transaction_validation.rs
+@@ -447,0 +448,42 @@
++}
++
++// Inert draft: no VM path calls this function. Selection must be bound to a
++// qualified execution profile and authenticated anchor before integration.
++#[allow(dead_code)]
++fn run_v3_epilogue(
++    session: &mut SessionExt<impl AptosMoveResolver>,
++    module_storage: &impl ModuleStorage,
++    serialized_signers: &SerializedSigners,
++    gas_remaining: Gas,
++    fee_statement: FeeStatement,
++    storage_deposit: u64,
++    txn_data: &TransactionMetadata,
++    features: &Features,
++    traversal_context: &mut TraversalContext,
++    is_simulation: bool,
++) -> VMResult<()> {
++    let args = vec![
++        serialized_signers.sender(),
++        serialized_signers.fee_payer().unwrap_or(serialized_signers.sender()),
++        MoveValue::U64(storage_deposit).simple_serialize().unwrap(),
++        MoveValue::U64(fee_statement.storage_fee_refund()).simple_serialize().unwrap(),
++        MoveValue::U64(txn_data.gas_unit_price().into()).simple_serialize().unwrap(),
++        MoveValue::U64(txn_data.max_gas_amount().into()).simple_serialize().unwrap(),
++        MoveValue::U64(gas_remaining.into()).simple_serialize().unwrap(),
++        MoveValue::Bool(is_simulation).simple_serialize().unwrap(),
++        MoveValue::Bool(txn_data.is_orderless()).simple_serialize().unwrap(),
++    ];
++    session.execute_function_bypass_visibility(
++        &APTOS_TRANSACTION_VALIDATION.module_id(),
++        ident_str!("unified_epilogue_v3"),
++        vec![],
++        args,
++        &mut UnmeteredGasMeter,
++        traversal_context,
++        module_storage,
++    ).map_err(expect_no_verification_errors)?;
++    if features.is_emit_fee_statement_enabled() {
++        emit_fee_statement(session, module_storage, fee_statement, traversal_context)?;
++    }
++    maybe_raise_injected_error(InjectedError::EndOfRunEpilogue)?;
++    Ok(())
