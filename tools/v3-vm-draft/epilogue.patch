@@ -9,7 +9,7 @@
 +// Inert draft: no VM path calls this function. Selection must be bound to a
 +// qualified execution profile and authenticated anchor before integration.
 +#[allow(dead_code)]
-+fn run_v3_epilogue(
++pub(crate) fn run_v3_epilogue(
 +    session: &mut SessionExt<impl AptosMoveResolver>,
 +    module_storage: &impl ModuleStorage,
 +    serialized_signers: &SerializedSigners,
@@ -79,7 +79,7 @@
      move_vm: MoveVmExt,
      /// For a new chain, or even mainnet, the VK might not necessarily be set.
      pvk: Option<PreparedVerifyingKey<Bn254>>,
-@@ -331,12 +333,26 @@
+@@ -331,12 +333,30 @@
  
          Self {
              is_simulation: false,
@@ -95,7 +95,11 @@
 +    // Kept crate-private: only DiagnosticExecutor, after validating its fixed
 +    // genesis, may construct this mode. It is not a general VM option.
 +    #[allow(dead_code)]
-+    pub(crate) fn new_diagnostic_v3(env: &AptosEnvironment, state_view: &impl StateView) -> Self {
++    pub(crate) fn new_diagnostic_v3(
++        env: &AptosEnvironment,
++        state_view: &impl StateView,
++        _capability: &crate::diagnostic_v3::DiagnosticCapability,
++    ) -> Self {
 +        let mut vm = Self::new(env, state_view);
 +        vm.diagnostic_v3 = true;
 +        vm
@@ -106,7 +110,7 @@
      }
  
      /// Creates the VM for Block-STM worker's to use.
-@@ -609,6 +625,14 @@
+@@ -609,6 +629,14 @@
              }
          }
  
@@ -121,6 +125,183 @@
          let txn_status = TransactionStatus::from_vm_status(
              error_vm_status.clone(),
              self.features(),
+@@ -623,21 +651,29 @@
+                 // gas). Even if the previous failure occurred while running the epilogue, it
+                 // should not fail now. If it somehow fails here, there is no choice but to
+                 // discard the transaction.
+-                let output = self
+-                    .finish_aborted_transaction(
+-                        prologue_session_change_set,
+-                        gas_meter,
+-                        txn_data,
+-                        resolver,
+-                        module_storage,
+-                        serialized_signers,
+-                        status,
+-                        log_context,
+-                        change_set_configs,
+-                        traversal_context,
+-                    )
+-                    .unwrap_or_else(|status| discarded_output(status.status_code()));
+-                (error_vm_status, output)
++                let result = self.finish_aborted_transaction(
++                    prologue_session_change_set,
++                    gas_meter,
++                    txn_data,
++                    resolver,
++                    module_storage,
++                    serialized_signers,
++                    status,
++                    log_context,
++                    change_set_configs,
++                    traversal_context,
++                );
++                match result {
++                    Ok(output) => (error_vm_status, output),
++                    Err(cleanup_status) if self.diagnostic_v3 => {
++                        let output = discarded_output(cleanup_status.status_code());
++                        (cleanup_status, output)
++                    },
++                    Err(cleanup_status) => (
++                        error_vm_status,
++                        discarded_output(cleanup_status.status_code()),
++                    ),
++                }
+             },
+             TransactionStatus::Discard(status_code) => {
+                 let discarded_output = discarded_output(status_code);
+@@ -798,12 +834,18 @@
+             (prologue_session_change_set, fee_statement)
+         };
+ 
++        let footprint = if self.diagnostic_v3 {
++            Some(previous_session_change_set.storage_footprint(resolver.as_executor_view(), module_storage)
++                .map_err(crate::storage_footprint::into_vm_status)?)
++        } else {
++            None
++        };
+         let mut epilogue_session = EpilogueSession::on_user_session_failure(
+-            self,
+-            txn_data,
+-            resolver,
+-            previous_session_change_set,
++            self, txn_data, resolver, previous_session_change_set,
+         );
++        if let Some(footprint) = footprint {
++            epilogue_session.set_pre_epilogue_footprint(footprint).map_err(crate::storage_footprint::into_vm_status)?;
++        }
+ 
+         // Abort information is injected using the user defined error in the Move contract.
+         let status = self.inject_abort_info_if_available(
+@@ -812,19 +854,24 @@
+             log_context,
+             status,
+         );
++        let deposit = if self.diagnostic_v3 {
++            Some(epilogue_session.charge_storage(&fee_statement, u64::from(txn_data.gas_unit_price()))
++                .map_err(crate::storage_footprint::into_vm_status)?)
++        } else { None };
+         epilogue_session.execute(|session| {
+-            transaction_validation::run_failure_epilogue(
+-                session,
+-                module_storage,
+-                serialized_signers,
+-                gas_meter.balance(),
+-                fee_statement,
+-                self.features(),
+-                txn_data,
+-                log_context,
+-                traversal_context,
+-                self.is_simulation,
+-            )
++            if let Some(deposit) = deposit {
++                transaction_validation::run_v3_epilogue(
++                    session, module_storage, serialized_signers, gas_meter.balance(), fee_statement,
++                    deposit, txn_data, self.features(), traversal_context, self.is_simulation,
++                ).or_else(|err| expect_only_successful_execution(
++                    err, "transaction_validation::unified_epilogue_v3", log_context,
++                ))
++            } else {
++                transaction_validation::run_failure_epilogue(
++                    session, module_storage, serialized_signers, gas_meter.balance(), fee_statement,
++                    self.features(), txn_data, log_context, traversal_context, self.is_simulation,
++                )
++            }
+         })?;
+         epilogue_session.finish(fee_statement, status, change_set_configs, module_storage)
+     }
+@@ -860,19 +907,22 @@
+             gas_meter,
+             u64::from(epilogue_session.get_storage_fee_refund()),
+         );
++        let deposit = if self.diagnostic_v3 {
++            Some(epilogue_session.charge_storage(&fee_statement, u64::from(txn_data.gas_unit_price()))
++                .map_err(crate::storage_footprint::into_vm_status)?)
++        } else { None };
+         epilogue_session.execute(|session| {
+-            transaction_validation::run_success_epilogue(
+-                session,
+-                module_storage,
+-                serialized_signers,
+-                gas_meter.balance(),
+-                fee_statement,
+-                self.features(),
+-                txn_data,
+-                log_context,
+-                traversal_context,
+-                self.is_simulation,
+-            )
++            if let Some(deposit) = deposit {
++                transaction_validation::run_v3_epilogue(
++                    session, module_storage, serialized_signers, gas_meter.balance(), fee_statement,
++                    deposit, txn_data, self.features(), traversal_context, self.is_simulation,
++                ).or_else(|err| crate::errors::convert_epilogue_error(err, log_context))
++            } else {
++                transaction_validation::run_success_epilogue(
++                    session, module_storage, serialized_signers, gas_meter.balance(), fee_statement,
++                    self.features(), txn_data, log_context, traversal_context, self.is_simulation,
++                )
++            }
+         })?;
+         let output = epilogue_session.finish(
+             fee_statement,
+@@ -1161,13 +1211,19 @@
+         )?;
+ 
+         // TODO[agg_v1](fix): Charge for aggregator writes
+-        Ok(EpilogueSession::on_user_session_success(
+-            self,
+-            txn_data,
+-            resolver,
+-            user_session_change_set,
+-            storage_refund,
+-        ))
++        let footprint = if self.diagnostic_v3 {
++            Some(user_session_change_set.storage_footprint(resolver.as_executor_view(), module_storage)
++                .map_err(crate::storage_footprint::into_vm_status)?)
++        } else {
++            None
++        };
++        let mut session = EpilogueSession::on_user_session_success(
++            self, txn_data, resolver, user_session_change_set, storage_refund,
++        );
++        if let Some(footprint) = footprint {
++            session.set_pre_epilogue_footprint(footprint).map_err(crate::storage_footprint::into_vm_status)?;
++        }
++        Ok(session)
+     }
+ 
+     // Execute a multisig transaction:
+@@ -1193,6 +1249,9 @@
+         change_set_configs: &ChangeSetConfigs,
+         trace_recorder: &mut impl TraceRecorder,
+     ) -> Result<(VMStatus, VMOutput), VMStatus> {
++        if self.diagnostic_v3 {
++            return Err(VMStatus::error(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR, None));
++        }
+         fail_point!("move_adapter::execute_multisig_transaction", |_| {
+             Err(VMStatus::error(
+                 StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
 --- a/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
 +++ b/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
 @@ -32,6 +32,22 @@
@@ -146,6 +327,26 @@
      }
  
      pub(crate) fn unpack(self) -> (VMChangeSet, ModuleWriteSet) {
+@@ -87,6 +103,19 @@
+         }
+     }
+ 
++    pub(crate) fn storage_footprint(
++        &self,
++        executor_view: &dyn ExecutorView,
++        module_storage: &impl AptosModuleStorage,
++    ) -> anyhow::Result<crate::storage_footprint::StorageFootprint> {
++        crate::storage_footprint::from_native_views(
++            &self.change_set,
++            &ModuleWriteSet::empty(),
++            executor_view,
++            module_storage,
++        )
++    }
++
+     pub(crate) fn unpack(self) -> VMChangeSet {
+         self.change_set
+     }
 --- a/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
 +++ b/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
 @@ -11,6 +11,7 @@
@@ -188,44 +389,80 @@
  #[derive(Deref, DerefMut)]
  pub struct EpilogueSession<'r> {
      #[deref]
-@@ -34,6 +60,8 @@
+@@ -34,6 +60,9 @@
      session: RespawnedSession<'r>,
      storage_refund: Fee,
      module_write_set: ModuleWriteSet,
 +    base_executor_view: &'r dyn aptos_vm_types::resolver::ExecutorView,
 +    storage_guard: StorageGuard,
++    pre_epilogue_footprint: Option<storage_footprint::StorageFootprint>,
  }
  
  impl<'r> EpilogueSession<'r> {
-@@ -92,7 +120,18 @@
+@@ -92,7 +121,45 @@
              session,
              storage_refund,
              module_write_set,
+-        }
 +            base_executor_view: resolver.as_executor_view(),
 +            storage_guard: if vm.is_diagnostic_v3() {
 +                StorageGuard::Required
 +            } else {
 +                StorageGuard::Legacy
 +            },
-         }
++            pre_epilogue_footprint: None,
++        }
 +    }
 +
-+    #[allow(dead_code)]
-+    pub(crate) fn set_charged_storage(&mut self, charged: ChargedStorage) -> anyhow::Result<()> {
-+        self.storage_guard.set_charged(charged)
++    pub(crate) fn set_pre_epilogue_footprint(
++        &mut self,
++        footprint: storage_footprint::StorageFootprint,
++    ) -> anyhow::Result<()> {
++        anyhow::ensure!(
++            matches!(self.storage_guard, StorageGuard::Required),
++            "not a diagnostic v3 session"
++        );
++        anyhow::ensure!(
++            self.pre_epilogue_footprint.is_none(),
++            "pre-epilogue footprint already set"
++        );
++        self.pre_epilogue_footprint = Some(footprint);
++        Ok(())
++    }
++
++    pub(crate) fn charge_storage(
++        &mut self,
++        fees: &FeeStatement,
++        gas_price: u64,
++    ) -> anyhow::Result<u64> {
++        let footprint = self
++            .pre_epilogue_footprint
++            .take()
++            .ok_or_else(|| anyhow::anyhow!("missing pre-epilogue footprint"))?;
++        let charged = ChargedStorage::new(footprint, fees, gas_price)?;
++        let deposit = charged.deposit();
++        self.storage_guard.set_charged(charged)?;
++        Ok(deposit)
      }
  
      pub fn get_storage_fee_refund(&self) -> Fee {
-@@ -110,6 +149,8 @@
+@@ -110,7 +177,15 @@
              session,
              storage_refund: _,
              module_write_set,
 +            base_executor_view,
 +            storage_guard,
++            pre_epilogue_footprint,
          } = self;
++        if pre_epilogue_footprint.is_some() {
++            return Err(storage_footprint::into_vm_status(anyhow::anyhow!(
++                "uncharged pre-epilogue footprint"
++            )));
++        }
  
          let change_set =
-@@ -118,6 +159,21 @@
+             session.finish_with_squashed_change_set(change_set_configs, module_storage, true)?;
+@@ -118,6 +193,21 @@
              UserSessionChangeSet::new(change_set, module_write_set, change_set_configs)?;
  
          let (change_set, module_write_set) = epilogue_session_change_set.unpack();
@@ -247,7 +484,7 @@
          Ok(VMOutput::new(
              change_set,
              module_write_set,
-@@ -126,3 +182,29 @@
+@@ -126,3 +216,29 @@
          ))
      }
  }
@@ -879,7 +1116,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,107 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -908,10 +1145,16 @@
 +    values: BTreeMap<StateKey, StateValue>,
 +}
 +
++// Only this module can construct the capability, after fixed-genesis checks.
++pub(crate) struct DiagnosticCapability {
++    _private: (),
++}
++
 +/// Private mutable state cannot be replaced by callers with an unverified successor.
 +#[allow(dead_code)]
 +pub struct DiagnosticExecutor {
 +    parent: Parent,
++    capability: DiagnosticCapability,
 +}
 +
 +impl DiagnosticExecutor {
@@ -951,7 +1194,10 @@
 +        )?;
 +        check(StateKey::on_chain_config::<Features>()?, FEATURES)?;
 +        check(StateKey::on_chain_config::<GasScheduleV2>()?, GAS)?;
-+        Ok(Self { parent })
++        Ok(Self {
++            parent,
++            capability: DiagnosticCapability { _private: () },
++        })
 +    }
 +}
 +

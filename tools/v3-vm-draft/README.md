@@ -23,9 +23,10 @@ uncalled private module. It adds uncalled helpers for native metadata reads,
 checked fee bounds and comparison of charged and final footprints. Their
 readers still require authenticated prestate. Aggregator-v1 writes and deltas
 are rejected until their dedicated resolver read is integrated. A private,
-currently uncalled diagnostic VM constructor marks all its epilogue sessions
-as requiring charged state; diagnostic invariant errors are discarded before
-upstream kept-failure handling. Charged-state capture, actual v3 epilogue
-dispatch, and successor validation are not wired, so these changes are not a
-transaction-wide safety guarantee. Native graph selection and authenticated
-execution remain unimplemented. This patched VM has not been compiled or tested.
+currently uncalled diagnostic VM constructor requires a private capability and
+marks all epilogue sessions as requiring charged state. Draft success and failure
+cleanup paths capture metadata, call the v3 ABI, and check the post-squash map;
+diagnostic invariant failures are discarded rather than reentering kept cleanup.
+The state-owning serial execution method, successor validation, locked native
+graph and real failure-flow tests remain unimplemented. Nothing can call the
+private diagnostic VM constructor yet. This patch has not been compiled or tested.
