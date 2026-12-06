@@ -35,14 +35,21 @@ supply:u128 || issued_withdrawals:u128 || issued_deposit_refunds:u128 ||
 fee_account_transferred:u128 || escrow_deposited:u128 || escrow_refunded:u128`.
 The cumulative fee and escrow totals are old/new boundary values; derive the
 checked per-batch fee inflow/refund deltas from these, not caller estimates.
-`gas_used_total` is the checked sum of actual Keep output gas units, not rao or
-net fee. `proving_cost_total` is the guest's checked computed value under the
+`input_count` counts canonical VM transaction inputs, including system inputs;
+`kept_count` counts Keep outputs that advance the version. A separately proven
+forced Discard is not a member of that VM input/output vector, but is included
+once in the forced cursor and proving-cost sum. The guest checks exact input to
+output correspondence and rejects ordinary Discards and Retry. `gas_used_total`
+is the checked sum of actual Keep output gas units, not rao or net fee. `proving_cost_total` is the guest's checked computed value under the
 pinned proving-cost policy, in its specified work units, not gas or a fee. It
 must include the batch fixed and canonical witness charges and every consumed
 item, including forced Discards, exactly once. Asset/policy meanings and any additional fee obligation are pinned by
 the ExecutionSpec and established by guest + conservation checks. If that
 policy cannot express all supported assets, add typed guest-derived effects in a
-separately versioned schema before funding, not ambiguous extra counters.
+separately versioned schema before funding, not ambiguous extra counters. This
+schema admits only the #205 transfer-to-holder/no-burn fee policy. Reject a
+`Burn` or other unrepresented policy at spec finalization unless its boundary,
+effects, and conservation equation receive a separately versioned definition.
 
 `da_commitment = Keccak256("ranvier/da-envelope/v1" || 00 ||
 u64be(len(envelope)) || envelope)`. `outputs_sha3_256` retains #205 SHA3-256
@@ -113,8 +120,12 @@ refund rights after every atomic native payout. Test replay, cross-claim,
 pre-/post-freeze races, transfer rollback and reserve conservation. No funding
 or deployable custody authority is allowed until these direct-JMT semantics,
 recipient layout, authenticated inbox, payout and runtime behavior are
-qualified. Implementation and qualification are still outstanding.
-Separate reentrancy and external-verifier assumptions must be reviewed; static
+qualified. The deployment must expose immutable genesis root/version/spec
+hash and emit them at construction. Before any funding or funding enablement,
+verify the pinned runtime's vault mapping equals the default derivation and
+qualify alias absence with the separately authenticated pre-deployment and
+deployment state proofs; retain claim-time mapping readback. Implementation and
+qualification are still outstanding. Separate reentrancy and external-verifier assumptions must be reviewed; static
 verifier and queue interactions cannot silently mutate before authorization.
 
 ## Guest, integration and qualification
