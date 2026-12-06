@@ -42,13 +42,17 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   never replaces it; there is no zero-fee execution path. These semantics are
   required but not implemented by this component.
 - The owner-selected, uncalibrated model in
-  [`docs/design/PROVING-COST-BOUND.md` at #218 commit `60788f2`](https://github.com/junhoyeo/ranvier/blob/60788f2/docs/design/PROVING-COST-BOUND.md)
+  [`docs/design/PROVING-COST-BOUND.md` at #218 commit `41e4251`](https://github.com/junhoyeo/ranvier/blob/41e4251/docs/design/PROVING-COST-BOUND.md)
   charges one consumed-item sum: `F + W * total_batch_witness_bytes` plus
   `A[auth_kind] + B * signed_bytes + C * gas_used` for each Keep and
   `D_discard + B * signed_bytes` for each forced Discard. The proposed forced
   liveness inequality is `F + W * max_batch_witness_bytes + K *
   (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <=
-  batch_budget`. `K` counts both forced Keeps and Discards. The sequencer must
+  batch_budget`. `K` counts both forced Keeps and Discards. The pinned
+  `max_forced_gas_limit` bounds the Keep branch; it is neither decoded nor
+  charged for malformed Discard. Forced Keep queue membership, prefix, and
+  cursor work must be covered by the existing `F`/`W`/`B`/`A` terms, including
+  queue proof bytes where `W` applies. The sequencer must
   consume the first `min(K, number_due)` authenticated queue items before
   ordinary transactions; the guest verifies that exact prefix. `W` covers the
   entire canonical sealed witness, including forced Discard rows and staged
