@@ -64,8 +64,9 @@ fields remain `Placeholder` and finalization fails closed until qualification.
   coefficient is an upper-bound hypothesis; measured examples do not prove it.
 
 Before ordinary transactions, the sequencer consumes a FIFO forced prefix.
-For zero-based entries, `due_at_anchor` counts entries whose enqueue block plus
-delay is at most the anchor. With current cursor `from`, the minimum is
+For zero-based entries, the vault computes `due_at_anchor` from stored enqueue
+heights as the count whose enqueue block plus delay is at most the anchor; it
+does not trust a guest-asserted cutoff. With current cursor `from`, the minimum is
 `m = min(K, max(0, due_at_anchor - from))`. The cursor advances from `from` to
 `to`, consuming entries `from..to-1`, with `m <= to - from <= K`. Early entries
 are allowed only if their enqueue block is at most the anchor; post-anchor
