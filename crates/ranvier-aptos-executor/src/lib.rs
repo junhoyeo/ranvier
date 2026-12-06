@@ -16,6 +16,7 @@ mod fast_witness;
 pub mod profile;
 mod snapshot;
 pub mod storage_principal;
+pub mod strict_fee_statement;
 pub mod tao_system_dispatch;
 pub mod fee_allocation;
 mod vm;
