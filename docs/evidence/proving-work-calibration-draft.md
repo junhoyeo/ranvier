@@ -26,12 +26,16 @@ does not establish that storage work is free. These symbols identify accounting
 categories, not qualified coefficients. The owner-selected diagnostic scenarios
 are F = 85,535,726 PGU/batch, A = 85,535,726 PGU once per Kept transaction
 of the pinned authenticator kind (not per signer), B = 4,518 PGU/signed byte,
-W = 119 PGU/witness byte, and C_exec = 1,237,514 PGU/external execution gas;
-C_io remains unknown. F and A each reuse twice the same whole-wrapper baseline;
+W = 119 PGU/witness byte, C_exec = 1,237,514 PGU/external execution gas,
+and C_io = 202,106 PGU/external IO gas. C_io is a residual diagnostic
+scenario, not an independently isolated IO price. F and A each reuse twice the same whole-wrapper baseline;
 they are not independent setup and authentication measurements. B comes from a
 mixed-ELF composite secant, not an isolated byte price.
-These values do not establish coverage, and must not be installed as policy.
-Conceptually the model must also cover module loading,
+The owner also selected a provisional 1,500,000,000-PGU budget and a
+2,048-function cap per compiled module, not per transaction. The structural
+scenario below also uses K = 2 and an owner-selected D_discard. None are
+deployed or qualified limits. These values do not
+establish coverage, and must not be installed as policy. Conceptually the model must also cover module loading,
 publishing, and commitments. These measurements do not uniquely separate their
 coefficients. In particular, the
 loading samples include witness decoding, module data, and wrapper work: do
@@ -136,8 +140,36 @@ coefficient C_exec rounds up twice the historical vector-loop composite ratio
 in different guests and imperfect comparisons. Execution gas, module structure,
 and witness size co-vary in the fanout runs, so these are descriptive comparisons,
 not independent component fits, proof of coverage, or a bound for other inputs.
-The near-cap and failure cases remain unmeasured. C_io remains unknown; no zero
-value is implied by the equal sampled IO counters.
+The near-cap and failure cases remain unmeasured. The equal sampled IO counters
+contribute no IO delta in this comparison; they do not imply zero IO cost.
+
+## IO residual: paired local diagnostic
+
+The retained pair at `/Users/junhoyeo/ranvier-worktrees/io-calibration-evidence-6ea4d2c/`
+uses the same synthetic parent root
+`66dbdf230c72d5f6ddc9cbfa384fa9eff26e9790c3ebe9b128021c72eceb1a61`,
+version 2, and a 3,424-byte signed transaction in each case. The read-loop
+counts are 10 and 100; the records differ in their input and signatures. See
+`pair-completion.json`, `native-{low,high}-manifest.json`, the native captures,
+`receipt-{low,high}.json` and `guest-{low,high}-{gas,clock}.*` for recorded
+inputs, outputs, process exits, hashes and commands. Both executions used the
+same recorded ELF SHA-256
+`fd54bf7d489fd885893aa0dfde14ede5c0caf3af54a2e17c38f43e0057fedc1b`;
+receipts are operator-recorded. Both emitted the insecure-RNG warning and did
+not generate proofs.
+
+| Count | Witness bytes | Execution gas | IO gas | Whole-wrapper PGU | Clocks |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 135,677 | 7 | 11 | 39,162,878 | 31,206,380 |
+| 100 | 232,666 | 8 | 103 | 61,238,955 | 50,338,480 |
+
+Using the *already provisional* W and C_exec, the observed difference leaves
+(22,076,077 − 119 × 96,989 − 1,237,514 × 1) = 9,296,872 PGU over
+92 IO gas. The owner-selected 2× scenario rounds
+ceil(2 × 9,296,872 / 92) = **202,106 PGU/external IO gas**. Loop, witness,
+outputs, roots and other work co-vary; the residual depends on other selected
+coefficients and is not an isolated IO price, statistical margin or bound.
+No general fee coverage or runtime safety follows from this one pair.
 
 ## Publish: measured before and after
 
@@ -188,6 +220,102 @@ For B, F plus two hypothetical qualifying A charges is 256,607,178 PGU before
 other terms, versus 128,569,589 observed. Whether those authentication charges
 apply and the exact witness, signed-byte and gas inputs require confirmation.
 This arithmetic does not demonstrate policy fit, a signed budget, or safety.
+
+## Conditional whole-wrapper scenario comparisons
+
+The following arithmetic uses the owner-selected scenarios above as a diagnostic
+model, not a safe proving bound or an admission test. F is once per batch and
+A is once per qualifying kept transaction, not per signer. The calculations
+assume the indicated authentication classifications and that the retained witness
+BCS length equals the future canonical metered length; those assumptions need
+independent verification. The complete witness and signed-vector artifact
+lineage must also match the measured guest run. Costs from the whole-wrapper
+baseline, witness, gas, and issuance scenario can overlap. A value above an
+observation is not proof of policy fit, fee coverage or an upper bound. Actual
+proof costs, all status paths, K and D_discard remain unqualified.
+
+The synthetic IO pair and publish cases have one transaction, so the illustrative
+model is F + A + B × signed bytes + W × witness bytes + C_exec × execution gas
++ C_io × IO gas. `fee-diagnostic-results-0a33dc9.log` contains typed native
+fee statements for the publish cases; the IO pair's native facts are in its
+retained manifests. Values are in PGU; no storage octas are added as gas.
+
+| Fixture | Signed bytes | Witness bytes | Exec / IO gas | Scenario | Observed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| IO count 10 | 3,424 | 135,677 | 7 / 11 | 213,572,411 | 39,162,878 |
+| IO count 100 | 3,424 | 232,666 | 8 / 103 | 244,945,368 | 61,238,955 |
+| publish baseline, old ELF | 801 | 135,588 | 4 / 2 | 196,179,610 | 42,767,863 |
+| publish match100, fixed ELF | 58,655 | 135,588 | 74 / 13 | 546,413,128 | 137,727,333 |
+| publish match500, fixed ELF | 59,757 | 135,588 | 75 / 13 | 552,629,478 | 150,582,840 |
+| publish match1000, fixed ELF | 61,022 | 135,588 | 77 / 13 | 560,819,776 | 166,501,687 |
+| publish near, fixed ELF | 63,918 | 135,588 | 80 / 14 | 577,818,552 | 185,328,034 |
+
+The near case's single compiled module has 2,350 functions, so it exceeds
+the owner's provisional 2,048-function per-module cap; its row is a diagnostic comparison, not an admissibility
+claim. The B coefficient itself came from the mixed-ELF baseline/near secant,
+and F and A repeat a whole-wrapper baseline, so these are not held-out fits.
+For loading fanout 1/100/200, with a single qualifying A and S signed bytes,
+the same expression gives respectively 189,644,520 + 4,518 S,
+214,866,629 + 4,518 S, and 241,233,399 + 4,518 S versus 36,103,892,
+59,248,978, and 83,323,583 measured PGU. The retained `transactions.bcs`
+vector is 210 bytes per fixture; its individual signed encoding has not been
+independently decoded, so S is left symbolic.
+
+For the #260 two-transaction witness runs, let S be the sum of the individual
+signed BCS lengths. Their `transactions.bcs` vector is 9,359 bytes, not a
+verified per-transaction length. Assuming two qualifying A charges and using
+typed native gas totals (execution 51; IO 99 and 100), the respective scenarios
+are 431,620,686 + 4,518 S and 432,306,646 + 4,518 S PGU, versus 239,482,675
+and 239,724,163 observed. The witness inputs and differing roots are documented
+above. For the distinct minimal AMM fixture, native typed outputs report two
+kept successes with combined execution 50 and IO 98; its separate guest witness
+and PGU provenance have not been established here. Its expression remains
+338,289,266 + 4,518 S + 119 W_bytes; the 9,359-byte vector does not establish
+S, and #260 witness lengths must not be substituted as its own.
+
+For synthetic #205 B, native typed extraction reports two kept successes,
+execution 12 and IO 21. If the candidate 192,652-byte witness is confirmed to
+be the guest's canonical witness and both transactions qualify for A, the
+scenario is 298,627,160 + 4,518 S PGU versus 128,569,589 observed. Its signed
+vector is 843 bytes, not two independently decoded signed lengths. For A, the
+selected two-deposit D_issue_batch is twice the *whole wrapper*; with F and a
+candidate 257,827-byte witness, F + D_issue_batch + W × bytes is 345,537,207
+PGU versus 114,660,034 observed, before any other applicable terms. Adding F
+and W deliberately overlaps the whole-wrapper D assumption. Witness lineage and
+encoding remain to be confirmed, and neither case represents a finalized
+on-chain deposit or production proof.
+
+## Provisional structural scenario
+
+The owner's illustrative profile assumes a 1,500,000,000-PGU batch budget,
+a 4,194,304-byte witness cap, at most one issuance item, and K = 2 forced
+items. Ordinary transaction assumptions are at most 65,536 signed bytes,
+500 external execution gas and 2,000 external IO gas. The distinct forced-item
+assumptions are at most 4,096 signed bytes, 100 external execution gas and 200
+external IO gas. The verifier scenario caps functions at 2,048 per compiled
+module. D_discard = 85,535,726 PGU is owner-selected and unmeasured. These
+parameters and enforcement are not qualified or deployed limits.
+
+Under those assumptions, with a shared witness cap charged once, one issuance
+item and two forced items each assigned the larger of the kept branch (A plus bounded gas work)
+and discard D_discard, the illustrative arithmetic is:
+
+```text
+F + W×4,194,304 + D_issue_batch
+  + 2×(B×4,096 + max(D_discard, A + C_exec×100 + C_io×200))
+= 85,535,726 + 499,122,176 + 229,320,068 + 2×268,214,054
+= 1,350,406,078 PGU
+1,500,000,000 − 1,350,406,078 = 149,593,922 PGU
+```
+
+This is a numerical scenario only, not a demonstrated liveness guarantee.
+It assumes the stated caps can all be enforced before the associated work,
+that the proposed outcomes and allocations are supported, and that omitted
+paths are bounded. Those conditions, the actual witness cap, failed/discarded
+paths, gas measurements, and resource bounds remain unqualified. The ordinary
+transaction caps are not substituted for the distinct forced-item caps in this
+calculation. F and witness charges can overlap the whole-wrapper-derived
+issuance scenario; that is an owner-selected margin, not independent fitting.
 
 ## Unidentified terms and remaining obligations
 
