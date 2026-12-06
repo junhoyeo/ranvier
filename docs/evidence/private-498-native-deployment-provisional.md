@@ -58,6 +58,9 @@ before CREATE. Snapshot-safe verifier `7e58f32` independently rechecked those
 same historical inputs; its result is retained as
 `native-plan-finality/preflight-snapshot-7e58f32.json` (SHA-256
 `c59dcf347efed87ffe4b7ede42b785bf84babd1883b12f9dafa735d8e5fb360b`).
+The later `272dfdf` verifier, which also snapshots the pinned executables,
+rechecked block 1 and returned byte-identical result JSON. Neither execution
+establishes finality for deployment blocks #62/#63.
 The #62/#63 headers and proofs must be linked to a later independently
 verified GRANDPA justification. Transaction/receipt inclusion, exact parent
 linkage and complete deferred-execution checks remain open. Deposits remain fail-closed until that
