@@ -115,11 +115,12 @@ unstaged `fanout-767/prepare-status-retry.log` instead records
 
 ### Preliminary split-model comparison
 
-For the three fanout cases, a preliminary raw-tag scan of each retained
-`diagnostic/outputs.bcs` reports total/execution/IO gas as (3, 3, 1),
-(12, 12, 1), and (21, 21, 1), respectively. **These gas components are pending
-typed extraction and independent review.** The totals are not necessarily the
-sum of rounded component values. Each case's `diagnostic.log` records witness
+Typed extraction with the reviewed diagnostic source at `0a33dc9` reports
+`Keep(Success)` and total/execution/IO gas (3, 3, 1), (12, 12, 1), and
+(21, 21, 1) for the three fanout native outputs, respectively. The extraction
+log is `/Users/junhoyeo/ranvier-worktrees/fee-diagnostic-loading-0a33dc9.log`.
+The totals are not necessarily the sum of rounded component values. Guest fee
+event parity remains unqualified. Each case's `diagnostic.log` records witness
 sizes 123,180, 241,537, and 369,513 bytes; `pgu.log` records 36,103,892,
 59,248,978, and 83,323,583 PGU. The preliminary comparison uses the provisional
 C_exec = 1,237,514 PGU/external execution gas and W = 119 PGU/serialized byte:
@@ -178,6 +179,11 @@ B, a signed payment plus a withdrawal, measured 128,569,589 PGU. See
 `chain184-unified-native-draft.md` in the publication-withdrawal evidence for
 their roots and synthetic fixture scope. Both use a different ELF and warn about
 insecure RNG. A is an issuance path, not automatically a signed-user-auth case.
+The owner-selected diagnostic D_issue_batch = 229,320,068 PGU is twice the
+114,660,034 PGU whole-wrapper A observation for this exact two-deposit issuance
+item. It is one item per allowed batch, not a fitted per-deposit/base split;
+a variable-count guest needs new calibration. This is not a bound or evidence
+for other deposit counts, and the wrapper overlaps other charged work.
 For B, F plus two hypothetical qualifying A charges is 256,607,178 PGU before
 other terms, versus 128,569,589 observed. Whether those authentication charges
 apply and the exact witness, signed-byte and gas inputs require confirmation.

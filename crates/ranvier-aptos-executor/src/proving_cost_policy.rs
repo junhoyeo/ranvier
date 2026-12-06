@@ -19,12 +19,12 @@ pub struct AuthAllowance {
 /// No values here are defaults or production recommendations.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProvingCostPolicy {
-    /// Version 2 introduces separate execution and IO coefficients and limits.
+    /// Version 3 uses split gas components and a fixed issuance item.
     pub schema_version: u32,
     pub batch_fixed: Calibrated<u64>,
-    pub issuance_batch_fixed: Calibrated<u64>,
-    pub issuance_item: Calibrated<u64>,
-    pub max_deposits_per_batch: Calibrated<u64>,
+    /// Cost of one fixed two-deposit issuance item; current profile allows at most one.
+    pub issuance_batch_cost: Calibrated<u64>,
+    pub max_issuance_items: Calibrated<u64>,
     pub witness_byte: Calibrated<u64>,
     pub authenticators: Vec<AuthAllowance>,
     pub signed_byte: Calibrated<u64>,
@@ -64,7 +64,7 @@ impl ProvingCostPolicy {
     /// Callers must separately verify the complete allowed inventory, the total
     /// item cap, queue semantics, coefficient coverage, and all other caps.
     pub fn validate_structure(&self) -> Result<(), PolicyError> {
-        if self.schema_version != 2 {
+        if self.schema_version != 3 {
             return Err(PolicyError::UnsupportedVersion);
         }
         if self.authenticators.is_empty()
@@ -83,9 +83,8 @@ impl ProvingCostPolicy {
             a_max = a_max.max(value(&auth.cost)?);
         }
         let f = value(&self.batch_fixed)?;
-        let issuance_base = value(&self.issuance_batch_fixed)?;
-        let issuance_item = value(&self.issuance_item)?;
-        let deposits = value(&self.max_deposits_per_batch)?;
+        let issuance_cost = value(&self.issuance_batch_cost)?;
+        let max_issuance_items = value(&self.max_issuance_items)?;
         let w = value(&self.witness_byte)?;
         let b = value(&self.signed_byte)?;
         let c_exec = value(&self.execution_gas)?;
@@ -97,7 +96,13 @@ impl ProvingCostPolicy {
         let witness_bytes = value(&self.max_batch_witness_bytes)?;
         let forced_exec = value(&self.max_forced_execution_gas)?;
         let forced_io = value(&self.max_forced_io_gas)?;
-        if k == 0 || tx_bytes == 0 || witness_bytes == 0 || forced_exec == 0 || forced_io == 0 {
+        if k == 0
+            || tx_bytes == 0
+            || witness_bytes == 0
+            || forced_exec == 0
+            || forced_io == 0
+            || max_issuance_items > 1
+        {
             return Err(PolicyError::InvalidLimits);
         }
         let witness = w.checked_mul(witness_bytes).ok_or(PolicyError::Overflow)?;
@@ -114,12 +119,11 @@ impl ProvingCostPolicy {
             .checked_add(d.max(keep))
             .ok_or(PolicyError::Overflow)?;
         let forced = k.checked_mul(item).ok_or(PolicyError::Overflow)?;
-        let issuance = issuance_item
-            .checked_mul(deposits)
+        let issuance = issuance_cost
+            .checked_mul(max_issuance_items)
             .ok_or(PolicyError::Overflow)?;
         let total = f
-            .checked_add(issuance_base)
-            .and_then(|x| x.checked_add(issuance))
+            .checked_add(issuance)
             .and_then(|x| x.checked_add(witness))
             .and_then(|x| x.checked_add(forced))
             .ok_or(PolicyError::Overflow)?;
@@ -143,11 +147,10 @@ mod tests {
 
     fn sample() -> ProvingCostPolicy {
         ProvingCostPolicy {
-            schema_version: 2,
+            schema_version: 3,
             batch_fixed: Value(1),
-            issuance_batch_fixed: Value(0),
-            issuance_item: Value(0),
-            max_deposits_per_batch: Value(0),
+            issuance_batch_cost: Value(0),
+            max_issuance_items: Value(0),
             witness_byte: Value(2),
             authenticators: vec![AuthAllowance {
                 kind: 1,
@@ -173,7 +176,7 @@ mod tests {
         let bytes = bcs::to_bytes(&policy).unwrap();
         let decoded: ProvingCostPolicy = bcs::from_bytes(&bytes).unwrap();
         assert_eq!(decoded, policy);
-        assert_eq!(decoded.schema_version, 2);
+        assert_eq!(decoded.schema_version, 3);
     }
 
     #[test]
@@ -190,20 +193,19 @@ mod tests {
     }
 
     #[test]
-    fn issuance_reserves_base_and_maximum_deposits() {
+    fn issuance_reserves_one_fixed_item_when_allowed() {
         let mut p = sample();
-        p.issuance_batch_fixed = Value(11);
-        p.issuance_item = Value(7);
-        p.max_deposits_per_batch = Value(3);
-        p.batch_budget = Value(251); // 219 + 11 + 3*7
+        p.issuance_batch_cost = Value(11);
+        p.max_issuance_items = Value(1);
+        p.batch_budget = Value(230); // 219 + 11
         assert_eq!(p.validate_structure(), Ok(()));
-        p.batch_budget = Value(250);
+        p.batch_budget = Value(229);
         assert_eq!(p.validate_structure(), Err(PolicyError::BudgetExceeded));
-        p.max_deposits_per_batch = Value(0);
-        p.batch_budget = Value(229); // fixed issuance base remains reserved
-        assert_eq!(p.validate_structure(), Err(PolicyError::BudgetExceeded));
-        p.batch_budget = Value(230);
+        p.max_issuance_items = Value(0);
+        p.batch_budget = Value(219);
         assert_eq!(p.validate_structure(), Ok(()));
+        p.max_issuance_items = Value(2);
+        assert_eq!(p.validate_structure(), Err(PolicyError::InvalidLimits));
     }
 
     #[test]
@@ -219,13 +221,10 @@ mod tests {
     #[test]
     fn placeholders_and_invalid_auth_table_fail() {
         let mut p = sample();
-        p.issuance_batch_fixed = Placeholder;
+        p.issuance_batch_cost = Placeholder;
         assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
         let mut p = sample();
-        p.issuance_item = Placeholder;
-        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
-        let mut p = sample();
-        p.max_deposits_per_batch = Placeholder;
+        p.max_issuance_items = Placeholder;
         assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
         let mut p = sample();
         p.execution_gas = Placeholder;
@@ -240,7 +239,7 @@ mod tests {
         p.max_forced_io_gas = Placeholder;
         assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
         let mut p = sample();
-        p.schema_version = 1;
+        p.schema_version = 2;
         assert_eq!(p.validate_structure(), Err(PolicyError::UnsupportedVersion));
         let mut p = sample();
         p.authenticators[0].max_signers = Placeholder;
@@ -259,11 +258,8 @@ mod tests {
     #[test]
     fn arithmetic_overflow_fails_closed() {
         let mut p = sample();
-        p.issuance_item = Value(u64::MAX);
-        p.max_deposits_per_batch = Value(2);
-        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
-        let mut p = sample();
-        p.issuance_batch_fixed = Value(u64::MAX);
+        p.issuance_batch_cost = Value(u64::MAX);
+        p.max_issuance_items = Value(1);
         assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
         let mut p = sample();
         p.witness_byte = Value(u64::MAX);

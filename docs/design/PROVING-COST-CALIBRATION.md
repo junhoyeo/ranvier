@@ -2,9 +2,11 @@
 # Execute-only proving-cost calibration plan
 
 This plan proposes local diagnostics for the owner-selected model
-`F + issuance_base + D_issue * deposit_count + W * total_batch_witness_bytes + Σ item_cost`, where Kept items cost
+`F + D_issue_batch * issuance_item_count + W * total_batch_witness_bytes + Σ item_cost`, where Kept items cost
 `A[auth] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas` and forced Discards cost
-`D_discard + B * signed_bytes`. F, issuance_base, D_issue, W, A, B, C_exec, C_io, D_discard, all caps and any
+`D_discard + B * signed_bytes`. The sum covers user Keeps and forced Discards;
+system issuance is accounted only by D_issue_batch, not user A/B/gas terms.
+F, D_issue_batch, W, A, B, C_exec, C_io, D_discard, all caps and any
 gas-schedule changes remain unselected. The formula is not an established upper bound, fee policy or proof of safety. Existing samples do not establish its coefficients. These experiments execute guests; they do not generate proofs or measure proof time, monetary cost or prover capacity. No production VM hook is proposed here.
 
 ## Freeze and common recording
@@ -43,10 +45,11 @@ extrapolation, not a directly measured fixed cost. Record whether empty witness
 and empty forced prefix are allowed. Do not move proof-path or per-byte work
 into F without bounded accounting.
 
-Measure issuance fixed and per-deposit work with independently varied deposit
-counts. One two-deposit sample cannot separate these terms. Include the pinned
-maximum deposit count in the forced-only liveness reservation, conservatively
-reserving the issuance base even for zero deposits until qualified.
+For the current guest measure its one fixed two-deposit issuance item. Include
+one such item in forced-only liveness whenever issuance is allowed. A guest
+with variable deposit counts requires separate calibration. The whole-wrapper
+measurement overlaps setup and witness work; it does not independently fit an
+additive component.
 
 For D_discard, construct authenticated forced-prefix cases for malformed bytes
 with no parseable authenticator, well-formed invalid signatures and, only if
