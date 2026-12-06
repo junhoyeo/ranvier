@@ -8,10 +8,18 @@ vault, sequencer, proof verifier, settlement contract, or production protocol.
 The length is the number of envelope bytes, not outer calldata. Values exceeding
 u64 are rejected; the final ExecutionSpec must also pin a tighter practical cap.
 `ReplayPublication` records this commitment and the L1 block context separately,
-and emits the envelope. It does not make that publication authoritative.
+and emits the envelope for this abstract experiment. It does not make that
+publication authoritative; the future acceptance path is not required to emit
+the full envelope.
 
 The future vault must recompute the commitment from the exact DA calldata in
-the **same proof submission**. A previously stored record is not a substitute.
+the **same proof submission**. The selected design requires a direct EOA
+submission, so the exact envelope is recoverable from the top-level transaction
+calldata without emitting it again. A previously stored record is not a
+substitute. `msg.sender == tx.origin` alone does not establish this property on
+chains supporting EIP-7702 delegated account code. The concrete EOA guard and
+top-level calldata recovery require target-runtime qualification, including any
+delegated-code behavior; this abstract primitive does not enforce either one.
 It must constrain the size using the pinned execution policy, validate predecessor
 and queue cutoff, domain, policy, current head, epoch and mode, and compare its
 recomputed commitment with the guest public values. The guest must derive that
