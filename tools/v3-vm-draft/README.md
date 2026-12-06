@@ -17,8 +17,9 @@ use a caller-selected path or chain ID as a substitute for authenticated profile
 admission. No claim is made that the generated VM tests compile.
 
 The patch also copies the tested per-key metadata observer into the VM as an
-uncalled private module. Its readers still require authenticated prestate.
-Neither helper is connected to transaction execution. D/R derivation in the
-VM flow, failure cleanup, post-squash checks, native graph selection, and
-authenticated admission remain unimplemented. This patched VM has not been
-compiled or tested.
+uncalled private module. It adds uncalled helpers for native metadata reads,
+checked fee bounds and comparison of charged and final footprints. Their
+readers still require authenticated prestate. Nothing is connected to
+transaction execution: D/R derivation in the VM flow, failure cleanup, actual
+post-squash enforcement, native graph selection, and authenticated admission
+remain unimplemented. This patched VM has not been compiled or tested.

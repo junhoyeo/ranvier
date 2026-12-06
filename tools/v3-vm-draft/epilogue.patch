@@ -60,9 +60,34 @@
  mod transaction_validation;
  pub mod validator_txns;
  pub mod verifier;
+--- a/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
+@@ -32,6 +32,22 @@
+         };
+         change_set_configs.check_change_set(&user_session_change_set)?;
+         Ok(user_session_change_set)
++    }
++
++    /// For a future qualified v3 path, read metadata from the base view after
++    /// storage charging. This helper is not an admission or dispatch decision.
++    #[allow(dead_code)]
++    pub(crate) fn storage_footprint(
++        &self,
++        executor_view: &dyn ExecutorView,
++        module_storage: &impl AptosModuleStorage,
++    ) -> anyhow::Result<crate::storage_footprint::StorageFootprint> {
++        crate::storage_footprint::from_native_views(
++            &self.change_set,
++            &self.module_write_set,
++            executor_view,
++            module_storage,
++        )
+     }
+ 
+     pub(crate) fn unpack(self) -> (VMChangeSet, ModuleWriteSet) {
 --- /dev/null
 +++ b/src/storage_footprint.rs
-@@ -0,0 +1,435 @@
+@@ -0,0 +1,538 @@
 +//! Inert metadata observer for VM change sets. This does not authorize refunds.
 +//! Callers must supply metadata from the authenticated transaction prestate.
 +
@@ -223,6 +248,73 @@
 +        )?;
 +    }
 +    Ok(footprint)
++}
++
++/// Capture from the transaction's base executor view and module storage.
++/// The caller is responsible for authenticating the view and ensuring it is
++/// the same transaction prestate, not the respawned epilogue overlay.
++pub(crate) fn from_native_views(
++    change_set: &VMChangeSet,
++    module_writes: &ModuleWriteSet,
++    executor_view: &dyn aptos_vm_types::resolver::ExecutorView,
++    module_storage: &impl aptos_vm_types::module_and_script_storage::module_storage::AptosModuleStorage,
++) -> Result<StorageFootprint> {
++    storage_footprint(
++        change_set,
++        module_writes,
++        |key| {
++            executor_view
++                .get_resource_state_value_metadata(key)
++                .map_err(|err| anyhow::anyhow!("resource metadata read: {err:?}"))
++        },
++        |_, module| {
++            module_storage
++                .unmetered_get_module_state_value_metadata(module.address(), module.name())
++                .map_err(|err| anyhow::anyhow!("module metadata read: {err:?}"))
++        },
++    )
++}
++
++/// Inert bookkeeping for a future qualified v3 execution path.
++pub(crate) struct ChargedStorage {
++    footprint: StorageFootprint,
++    pub(crate) deposit: u64,
++    pub(crate) refund: u64,
++}
++
++impl ChargedStorage {
++    /// Call only after native storage charging and with the VM's own fee statement.
++    pub(crate) fn new(
++        footprint: StorageFootprint,
++        fees: &aptos_types::fee_statement::FeeStatement,
++        gas_price: u64,
++    ) -> Result<Self> {
++        let deposit = u64::try_from(footprint.added).context("storage deposit exceeds u64")?;
++        let refund = u64::try_from(footprint.removed).context("storage refund exceeds u64")?;
++        let gross = fees
++            .gas_used()
++            .checked_mul(gas_price)
++            .context("gross charge overflow")?;
++        ensure!(deposit <= gross, "storage deposit exceeds gross charge");
++        ensure!(
++            deposit <= fees.storage_fee_used(),
++            "storage deposit exceeds native storage charge"
++        );
++        ensure!(
++            refund == fees.storage_fee_refund(),
++            "storage refund differs from native fee statement"
++        );
++        Ok(Self {
++            footprint,
++            deposit,
++            refund,
++        })
++    }
++
++    /// Compare each changed slot after the actual epilogue squash.
++    pub(crate) fn ensure_final(&self, footprint: &StorageFootprint) -> Result<()> {
++        self.footprint.ensure_unchanged(footprint)
++    }
 +}
 +
 +#[cfg(test)]
@@ -486,6 +578,42 @@
 +                Deposits { slot: 1, bytes: 0 }
 +            )
 +            .is_err());
++    }
++
++    #[test]
++    fn charged_storage_checks_fees_and_allows_refund_above_gross() {
++        use aptos_types::fee_statement::FeeStatement;
++        let mut footprint = StorageFootprint::default();
++        footprint
++            .insert(
++                StateKey::raw(b"refund"),
++                Deposits { slot: 12, bytes: 0 },
++                Deposits::default(),
++            )
++            .unwrap();
++        let fee = FeeStatement::new(5, 0, 0, 0, 12);
++        let charged = ChargedStorage::new(footprint.clone(), &fee, 1).unwrap();
++        assert_eq!((charged.deposit, charged.refund), (0, 12));
++        charged.ensure_final(&footprint).unwrap();
++        assert!(charged.ensure_final(&StorageFootprint::default()).is_err());
++        assert!(
++            ChargedStorage::new(footprint.clone(), &FeeStatement::new(5, 0, 0, 0, 11), 1).is_err()
++        );
++        assert!(
++            ChargedStorage::new(footprint, &FeeStatement::new(u64::MAX, 0, 0, 0, 12), 2).is_err()
++        );
++        let mut deposit = StorageFootprint::default();
++        deposit
++            .insert(
++                StateKey::raw(b"deposit"),
++                Deposits::default(),
++                Deposits { slot: 6, bytes: 0 },
++            )
++            .unwrap();
++        assert!(
++            ChargedStorage::new(deposit.clone(), &FeeStatement::new(5, 0, 0, 6, 0), 1).is_err()
++        );
++        assert!(ChargedStorage::new(deposit, &FeeStatement::new(6, 0, 0, 5, 0), 1).is_err());
 +    }
 +
 +    #[test]
