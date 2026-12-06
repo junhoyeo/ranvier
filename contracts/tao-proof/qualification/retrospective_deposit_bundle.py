@@ -45,6 +45,26 @@ def _expected_event(index, digest):
         "data":"0x"+(amount.to_bytes(32,"big")+digest).hex()}
 
 
+def _check_journal_log(claimed, authenticated_logs, txhash):
+    """Compare RPC log content to authenticated receipt logs and bind metadata.
+
+    Frontier receipt proofs authenticate address, topics and data, not RPC
+    logIndex or other JSON-RPC metadata. Those fields are not proof of order.
+    """
+    logs = claimed["logs"]
+    core.run.check(isinstance(logs,list) and len(logs) == len(authenticated_logs) == 1,
+        "journal log count mismatch")
+    log = logs[0]
+    actual = {"address":log["address"].lower(), "topics":[topic.lower() for topic in log["topics"]],
+        "data":log["data"].lower()}
+    core.run.check(actual == authenticated_logs[0] and log.get("removed") is False
+        and log["transactionHash"].lower() == txhash.lower()
+        and log["blockHash"].lower() == claimed["blockHash"].lower()
+        and int(log["blockNumber"],16) == int(claimed["blockNumber"],16)
+        and int(log["transactionIndex"],16) == int(claimed["transactionIndex"],16),
+        "journal log differs from authenticated receipt")
+
+
 def _check_state(values, index, heights, dep):
     check = core.run.check
     absent = ["vault_alias","alith_alias","inbox_slot_1"]
@@ -161,6 +181,7 @@ def verify(bundle, chain_dir=native.RUN_DIR):
             and result["ethereum_index"] == int(journal["receipt"]["transactionIndex"],16)
             and result["substrate_index"] == ev["extrinsic_index"] and result["status"] == 1
             and result["logs"] == [_expected_event(i,words[f"prefix_{i+1}_digest"])], "authenticated receipt mismatch")
+        _check_journal_log(claimed,result["logs"],txhashes[i])
         results.append(result); blocks.append(block)
     check(blocks[0] != blocks[1], "same-block deposits unsupported")
     blocks = [results[0]["parent_hash"],blocks[0],results[1]["parent_hash"],blocks[1]]

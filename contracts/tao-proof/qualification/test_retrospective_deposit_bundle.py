@@ -24,6 +24,24 @@ class BundleUnitTest(unittest.TestCase):
         self.assertEqual(event["topics"][3], "0x"+bundle.outcome.ALITH_ACCOUNT.hex())
         self.assertEqual(event["data"], "0x"+(1_000_000_000).to_bytes(32,"big").hex()+"ab"*32)
 
+    def test_journal_log_matches_authenticated_event(self):
+        import copy
+        expected=bundle._expected_event(0,bytes.fromhex("ab"*32))
+        tx="0x"+"12"*32; block="0x"+"34"*32
+        log=dict(expected, transactionHash=tx, blockHash=block, blockNumber="0x64",
+            transactionIndex="0x0", logIndex="0x0", removed=False)
+        receipt={"blockHash":block,"blockNumber":"0x64","transactionIndex":"0x0","logs":[log]}
+        bundle._check_journal_log(receipt,[expected],tx)
+        for key,value in (("address","0x"+"55"*20),("topics",[]),("data","0x"),
+                ("removed",True),("transactionHash","0x"+"00"*32),
+                ("blockHash","0x"+"00"*32),("blockNumber","0x65"),("transactionIndex","0x1")):
+            altered=copy.deepcopy(receipt); altered["logs"][0][key]=value
+            with self.subTest(field=key), self.assertRaises(Exception):
+                bundle._check_journal_log(altered,[expected],tx)
+        for logs in ([],[log,log]):
+            altered=dict(receipt,logs=logs)
+            with self.assertRaises(ValueError): bundle._check_journal_log(altered,[expected],tx)
+
     def test_parent_and_account_history(self):
         import copy
         c=bundle.core
