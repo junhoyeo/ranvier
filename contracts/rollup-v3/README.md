@@ -56,9 +56,10 @@ to be at or before the current block and at most `N` blocks old, and match the
 proven accumulator at `to` to its stored queue prefix.
 
 The vault computes `due_at_anchor` from stored enqueue heights and the delay.
-Treat it as the count of the FIFO prefix due at the anchor; define unserved due
-items as `max(0, due_at_anchor - from)`, including when `from > due_at_anchor`.
-Require consumption of at least `min(K, unserved_due)` items, oldest first.
+Treat it as the count of the FIFO prefix due at the anchor. The handling of
+`from > due_at_anchor` is awaiting owner resolution; it must not underflow.
+When `from <= due_at_anchor`, require consumption of at least
+`min(K, due_at_anchor - from)` items, oldest first.
 Items that first become due after the anchor can be processed by the next batch;
 the prover does not need to predict a future L1 block. If the oldest item remains
 unconsumed beyond `enqueue_height + delay + N + grace`, anyone may trigger
