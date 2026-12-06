@@ -69,7 +69,9 @@ prebroadcast snapshot, is retained under
 `~/ranvier-worktrees/205-private-settlement-chain-2678cb/settlement-evidence-128eda2/`.
 The committed `mev-pending-parent-163-readproof-frontier.json` and
 `mev-pending-parent-164-readproof-frontier.json` are raw proofs for the pinned
-runtime's `MevShield` pending counter at the respective parent blocks. They
+runtime's `MevShield` pending counter at the respective parent blocks. The raw
+post-state proofs are `mev-pending-post-164.json` and
+`mev-pending-post-165.json`. They
 are not yet authenticated by finality or interpreted as a complete
 no-intervening-writers proof. Every deferred-execution queue, exact journaled
 transaction, and dispatch-precompile path also requires review.
