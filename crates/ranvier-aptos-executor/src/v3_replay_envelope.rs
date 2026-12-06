@@ -209,9 +209,13 @@ pub fn forced_genesis(chain_id: [u8; 32], queue: [u8; 20]) -> [u8; 32] {
     Keccak256::digest(abi).into()
 }
 
-/// Derive a candidate checkpoint over exactly the envelope's forced bytes. The
-/// vault must compare both `from`/starting checkpoint and the end checkpoint
-/// against its own queue storage. This helper does not authenticate records.
+/// Derive a candidate checkpoint over exactly the envelope's forced bytes.
+/// The vault checks `from` against its cursor and the end checkpoint against
+/// queue storage; it does not parse the envelope or directly check `acc_from`.
+/// Binding the start and records through a matching end relies on Keccak
+/// collision/second-preimage resistance and the unambiguous ABI encoding. An
+/// empty range has the identity checkpoint. This helper alone authenticates
+/// neither records nor queue history.
 pub fn forced_checkpoint(body: &ReplayEnvelopeV1) -> Result<([u8; 32], [u8; 32])> {
     let mut index = body.forced_from;
     let mut accumulator = body.forced_acc_from;
@@ -371,6 +375,15 @@ mod tests {
         assert!(ReplayEnvelope::decode(&oversized, &limits).is_err());
         assert!(ReplayEnvelope::decode(&bytes, &Limits { max_forced_signed_bytes: 2, ..limits }).is_err());
         assert!(ReplayEnvelope::decode(&bytes, &Limits { max_ordinary_signed_bytes: 1, ..limits }).is_err());
+    }
+    #[test]
+    fn empty_range_is_identity_and_wrong_start_changes_nonempty_chain() {
+        let (ReplayEnvelope::V1(mut body), _, _) = fixture();
+        let original = forced_checkpoint(&body).unwrap();
+        body.forced_acc_from[0] ^= 1;
+        assert_ne!(forced_checkpoint(&body).unwrap().1, original.1);
+        body.forced.clear();
+        assert_eq!(forced_checkpoint(&body).unwrap(), (body.forced_from, body.forced_acc_from));
     }
     #[test]
     fn forced_bytes_are_opaque_but_bound() {
