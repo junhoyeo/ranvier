@@ -87,6 +87,18 @@ It confirmed the fixed selectors and only constructor-created inbox under its
 compiler/runtime assumptions. It is not an authenticated execution trace or a
 complete deferred-hook audit, and it does not authorize deposits.
 
+## Current live-chain blocker
+
+After the recorded provisional CREATEs, the chain operator reported finalized
+height 517 and began capturing the next justification. Docker's local control
+plane then stopped responding to `inspect` and `exec`, and the capture stalled.
+The operator stopped only its stuck client commands; the daemon and node were
+not intentionally restarted or stopped. The private database is in the
+container's tmpfs, so a Docker restart could destroy the only live copy. Chain
+liveness and a justification covering blocks 164–165 remain unverified. The
+committed block-1 preflight remains valid historical evidence, but it cannot
+substitute for a later finalized deployment. No deposit or proof was started.
+
 The recorded driver checked the pinned initcode and code templates and
 compared immutable values as a multiset. The independent re-review required
 **per-immutable-ID** comparison before deposits; that fix and authenticated
