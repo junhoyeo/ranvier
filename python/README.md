@@ -1,0 +1,64 @@
+# ranvier-subnet (Python reference package)
+
+Python reference implementation of the Ranvier JSON reference protocol:
+canonical encoding and models, the reference state machine, the coordinator,
+miner and validator roles, a content-addressed archive, and clients for the
+execution worker.
+
+This is the **reference model**, not the native path. It does not run the
+Aptos Move VM, does not use the SQLite ledger, and produces no proof. The
+native service is documented under
+[`crates/ranvier-node`](../crates/ranvier-node/README.md). The root
+[`README.md`](../README.md) describes the protocol this package models.
+
+## Modules
+
+| Module | Role |
+| --- | --- |
+| `ranvier.models` | Immutable protocol models and the canonical JSON profile used for SHA-256 commitments. |
+| `ranvier.state` | Deterministic reference state machine and executor. |
+| `ranvier.archive` | Content-addressed store for manifests, snapshots and receipts. |
+| `ranvier.coordinator` | Ordering, immutable manifests, idempotent submission, canonical head. |
+| `ranvier.miner` | Executes a batch through a worker and attests the receipt with a hotkey. |
+| `ranvier.validator` | Replays a batch, compares every semantic field, scores latency, archives checkpoints. |
+| `ranvier.worker` | Worker clients. `InProcessWorker` runs the Python executor; `SubprocessWorker` talks newline-delimited JSON-RPC to the Rust `ranvier-worker` binary. `worker_from_env` selects the binary when `RANVIER_WORKER_BIN` points at one. |
+| `ranvier.hotkey`, `ranvier.request_auth` | Signing and verification for receipts and for `POST /v1/execute`; see [`EXECUTE-AUTH.md`](EXECUTE-AUTH.md). |
+| `ranvier.benchmark` | Benchmark harness comparing the layered roles with a serial baseline. |
+| `ranvier.testnet`, `ranvier.testnet_weights` | Manual Bittensor Testnet acceptance procedure for a checkpoint and weights. |
+
+## Install and test
+
+Python 3.10 or newer. From the repository root, as in the root README:
+
+```sh
+cd python
+python3 -m pip install -e ".[dev]"
+python3 -m pytest
+```
+
+`make test-python` runs the same test command. The only required runtime
+dependency is `cryptography`; the `bittensor` extra adds the Bittensor SDK.
+`tests/test_worker.py` builds `ranvier-worker` with Cargo and compares the Rust
+binary's receipts with the Python executor over the real subprocess protocol,
+so the full suite needs a Rust toolchain.
+
+Shared fixtures are in [`fixtures/`](../fixtures/README.md)
+(`parity_batch.json`, `manifest_wire_cases.json`,
+`testnet-spec497-unsigned-vectors.json`).
+
+## Commands
+
+Benchmark, from the `Makefile` target `benchmark`:
+
+```sh
+cd python && python3 -m ranvier.benchmark --rounds 3 --size 16 --output benchmark
+```
+
+The parser also accepts `--tau-ms` and `--deadline-ms`. The same entry point is
+installed as the `ranvier-benchmark` console script.
+
+`python -m ranvier.testnet` has the subcommands `status`, `preview`, `submit`,
+`verify-checkpoint` and `verify-weights`. It can sign and submit to Bittensor
+Testnet with a wallet. Do not run it from this summary: follow
+[`docs/testnet-operator.md`](../docs/testnet-operator.md), which pins the SDK
+versions and gives the full procedure and its limits.

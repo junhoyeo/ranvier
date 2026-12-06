@@ -1,5 +1,7 @@
 # Ranvier test TaoCoin execution identity
 
+**In short.** This note asks how a native execution result is tied to one specific test chain configuration, so that a batch or receipt cannot be reinterpreted under another gas coin or framework. Three SHA3-256 digests (framework modules, fee policy, execution spec) are computed from the actual on-chain state, and the `RVRBAT01` batch tag carries the execution-spec ID. A batch whose tag does not match its parent's gas coin fails closed. The profile is a local test profile: its TaoCoin is not redeemable TAO. *Last checked against commit `63def1e` (2026-12-06).*
+
 This profile is **local, test only, not redeemable TAO**. The gas type is `0x1::tao_coin::TaoCoin`, nine decimals, with paired metadata at `0xa`. Alpha is not gas. Do not reinterpret an AptosCoin receipt, `FeeStatement` byte string, or benchmark under this spec. Default/upstream test fixture bytes remain unchanged. The production engine and bytecode verifier are still the pinned Aptos/Move implementations; their dependency names, source notices and legacy wire/tooling identities are not new economic assets.
 
 ## What is committed

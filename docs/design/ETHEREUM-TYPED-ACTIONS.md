@@ -1,5 +1,9 @@
 # Ethereum typed actions: offline proposal
 
+> **Status: proposal with a local prototype.** On main: the golden vectors in `examples/typed-actions/`, the probes in `tools/aa-context-probe/` and the Move prototype in `move-profiles/ethereum-typed-actions/` (PR #198, merged 2026-12-05). The wrapper is a no-op, only the Supply message is specified, and the existing settlement guest rejects account-abstraction authenticators. Last verified against commit `63def1e` (2026-12-06).
+
+**In short.** This document asks how an Ethereum wallet could authorize a Move action on Ranvier by signing an EIP-712 message that shows the user what they approve. The proposal derives a Move account from the wallet's 20 address bytes, defines one typed `Supply` message, and binds it to the exact Aptos transaction digest. A local prototype accepts the golden vector and rejects the altered fields, bad gas metadata, an expired authorization, a high-S signature and a replay. It has not been run on the chain-184 profile, no wallet rendering was checked, and nothing here is wired into settlement.
+
 **Status: experimental and unimplemented for production.** This document and the local-only probes do not authorize funds, describe a deployable protocol, or change the settlement guest. The sample addresses and key are public test values. No wallet rendering or end-to-end settlement has been verified.
 
 ## Identity

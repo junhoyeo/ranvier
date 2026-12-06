@@ -80,5 +80,6 @@ merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c
 # move-vm-types patch; native use retains the upstream resolver path.
 [patch."https://github.com/aptos-labs/aptos-core"]
 "aptos-vm-environment" = { path = "../../patches/aptos-vm-environment-boundary" }
+"move-bytecode-verifier" = { path = "../../patches/move-bytecode-verifier" }
 "aptos-block-executor" = { path = "../../patches/aptos-block-executor-verify-once" }
 "move-vm-runtime" = { path = "../../patches/move-vm-runtime" }

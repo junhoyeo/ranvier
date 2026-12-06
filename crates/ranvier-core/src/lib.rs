@@ -21,6 +21,7 @@ pub mod tao_deposit_witness;
 pub mod tao_deposits;
 pub mod tao_reserves;
 pub mod tao_statement;
+pub mod v3_transition;
 
 pub use executor::{
     ExecError, ExecutionOutcome, Mode, ReferenceExecutor, TracedOutcome, TransactionTrace,

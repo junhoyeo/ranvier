@@ -2,6 +2,12 @@
 
 This is a manual acceptance procedure for the dedicated [issue #4 wallet](https://github.com/junhoyeo/ranvier/issues/4). It does not register or fund a subnet, request faucet tokens, start a validator, or run from CI. The native Rust encoder still does **not** broadcast. An accepted checkpoint is a signed public claim about archived data; it does not prove a native Aptos ledger transition or authorize settlement.
 
+**In short.** This guide answers one question: how would the owner of the issue #4 wallet publish one checkpoint commitment (and afterwards one weight vector) on Bittensor Testnet, and then show from finalized chain state alone that exactly those bytes landed? The tool is `python -m ranvier.testnet` ([`python/ranvier/testnet.py`](../python/ranvier/testnet.py)) with five subcommands: `status`, `preview`, `submit`, `verify-checkpoint` and `verify-weights`. At the last recorded check below the wallet was unfunded and owned no subnet, so no Ranvier transaction has been sent: everything after the preflight is a written procedure, not a record of a completed run.
+
+*Last verified against commit `63def1e`: subcommands, flags, endpoint, genesis hash, metadata digests, SDK pins and wallet names match `python/ranvier/testnet.py`. The live-chain steps were not re-run.*
+
+**Needed but not in this repository:** `uv`; the `bittensor` and `bittensor-core` wheels from PyPI; a funded, owner-created Testnet subnet; the validator's exported `CheckpointManifest`; and the encrypted wallet. The wallet location is hard-coded as `~/Library/Application Support/Ranvier/Testnet-Issue4/wallets` (wallet `ranvier-owner`, hotkey `ranvier-validator`); there is no flag or environment variable to point the tool elsewhere.
+
 ## Public preflight (no wallet access)
 
 From the repository root, install the reviewed SDK in the project environment:
@@ -45,6 +51,8 @@ btcheck preview checkpoint --manifest "$MANIFEST" --digest "$DIGEST"
 # Owner-only: run ONLY after recovery, funding, eligibility and specific transaction release.
 btcheck submit checkpoint --manifest "$MANIFEST" --digest "$DIGEST"
 ```
+
+Every `*_BLOCK` and `*_TX` value in the commands below is a hash written as `0x` followed by 64 lowercase hex characters. A block height is rejected with `expected a block or extrinsic hash`.
 
 Record the hash printed before submission. If the connection drops, fee or prerequisites change, dispatch fails, or readback fails, stop. A timeout is not proof that the transaction was dropped; do not resubmit blindly. Recover the hash and exact inclusion block via a Testnet explorer or node. Independently reread the result with no wallet access:
 

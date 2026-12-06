@@ -1,5 +1,7 @@
 # Local SP1 Groth16 proof of the chain184 payment guest
 
+**In short.** This note asks whether the exact chain184 payment guest from PR #188 can be taken all the way to a Groth16 proof that a Solidity verifier accepts. Locally it can: one CPU run produced a 356-byte proof in 3,311.330 seconds, and both the SP1 SDK and the vendored stock v6.1.0 Solidity verifier accepted it and rejected altered inputs. The publication and predecessor are synthetic, and the guest prints an insecure-RNG warning that is examined below. This is not an L1-accepted settlement or a qualified production key. *Last checked against commit `63def1e` (2026-12-06).*
+
 On 2026-12-05, SP1 6.10.0 generated and verified a real Groth16 proof locally on
 the Mac CPU, with no network prover. The guest is the exact #188 measurement
 ELF built from `1d718441d9a6dfd7f22a929239e83e1e1dca621a`, not a later
@@ -24,7 +26,10 @@ The 356-byte proof and exact public values are included as test fixtures in
 publication. The ELF, SDK proof, input pins, logs and telemetry remain locally
 under `/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/` in
 `payment-proof-1d71844/`, `payment-groth16-prep-1/`, and
-`payment-groth16-attempt-2/`.
+`payment-groth16-attempt-2/` (machine-local, unpublished evidence; not in this repository). The two
+tracked fixtures above were re-hashed at `63def1e`: the proof is 356 bytes
+with SHA-256 `4a56705a...` and the public values are 873 bytes with SHA-256
+`ead41f43...`, both equal to the table.
 
 ## Verification
 
@@ -48,6 +53,15 @@ under `/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/` in
   acceptance test.
 * Private 498 / 0x09 verification was handed to the separate verifier/chain
   workers; no such result is claimed here.
+  *Update, checked at `63def1e`:* PR #206 (merged 2026-12-05) later recorded
+  that result in
+  [`contracts/tao-proof/qualification/evidence/positive-v61-498.json`](../../contracts/tao-proof/qualification/evidence/positive-v61-498.json).
+  On an isolated spec-498 development chain the adapted verifier accepted a
+  proof with the same proof and public-value SHA-256 as this fixture under the
+  same vkey (255,117 gas), and transactions with altered public values and an
+  altered proof failed. That file describes itself as a "verifier-only test
+  with synthetic payment context; no settlement or payout". It was not re-run
+  for this check.
 
 ## Proving, timing, and memory
 
