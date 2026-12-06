@@ -8,6 +8,9 @@ use aptos_types::{
 };
 use move_core_types::{account_address::AccountAddress, ident_str};
 
+/// View gas for the fixed #235 local diagnostic fixture, not a product limit.
+pub const AMM_FIXTURE_VIEW_GAS: u64 = 2_000_000;
+
 #[derive(serde::Deserialize)]
 #[allow(dead_code)]
 struct Observation {

@@ -118,7 +118,7 @@ mod tests {
     use super::*;
     use crate::{
         authenticated_state::WitnessState,
-        lab_amm_observation::{check_swap, observe},
+        lab_amm_observation::{check_swap, observe, AMM_FIXTURE_VIEW_GAS},
         wire::encode_parent,
         StateSnapshot,
     };
@@ -307,7 +307,7 @@ mod tests {
         let version: u64 = env::var("RANVIER_AMM_PARENT_VERSION")?.parse()?;
         let chain: u8 = env::var("RANVIER_AMM_CHAIN_ID")?.parse()?;
         let max_gas: u64 = env::var("RANVIER_AMM_BLOCK_GAS")?.parse()?;
-        let view_gas: u64 = env::var("RANVIER_AMM_VIEW_GAS")?.parse()?;
+        let view_gas = AMM_FIXTURE_VIEW_GAS;
         let max_transactions: usize = env::var("RANVIER_AMM_MAX_TRANSACTIONS")?.parse()?;
         let count: usize = env::var("RANVIER_AMM_TRANSACTION_COUNT")?.parse()?;
         let publisher: AccountAddress = env::var("RANVIER_AMM_PUBLISHER")?.parse()?;
@@ -492,11 +492,29 @@ mod tests {
         );
         // The observation view makes additional reads. Closure must be checked last.
         witness.ensure_no_extra()?;
+        let probe = sparse_observations
+            .1
+            .as_ref()
+            .context("missing upgraded probe")?;
+        let observation_bytes = bcs::to_bytes(&(
+            &sparse_observations.0,
+            sparse_observations
+                .2
+                .iter()
+                .map(|hash| hash.as_ref().to_vec())
+                .collect::<Vec<_>>(),
+            HashValue::sha3_256_of(probe.bytes()).as_ref().to_vec(),
+        ))?;
         let mut output = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(env::var("RANVIER_AMM_WITNESS_OUT")?)?;
         output.write_all(&captured.witness)?;
+        let mut observations = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(env::var("RANVIER_AMM_OBSERVATIONS_OUT")?)?;
+        observations.write_all(&observation_bytes)?;
         Ok(())
     }
 
