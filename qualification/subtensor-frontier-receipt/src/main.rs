@@ -46,6 +46,17 @@ fn run() -> Result<(), String> {
     let extrinsic = bytes(&data["extrinsic_scale"])?;
     let block_hash = hash(&data["block_hash"])?;
     let proof = receipt_proof(&data["receipt_proof"], block_hash)?;
+    let parent_at = hash(&data["parent_code_proof"]["at"])?;
+    let parent_code_proof = receipt_proof(&data["parent_code_proof"], parent_at)?;
+    let target_code_proof = receipt_proof(&data["target_code_proof"], block_hash)?;
+    let parent_pending_proof = receipt_proof(&data["parent_pending_proof"], parent_at)?;
+    let target_pending_proof = receipt_proof(&data["target_pending_proof"], block_hash)?;
+    let allowed_transaction_hashes = data["allowed_transaction_hashes"]
+        .as_array()
+        .ok_or("missing trusted intent hashes")?
+        .iter()
+        .map(hash)
+        .collect::<Result<Vec<_>, _>>()?;
     let verified = verify(Evidence {
         export: &export,
         finalized_hash: hash(&data["finalized_hash"])?,
@@ -59,8 +70,16 @@ fn run() -> Result<(), String> {
         .map_err(|e| e.to_string())?,
         extrinsic: &extrinsic,
         receipt_proof: proof,
+        parent_code_proof,
+        target_code_proof,
+        parent_pending_proof,
+        target_pending_proof,
+        allowed_transaction_hashes,
         expected_transaction_hash: hash(&data["transaction_hash"])?,
     })?;
+    if parent_at != verified.parent_hash {
+        return Err("parent code proof at does not match authenticated parent".into());
+    }
     let receipt = match verified.receipt {
         ReceiptV4::Legacy(r)
         | ReceiptV4::EIP2930(r)
@@ -77,6 +96,8 @@ fn run() -> Result<(), String> {
         serde_json::json!({
             "block_hash": format!("0x{}", hex::encode(verified.block_hash)),
             "state_root": format!("0x{}", hex::encode(verified.state_root)),
+        "parent_hash": format!("0x{}", hex::encode(verified.parent_hash)),
+        "parent_state_root": format!("0x{}", hex::encode(verified.parent_state_root)),
             "substrate_index": verified.substrate_index,
             "ethereum_block_hash": format!("0x{}", hex::encode(verified.ethereum_block_hash)),
             "transaction_hash": format!("0x{}", hex::encode(verified.transaction_hash)),

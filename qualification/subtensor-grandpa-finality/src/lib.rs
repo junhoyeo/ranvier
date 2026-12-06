@@ -664,28 +664,26 @@ pub fn verify_export_with_ancestor(
     })
 }
 
-/// Authenticate the exact SCALE-encoded extrinsic at `index` in `block_hash`.
+/// Authenticate and return the complete block body in `block_hash`.
 ///
-/// `extrinsic` includes the compact byte-length prefix, as in `chain_getBlock`
-/// and the exported `OpaqueExtrinsic`. This authenticates bytes and position,
+/// Each extrinsic includes its compact byte-length prefix, as in `chain_getBlock`
+/// and the exported `OpaqueExtrinsic`. This authenticates bytes and positions,
 /// not their meaning or their relationship to an Ethereum transaction.
 /// The complete exported block body is needed to recompute the ordered trie.
 /// The pinned runtime's system version 1 uses V0 for the extrinsics trie:
 /// see `RuntimeVersion::extrinsics_root_state_version`, `frame_system::
 /// extrinsics_root` and `sp_io` in SDK revision cacb431. A future incompatible
 /// layout fails closed on the root comparison rather than being inferred.
-pub fn verify_extrinsic_inclusion(
+pub fn verify_block_body(
     export: &[u8],
     finalized_hash: [u8; 32],
     block_hash: [u8; 32],
-    index: usize,
-    extrinsic: &[u8],
-) -> Result<VerifiedHeader, String> {
+) -> Result<(VerifiedHeader, Vec<Vec<u8>>), String> {
     let verified = verify_export_with_ancestor(export, finalized_hash, Some(block_hash))?;
     let header = verified.ancestor.ok_or("missing verified block")?;
     let (blocks, _) = parse_export(export)?;
     let block = blocks
-        .iter()
+        .into_iter()
         .find(|block| block.header.hash() == block_hash)
         .ok_or("block hash not in export")?;
     let root = <LayoutV0<Blake2Hasher> as TrieConfiguration>::ordered_trie_root(
@@ -694,7 +692,19 @@ pub fn verify_extrinsic_inclusion(
     if root.as_bytes() != &header.extrinsics_root {
         return Err("extrinsics root mismatch".into());
     }
-    if block.extrinsics.get(index).map(Vec::as_slice) != Some(extrinsic) {
+    Ok((header, block.extrinsics))
+}
+
+/// Authenticate one complete SCALE extrinsic at the specified index.
+pub fn verify_extrinsic_inclusion(
+    export: &[u8],
+    finalized_hash: [u8; 32],
+    block_hash: [u8; 32],
+    index: usize,
+    extrinsic: &[u8],
+) -> Result<VerifiedHeader, String> {
+    let (header, extrinsics) = verify_block_body(export, finalized_hash, block_hash)?;
+    if extrinsics.get(index).map(Vec::as_slice) != Some(extrinsic) {
         return Err("extrinsic bytes or index mismatch".into());
     }
     Ok(header)
@@ -763,6 +773,10 @@ fn extrinsic_inclusion_authenticates_full_scale_bytes_and_body() {
         .expect("fixture has a block with at least two extrinsics");
     let xt = &block.extrinsics[0];
     let hash = block.header.hash();
+    let (verified_header, verified_body) = verify_block_body(&export, finalized, hash).unwrap();
+    assert_eq!(verified_header.block_hash, hash);
+    assert_eq!(verified_body, block.extrinsics);
+    assert!(verify_block_body(&export, finalized, [0; 32]).is_err());
     assert_eq!(
         verify_extrinsic_inclusion(&export, finalized, hash, 0, xt)
             .unwrap()
@@ -789,6 +803,12 @@ fn extrinsic_inclusion_authenticates_full_scale_bytes_and_body() {
     let other_start = body_start + xt.len();
     assert_eq!(&corrupt[other_start..other_start + other.len()], other);
     corrupt[other_start + other.len() - 1] ^= 1;
+    assert_eq!(
+        verify_block_body(&corrupt, finalized, hash)
+            .err()
+            .as_deref(),
+        Some("extrinsics root mismatch")
+    );
     assert_eq!(
         verify_extrinsic_inclusion(&corrupt, finalized, hash, 0, xt)
             .err()

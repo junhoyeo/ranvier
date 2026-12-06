@@ -735,6 +735,7 @@ dependencies = [
  "elliptic-curve",
  "once_cell",
  "sha2",
+ "signature",
 ]
 
 [[package]]
@@ -1530,6 +1531,7 @@ version = "0.1.0"
 dependencies = [
  "ethereum",
  "hex",
+ "k256",
  "parity-scale-codec",
  "serde_json",
  "sp-core",
