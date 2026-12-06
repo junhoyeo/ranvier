@@ -180,8 +180,8 @@ the authenticated parent and pinned execution policy, derive output digest,
 root/version, full old/new #205 boundary and outbox leaves/effects/fee totals,
 forced outcomes and accumulator from authenticated FIFO records, and computes
 the anchored successor cursor. Enforce the #218 proving-cost bound using
-checked arithmetic: `F + D_issue_batch * issuance_item_count + W *
-witness_bytes + sum(item_cost) <= batch_budget`. Each user Keep costs
+checked arithmetic: `F + D_issue(n) + W * witness_bytes + sum(item_cost) <=
+batch_budget`, with the issuance charge applied according to the pinned policy. Each user Keep costs
 `A[auth] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas`;
 each forced Discard costs `D_discard + B * signed_bytes`. Execution and IO
 gas are derived from exactly one valid V2 FeeStatement for that output, not
@@ -191,9 +191,12 @@ the output gas, and never substitutes zero. The existing last-match helper is
 not sufficient. Tests must exercise each rejection. The current proposed issuance item contains an ordered vector of zero through
 four matured deposits. `D_issue(n) = D_issue_base + n * D_issue_per`, with the
 base and per-deposit values provisional until calibrated; the forced-only
-capacity inequality includes the maximum issuance charge. The full batch
-witness cap is provisionally 2 MiB. This profile and all coefficients need
-qualification. Enforce the pinned structural caps and
+capacity inequality includes the maximum issuance charge. With provisional
+F=85,535,726, W=119, witness cap=2,097,152, issuance base=85,535,726 and
+per-deposit=115,000,000, K=2 and the currently proposed forced terms, the
+checked sum is 1,417,060,648 against a 1,500,000,000 budget, leaving 82,939,352.
+This arithmetic is not a proved capacity bound. Measure issuance at n=1, 2,
+and 4 before calibration. This profile and all coefficients need qualification. Enforce the pinned structural caps and
 commit the checked result as `proving_cost_total`. The vault relies on
 the proof and pinned spec digest, not an independent reconstruction of this
 cost. The spec must pin `max_function_definitions = 2048` in the effective
@@ -201,7 +204,7 @@ Move verifier configuration for each compiled module; the cost schema alone
 does not enforce it. It does not impose a per-transaction aggregate
 function limit or module-count cap. Ordinary signed bytes have a proposed
 65,536-byte maximum; forced bytes have their own cap. The canonical whole
-witness has a proposed 4,194,304-byte maximum. B prices signed bytes and W
+witness has a provisional 2,097,152-byte maximum. B prices signed bytes and W
 prices canonical witness bytes. Before finalization, show that staged and
 in-batch-generated code is counted there or bounded by B or other qualified
 terms; do not assume it appears in the parent witness.
