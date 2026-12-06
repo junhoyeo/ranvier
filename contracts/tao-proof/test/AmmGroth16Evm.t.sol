@@ -27,7 +27,7 @@ contract AmmGroth16EvmTest {
 
     function checkProof(address verifier) internal {
         bytes memory callData = abi.encodeWithSignature("verifyProof(bytes32,bytes,bytes)", VK, publicValues, proof);
-        (bool ok,) = verifier.staticcall(callData);
+        (bool ok,) = verifier.staticcall{gas: 3000000}(callData);
         require(ok, "valid proof rejected");
         publicValues[0] ^= 0x01;
         bytes memory reason;
