@@ -65,6 +65,18 @@ The upstream default remains unchanged. Native draft execution is unqualified;
 the guest path and finalization are not wired. The #273 global research overlay
 is not per-environment integration and must not be treated as one.
 
+The provisional exit section commits to `claimEscape(bytes32,bytes)` with a
+fixed six-opening ABI: legacy CoinStore, conversion-map resource, conversion
+table item, primary ObjectGroup, metadata ObjectGroup, and the persisted
+ExitRecipient value and JMT proof. Eight rows is only an upper ceiling; it does
+not permit a variable-row ABI. The candidate caps total `msg.data` at 81,920
+bytes including the four-byte selector, each value at 4,096 bytes, and each
+proof at 256 siblings. Canonical calldata has length 4 modulo 32. Bounds,
+offsets, lengths, order and padding must be checked before `abi.decode`. These
+are draft declarations, not an implemented vault, authenticated proof, parser,
+or authority to pay. The spec pin must be independently trusted, never supplied
+by the exit witness. Parser review and vault/spec integration remain open.
+
 Its staged-module `S` term, total-item and admission bounds, and outcome
 policies are not yet represented. The relationship between its limits and the
 DA section's overlapping limits is unresolved. No ownership or conflict

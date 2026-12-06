@@ -43,7 +43,7 @@ def main():
         b"\x00" * 4, value(hashlib.sha3_256(gas).digest()), b"\x00" * 3,
         b"\x00", b"\x00" * 5,
         (5).to_bytes(4, "little"), b"\x00" * 18,
-        b"\x00" * 16,
+        b"\x00" * 16, b"\x00",  # DA fields and uncalibrated exit policy
     ])
     digest = hashlib.sha3_256(b"ranvier/canonical-execution-spec/v1\0" + spec).digest()
     (HERE / "spec.bcs").write_bytes(spec)
