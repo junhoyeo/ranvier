@@ -5,13 +5,38 @@ This is a test-only diagnostic, not a production genesis, authority proof, or
 settlement proof. It is separate from synthetic precommit fault injection.
 
 The existing Ranvier local-test genesis creates `0xa11ce` with a public test
-key and gives the test sponsor a test TAO allocation. The diagnostic will use
-signed transactions and pin its own resulting parent root and configuration,
-with delayed fields disabled. It must not modify production genesis or silently
-change the framework. It will report the exact VM status and check that no
-reserved module was written. If the upstream VM or Move framework rejects the
-transaction before the output guard, that does not test the guard.
+key and gives the test sponsor a test TAO allocation. The diagnostic uses
+signed transactions, with delayed fields disabled before the genesis root. It
+must not modify production genesis or silently change the framework. Raw VM
+execution can emit a reserved module write. It does not apply the #236 guard,
+and therefore cannot establish that the guard rejects that output. An upstream
+rejection before the guard does not test the guard either.
 
-A source-only generator creates the checked-in, dependency-free fixture in a new package directory. It reports actual module write keys separately from submitted module IDs. Its output has not been observed or pinned.
-It does not yet test the precommit gate or establish sparse or guest parity.
-No build or validation result is claimed.
+The source-only generator creates the checked-in fixture with no declared Move
+dependencies in a **new** package directory. It reports actual module write keys
+separately from submitted module IDs. Its outputs and roots have not been
+observed or pinned. No build or validation result is claimed.
+
+## Planned local run, after build coordination
+
+Use an isolated copy of the individually verified files listed by the pinned
+`source-sha3.json`, plus the exact pinned bundle. Do not copy unlisted build
+outputs or other source files. Recheck SHA3-256 against
+`move-profiles/taocoin-local-test/checksums.json` immediately before the run:
+`ranvier-test.mrb` must be
+`5331b058260b0abe589e5a88b6c1085cc71096ebf0788161e0240bd65c40139c`.
+See `reserved-profile-source-verification.json` for the read-only source
+inventory. The two fresh package and output directories must not exist.
+
+From `crates/ranvier-aptos-executor`, with `SCRATCH` naming that isolated
+copy and `TARGET` the coordinated Cargo target directory:
+
+```sh
+cargo +1.90.0 run --locked --offline --target-dir "$TARGET" --example reserved_profile_diagnostic -- "$SCRATCH/ranvier-test.mrb" "$SCRATCH/package-a" "$SCRATCH/result-a"
+cargo +1.90.0 run --locked --offline --target-dir "$TARGET" --example reserved_profile_diagnostic -- "$SCRATCH/ranvier-test.mrb" "$SCRATCH/package-b" "$SCRATCH/result-b"
+```
+
+These commands are a plan, not evidence of execution. Compare the two runs,
+then pin their actual genesis and funded-parent roots, configuration, signed
+bytes, output status and actual write keys. Gated native/sparse and guest
+integration remains separate and is required before claiming rejection.

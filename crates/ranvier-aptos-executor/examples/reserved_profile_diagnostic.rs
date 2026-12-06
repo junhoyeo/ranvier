@@ -24,7 +24,7 @@ use std::{fs, path::PathBuf};
 fn main() -> Result<()> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
     let [bundle, package, output] = args.as_slice() else {
-        anyhow::bail!("usage: reserved_profile_diagnostic TEST_BUNDLE PACKAGE_DIR NEW_OUTPUT_DIR");
+        anyhow::bail!("usage: reserved_profile_diagnostic TEST_BUNDLE NEW_PACKAGE_DIR NEW_OUTPUT_DIR");
     };
     let mut features = Features::default();
     features.disable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
