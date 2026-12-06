@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 /// Separate from all legacy profile identity domains.
 pub const EXECUTION_SPEC_V1_DOMAIN: &[u8] = b"ranvier/canonical-execution-spec/v1\0";
 
+/// V3 public-value component commitment domain, without a trailing NUL.
+pub const V3_SPEC_COMMITMENT_V1_DOMAIN: &[u8] = b"ranvier/v3-spec-commitment/v1";
+
 /// Draft wire representation. This type does not authorize finalization.
 /// No deployment address is included: those are pinned by the instance domain.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -343,6 +346,28 @@ impl ExecutionSpecV1 {
             "exit policy missing or differs from provisional candidate"
         );
         Ok(())
+    }
+
+    /// Build the proposed #270 spec public value from this one spec object.
+    /// Both components are derived locally; neither is selected by a witness.
+    /// This does not authenticate the spec, qualify the policy, or authorize a
+    /// deployment. The outer hash and policy hash are Keccak-256, not SHA3-256.
+    pub fn v3_spec_commitment(&self) -> anyhow::Result<[u8; 32]> {
+        use sha3::{Digest, Keccak256};
+        self.check_provisional_exit_policy()?;
+        let Calibrated::Value(policy) = &self.exit else {
+            unreachable!()
+        };
+        let policy_bcs = bcs::to_bytes(policy)?;
+        let policy_hash = Keccak256::digest(&policy_bcs);
+        let mut preimage = Vec::with_capacity(V3_SPEC_COMMITMENT_V1_DOMAIN.len() + 64);
+        preimage.extend_from_slice(V3_SPEC_COMMITMENT_V1_DOMAIN);
+        preimage.extend_from_slice(&self.draft_hash()?);
+        preimage.extend_from_slice(&policy_hash);
+        let digest = Keccak256::digest(&preimage);
+        let mut commitment = [0; 32];
+        commitment.copy_from_slice(&digest);
+        Ok(commitment)
     }
 
     /// Check the declared mode and requested execution mode. This does not
@@ -1187,6 +1212,56 @@ mod tests {
         verifier.scope = VerificationScopeV1::Nothing;
         spec.verifier_config = Calibrated::Value(verifier);
         assert!(spec.v3_verifier_config().is_err());
+    }
+
+    #[test]
+    fn v3_spec_commitment_matches_cross_language_vector() {
+        let embedded = CompiledExecutionSpecV1::from_embedded(
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec-digest.bin"),
+        )
+        .unwrap();
+        let mut spec = embedded.spec().clone();
+        assert!(spec.v3_spec_commitment().is_err());
+        spec.exit = Calibrated::Value(provisional_exit_spec());
+        let vector: serde_json::Value = serde_json::from_str(include_str!(
+            "../fixtures/v3-diagnostic-spec/v3-spec-commitment.json"
+        ))
+        .unwrap();
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(&spec.canonical_bytes().unwrap()),
+            vector["spec_bcs_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex(&spec.draft_hash().unwrap()),
+            vector["spec_sha3_256_hex"].as_str().unwrap()
+        );
+        let Calibrated::Value(policy) = &spec.exit else {
+            unreachable!()
+        };
+        let policy_bcs = bcs::to_bytes(policy).unwrap();
+        assert_eq!(
+            hex(&policy_bcs),
+            vector["exit_policy_bcs_hex"].as_str().unwrap()
+        );
+        use sha3::{Digest, Keccak256};
+        assert_eq!(
+            hex(&Keccak256::digest(&policy_bcs)),
+            vector["exit_policy_keccak256_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex(&spec.v3_spec_commitment().unwrap()),
+            vector["v3_spec_commitment_keccak256_hex"].as_str().unwrap()
+        );
+        let original = spec.v3_spec_commitment().unwrap();
+        spec.chain_id = Calibrated::Value(5);
+        assert_ne!(spec.v3_spec_commitment().unwrap(), original);
+        let Calibrated::Value(ref mut policy) = spec.exit else {
+            unreachable!()
+        };
+        policy.max_calldata_bytes += 1;
+        assert!(spec.v3_spec_commitment().is_err());
     }
 
     #[test]

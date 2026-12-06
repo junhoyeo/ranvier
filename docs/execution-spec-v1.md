@@ -79,6 +79,21 @@ are draft declarations, not an implemented vault, authenticated proof, parser,
 or authority to pay. The spec pin must be independently trusted, never supplied
 by the exit witness. Parser review and vault/spec integration remain open.
 
+The proposed #270 v3 public-value spec field uses a versioned component
+commitment, not the bare execution-spec SHA3 digest:
+
+`Keccak256(b"ranvier/v3-spec-commitment/v1" || full_spec_sha3_256 || Keccak256(exit_policy_bcs))`
+
+The commitment domain has no trailing NUL. `full_spec_sha3_256` is the existing
+SHA3-256 digest over the execution-spec domain (which does have a trailing NUL)
+and the full canonical spec BCS. `exit_policy_bcs` is the canonical 39-byte
+`ExitSpecV1`, not its outer `Calibrated` tag. The guest must derive both
+components from the same build-owned spec and expose their commitment in public
+values; the vault must derive the same commitment from its constructor inputs
+and check every proof's public value against it. Equality alone does not approve
+the constructor inputs, authenticate a profile, qualify a guest or authorize a
+deployment. The guest and vault integrations are not implemented here.
+
 Its staged-module `S` term, total-item and admission bounds, and outcome
 policies are not yet represented. The relationship between its limits and the
 DA section's overlapping limits is unresolved. No ownership or conflict

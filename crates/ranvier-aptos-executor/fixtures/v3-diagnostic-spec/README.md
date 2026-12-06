@@ -20,3 +20,12 @@ Run `python3 generate.py` in this directory to rebuild `spec.bcs` and its
 32-byte `spec-digest.bin` from those hash-checked inputs. The digest uses the
 execution-spec domain and is only for this synthetic vector. Tests must still
 verify canonical decoding, the witness opening, and the actual runtime config.
+
+`v3-spec-commitment.json` is a separate synthetic cross-language vector. It
+starts with that same spec but selects the provisional exit policy. Python's
+`hashlib.sha3_256` computed the domain-separated full spec digest. Foundry
+`cast keccak` 1.5.1-stable (commit `b0a9dd9ceda36f63e2326ce530c10e6916f4b8a2`)
+independently computed the policy hash and outer commitment. Its commitment
+domain has no trailing NUL; the execution-spec SHA3 domain does. This vector is
+not a profile or a trusted deployment pin. Guest and vault implementations must
+each check it independently before claiming cross-language parity.
