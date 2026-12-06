@@ -1,0 +1,53 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Verifier differential qualification (WIP)
+
+This invokes the pinned full upstream `verify_module_with_config`, not a reduced
+checker. `verify` takes one or more explicit module bytes and prints JSONL,
+including SHA-256, config and full accessible VM error data. `mutate` writes an
+untouched original and candidate mutants in a new directory; it retains only
+mutants that deserialize and trigger the specified full-verifier status. Its
+manifest records the original and mutated hashes and operations. An empty or
+incomplete mutation set is not coverage. Duplicate-acquires is rejected in an
+earlier verifier pass, not the acquires pass. Some missing cases arise from
+calls but the generator does not label them; inspect the instructions to prove
+transitive coverage. Preserve the whole directory and record tool binary hash.
+
+Build two binaries from an identical pinned harness source and separately
+locked dependency graphs. One must use the upstream Git source at
+`e33e3c1b9e8c4780b488df66fed58ee990de8b16`. For the other, configure Cargo's
+patch for `https://github.com/aptos-labs/aptos-core` to the patched
+`move-bytecode-verifier` crate. Audit `cargo tree`/metadata and archive both
+locks and source hashes: a successful build alone does not prove selection.
+Use Rust 1.90.0 and isolated targets. Never overlay the shared cargo checkout.
+Capture build commands, Rust/Cargo versions, full commit IDs, and SHA-256 of
+both executables, upstream/overlay source, source fixtures, and compiler. Do
+not run heavy build or verification until scheduled.
+
+Run both executables with the same named profile and same file paths from an
+immutable corpus snapshot, storing stdout and stderr separately; repeat for
+both default and unbounded profiles. Compare using `python3 compare.py
+baseline.jsonl patched.jsonl`. Comparator checks exact complete records,
+including input hash, and fails on panic or upstream invariant violation.
+Ensure corpus inventory is checked independently: two equally incomplete
+result files do not prove coverage. All deserialization errors, verification
+errors, and panics are distinct. Upstream converts caught verifier or decoder
+panics into invariant errors; these fail comparison rather than being treated
+as ordinary invalid modules.
+
+Required corpus: matched 100/500/1000 and near 2350 function fixtures, real AMM
+and CLMM packages, their framework bytecode and named mutants. Freeze raw .mv
+bytes with source, build/compiler identity, manifest and hash; check actual
+counts and provenance, not names. Source paths and generation notes:
+`~/ranvier-worktrees/evidence-publish-cal-29485ce/manifest.json` and
+`~/ranvier-worktrees/clmm-math-port/move-packages/ranvier-clmm/build/RanvierCLMM/bytecode_modules`.
+Real AMM byte extraction/provenance remains to be established.
+
+The production verifier and deserializer configs are not established here;
+default/unbounded are diagnostic only. Standalone module verification does not
+cover package dependency/link verification or production publication. Snapshot
+and replay those separately with actual production config and signed inputs.
+The upstream verifier suite should be run in clean upstream snapshots using
+`cargo +1.90.0 test --locked -p move-bytecode-verifier`, once pristine and once
+with the exact changes copied into the verifier crate itself. Workspace path
+dependencies cannot be redirected reliably by a Git-source Cargo patch.
+The local mutant generator and harness have not yet been built or executed.

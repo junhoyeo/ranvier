@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[workspace]
+[package]
+name = "verifier-differential"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-bytecode-verifier = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+serde_json = "1"
+sha2 = "0.10"
