@@ -23,13 +23,18 @@ abstract contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
     uint128 public frozenSupply;
     uint128 public paidEscapes;
     uint128 public paidUnconsumedRefunds;
+    uint128 public paidWithdrawals;
+    uint128 public paidIssuedRefunds;
     uint64 public immutable ED_RESERVE;
     mapping(bytes32 => bool) public escapedAccount;
     mapping(uint64 => bool) public refundedDeposit;
+    mapping(uint64 => mapping(uint64 => bool)) public spentPosition;
+    mapping(bytes32 => bool) public spentIntent;
     bool private claiming;
     event InboxFrozen(uint64 tail, uint64 consumed);
     event Escaped(bytes32 indexed account, bytes32 indexed recipient, uint64 amount);
     event DepositRefunded(uint64 indexed index, bytes32 indexed recipient, uint64 amount);
+    event OutboxPaid(uint64 indexed height, uint64 indexed index, bytes32 indexed intent, uint8 kind, bytes32 recipient, uint64 amount);
 
     constructor(QueueConfig memory c, uint256 k, uint256 maxAge, uint256 grace, uint256 maxEnvelope,
         bytes32 root, uint64 version, bytes32 spec, address verifier_,
@@ -72,6 +77,27 @@ abstract contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
         emit Escaped(account, recipient, amount);
     }
 
+    /// Pays a proven obligation from any accepted height, before or after freeze.
+    function claimOutbox(S.Obligation calldata leaf, bytes32[] calldata siblings) external {
+        if (claiming || leaf.instance != instance || leaf.height == 0 || leaf.height > acceptedHeight
+            || leaf.epoch > acceptedEpoch || leaf.intent == bytes32(0)
+            || spentPosition[leaf.height][leaf.index] || spentIntent[leaf.intent]
+            || !S.verifyInclusion(outboxRoot[leaf.height], outboxCount[leaf.height], leaf, siblings)) revert Invalid();
+        claiming = true;
+        spentPosition[leaf.height][leaf.index] = true;
+        spentIntent[leaf.intent] = true;
+        if (leaf.kind == 0) {
+            paidWithdrawals += leaf.amount;
+            if (paidWithdrawals > acceptedBoundary.issuedWithdrawals) revert Invalid();
+        } else if (leaf.kind == 1) {
+            paidIssuedRefunds += leaf.amount;
+            if (paidIssuedRefunds > acceptedBoundary.issuedDepositRefunds) revert Invalid();
+        } else revert Invalid();
+        _transferClaim(leaf.beneficiary, leaf.amount);
+        claiming = false;
+        emit OutboxPaid(leaf.height, leaf.index, leaf.intent, leaf.kind, leaf.beneficiary, leaf.amount);
+    }
+
     /// Authenticates all deposit fields against the adjacent committed prefix;
     /// no caller can substitute the recorded refund AccountId32.
     function refundUnconsumed(uint64 index, bytes32 receiver, bytes32 refund, uint64 amount) external {
@@ -96,8 +122,8 @@ abstract contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
         if (source == bytes32(0) || source == recipient) revert Invalid();
         uint256 beforeSource = BalanceV3(address(0x80e)).getFreeBalance(source);
         uint256 beforeRecipient = BalanceV3(address(0x80e)).getFreeBalance(recipient);
-        (, uint128 principal) = INBOX.prefix(frozenInboxTail);
-        uint256 paid = uint256(paidEscapes) + paidUnconsumedRefunds;
+        (, uint128 principal) = INBOX.prefix(escaped ? frozenInboxTail : INBOX.count());
+        uint256 paid = uint256(paidEscapes) + paidUnconsumedRefunds + paidWithdrawals + paidIssuedRefunds;
         if (paid > principal || beforeSource < uint256(ED_RESERVE) + uint256(principal) - paid + amount) revert Invalid();
         TransferV3(address(0x800)).transferKeepAlive(recipient, amount);
         uint256 afterSource = BalanceV3(address(0x80e)).getFreeBalance(source);

@@ -33,9 +33,10 @@ consumed item's fee is credited to the batch submitter, and each unconsumed
 item's fee can be credited to its original payer after escape. Credits are
 withdrawn separately from TAO principal. This policy and transfer behavior
 still require independent review and native-runtime qualification; do not fund
-or enqueue value. There is no outbox payout or qualified escape redemption.
-The unconsumed-deposit refund path authenticates original fields against the
-adjacent prefixes, but its native transfer behavior is unqualified. Freeze
+or enqueue value. Outbox payout and the unconsumed-deposit refund path use
+native transfer calls, but those calls and rollback are unqualified. Refunds
+authenticate original fields against the adjacent prefixes. There is no
+qualified escape redemption. Freeze
 protects future intake; escape accounting has no production resolver.
 
 Anchor-based maturity differs from #205 publication-block timing and still

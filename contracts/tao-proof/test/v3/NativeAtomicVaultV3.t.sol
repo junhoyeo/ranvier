@@ -4,6 +4,7 @@ import {NativeAtomicVaultV3} from "../../src/v3/NativeAtomicVaultV3.sol";
 import {AtomicAdmissionV3} from "../../src/v3/AtomicAdmissionV3.sol";
 import {V3Transition as V} from "../../src/V3Transition.sol";
 import {DAEnvelopeCommitment as DA} from "../../src/v3/DAEnvelopeCommitment.sol";
+import {TaoProofStatement as S} from "../../src/TaoProofStatement.sol";
 interface Vm { function roll(uint256) external; function chainId(uint256) external; function prank(address,address) external; function prank(address) external; function expectRevert(bytes4) external; function etch(address,bytes calldata) external; function deal(address,uint256) external; }
 // Test controls do not establish target-runtime precompile behavior.
 contract MappingMock { function addressMapping(address a) external pure returns (bytes32) { return a == address(0x333) ? bytes32(0) : bytes32((uint256(1) << 200) | uint256(uint160(a))); } }
@@ -348,6 +349,42 @@ contract NativeAtomicVaultV3Test {
         require(vault.paidUnconsumedRefunds() == 4 && depositor.balance == 4e9 && address(vault).balance == 3e9);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vault.refundUnconsumed(1, bytes32(uint256(7)), recordedRefund, 4);
+    }
+    function testOutboxClaimCrossHeadAndFreeze() public {
+        address depositor = address(0x111); address inbox = address(vault.INBOX());
+        vm.deal(depositor, 10e9); vm.prank(depositor);
+        (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(sent); vm.roll(103);
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        t.newBoundary.depositsCount = 1;
+        (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
+        t.newBoundary.supply = 6; t.newBoundary.issuedWithdrawals = 4;
+        S.Obligation memory leaf = S.Obligation(vault.instance(), 0, 1, 0, bytes32(uint256(9)), 0, 4, bytes32(uint256(0x777)));
+        S.Obligation[] memory leaves = new S.Obligation[](1); leaves[0] = leaf;
+        t.outboxCount = 1; t.outboxRoot = S.outboxRoot(leaves);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        V.Transition memory next = transition(e); next.postRoot = bytes32(uint256(3));
+        next.oldBoundary = t.newBoundary; next.newBoundary = t.newBoundary;
+        next.newBoundary.supply = 4; next.newBoundary.issuedWithdrawals = 6;
+        S.Obligation memory second = S.Obligation(vault.instance(), 0, 2, 0, leaf.intent, 0, 2, bytes32(uint256(0x888)));
+        leaves[0] = second; next.outboxCount = 1; next.outboxRoot = S.outboxRoot(leaves);
+        vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
+        bytes32[] memory proof = new bytes32[](0);
+        leaf.beneficiary = bytes32(uint256(0x999));
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(leaf, proof);
+        leaf.beneficiary = bytes32(uint256(0x777));
+        vm.etch(address(0x800), address(new RevertTransferMock()).code);
+        (bool failed,) = address(vault).call(abi.encodeCall(vault.claimOutbox,(leaf, proof)));
+        require(!failed && !vault.spentIntent(leaf.intent) && vault.paidWithdrawals() == 0);
+        vm.etch(address(0x800), address(new TransferMock()).code);
+        vault.claimOutbox(leaf, proof);
+        require(vault.paidWithdrawals() == 4 && address(0x777).balance == 4e9);
+        vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
+        vm.roll(block.number + vault.EXPIRY_WINDOW() + 1); vault.triggerEscape();
+        bytes32 frozen = vault.frozenRoot();
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(leaf, proof);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(second, proof);
+        require(vault.frozenRoot() == frozen && vault.paidWithdrawals() == 4 && address(vault).balance == 7e9);
     }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
