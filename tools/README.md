@@ -62,6 +62,7 @@ Each has its own README with commands.
 
 | Directory | Purpose | Status |
 | --- | --- | --- |
+| [`v3-transition`](v3-transition/README.md) | Generates independent vectors for the proposed V3 public-values codec. | Encoding checks only; not a verifier, transition, proof, or admission. |
 | [`aa-context-probe`](aa-context-probe/README.md) | Rust and Move research fixtures for account-abstraction context and the typed Ethereum action authenticator. Its README says the context probe accepts arbitrary signatures and must never be deployed. | Local research (PR #198); built and run in `.github/workflows/verify.yml`. |
 | [`clmm-reference`](clmm-reference/README.md) | Independent Python integer model of the concentrated-liquidity pool, with a deterministic vector generator and unit tests. | Development oracle (PRs #193, #201); checked in `verify.yml`. |
 | [`clmm-fuzz`](clmm-fuzz/README.md) | `emit_move.py` turns the reference vectors into test-only Move replay modules for `move-packages/ranvier-clmm`. | Development harness (PR #193); checked in `verify.yml`. |

@@ -102,6 +102,10 @@ Subdirectories of `signed-transition-check`:
 | --- | --- |
 | `diagnostic` | `prepare.sh` and a patch that removes OS entropy APIs from `rand` 0.7.3 / `rand_core` 0.5.1 on the guest target. |
 | [`host-partition`](signed-transition-check/host-partition/README.md) | Target-only partitions of `aptos-crypto` and transport dependencies; also `resolve-workspace-inheritance.py`. |
+| [`framework-partition`](signed-transition-check/framework-partition/README.md) | Experimental zkVM-only framework host-compilation split; not a guest or proof. |
+| [`layout-invariant`](signed-transition-check/layout-invariant/README.md) | Diagnostic zkVM layout equality guard with local controls; not a full transaction replay. |
+| [`full-proof-check`](signed-transition-check/full-proof-check/README.md) | Diagnostic full state-proof checking overlay; does not authenticate the root. |
+| [`jwt-rs256`](signed-transition-check/jwt-rs256/README.md) | Fail-closed RS256-only JWT diagnostic; not a qualified keyless verifier. |
 | [`dkg-partition`](signed-transition-check/dkg-partition/README.md) | Restricted DKG partition for a diagnostic guest that only accepts signed user transactions. |
 | [`ring-rv64`](signed-transition-check/ring-rv64/README.md) | `ring` 0.16.20 patch and guest for RSA PKCS#1 v1.5 verification in the RV64 interpreter. |
 | [`storage-families`](signed-transition-check/storage-families/README.md) | Replaces random family identifiers in layered maps and sparse Merkle trees for the guest. |

@@ -1,12 +1,12 @@
 # Dependency overlays
 
 Local source copies of third-party crates, selected through Cargo `[patch]`
-tables. Six of the seven directories are modified copies of upstream code; one
+tables. Seven of the eight directories are modified copies of upstream code; one
 (`ed25519-verify`) is a first-party helper that a patched crate depends on.
 
 These overlays exist to reduce SP1 RV64 guest cycles and to add the scoped
-"assumed verified parent" module cache. They were introduced in PR #188 and
-extended in PR #212. **They are unaudited local modifications of consensus and
+"assumed verified parent" module cache. The initial overlays were introduced in
+PR #188 and extended in PR #212; PR #271 added the bytecode verifier copy. **They are unaudited local modifications of consensus and
 cryptography code.** The measurements that motivated them are local executor
 runs recorded in
 [`proofs/chain184-settlement-draft/README.md`](../proofs/chain184-settlement-draft/README.md)
@@ -22,14 +22,15 @@ that digest.
 
 | Consumer | Overlays it patches in |
 | --- | --- |
-| [`crates/ranvier-aptos-executor/Cargo.toml`](../crates/ranvier-aptos-executor/Cargo.toml) (native adapter) | `keccak`, `tiny-keccak`, `aptos-block-executor-verify-once`, `move-vm-runtime` |
+| Root [`Cargo.toml`](../Cargo.toml) workspace | `move-bytecode-verifier` |
+| [`crates/ranvier-aptos-executor/Cargo.toml`](../crates/ranvier-aptos-executor/Cargo.toml) (standalone native adapter) | `keccak`, `tiny-keccak`, `aptos-block-executor-verify-once`, `move-vm-runtime`, `move-bytecode-verifier` |
 | [`proofs/chain184-settlement-draft/Cargo.toml`](../proofs/chain184-settlement-draft/Cargo.toml) | `keccak`, `tiny-keccak`, `ed25519-dalek`, `bcs`, `move-vm-runtime` |
 | [`proofs/chain184-batch-draft/Cargo.toml`](../proofs/chain184-batch-draft/Cargo.toml) | `keccak`, `tiny-keccak`, `ed25519-dalek`, `bcs`, `move-vm-runtime` |
 | `proofs/chain184-settlement-draft/ed25519-parity/{guest,legacy,native}` | `ed25519-verify`, `ed25519-dalek`, `keccak`, `tiny-keccak` |
 | `proofs/chain184-settlement-draft/tiny-keccak-parity` | `tiny-keccak` (direct path dependency) |
 
 The native adapter build therefore also compiles the patched `keccak`,
-`tiny-keccak`, `move-vm-runtime` and block executor. The SP1-specific code
+`tiny-keccak`, `move-vm-runtime`, block executor and bytecode verifier. The independent guest manifests do not select the in-repository bytecode-verifier patch; guest integration remains work in progress. The SP1-specific code
 paths in the first two are behind `cfg(target_os = "zkvm")`; their manifests
 add an unconditional `sp1-zkvm = "=6.10.0"` dependency.
 
@@ -52,6 +53,7 @@ archive or the pinned Git checkout).
 | `ed25519-verify` | First-party crate `ranvier-ed25519-core` (AGPL-3.0-or-later). Depends on `sp1-patches/curve25519-dalek` at `9fad7289094280e236796f1743a008dc081a09ba`. | Not a copy of an upstream crate. | Strict verification helper written to match the pinned Aptos path, including its treatment of noncanonical point encodings. Used only through the `ed25519-dalek` overlay and the parity crates. |
 | `bcs` | `aptos-labs/bcs` at `d31fab9d81748e2594be5cd5cdf845786a30562d` (crate version 0.1.4). License `Apache-2.0`, file carried. | `src/de.rs`, `Cargo.toml`; adds `Cargo.lock` | On SP1 RV64, `fill_slice` copies the available prefix at once instead of bytewise. The settlement README section "BCS witness decoding on SP1" states that this change applies globally on that target, including multibyte integers. Commit `79cb786`. |
 | `move-vm-runtime` | `aptos-core` at `e33e3c1b9e8c4780b488df66fed58ee990de8b16`, `third_party/move/move-vm/runtime`. License `Apache-2.0`. | `Cargo.toml`, `src/lib.rs`, `src/data_cache.rs`, and `src/storage/{environment,mod,module_storage,publishing,verified_module_cache}.rs` | Verified-module cache warm-up and a guest-only module-aware resource resolver call (`4553b78`, `9719f5c`), then the scoped, config-bound "assumed verified parent" replacement for the earlier process-global pin set (`d1db956`, `77a8ba5`, `70ff297`). Design and limits: [`docs/design/VERIFY-ONCE.md`](../docs/design/VERIFY-ONCE.md). |
+| `move-bytecode-verifier` | `aptos-core` at `e33e3c1b9e8c4780b488df66fed58ee990de8b16`, Move bytecode verifier. License `Apache-2.0`. | Local standalone copy; acquires function lookup is cached per module. | Selected by the root workspace; guest integration is not established by this patch. |
 | `aptos-block-executor-verify-once` | `aptos-core` at `e33e3c1b9e8c4780b488df66fed58ee990de8b16`, `aptos-move/block-executor`. License `Apache-2.0`, file carried. | `Cargo.toml` and `src/{captured_reads,code_cache,code_cache_global_manager,executor,executor_utilities,limit_processor,value_exchange,view}.rs` | One-shot module cache manager created under an explicit parent-validity assumption (`new_assuming_verified_parent`), plus guest-target guards on delayed-field reads. Commits `d1db956`, `77a8ba5`. Selected by the native adapter only. |
 
 `aptos-block-executor-verify-once` has the tree digest
