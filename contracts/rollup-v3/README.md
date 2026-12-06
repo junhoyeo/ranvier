@@ -103,13 +103,17 @@ transaction list. A forced `Discard` is a separate proof-bound consumed-item
 outcome: the guest re-verifies the discard reason, advances the forced cursor,
 and leaves the execution state root unchanged for that item. Its work counts
 against the forced reservation. Merely advancing a cursor or repeating a
-caller-supplied reason is not sufficient. Only single-signer Ed25519 without a
-fee payer is eligible for a forced Keep. Other forced authenticator shapes,
-including sponsored transactions, require a proof-bound forced Discard charged
-at `D_discard + B * signed_bytes`; the cursor advances and the state root stays
-unchanged for that item. Sponsored Ed25519 is ordinary-only and has at most two
-signers but up to three signature-verification attempts, so its fixed allowance
-is `3A`. This primitive does not implement or verify these semantics.
+caller-supplied reason is not sufficient. Only legacy `Ed25519` and
+`SingleSender{AccountAuthenticator::Ed25519}` are eligible for a forced Keep;
+both are the same single-signer kind and have no fee payer. Other forced
+authenticator shapes require a proof-bound forced Discard charged at
+`D_discard + B * signed_bytes`; the cursor advances and the state root stays
+unchanged for that item. `FeePayer` with Ed25519 sender and payer and **zero
+secondary signers** is ordinary-only. It has at most two signers but up to
+three signature-verification attempts, so its fixed allowance is `3A`. Reject
+all other authenticator shapes from ordinary batches; on the forced path they
+are a proof-bound Discard. This primitive does not implement or verify these
+semantics.
 
 The owner-selected cost proposal in [#218](https://github.com/junhoyeo/ranvier/pull/218)
 is uncalibrated and unenforced. The batch cost is `F + D_issue_batch *
