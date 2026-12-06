@@ -59,12 +59,16 @@ guest commits the consumed cursor range `(from, to]`, the queue accumulator at
 the vault requires `from` to match the accepted cursor, checks the stored
 accumulator at `to`, and requires the anchor to be nonfuture, at most N blocks
 old, and no earlier than the last accepted anchor. N is not calibrated or
-finalized and must be at least the qualified proving latency. The vault derives
-the due prefix at the anchor from stored enqueue blocks and the pinned delay,
-and requires the consumed FIFO prefix to cover at least
-`min(K, max(0, due_at_anchor - from))` items. Early consumption is allowed;
-items becoming due after the anchor are otherwise the next batch's job. Exact
-cursor indexing must be specified before implementation. The vault checks the DA commitment from
+finalized and must be at least the qualified proving latency. For zero-based global entry index `i`, `due_at_anchor` is the count of
+entries satisfying `enqueue_block[i] + delay <= anchor_block`. Let
+`m = min(K, max(0, due_at_anchor - from))` and `n = to - from`. The consumed
+range is contiguous FIFO: `m <= n <= K`, with underlying entry indices
+`from..to-1`. Early consumption is allowed only for entries enqueued no later
+than the anchor; no post-anchor entry may be consumed. `acc[j]` is the
+accumulator after j enqueues, and the guest commits `acc[to]`. Boundary tests
+must cover due at the anchor and one block before, early and post-anchor
+entries, `n > K`, `n < m`, anchor regression and staleness, and the exact
+escape expiry block. The vault checks the DA commitment from
 the same submission calldata and advances head and cursor only after successful
 verification. The guest never needs a future block, timestamp, or L1 block
 hash. It cannot skip an older item. Invalid,
