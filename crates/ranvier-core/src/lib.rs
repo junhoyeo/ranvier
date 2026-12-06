@@ -11,6 +11,7 @@ pub mod alpha_effects;
 pub mod executor;
 pub mod json;
 pub mod models;
+pub mod proving_work;
 pub mod rpc;
 pub mod settlement;
 pub mod settlement_v2;
