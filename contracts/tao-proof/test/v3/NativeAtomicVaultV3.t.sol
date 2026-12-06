@@ -350,6 +350,28 @@ contract NativeAtomicVaultV3Test {
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vault.refundUnconsumed(1, bytes32(uint256(7)), recordedRefund, 4);
     }
+    function testRefundIndexZeroAuthenticationAndRollback() public {
+        address depositor = address(0x111); address inbox = address(vault.INBOX());
+        bytes32 receiver = bytes32(uint256(7));
+        bytes32 refund = bytes32((uint256(1) << 200) | uint256(uint160(depositor)));
+        vm.deal(depositor, 4e9); vm.prank(depositor);
+        (bool sent,) = inbox.call{value: 4e9}(abi.encodeWithSignature("append(bytes32)", receiver));
+        require(sent);
+        vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
+        vm.roll(block.number + vault.EXPIRY_WINDOW() + 1); vault.triggerEscape();
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.refundUnconsumed(1, receiver, refund, 4);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.refundUnconsumed(0, bytes32(uint256(8)), refund, 4);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.refundUnconsumed(0, receiver, bytes32(uint256(uint160(depositor))), 4);
+        vm.etch(address(0x800), address(new NoopTransferMock()).code);
+        (bool ok,) = address(vault).call(abi.encodeCall(vault.refundUnconsumed,(uint64(0), receiver, refund, uint64(4))));
+        require(!ok && !vault.refundedDeposit(0) && vault.paidUnconsumedRefunds() == 0);
+        vm.etch(address(0x800), address(new RevertTransferMock()).code);
+        (ok,) = address(vault).call(abi.encodeCall(vault.refundUnconsumed,(uint64(0), receiver, refund, uint64(4))));
+        require(!ok && !vault.refundedDeposit(0) && vault.paidUnconsumedRefunds() == 0);
+        vm.etch(address(0x800), address(new TransferMock()).code);
+        vault.refundUnconsumed(0, receiver, refund, 4);
+        require(vault.refundedDeposit(0) && vault.paidUnconsumedRefunds() == 4 && depositor.balance == 4e9);
+    }
     function testOutboxClaimCrossHeadAndFreeze() public {
         address depositor = address(0x111); address inbox = address(vault.INBOX());
         vm.deal(depositor, 10e9); vm.prank(depositor);
