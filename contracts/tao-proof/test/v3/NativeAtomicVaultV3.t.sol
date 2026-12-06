@@ -296,14 +296,18 @@ contract NativeAtomicVaultV3Test {
     function testFrozenEscapeAccountingWithTestResolver() public {
         address depositor = address(0x111); address inbox = address(vault.INBOX());
         vm.deal(depositor, 14e9); vm.prank(depositor);
-        (bool sent,) = inbox.call{value: 14e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
         require(sent);
         vm.roll(103); bytes memory e = hex"01"; V.Transition memory t = transition(e);
         t.newBoundary.depositsCount = 1;
         (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
-        t.newBoundary.supply = 10; t.newBoundary.issuedDepositRefunds = 4;
+        t.newBoundary.supply = 10;
         t.inputCount = 1; t.keptCount = 1; t.postVersion = 1;
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        // A second deposit is unconsumed and reserved for its eventual refund.
+        vm.prank(depositor);
+        (sent,) = inbox.call{value: 4e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(sent);
         vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
         vm.roll(block.number + vault.EXPIRY_WINDOW() + 1); vault.triggerEscape();
         bytes32 a = bytes32(uint256(1)); bytes32 b = bytes32(uint256(2)); bytes32 c = bytes32(uint256(3));
@@ -327,8 +331,8 @@ contract NativeAtomicVaultV3Test {
         require(!replay);
         vault.claimEscape(b, abi.encode(b, uint64(4)));
         require(address(vault).balance == 7e9 && address(0x555).balance == 8e9);
-        // Four rao backs an unpaid refund, so reserve math permits this transfer;
-        // only the frozen-supply cap prevents stealing the refund reserve.
+        // Four rao backs an unconsumed deposit, so reserve math permits this
+        // transfer; only the frozen-supply cap prevents stealing that reserve.
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vault.claimEscape(c, abi.encode(c, uint64(4)));
         require(vault.paidEscapes() == 8 && !vault.escapedAccount(c));
