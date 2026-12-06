@@ -31,8 +31,9 @@ user price, requires two successful kept outputs, derives fee/authenticator cost
 transaction, applies #282's shared per-output guards against each immediate
 prestate, compares output BCS hash and sparse post root, and emits no public
 values. Those guards alone do not authenticate publication or establish a
-complete boundary. Output BCS omits Aptos TransactionAuxiliaryData. It does not yet enforce
-a work policy, distinguish publish from call, bind a queue, check a full
+complete boundary. Output BCS omits Aptos TransactionAuxiliaryData. The draft
+cost policy is evaluated after execution and does not bound admission resources.
+The guest does not yet distinguish publish from call, bind a queue, check a full
 boundary or establish parent ancestry. Its input limits are uncalibrated and
 `read_vec` allocates before checking them; they are not an I/O resource bound.
 When an explicitly populated provisional v6 cost policy is compiled in, it

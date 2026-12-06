@@ -125,10 +125,9 @@ pub fn main() {
     let reserved: Vec<AccountAddress> = spec.spec().reserved_addresses.iter()
         .copied().map(AccountAddress::new).collect();
     let mut before = CumulativeOverlay::new(&state);
-    for (bytes, output) in input.ordinary.iter().zip(&outputs) {
+    for output in &outputs {
         assert!(matches!(output.status(), TransactionStatus::Keep(ExecutionStatus::Success)),
             "fixture transaction did not succeed");
-        v3_cost_facts::kept_item(bytes, output, false).expect("cost facts");
         general_user_output::check_user_output(&before, output, &reserved)
             .expect("user output guard");
         before.apply(output).expect("output overlay");
