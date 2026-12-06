@@ -102,6 +102,25 @@ fn mutate(input: &Path, out: &Path) {
                 "DUPLICATE_ACQUIRES_ANNOTATION",
             );
         }
+        for first in 0..f.acquires_global_resources.len() {
+            for second in (first + 1)..f.acquires_global_resources.len() {
+                let mut m = module.clone();
+                let removed_second = m.function_defs[i].acquires_global_resources.remove(second);
+                let removed_first = m.function_defs[i].acquires_global_resources.remove(first);
+                save_mutant(
+                    &m,
+                    &config,
+                    out,
+                    &mut records,
+                    format!("multiple-f{i}-a{first}-a{second}"),
+                    format!(
+                        "remove structs {} and {} from function {i}",
+                        removed_first.0, removed_second.0
+                    ),
+                    "MISSING_ACQUIRES_ANNOTATION",
+                );
+            }
+        }
         for s in 0..module.struct_defs.len() {
             let s = StructDefinitionIndex(s.try_into().expect("struct index"));
             if f.acquires_global_resources.contains(&s) {
@@ -120,7 +139,28 @@ fn mutate(input: &Path, out: &Path) {
             );
         }
     }
-    fs::write(out.join("manifest.json"), serde_json::to_vec_pretty(&json!({"source_path":input, "source_sha256":hash(&bytes), "config":"default", "mutants":records})).unwrap()).expect("write manifest");
+    let required = [
+        "MISSING_ACQUIRES_ANNOTATION",
+        "EXTRANEOUS_ACQUIRES_ANNOTATION",
+        "DUPLICATE_ACQUIRES_ANNOTATION",
+    ];
+    let missing: Vec<_> = required
+        .iter()
+        .filter(|status| {
+            !records
+                .iter()
+                .any(|record| record["matched"] == true && record["expected"] == **status)
+        })
+        .collect();
+    let panics = records.iter().any(|record| {
+        record["result"]["outcome"] == "panic"
+            || record["result"]["major_name"] == "VERIFIER_INVARIANT_VIOLATION"
+    });
+    fs::write(out.join("manifest.json"), serde_json::to_vec_pretty(&json!({"source_path":input, "source_sha256":hash(&bytes), "config":"default", "attempts":records, "missing_required":missing, "panic_or_invariant":panics})).unwrap()).expect("write manifest");
+    assert!(
+        !panics && missing.is_empty(),
+        "mutation coverage incomplete or panic/invariant; inspect manifest"
+    );
 }
 fn save_mutant(
     module: &CompiledModule,
@@ -136,12 +176,11 @@ fn save_mutant(
         .serialize_for_version(Some(module.version), &mut bytes)
         .expect("serialize mutant");
     let result = verify(&bytes, config);
-    // Only retain mutants that decode and reach the intended full-verifier error.
-    if result["major_name"] != expected {
-        return;
-    }
+    let matched = result["major_name"] == expected && result["outcome"] == "verify_error";
     let file = format!("{name}.mv");
     fs::write(out.join(&file), &bytes).expect("write mutant");
-    records
-        .push(json!({"file":file, "sha256":hash(&bytes), "operation":operation, "result":result}));
+    records.push(
+        json!({"file":file, "sha256":hash(&bytes), "operation":operation,
+        "expected":expected, "matched":matched, "result":result}),
+    );
 }
