@@ -142,6 +142,11 @@ fn main() -> Result<()> {
         parent.version = parent.version.checked_add(1).context("version overflow")?;
     }
     let post_root = state_commitment(&parent.values)?;
+    let features: aptos_types::on_chain_config::Features = bcs::from_bytes(&steps[0].3)?;
+    let gas: aptos_types::on_chain_config::GasScheduleV2 = bcs::from_bytes(&steps[0].4)?;
+    let mut verifier = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas.feature_version, &features);
+    verifier.max_function_definitions = Some(2048);
+    let verifier_bytes = bcs::to_bytes(&verifier)?;
     ensure!(parent.values.get(&module_key).context("published module missing")?.bytes().as_ref() == module.as_slice(), "published module differs");
     ensure!(parent.values.get(&marker_key).context("marker missing")?.bytes().as_ref() == 1u64.to_le_bytes().as_slice(), "incorrect marker value");
     let observation = serde_json::json!({"synthetic":true,"l1_authenticated":false,
@@ -154,12 +159,17 @@ fn main() -> Result<()> {
         "module_sha3":format!("{:x}",HashValue::sha3_256_of(&module)),
         "signed_sha3":format!("{:x}",HashValue::sha3_256_of(&bcs::to_bytes(&txs)?)),
         "outputs_sha3":format!("{:x}",HashValue::sha3_256_of(&bcs::to_bytes(&outputs)?)),
+        "features_sha3":format!("{:x}",HashValue::sha3_256_of(&steps[0].3)),
+        "gas_schedule_sha3":format!("{:x}",HashValue::sha3_256_of(&steps[0].4)),
+        "verifier_config_sha3":format!("{:x}",HashValue::sha3_256_of(&verifier_bytes)),
+        "verifier_max_function_definitions":2048,
         "gas_unit_price":GAS_PRICE,"gas_units":fees.iter().map(|f|f.gas_used()).collect::<Vec<_>>(),
         "storage_refund_rao":fees.iter().map(|f|f.storage_fee_refund()).collect::<Vec<_>>()});
     let out = Path::new(out_dir);
     ensure!(out.is_dir() && fs::read_dir(out)?.next().is_none(), "output directory must be empty");
     let guest_input = GuestInput { parent_root: *root.as_ref(), parent_version: 2,
         signed_transactions: txs.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()? };
+    write_new(out, "verifier-config.bcs", &verifier_bytes)?;
     write_new(out, "guest-input.bcs", &bcs::to_bytes(&guest_input)?)?;
     write_new(out, "signed.bcs", &bcs::to_bytes(&txs)?)?;
     write_new(out, "native-output.bcs", &bcs::to_bytes(&outputs)?)?;
