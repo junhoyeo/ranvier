@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Build a non-finalizable diagnostic spec with the v6 provisional work policy.
 //! Input outputs are not authenticated; a guest must derive its own cost facts.
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use aptos_crypto::HashValue;
 use aptos_types::transaction::{SignedTransaction, TransactionOutput};
 use ranvier_aptos_executor::{
