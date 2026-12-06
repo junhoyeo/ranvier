@@ -9,7 +9,6 @@ use std::path::PathBuf;
 
 fn main() -> Result<()> {
     let path = PathBuf::from(std::env::args().nth(1).expect("package path"));
-    let filter = std::env::args().nth(2);
     aptos_framework::BuiltPackage::build(
         path.clone(),
         aptos_framework::BuildOptions {
@@ -40,10 +39,7 @@ fn main() -> Result<()> {
     let result = run_move_unit_tests(
         &path,
         config,
-        UnitTestingConfig {
-            filter,
-            ..Default::default()
-        },
+        UnitTestingConfig::default(),
         natives,
         aptos_test_feature_flags_genesis(),
         Some(100_000),
