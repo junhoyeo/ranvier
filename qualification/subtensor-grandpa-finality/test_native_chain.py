@@ -58,6 +58,28 @@ class NativeRunnerTests(unittest.TestCase):
             binary.write_bytes(b'changed')
             with self.assertRaises(ValueError): native.checked_node(root)
 
+    def test_marker_write_failure_aborts_and_cleans_up_supervisor_child(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); binary = root / 'node'; binary.write_bytes(b'node')
+            (root / 'spec.json').write_text('{}'); (root / 'db').mkdir(); (root / 'keystore').mkdir()
+            meta = {'binary': str(binary), 'binary_sha256': native.digest(binary), 'spec_sha256': native.digest(root / 'spec.json'), 'db_identity': native.identity(root / 'db'), 'keystore_identity': native.identity(root / 'keystore')}
+            (root / 'init.json').write_text(json.dumps(meta))
+            proc = unittest.mock.Mock(pid=42)
+            proc.poll.return_value = None
+            writer = native.live.write_json
+            def write(path, value):
+                if path.name == 'isolation-violation.json': raise OSError('marker write failed')
+                writer(path, value)
+            def proc_identity(pid):
+                return ('node-start', str(binary)) if pid == 42 else ('supervisor-start', '/python')
+            with patch.object(native.subprocess, 'Popen', return_value=proc), patch.object(native, 'process_identity', side_effect=proc_identity), patch.object(native.live, 'write_json', side_effect=write), patch.object(native.subprocess, 'check_output', side_effect=[str(native.os.getpid()), 'p42\nn*:9999\n', '']) as inspect, patch.object(native.live, 'check_identity') as rpc:
+                with self.assertRaisesRegex(OSError, 'marker write failed'):
+                    native.serve(root)
+                proc.terminate.assert_called_once()
+                proc.wait.assert_called_once()
+                self.assertEqual(inspect.call_count, 3)
+                rpc.assert_not_called()
+
     def test_exit_requires_process_absence(self):
         meta = {'pid': 42, 'process_start': 'start', 'binary': '/node'}
         with patch.object(native, 'process_exists', return_value=False):

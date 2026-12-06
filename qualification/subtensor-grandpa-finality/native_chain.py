@@ -188,6 +188,22 @@ def init(directory, binary, binary_hash, wasm):
     print(json.dumps({'initialized': str(directory), 'spec_sha256': digest(specfile)}))
 
 
+def wait_for_ready(directory, proc):
+    for _ in range(90):
+        try:
+            node = checked_node(directory)
+        except RpcNotReady:
+            c.check(proc.poll() is None, 'node exited during startup')
+            time.sleep(0.5)
+            continue
+        try:
+            return live.check_identity(node)
+        except OSError:
+            c.check(proc.poll() is None, 'node exited during startup')
+            time.sleep(0.5)
+    raise RuntimeError('node RPC or identity did not become ready')
+
+
 def serve(directory):
     c.check(PROFILE is not None, 'native runner disabled: loopback isolation not verified')
     init_meta = json.loads((directory / 'init.json').read_text())
@@ -223,17 +239,8 @@ def serve(directory):
         supervisor_start, supervisor_executable = process_identity(os.getpid())
         meta = {**init_meta, 'pid': proc.pid, 'process_start': started, 'rpc_port': port, 'sandbox_profile': PROFILE, 'args': args, 'runtime_sha256': c.SHA256, 'authority': '//One', 'supervisor_pid': os.getpid(), 'supervisor_start': supervisor_start, 'supervisor_executable': supervisor_executable}
         live.write_json(directory / 'native-chain.json', meta)
-        for _ in range(90):
-            try:
-                node = checked_node(directory)
-                genesis, version = live.check_identity(node)
-                print(json.dumps({'pid': proc.pid, 'rpc_port': port, 'genesis': genesis, 'version': version}), flush=True)
-                break
-            except (RpcNotReady, OSError):
-                c.check(proc.poll() is None, 'node exited during startup')
-                time.sleep(0.5)
-        else:
-            raise RuntimeError('node RPC or identity did not become ready')
+        genesis, version = wait_for_ready(directory, proc)
+        print(json.dumps({'pid': proc.pid, 'rpc_port': port, 'genesis': genesis, 'version': version}), flush=True)
         code = proc.wait()
         c.check(code == 0, f'node exited with status {code}')
     finally:
