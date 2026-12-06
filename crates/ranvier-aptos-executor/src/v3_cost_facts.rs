@@ -79,6 +79,10 @@ mod tests {
         let fee = FeeStatement::new(100, 60, 30, 4, 2);
         let mut trailing = bytes.clone(); trailing.push(0);
         assert!(kept_item(&trailing, &output(100, vec![fee]), false).is_err());
+        let mut forged = bytes.clone();
+        *forged.last_mut().unwrap() ^= 1;
+        assert!(bcs::from_bytes::<SignedTransaction>(&forged).is_ok());
+        assert!(kept_item(&forged, &output(100, vec![fee]), false).is_err());
         assert!(kept_item(&bytes, &output(100, vec![]), false).is_err());
         assert!(kept_item(&bytes, &output(100, vec![fee, fee]), false).is_err());
         assert!(kept_item(&bytes, &output(101, vec![fee]), false).is_err());
