@@ -21,8 +21,9 @@ uncalled private module. It adds uncalled helpers for native metadata reads,
 checked fee bounds and comparison of charged and final footprints. Their
 readers still require authenticated prestate. Aggregator-v1 writes and deltas
 are rejected until their dedicated resolver read is integrated. An optional
-post-squash check is present, but no execution path sets its charged snapshot,
-so it does not activate. Invariant errors can enter upstream kept-failure cleanup,
+post-squash check and required/ready session states are present, but no execution
+path selects the required state or sets its charged snapshot, so they do not
+activate. Invariant errors can enter upstream kept-failure cleanup,
 which currently creates an unguarded session; the optional guard is therefore
 not transaction-wide protection. A future v3 path must require charged state in
 every cleanup session and discard accounting mismatches without falling back to

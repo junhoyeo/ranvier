@@ -95,60 +95,91 @@
      transaction_metadata::TransactionMetadata,
      AptosVM,
  };
-@@ -34,6 +35,8 @@
+@@ -27,6 +28,12 @@
+ use derive_more::{Deref, DerefMut};
+ use move_core_types::vm_status::VMStatus;
+ 
++enum StorageGuard {
++    Legacy,
++    Required,
++    Ready(ChargedStorage),
++}
++
+ #[derive(Deref, DerefMut)]
+ pub struct EpilogueSession<'r> {
+     #[deref]
+@@ -34,6 +41,8 @@
      session: RespawnedSession<'r>,
      storage_refund: Fee,
      module_write_set: ModuleWriteSet,
 +    base_executor_view: &'r dyn aptos_vm_types::resolver::ExecutorView,
-+    charged_storage: Option<ChargedStorage>,
++    storage_guard: StorageGuard,
  }
  
  impl<'r> EpilogueSession<'r> {
-@@ -92,7 +95,20 @@
+@@ -92,7 +101,30 @@
              session,
              storage_refund,
              module_write_set,
 +            base_executor_view: resolver.as_executor_view(),
-+            charged_storage: None,
++            storage_guard: StorageGuard::Legacy,
          }
 +    }
 +
-+    // No caller exists until a qualified v3 admission and selector are wired.
++    // These transitions have no callers until qualified v3 admission is wired.
++    #[allow(dead_code)]
++    pub(crate) fn require_storage_guard(&mut self) -> anyhow::Result<()> {
++        anyhow::ensure!(
++            matches!(self.storage_guard, StorageGuard::Legacy),
++            "storage guard already required"
++        );
++        self.storage_guard = StorageGuard::Required;
++        Ok(())
++    }
++
 +    #[allow(dead_code)]
 +    pub(crate) fn set_charged_storage(&mut self, charged: ChargedStorage) -> anyhow::Result<()> {
 +        anyhow::ensure!(
-+            self.charged_storage.is_none(),
-+            "charged storage already set"
++            matches!(self.storage_guard, StorageGuard::Required),
++            "storage guard not awaiting charge"
 +        );
-+        self.charged_storage = Some(charged);
++        self.storage_guard = StorageGuard::Ready(charged);
 +        Ok(())
      }
  
      pub fn get_storage_fee_refund(&self) -> Fee {
-@@ -110,6 +126,8 @@
+@@ -110,6 +142,8 @@
              session,
              storage_refund: _,
              module_write_set,
 +            base_executor_view,
-+            charged_storage,
++            storage_guard,
          } = self;
  
          let change_set =
-@@ -118,6 +136,18 @@
+@@ -118,6 +152,26 @@
              UserSessionChangeSet::new(change_set, module_write_set, change_set_configs)?;
  
          let (change_set, module_write_set) = epilogue_session_change_set.unpack();
-+        if let Some(charged) = charged_storage {
-+            let final_footprint = storage_footprint::from_native_views(
-+                &change_set,
-+                &module_write_set,
-+                base_executor_view,
-+                module_storage,
-+            )
-+            .map_err(storage_footprint::into_vm_status)?;
-+            charged
-+                .ensure_final(&final_footprint)
++        match storage_guard {
++            StorageGuard::Legacy => {}
++            StorageGuard::Required => {
++                return Err(storage_footprint::into_vm_status(anyhow::anyhow!(
++                    "v3 storage guard missing charged footprint"
++                )))
++            }
++            StorageGuard::Ready(charged) => {
++                let final_footprint = storage_footprint::from_native_views(
++                    &change_set,
++                    &module_write_set,
++                    base_executor_view,
++                    module_storage,
++                )
 +                .map_err(storage_footprint::into_vm_status)?;
++                charged
++                    .ensure_final(&final_footprint)
++                    .map_err(storage_footprint::into_vm_status)?;
++            }
 +        }
          Ok(VMOutput::new(
              change_set,
