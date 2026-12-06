@@ -1228,6 +1228,18 @@ mod tests {
             "../fixtures/v3-diagnostic-spec/v3-spec-commitment.json"
         ))
         .unwrap();
+        assert_eq!(
+            vector["spec_sha3_domain_utf8"].as_str().unwrap().as_bytes(),
+            EXECUTION_SPEC_V1_DOMAIN
+        );
+        assert_eq!(
+            vector["commitment_domain_utf8"]
+                .as_str()
+                .unwrap()
+                .as_bytes(),
+            V3_SPEC_COMMITMENT_V1_DOMAIN
+        );
+        assert_eq!(vector["commitment_domain_has_nul"].as_bool(), Some(false));
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         assert_eq!(
             hex(&spec.canonical_bytes().unwrap()),
