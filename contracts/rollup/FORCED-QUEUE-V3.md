@@ -75,7 +75,9 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   `i = from..to-1`. Let `m = min(K, max(0, due_at_anchor - from))` and
   `n = to - from`; require `m <= n <= K`. Early entries at or beyond the due
   prefix are allowed only when `enqueue_block[i] <= anchor`; post-anchor
-  enqueues are excluded. `acc[j]` is the accumulator after `j` enqueues: the
+  enqueues are excluded. The anchor cutoff includes all entries enqueued in
+  blocks up to and including the anchor block; entries in the same block retain
+  queue-index order. `acc[j]` is the accumulator after `j` enqueues: the
   guest commits `acc[to]`, and the vault compares it to the stored value. The
   submitted DA must match the same proof. The guest proves the successor cursor;
   only the paired vault advances the L1 cursor after proof admission. These
@@ -90,7 +92,8 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   checks, escape and rate/liveness claims are not implemented or tested here.
   Integration tests must cover due exactly at the anchor and one block before
   due, early consumption, post-anchor enqueue rejection, `n > K`, `n < m`,
-  cursor-ahead clamping, future, stale and regressing anchors, more than `K`
-  due entries, and the exact deadline-plus-`N`-plus-grace escape boundary.
+  cursor-ahead clamping, future, stale and regressing anchors, same-block index
+  order and cutoff, more than `K` due entries, and the exact
+  deadline-plus-`N`-plus-grace escape boundary.
 
 No guest, vault, or v2 behavior is modified by this component.
