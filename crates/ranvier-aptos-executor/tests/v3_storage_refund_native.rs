@@ -135,7 +135,15 @@ const INSTANCE: [u8; 32] = [
 
 /// Replay setup from the fixed diagnostic genesis. The manifest supplies only
 /// a synthetic mint amount; it is never an authority for the resulting state.
-fn replay_fixture_setup(dir: &Path, expected_parent: &[u8]) -> Result<AccountAddress> {
+fn replay_fixture_setup(
+    dir: &Path,
+    expected_parent: &[u8],
+) -> Result<(
+    AccountAddress,
+    AccountAddress,
+    AccountAddress,
+    AccountAddress,
+)> {
     let bytes = fs::read(dir.join("genesis.bcs"))?;
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&bytes)) == DIAGNOSTIC_GENESIS_SHA3,
@@ -150,9 +158,14 @@ fn replay_fixture_setup(dir: &Path, expected_parent: &[u8]) -> Result<AccountAdd
         format!("{:x}", state_commitment(&state.values)?) == DIAGNOSTIC_GENESIS_ROOT,
         "genesis root mismatch"
     );
+    let holding: AccountAddress =
+        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
     ensure!(
-        escrow(&state)? == (0, 0) && live_storage_principal(&state.values) == 0,
-        "genesis escrow mismatch"
+        escrow(&state)? == (0, 0)
+            && live_storage_principal(&state.values) == 0
+            && fa_balance(&state, holding)? == 0
+            && supply(&state)? == (0, 0, 0),
+        "genesis escrow or supply mismatch"
     );
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.join("diagnostic-manifest.json"))?)?;
@@ -218,8 +231,16 @@ fn replay_fixture_setup(dir: &Path, expected_parent: &[u8]) -> Result<AccountAdd
         ensure!(
             tree.root_hash() == state_commitment(&state.values)?
                 && escrow(&state)? == (0, 0)
-                && live_storage_principal(&state.values) == 0,
-            "issuance root or escrow mismatch"
+                && live_storage_principal(&state.values) == 0
+                && fa_balance(&state, address)? == amount
+                && fa_balance(&state, holding)? == 0
+                && supply(&state)?
+                    == (
+                        (index as u128 + 1) * u128::from(amount),
+                        0,
+                        (index as u128 + 1) * u128::from(amount)
+                    ),
+            "issuance root, escrow, balance or supply mismatch"
         );
         state.version = state.version.checked_add(1).context("version overflow")?;
     }
@@ -241,12 +262,32 @@ fn replay_fixture_setup(dir: &Path, expected_parent: &[u8]) -> Result<AccountAdd
         concurrency_level: 1,
         ..Default::default()
     })?;
+    let price = publish.gas_unit_price();
+    ensure!(price > 0, "zero publication gas price");
+    let (reserve_before, earned_before) = escrow(&state)?;
+    let holder_before = fa_balance(&state, holding)?;
+    let payer_before = fa_balance(&state, *create_sponsor.address())?;
+    let publisher_before = fa_balance(&state, *publisher.address())?;
+    let supply_before = supply(&state)?;
     let output = vm.execute(&state, vec![publish], Mode::SequentialOnly)?;
     ensure!(
         output.len() == 1
             && output[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success)
             && bcs::to_bytes(&output[0])? == fs::read(dir.join("publish.output.bcs"))?,
         "publication replay mismatch"
+    );
+    let fee = strict_fee_statement::extract(&output[0])?;
+    ensure!(fee.gas_used() > 0, "zero publication gas");
+    let delta = storage_principal(&state.values, &output[0]);
+    let deposited = delta.slot.added_rao + delta.bytes.added_rao;
+    let refunded = delta.slot.removed_rao + delta.bytes.removed_rao;
+    let gross = u128::from(fee.gas_used()) * u128::from(price);
+    ensure!(
+        gross <= u128::from(u64::MAX)
+            && deposited <= gross
+            && refunded <= u128::from(reserve_before)
+            && refunded == u128::from(fee.storage_fee_refund()),
+        "invalid publication fee"
     );
     let writes = output[0]
         .write_set()
@@ -260,16 +301,32 @@ fn replay_fixture_setup(dir: &Path, expected_parent: &[u8]) -> Result<AccountAdd
         "publication root mismatch"
     );
     state.version = state.version.checked_add(1).context("version overflow")?;
+    let (reserve_after, earned_after) = escrow(&state)?;
+    let holder_after = fa_balance(&state, holding)?;
+    let payer_after = fa_balance(&state, *create_sponsor.address())?;
+    let net = gross as i128 - refunded as i128;
     ensure!(
-        u128::from(escrow(&state)?.0) == live_storage_principal(&state.values),
-        "publication principal mismatch"
+        u128::from(reserve_after) == u128::from(reserve_before) - refunded + deposited
+            && u128::from(earned_after) == u128::from(earned_before) + gross - deposited
+            && u128::from(reserve_after) == live_storage_principal(&state.values)
+            && u128::from(holder_after) >= u128::from(reserve_after) + u128::from(earned_after)
+            && i128::from(holder_after) - i128::from(holder_before) == net
+            && i128::from(payer_before) - i128::from(payer_after) == net
+            && fa_balance(&state, *publisher.address())? == publisher_before
+            && supply(&state)? == supply_before,
+        "publication escrow, transfer or supply mismatch"
     );
     ensure!(
         ranvier_aptos_executor::wire::encode_parent(state.version, state.values)?
             == expected_parent,
         "supplied parent is not the replayed diagnostic successor"
     );
-    Ok(*publisher.address())
+    Ok((
+        *publisher.address(),
+        *creator.address(),
+        *create_sponsor.address(),
+        *delete_sponsor.address(),
+    ))
 }
 
 #[test]
@@ -278,7 +335,8 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
     let dir = env::var("RANVIER_ESCROW_TEST_FIXTURE")?;
     let dir = Path::new(&dir);
     let parent_bytes = fs::read(dir.join("parent.bcs"))?;
-    let publisher = replay_fixture_setup(dir, &parent_bytes)?;
+    let (publisher, expected_creator, expected_create_sponsor, expected_delete_sponsor) =
+        replay_fixture_setup(dir, &parent_bytes)?;
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&parent_bytes))
             == env::var("RANVIER_ESCROW_PARENT_SHA3")?,
@@ -340,6 +398,12 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         .fee_payer_address()
         .context("deletion sponsor missing")?;
     ensure!(
+        sender == expected_creator
+            && create_payer == expected_create_sponsor
+            && delete_payer == expected_delete_sponsor,
+        "signed actors differ from deterministic setup actors"
+    );
+    ensure!(
         sender != create_payer && sender != delete_payer && create_payer != delete_payer,
         "creator, creation sponsor and deletion sponsor must differ"
     );
@@ -397,7 +461,15 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             .authenticator_ref()
             .fee_payer_address()
             .context("sponsor missing")?;
-        ensure!(payer != sender, "sponsor must differ from sender");
+        ensure!(
+            payer
+                == if i == 1 {
+                    expected_delete_sponsor
+                } else {
+                    expected_create_sponsor
+                },
+            "unexpected sponsor for fixture step"
+        );
         ensure!(
             matches!(tx.authenticator_ref(), TransactionAuthenticator::FeePayer {
             sender: AccountAuthenticator::Ed25519 { .. },
