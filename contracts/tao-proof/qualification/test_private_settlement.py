@@ -200,6 +200,25 @@ class PrivateSettlementTest(unittest.TestCase):
         with self.assertRaises(ValueError): p.prepare_submission(dep,b,proof,wrong)
         with self.assertRaises(ValueError): p.prepare_submission(dep,a,proof[:-1])
 
+    def test_independent_negative_submission_calldata(self):
+        import decode_public
+        fixture = p.run.ROOT.parents[1] / "fixtures/chain184-prepared-issuance/synthetic-public.bin"
+        artifact_path = p.run.ROOT / "out/NativePublicationRedemption.sol/NativePublicationRedemption.json"
+        if not artifact_path.exists(): self.skipTest("forge build required for ABI")
+        abi = p.artifact("NativePublicationRedemption.sol/NativePublicationRedemption.json","src/NativePublicationRedemption.sol")["abi"]
+        proof = bytes.fromhex("4388a21c") + bytes(352)
+        public = fixture.read_bytes(); parsed = decode_public.decode_public(public)
+        entries = p.negative_submission_cases(abi,public,proof)
+        self.assertEqual(len(entries),8)
+        self.assertEqual(len({e["calldata"] for e in entries}),8)
+        entry = next(e for e in abi if e.get("name") == "submitPublication")
+        types = [p.collapse_if_tuple(x) for x in entry["inputs"]]
+        decoded = {case["name"]:p.decode(types,bytes.fromhex(case["calldata"][2:])[4:]) for case in entries}
+        self.assertNotEqual(decoded["wrong_vkey"][1][1],bytes.fromhex(parsed["statement"]["vkey"]))
+        self.assertNotEqual(decoded["wrong_publication"][0],bytes.fromhex(parsed["publication_id"]))
+        self.assertNotEqual(decoded["wrong_proof"][2],proof)
+        self.assertEqual(decoded["wrong_parent_version"][1][16],parsed["statement"]["pre_version"]+1)
+
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.
         address = p.predicted_create(p.run.ALITH.address, 0)

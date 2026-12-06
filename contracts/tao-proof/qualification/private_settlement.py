@@ -10,6 +10,7 @@ reads and maturity are not finality. This tool records raw evidence; the
 caller must independently verify GRANDPA, trie proofs and any SP1 proof.
 """
 import argparse
+import copy
 import fcntl
 import hashlib
 import os
@@ -674,6 +675,29 @@ def prepare_submission(dep, public, proof, leaf=None):
         result["claim_calldata"] = calldata(abi,"claim",(leaf_tuple,[]))
         result["leaf"] = leaf
     return result
+
+
+def negative_submission_cases(abi, public, proof):
+    """Construct independent failed-admission controls; never sends them."""
+    parsed = decode_public.decode_public(public)
+    original = parsed["statement"]
+    pid = bytes.fromhex(parsed["publication_id"])
+    run.check(len(proof) == 356, "wrong proof length")
+    def flip(digest):
+        value = bytearray(byte32(digest)); value[0] ^= 1
+        return value.hex()
+    cases = []
+    def add(name, statement, publication=pid, proof_bytes=proof):
+        cases.append({"name":name,"calldata":calldata(abi,"submitPublication",
+            (publication,statement_tuple(statement),proof_bytes))})
+    for name,key in [("wrong_vkey","vkey"),("wrong_predecessor","predecessor"),
+                     ("wrong_parent_root","pre_state_root"),("wrong_public_values","alpha_effects")]:
+        changed = copy.deepcopy(original); changed[key] = flip(changed[key]); add(name,changed)
+    changed = copy.deepcopy(original); changed["pre_version"] += 1; add("wrong_parent_version",changed)
+    changed = copy.deepcopy(original); changed["old"]["supply"] += 1; add("wrong_old_boundary",changed)
+    bad_id = bytearray(pid); bad_id[0] ^= 1; add("wrong_publication",original,bytes(bad_id))
+    bad_proof = bytearray(proof); bad_proof[-1] ^= 1; add("wrong_proof",original,pid,bytes(bad_proof))
+    return cases
 
 
 def load_deployment(node, directory):
