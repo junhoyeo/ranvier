@@ -52,14 +52,15 @@ forced cursor range `(from, to]`, the queue accumulator at `to`, and the L1
 anchor block number. The proof must bind the prefix domain and instance. At
 acceptance the vault must recompute the DA digest from calldata in that same
 proof submission, match `from` to the current accepted cursor, require the anchor
-to be at or before the current block and at most `N` blocks old, and match the
-proven accumulator at `to` to its stored queue prefix.
+to be no earlier than the last accepted anchor and no later than the current
+block, require its age to be at most `N` blocks, and match the proven accumulator
+at `to` to its stored queue prefix. The vault stores the last accepted anchor.
 
 The vault computes `due_at_anchor` from stored enqueue heights and the delay.
-Treat it as the count of the FIFO prefix due at the anchor. The handling of
-`from > due_at_anchor` is awaiting owner resolution; it must not underflow.
-When `from <= due_at_anchor`, require consumption of at least
-`min(K, due_at_anchor - from)` items, oldest first.
+Treat it as the count of the FIFO prefix due at the anchor. Early consumption is
+allowed; require consumption of at least `min(K, max(0, due_at_anchor - from))`
+items, oldest first. Compute the difference without underflow when `from` is
+greater than `due_at_anchor`.
 Items that first become due after the anchor can be processed by the next batch;
 the prover does not need to predict a future L1 block. If the oldest item remains
 unconsumed beyond `enqueue_height + delay + N + grace`, anyone may trigger
