@@ -1,4 +1,5 @@
 {
+  "license": "AGPL-3.0-or-later",
   "scope": "read-only local-test bundle and source manifest verification; not a reproducible build or genesis audit",
   "repository_commit": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
   "artifact_directory": "/Users/junhoyeo/ranvier-worktrees/taocoin-qualification-9hlr9jb9/ranvier-packages-exact-tip",
