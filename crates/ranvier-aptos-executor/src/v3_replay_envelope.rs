@@ -253,7 +253,7 @@ mod tests {
             "../fixtures/v3-replay-envelope/asymmetric.json"
         )).unwrap();
         let bytes = decode_hex(vector["envelope_bcs_hex"].as_str().unwrap());
-        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 16, max_forced_items: 2,
+        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 4, max_forced_items: 2,
             max_ordinary_items: 2, max_forced_signed_bytes: 1024, max_ordinary_signed_bytes: 1024 };
         (ReplayEnvelope::decode(&bytes, &limits).unwrap(), bytes, vector)
     }
@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn rejects_bad_lengths_indices_and_noncanonical_data() {
         let (envelope, bytes, _) = fixture();
-        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 16, max_forced_items: 2,
+        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 4, max_forced_items: 2,
             max_ordinary_items: 2, max_forced_signed_bytes: 1024, max_ordinary_signed_bytes: 1024 };
         let mut trailing = bytes.clone(); trailing.push(0);
         assert!(ReplayEnvelope::decode(&trailing, &limits).is_err());
@@ -326,7 +326,7 @@ mod tests {
             "../fixtures/v3-replay-envelope/carry.json"
         )).unwrap();
         let bytes = decode_hex(vector["envelope_bcs_hex"].as_str().unwrap());
-        let limits = Limits { max_envelope_bytes: 4096, max_deposit_items: 16, max_forced_items: 2,
+        let limits = Limits { max_envelope_bytes: 4096, max_deposit_items: 4, max_forced_items: 2,
             max_ordinary_items: 128, max_forced_signed_bytes: 8, max_ordinary_signed_bytes: 1 };
         let ReplayEnvelope::V1(body) = ReplayEnvelope::decode(&bytes, &limits).unwrap();
         assert_eq!(body.issuance[0].amount_rao, 123);
@@ -345,22 +345,22 @@ mod tests {
     fn deposit_counts_are_bounded_and_allow_odd_tail() {
         let (ReplayEnvelope::V1(mut body), _, _) = fixture();
         let deposit = DepositV1 { receiver: [1; 32], refund: [2; 32], amount_rao: 1 };
-        let limits = Limits { max_envelope_bytes: 4096, max_deposit_items: 16,
+        let limits = Limits { max_envelope_bytes: 4096, max_deposit_items: 4,
             max_forced_items: 2, max_ordinary_items: 2,
             max_forced_signed_bytes: 8, max_ordinary_signed_bytes: 8 };
-        for count in [0, 1, 2, 16] {
+        for count in [0, 1, 2, 4] {
             body.issuance = vec![deposit.clone(); count];
             let bytes = bcs::to_bytes(&ReplayEnvelope::V1(body.clone())).unwrap();
             assert!(ReplayEnvelope::decode(&bytes, &limits).is_ok());
         }
-        body.issuance = vec![deposit; 17];
+        body.issuance = vec![deposit; 5];
         let bytes = bcs::to_bytes(&ReplayEnvelope::V1(body)).unwrap();
         assert!(ReplayEnvelope::decode(&bytes, &limits).is_err());
     }
     #[test]
     fn preflight_rejects_claimed_giant_counts_and_lengths_before_deserialization() {
         let (_, bytes, _) = fixture();
-        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 16, max_forced_items: 2,
+        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 4, max_forced_items: 2,
             max_ordinary_items: 2, max_forced_signed_bytes: 3, max_ordinary_signed_bytes: 2 };
         // BCS enum + fixed header + zero-deposit count. Replace forced Vec length.
         let offset = 1 + 21 + 32 + 20 + 20 + 32 + 32 + 32 + 8 + 8 + 1
