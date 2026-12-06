@@ -20,7 +20,7 @@ use ranvier_aptos_executor::{
 pub fn main() {
     // These fixture constants are diagnostic assumptions, not a genesis anchor.
     let root =
-        HashValue::from_hex("3a437d36ed6a9b9dfd35b983f9026c41bf096ffc75cb60d1ca429cd0be42ce86")
+        HashValue::from_hex("19fe833bf3a51d590fc1b599a280fcc366560743f442ff1e20d25a25a5f817e9")
             .expect("fixed root");
     let signed_digest =
         HashValue::from_hex("e92dda86ff523ba9906055712dd2eb0ac17f03486ca45a2750256e8118952997")
@@ -39,7 +39,7 @@ pub fn main() {
     );
     let context = LabBatchContext {
         expected_chain_id: 4,
-        fixed_features_bcs: include_bytes!("../pins/features.bcs").to_vec(),
+        fixed_features_bcs: include_bytes!("../pins/features-no-delayed.bcs").to_vec(),
         fixed_gas_v2_bcs: include_bytes!("../pins/gas-v2.bcs").to_vec(),
         fixed_gas_v1_bcs: None,
         override_pins: StrictOverridePins {
@@ -99,7 +99,7 @@ pub fn main() {
     assert_eq!(result.roots.len(), 24, "root count");
     assert_eq!(
         *result.roots.last().unwrap(),
-        HashValue::from_hex("0631d5ccaa45143dd3c9c11594d04b8d714cce00dd9b6f936dedb789c9d70a94")
+        HashValue::from_hex("7270f288c042461231af7401e25df315d0168d1273ce2f60e6c8e6da6c7ea5a3")
             .unwrap(),
         "native final root mismatch"
     );

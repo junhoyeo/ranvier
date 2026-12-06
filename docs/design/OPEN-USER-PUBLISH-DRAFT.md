@@ -43,6 +43,13 @@ attempt's own view and compares independently pinned canonical bytes. It derives
 the expected verifier/deserializer identity from the fixed bytes; the runtime
 manager separately compares its effective config and pinned builtin behavior.
 These checks do not bind every VM environment input or establish an execution spec.
+The selected laboratory profile rejects `AGGREGATOR_V2_DELAYED_FIELDS` (feature
+36) before VM execution and also rejects an effective delayed-field optimization.
+The new fixture is constructed with feature 36 disabled before setup; feature 41
+is not disabled by this profile. Native and RV64 must use the same pinned bytes.
+An earlier feature-36-enabled corpus is a different profile and is unsupported by
+this lab; its outputs do not qualify the new one. Existing RV64 delayed-field
+assertions and runtime guards remain unchanged.
 
 Each witness execution uses a fresh audit tracker and returns that attempt's
 witness to the caller. The caller must use the returned witness for every later

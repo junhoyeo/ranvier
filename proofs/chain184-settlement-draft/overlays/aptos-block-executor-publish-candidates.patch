@@ -109,10 +109,46 @@ index 4421659..9fd8bb9 100644
          // In order to test the module cache with combinatorial tests, we embed the version
          // information into the state value metadata (execute_transaction has access via
 diff --git a/src/code_cache_global_manager.rs b/src/code_cache_global_manager.rs
-index dc13495..9f071a4 100644
+index dc13495..10d8162 100644
 --- a/src/code_cache_global_manager.rs
 +++ b/src/code_cache_global_manager.rs
-@@ -257,6 +257,7 @@ impl AptosModuleCacheManager {
+@@ -57,6 +57,25 @@ macro_rules! alert_or_println {
+ pub type ModuleHotCacheSnapshot =
+     GlobalModuleCache<ModuleId, CompiledModule, Module, AptosModuleExtension>;
+ 
++/// The strict lab path does not support delayed fields on either backend.
++/// Check the actual environment before VM initialization, in addition to
++/// checking independently pinned feature bytes at the adapter boundary.
++pub fn validate_strict_no_delayed_fields(
++    features: &aptos_types::on_chain_config::Features,
++    config: &move_vm_runtime::config::VMConfig,
++) -> Result<(), VMStatus> {
++    use aptos_types::on_chain_config::FeatureFlag;
++    if features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS)
++        || config.delayed_field_optimization_enabled
++    {
++        return Err(VMStatus::error(
++            move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++            Some("unsupported lab profile: delayed fields enabled".to_string()),
++        ));
++    }
++    Ok(())
++}
++
+ /// Manages module caches and the execution environment, possibly across multiple blocks.
+ pub struct ModuleCacheManager<K, D, V, E> {
+     /// Records the last observed metadata associated with a batch of executed transactions. When a
+@@ -247,6 +266,9 @@ impl AptosModuleCacheManager {
+             AptosEnvironment::new_with_delayed_field_optimization_enabled(&state_view);
+         if let Some(qualification) = &qualification {
+             let actual = storage_environment.vm_config();
++            if qualification.rejects_unqualified_modules() {
++                validate_strict_no_delayed_fields(storage_environment.features(), actual)?;
++            }
+             if actual.verifier_config.verify_nothing()
+                 || (qualification.rejects_config_mismatch() && !qualification.matches_config(actual))
+             {
+@@ -257,6 +279,7 @@ impl AptosModuleCacheManager {
              }
          }
  
@@ -120,7 +156,19 @@ index dc13495..9f071a4 100644
          Ok(match self.inner.try_lock() {
              Some(mut guard) => {
                  guard.check_ready(storage_environment, config, transaction_slice_metadata)?;
-@@ -273,11 +274,24 @@ impl AptosModuleCacheManager {
+@@ -265,6 +288,11 @@ impl AptosModuleCacheManager {
+                 if let Some(qualification) = qualification {
+                     let runtime = guard.environment.as_ref().expect("ready environment").runtime_environment();
+                     let actual = runtime.vm_config();
++                    if qualification.rejects_unqualified_modules() {
++                        validate_strict_no_delayed_fields(
++                            guard.environment.as_ref().expect("ready environment").features(), actual,
++                        )?;
++                    }
+                     if actual.verifier_config.verify_nothing()
+                         || (qualification.rejects_config_mismatch() && !qualification.matches_config(actual))
+                     {
+@@ -273,11 +301,24 @@ impl AptosModuleCacheManager {
                              Some("verifier configuration does not match execution spec".to_string()),
                          ));
                      }
@@ -146,7 +194,7 @@ index dc13495..9f071a4 100644
                  alert_or_println!("Locking module cache manager failed, fallback to empty caches");
  
                  // If this is true, we failed to acquire a lock, and so default storage environment
-@@ -687,6 +701,23 @@ mod test {
+@@ -687,6 +728,23 @@ mod test {
          assert_struct_name_index_map_size_eq(&manager, 0);
      }
  
