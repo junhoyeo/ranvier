@@ -150,10 +150,15 @@ the authenticated parent and pinned execution policy, derive output digest,
 root/version, full old/new #205 boundary and outbox leaves/effects/fee totals,
 forced outcomes and accumulator from authenticated FIFO records, and computes
 the anchored successor cursor. Enforce the #218 proving-cost bound using
-checked arithmetic: `F + W * witness_bytes + sum(item_cost) <= batch_budget`.
-Each Keep costs `A[auth] + B * signed_bytes + C * gas_used`; each forced
-Discard costs `D_discard + B * signed_bytes`. Enforce the pinned structural
-caps and commit the checked result as `proving_cost_total`. The vault relies on
+checked arithmetic: `F + D_issue_batch * issuance_item_count + W *
+witness_bytes + sum(item_cost) <= batch_budget`. Each user Keep costs
+`A[auth] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas`;
+each forced Discard costs `D_discard + B * signed_bytes`. Execution and IO
+gas are derived from the unique valid FeeStatement for that output, not
+inferred from its total gas field. The current proposed system issuance item
+contains exactly two deposits and occurs at most once; this restriction and
+all coefficients need qualification. Enforce the pinned structural caps and
+commit the checked result as `proving_cost_total`. The vault relies on
 the proof and pinned spec digest, not an independent reconstruction of this
 cost. The spec also pins maximum functions per module and per transaction;
 these limits and proving coefficients remain placeholders until calibrated and
