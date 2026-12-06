@@ -161,6 +161,9 @@ contract ForcedQueueAcceptanceV3Test {
         try new ConfigurableAcceptance(1, type(uint256).max) {
             revert("grace overflow accepted");
         } catch {}
+        try new ConfigurableAcceptance(1, type(uint256).max - 7201) {
+            revert("unreachable expiry accepted");
+        } catch {}
     }
     function testEscapeStrictExpiryAndNoFurtherAccept() public {
         vm.roll(100); add();

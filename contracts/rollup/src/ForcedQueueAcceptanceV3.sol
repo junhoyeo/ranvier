@@ -26,6 +26,7 @@ abstract contract ForcedQueueAcceptanceV3 {
     uint256 public immutable MAX_ANCHOR_AGE;
     uint256 public immutable GRACE;
     uint256 public immutable MAX_ENVELOPE_BYTES;
+    uint256 public immutable EXPIRY_WINDOW;
     uint256 public lastAnchor;
     bool public escaped;
 
@@ -35,14 +36,19 @@ abstract contract ForcedQueueAcceptanceV3 {
     constructor(QueueConfig memory c, uint256 k, uint256 maxAnchorAge, uint256 grace, uint256 maxEnvelopeBytes) {
         require(k > 0 && maxAnchorAge > 0 && maxEnvelopeBytes > 0 && maxEnvelopeBytes <= type(uint64).max,
             "invalid policy");
-        require(maxAnchorAge <= type(uint256).max - 7200
-            && grace <= type(uint256).max - 7200 - maxAnchorAge, "invalid expiry");
         K = k;
         MAX_ANCHOR_AGE = maxAnchorAge;
         GRACE = grace;
         MAX_ENVELOPE_BYTES = maxEnvelopeBytes;
-        QUEUE = new ForcedQueueV3(address(this), c.maxTxWork, c.workOverhead, c.byteOverhead, c.workPerByte,
-            c.batchWork, c.batchBytes, c.blockEntryCap, c.blockWorkCap, c.blockByteCap, c.workPrice);
+        ForcedQueueV3 queue = new ForcedQueueV3(address(this), c.maxTxWork, c.workOverhead, c.byteOverhead,
+            c.workPerByte, c.batchWork, c.batchBytes, c.blockEntryCap, c.blockWorkCap, c.blockByteCap, c.workPrice);
+        QUEUE = queue;
+        uint256 delay = queue.DEADLINE_BLOCKS();
+        require(maxAnchorAge <= type(uint256).max - delay
+            && grace <= type(uint256).max - delay - maxAnchorAge, "invalid expiry");
+        uint256 window = delay + maxAnchorAge + grace;
+        require(window < type(uint256).max - block.number, "unreachable expiry");
+        EXPIRY_WINDOW = window;
     }
 
     /// This provisional encoding is NOT the guest public-values schema.
@@ -77,7 +83,7 @@ abstract contract ForcedQueueAcceptanceV3 {
     }
 
     function admissionOpen() external view returns (bool) {
-        return !escaped && !_overdue();
+        return !escaped && block.number < type(uint256).max - EXPIRY_WINDOW && !_overdue();
     }
 
     function _overdue() internal view returns (bool) {
@@ -85,7 +91,7 @@ abstract contract ForcedQueueAcceptanceV3 {
         if (oldest == QUEUE.tail()) return false;
         uint256 enqueued = QUEUE.enqueueBlock(oldest);
         return block.number >= enqueued
-            && block.number - enqueued > QUEUE.DEADLINE_BLOCKS() + MAX_ANCHOR_AGE + GRACE;
+            && block.number - enqueued > EXPIRY_WINDOW;
     }
 
     /// Redemption remains an integration task.
