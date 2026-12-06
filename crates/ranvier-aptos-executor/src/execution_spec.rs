@@ -64,13 +64,26 @@ pub struct BuiltinOverridesV1 {
 /// root/version and expected flag 41 before invoking this function.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DraftFeaturesObservation {
-    pub features_bcs: Vec<u8>,
-    pub resource_groups_split: bool,
-    pub enum_option: bool,
-    pub framework_for_option: bool,
+    features_bcs: Vec<u8>,
+    resource_groups_split: bool,
+    enum_option: bool,
+    framework_for_option: bool,
 }
 
 impl DraftFeaturesObservation {
+    pub fn features_bcs(&self) -> &[u8] {
+        &self.features_bcs
+    }
+    pub fn resource_groups_split(&self) -> bool {
+        self.resource_groups_split
+    }
+    pub fn enum_option(&self) -> bool {
+        self.enum_option
+    }
+    pub fn framework_for_option(&self) -> bool {
+        self.framework_for_option
+    }
+
     /// Compare one actual environment, not a caller-provided runtime summary.
     /// Native and guest environments must each be checked by their callers.
     /// Effective builtin module-byte hashes are not checked here.
@@ -101,6 +114,8 @@ impl DraftFeaturesObservation {
 
 /// Extract the full canonical Features bytes. This does not establish the
 /// root's provenance, effective builtin bytes, runtime parity, or finality.
+/// A state root does not prove the state version: the trusted version must
+/// come from an independent authenticated source.
 pub fn observe_draft_features(
     state: &crate::authenticated_state::WitnessState,
     independently_pinned_root: aptos_crypto::HashValue,
