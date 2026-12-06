@@ -140,6 +140,13 @@ pub fn main() {
     assert_eq!(HashValue::sha3_256_of(&output_bytes).as_ref(), &expected.outputs_sha3);
     assert_eq!(post_version, input.parent_version + outputs.len() as u64);
     state.ensure_no_extra().expect("witness closure");
+    // This diagnostic handles only zero issuance and zero forced records.
+    // Cost inputs come from the same parsed bytes, witness and VM outputs.
+    let cost = v3_cost_facts::evaluate_ordinary_kept_batch(
+        &spec, &witness_bytes, &input.ordinary, &outputs,
+    ).expect("provisional proving cost rejected");
     assert!(spec.spec().validate_for_finalization(spec.digest()).is_err());
+    println!("unqualified_v3_cost_diagnostic gas_used_total={} proving_cost_total={}",
+        cost.gas_used_total, cost.proving_cost_total);
     // No public values: root, queue, effects and spec are not yet qualified.
 }

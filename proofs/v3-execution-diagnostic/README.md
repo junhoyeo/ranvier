@@ -35,6 +35,10 @@ complete boundary. Output BCS omits Aptos TransactionAuxiliaryData. It does not 
 a work policy, distinguish publish from call, bind a queue, check a full
 boundary or establish parent ancestry. Its input limits are uncalibrated and
 `read_vec` allocates before checking them; they are not an I/O resource bound.
+When an explicitly populated provisional v6 cost policy is compiled in, it
+prints a labeled unqualified gas/cost diagnostic derived from the actual signed
+bytes, witness length and kept outputs. A placeholder or over-limit policy
+rejects. This output is not a qualified proving bound or settlement PV.
 
 `generate_spec.py` assembles an unqualified diagnostic spec from explicitly
 hash-checked local verifier, Features and gas bytes. The assembler does not
