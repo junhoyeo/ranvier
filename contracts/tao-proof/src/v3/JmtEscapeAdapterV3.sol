@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {NativeAtomicVaultV3} from "./NativeAtomicVaultV3.sol";
-import {AptosSparseMerkle as JMT} from "../../../aptos-jmt/src/AptosSparseMerkle.sol";
-import {TaoExitBalance} from "../../../aptos-jmt/src/TaoExitBalance.sol";
-import {ExitRecipient} from "../../../aptos-jmt/src/ExitRecipient.sol";
+import {AptosSparseMerkle as JMT} from "aptos-jmt/src/AptosSparseMerkle.sol";
+import {TaoExitBalance} from "aptos-jmt/src/TaoExitBalance.sol";
+import {ExitRecipient} from "aptos-jmt/src/ExitRecipient.sol";
 
 /// Draft composition only. This abstract adapter cannot establish that its
 /// genesis and execution spec enforce the profile the resolver requires.
