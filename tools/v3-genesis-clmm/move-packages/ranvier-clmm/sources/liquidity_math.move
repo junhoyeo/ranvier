@@ -98,7 +98,7 @@ module flowx_clmm::liquidity_math {
     ): u64 {
         let (sqrt_ratio_a_sorted, sqrt_ratio_b_sorted) = sort_sqrt_prices(sqrt_ratio_a, sqrt_ratio_b);
         let sqrt_ratio_diff = sqrt_ratio_b_sorted - sqrt_ratio_a_sorted;
-        
+
         let (numerator, overflowing) = math_u256::checked_shlw(
             full_math_u128::full_mul(liquidity, sqrt_ratio_diff)
         );

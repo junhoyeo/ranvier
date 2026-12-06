@@ -4,7 +4,7 @@ module flowx_clmm::swap_math {
     use flowx_clmm::constants;
     use flowx_clmm::full_math_u64;
     use flowx_clmm::sqrt_price_math;
-    
+
     /// Computes the result of swapping some amount in, or amount out, given the parameters of the swap
     /// @param sqrt_ratio_current The current sqrt price of the pool
     /// @param sqrt_ratio_target The price that cannot be exceeded, from which the direction of the swap is inferred
@@ -26,7 +26,7 @@ module flowx_clmm::swap_math {
         exact_in: bool
     ): (u128, u64, u64, u64) {
         let x_for_y = sqrt_ratio_current >= sqrt_ratio_target;
-        
+
         let amount_in = 0;
         let amount_out = 0;
         let fee_amount = 0;

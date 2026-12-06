@@ -85,7 +85,7 @@ module flowx_clmm::i128 {
         }, from(1));
         wrapping_add(num1, sub_num)
     }
-    
+
     public fun sub(num1: I128, num2: I128): I128 {
         let diff = wrapping_sub(num1, num2);
         let overflow = sign(num1) != sign(num2) && sign(num1) != sign(diff);
@@ -204,15 +204,15 @@ module flowx_clmm::i128 {
     public fun gt(num1: I128, num2: I128): bool {
         cmp(num1, num2) == GT
     }
-    
+
     public fun gte(num1: I128, num2: I128): bool {
         cmp(num1, num2) >= EQ
     }
-    
+
     public fun lt(num1: I128, num2: I128): bool {
         cmp(num1, num2) == LT
     }
-    
+
     public fun lte(num1: I128, num2: I128): bool {
         cmp(num1, num2) <= EQ
     }
@@ -266,10 +266,10 @@ module flowx_clmm::i128 {
 
     #[test]
     fun test_abs() {
-        assert!(as_u128(from(10)) == 10u128, 0); 
-        assert!(as_u128(abs(neg_from(10))) == 10u128, 1); 
-        assert!(as_u128(abs(neg_from(0))) == 0u128, 2); 
-        assert!(as_u128(abs(neg_from(0x7fffffffffffffffffffffffffffffff))) == 0x7fffffffffffffffffffffffffffffff, 3); 
+        assert!(as_u128(from(10)) == 10u128, 0);
+        assert!(as_u128(abs(neg_from(10))) == 10u128, 1);
+        assert!(as_u128(abs(neg_from(0))) == 0u128, 2);
+        assert!(as_u128(abs(neg_from(0x7fffffffffffffffffffffffffffffff))) == 0x7fffffffffffffffffffffffffffffff, 3);
         assert!(as_u128(neg_from(MIN_AS_U128)) == MIN_AS_U128, 4);
     }
 
@@ -438,7 +438,7 @@ module flowx_clmm::i128 {
         mul(from(MIN_AS_U128/2), from(1));
         mul(neg_from(MIN_AS_U128/2), neg_from(2));
     }
-    
+
     #[test]
     fun test_div() {
         assert!(as_u128(div(from(0), from(1))) == 0, 0);
@@ -484,7 +484,7 @@ module flowx_clmm::i128 {
 
         assert!(as_u128(shr(from(10), 1)) == 5, 0);
         assert!(as_u128(shr(neg_from(10), 1)) == as_u128(neg_from(5)), 0);
-        
+
         assert!(as_u128(shr(from(MAX_AS_U128), 8)) == 0x7fffffffffffffffffffffffffffff, 0);
         assert!(as_u128(shr(neg_from(MIN_AS_U128), 8)) == 0xff800000000000000000000000000000, 0);
 
@@ -531,4 +531,3 @@ module flowx_clmm::i128 {
         sub(from(0), neg_from(MIN_AS_U128));
     }
 }
-

@@ -177,7 +177,7 @@ module flowx_clmm::tick {
         let (lower_fee_growth_outside_x, lower_fee_growth_outside_y, lower_reward_growths_outside) = get_fee_and_reward_growths_outside(self, tick_lower_index);
         let (upper_fee_growth_outside_x, upper_fee_growth_outside_y, upper_reward_growths_outside) = get_fee_and_reward_growths_outside(self, tick_upper_index);
 
-        
+
         let (fee_growth_below_x, fee_growth_below_y, reward_growths_below) = if (i32::gte(tick_current_index, tick_lower_index)) {
             (lower_fee_growth_outside_x, lower_fee_growth_outside_y, lower_reward_growths_outside)
         } else {
@@ -270,7 +270,7 @@ module flowx_clmm::tick {
         } else {
             i128::add(tick_info.liquidity_net, liquidity_delta)
         };
-        
+
         flipped
     }
 
@@ -357,7 +357,7 @@ module flowx_clmm::tick {
         let max_liquidity_per_tick = tick_spacing_to_max_liquidity_per_tick(2302);
         assert!(max_liquidity_per_tick == 883850303690749255749024954368229120, 0);
     }
-    
+
     #[test]
     fun fee_growth_inside_wraps() {
         let ticks = table::new<I32, TickInfo>();
@@ -389,19 +389,19 @@ module flowx_clmm::tick {
         let ticks = table::new<I32, TickInfo>();
 
         //returns all for two uninitialized ticks if tick is inside
-        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside) 
+        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside)
             = get_fee_and_reward_growths_inside(&ticks, i32::neg_from(2), i32::from(2), i32::zero(), 15, 15, vector<u128> [15, 15]);
         assert!(fee_growth_inside_x == 15 && fee_growth_inside_y == 15, 0);
         assert!(*vector::borrow(&reward_growths_inside, 0) == 15 && *vector::borrow(&reward_growths_inside, 1) == 15, 0);
 
         //returns 0 for two uninitialized ticks if tick is above
-        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside) 
+        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside)
             = get_fee_and_reward_growths_inside(&ticks, i32::neg_from(2), i32::from(2), i32::from(4), 15, 15, vector<u128> [15, 15]);
         assert!(fee_growth_inside_x == 0 && fee_growth_inside_y == 0, 0);
         assert!(*vector::borrow(&reward_growths_inside, 0) == 0 && *vector::borrow(&reward_growths_inside, 1) == 0, 0);
 
         //returns 0 for two uninitialized ticks if tick is below
-        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside) 
+        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside)
             = get_fee_and_reward_growths_inside(&ticks, i32::neg_from(2), i32::from(2), i32::neg_from(4), 15, 15, vector<u128> [15, 15]);
         assert!(fee_growth_inside_x == 0 && fee_growth_inside_y == 0, 0);
         assert!(*vector::borrow(&reward_growths_inside, 0) == 0 && *vector::borrow(&reward_growths_inside, 1) == 0, 0);
@@ -417,7 +417,7 @@ module flowx_clmm::tick {
             tick_cumulative_out_side: i64::zero(),
             seconds_out_side: 0
         });
-        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside) 
+        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside)
             = get_fee_and_reward_growths_inside(&ticks, i32::neg_from(2), i32::from(2), i32::zero(), 15, 15, vector<u128> [15, 15]);
         assert!(fee_growth_inside_x == 13 && fee_growth_inside_y == 12, 0);
         assert!(*vector::borrow(&reward_growths_inside, 0) == 11 && *vector::borrow(&reward_growths_inside, 1) == 10, 0);
@@ -433,7 +433,7 @@ module flowx_clmm::tick {
             tick_cumulative_out_side: i64::zero(),
             seconds_out_side: 0
         });
-        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside) 
+        let (fee_growth_inside_x, fee_growth_inside_y, reward_growths_inside)
             = get_fee_and_reward_growths_inside(&ticks, i32::neg_from(2), i32::from(2), i32::zero(), 15, 15, vector<u128> [15, 15]);
         assert!(fee_growth_inside_x == 11 && fee_growth_inside_y == 9, 0);
         assert!(*vector::borrow(&reward_growths_inside, 0) == 7 && *vector::borrow(&reward_growths_inside, 1) == 5, 0);
@@ -448,7 +448,7 @@ module flowx_clmm::tick {
         use flowx_clmm::i128;
 
         let ticks = table::new<I32, TickInfo>();
-        
+
         //flips from zero to nonzero
         assert!(update(&mut ticks, i32::from(0), i32::from(0), i128::from(1), 0, 0, vector::empty(), 0, i64::zero(), 0, false, 3) == true, 0);
 
@@ -512,7 +512,7 @@ module flowx_clmm::tick {
         update(&mut ticks, i32::from(0), i32::from(0), i128::from(2), 0, 0, vector::empty(), 0, i64::zero(), 0, false, 3);
         update(&mut ticks, i32::from(0), i32::from(0), i128::from(1), 0, 0, vector::empty(), 0, i64::zero(), 0, true, 3);
         update(&mut ticks, i32::from(0), i32::from(0), i128::from(3), 0, 0, vector::empty(), 0, i64::zero(), 0, true, 3);
-        
+
         table::drop_unchecked(ticks);
     }
 

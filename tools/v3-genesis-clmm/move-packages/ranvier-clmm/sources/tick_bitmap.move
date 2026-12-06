@@ -163,7 +163,7 @@ module flowx_clmm::tick_bitmap {
     public fun test_flip_tick() {
         use aptos_std::table;
         use flowx_clmm::i32::{Self, I32};
-        
+
         let tick_bitmap = table::new<I32, u256>();
 
         //is false at first
@@ -209,7 +209,7 @@ module flowx_clmm::tick_bitmap {
         flip_tick(&mut tick_bitmap, i32::neg_from(259), 1);
         flip_tick(&mut tick_bitmap, i32::neg_from(229), 1);
         flip_tick(&mut tick_bitmap, i32::neg_from(259), 1);
-        
+
         assert!(is_initialized(&tick_bitmap, i32::neg_from(259)), 0);
         assert!(!is_initialized(&tick_bitmap, i32::neg_from(229)), 0);
 
@@ -258,7 +258,7 @@ module flowx_clmm::tick_bitmap {
         //returns the next words initialized tick if on the right boundary
         let (next, initialized) = next_initialized_tick_within_one_word(&tick_bitmap, i32::from(255), 1, false);
         assert!(i32::eq(next, i32::from(511)) && !initialized, 0);
-        
+
         let (next, initialized) = next_initialized_tick_within_one_word(&tick_bitmap, i32::neg_from(257), 1, false);
         assert!(i32::eq(next, i32::neg_from(200)) && initialized, 0);
 
@@ -323,7 +323,7 @@ module flowx_clmm::tick_bitmap {
         //boundary is initialized
         flip_tick(&mut tick_bitmap, i32::from(329), 1);
         let (next, initialized) = next_initialized_tick_within_one_word(&tick_bitmap, i32::from(456), 1, true);
-        assert!(i32::eq(next, i32::from(329)) && initialized, 0);        
+        assert!(i32::eq(next, i32::from(329)) && initialized, 0);
 
         table::drop_unchecked(tick_bitmap);
     }

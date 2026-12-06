@@ -3,7 +3,7 @@
 // Copied from: https://github.com/CetusProtocol/integer-mate/blob/main/sui/sources/math_u256.move
 module flowx_clmm::math_u256 {
     const MAX_U256: u256 = 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff;
-    
+
     const E_DIV_BY_ZERO: u64 = 1;
 
     public fun div_mod(num: u256, denom: u256): (u256, u256) {

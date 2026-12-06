@@ -486,4 +486,3 @@ module flowx_clmm::i32 {
         sub(from(0), neg_from(MIN_AS_U32));
     }
 }
-

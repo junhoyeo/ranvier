@@ -10,7 +10,7 @@ module flowx_clmm::oracle {
     const E_NOT_INITIALIZED: u64 = 0;
     const E_OLDEST_OBSERVATION: u64 = 1;
     const E_EXCEEDED_OBSERVATION_CAP: u64 = 2;
-    
+
     const OBSERVATION_CAP: u64 = 1000u64;
 
     struct Observation has copy, drop, store {
@@ -202,7 +202,7 @@ module flowx_clmm::oracle {
         let at_or_after = default();
         while(true) {
             i = (l + r) / 2;
-                        
+
             before_or_at = try_get_observation(self, i % cardinality);
 
             if (!before_or_at.initialized) {
@@ -264,7 +264,7 @@ module flowx_clmm::oracle {
         if (before_or_at.timestamp_s > target) {
             abort E_OLDEST_OBSERVATION
         };
-        
+
         binary_search(self, target, index, cardinality)
     }
 
@@ -300,7 +300,7 @@ module flowx_clmm::oracle {
         };
 
         let target = time - seconds_ago;
-        
+
         let (before_or_at, at_or_after) = get_surrounding_observations(
             self, target, tick_index, index, liquidity, cardinality
         );
@@ -324,7 +324,7 @@ module flowx_clmm::oracle {
                         i64::from(target_delta)
                     )
                 ),
-                before_or_at.seconds_per_liquidity_cumulative + 
+                before_or_at.seconds_per_liquidity_cumulative +
                     (
                         ((
                             at_or_after.seconds_per_liquidity_cumulative - before_or_at.seconds_per_liquidity_cumulative
@@ -333,7 +333,7 @@ module flowx_clmm::oracle {
             )
         }
     }
-    
+
     /// Returns the accumulator values as of each time seconds ago from the given time in the array of `seconds_agos`
     /// Reverts if `seconds_agos` > oldest observation
     /// @param self The stored oracle array
@@ -417,7 +417,7 @@ module flowx_clmm::oracle {
     #[test_only]
     fun update_for_testing(oracle: &mut Oracle, time: u64, tick: I32, liquidity: u128) {
         oracle.time = oracle.time + time;
-        let (c_index, c_tick, c_time, c_liquidity, c_cardinality, c_cardinality_next) = 
+        let (c_index, c_tick, c_time, c_liquidity, c_cardinality, c_cardinality_next) =
             (oracle.index, oracle.tick, oracle.time, oracle.liquidity, oracle.cardinality, oracle.cardinality_next);
         let (index, cardinality) = write(&mut oracle.observations, c_index, c_time, c_tick, c_liquidity, c_cardinality, c_cardinality_next);
         oracle.index = index;
@@ -450,7 +450,7 @@ module flowx_clmm::oracle {
         //does not touch the first slot
         let observation_at_0 = vector::borrow(&oracle.observations, 0);
         assert!(
-            observation_at_0.timestamp_s == 0 && 
+            observation_at_0.timestamp_s == 0 &&
             i64::eq(observation_at_0.tick_cumulative, i64::zero()) &&
             observation_at_0.seconds_per_liquidity_cumulative == 0 &&
             observation_at_0.initialized,
@@ -463,7 +463,7 @@ module flowx_clmm::oracle {
         while (i < 5) {
             let observation = vector::borrow(&oracle.observations, i);
             assert!(
-                observation.timestamp_s == 1 && 
+                observation.timestamp_s == 1 &&
                 i64::eq(observation.tick_cumulative, i64::zero()) &&
                 observation.seconds_per_liquidity_cumulative == 0 &&
                 !observation.initialized,
@@ -495,7 +495,7 @@ module flowx_clmm::oracle {
         //does not touch the first slot
         let observation_at_0 = vector::borrow(&oracle.observations, 0);
         assert!(
-            observation_at_0.timestamp_s == 0 && 
+            observation_at_0.timestamp_s == 0 &&
             i64::eq(observation_at_0.tick_cumulative, i64::zero()) &&
             observation_at_0.seconds_per_liquidity_cumulative == 0 &&
             observation_at_0.initialized,
@@ -513,7 +513,7 @@ module flowx_clmm::oracle {
         assert!(oracle.index == 0, 0);
         let observation_at_0 = vector::borrow(&oracle.observations, 0);
         assert!(
-            observation_at_0.timestamp_s == 1 && 
+            observation_at_0.timestamp_s == 1 &&
             i64::eq(observation_at_0.tick_cumulative, i64::zero()) &&
             observation_at_0.seconds_per_liquidity_cumulative == 340282366920938463463374607431768211456 &&
             observation_at_0.initialized,
@@ -523,7 +523,7 @@ module flowx_clmm::oracle {
         assert!(oracle.index == 0, 0);
         let observation_at_0 = vector::borrow(&oracle.observations, 0);
         assert!(
-            observation_at_0.timestamp_s == 6 && 
+            observation_at_0.timestamp_s == 6 &&
             i64::eq(observation_at_0.tick_cumulative, i64::from(10)) &&
             observation_at_0.seconds_per_liquidity_cumulative == 680564733841876926926749214863536422912 &&
             observation_at_0.initialized,
@@ -534,7 +534,7 @@ module flowx_clmm::oracle {
         assert!(oracle.index == 0, 0);
         let observation_at_0 = vector::borrow(&oracle.observations, 0);
         assert!(
-            observation_at_0.timestamp_s == 9 && 
+            observation_at_0.timestamp_s == 9 &&
             i64::eq(observation_at_0.tick_cumulative, i64::from(7)) &&
             observation_at_0.seconds_per_liquidity_cumulative == 808170621437228850725514692650449502208 &&
             observation_at_0.initialized,
@@ -558,7 +558,7 @@ module flowx_clmm::oracle {
         assert!(oracle.index == 2, 0);
         let observation_at_1 = vector::borrow(&oracle.observations, 1);
         assert!(
-            observation_at_1.timestamp_s == 6 && 
+            observation_at_1.timestamp_s == 6 &&
             i64::eq(observation_at_1.tick_cumulative, i64::zero()) &&
             observation_at_1.seconds_per_liquidity_cumulative == 2041694201525630780780247644590609268736 &&
             observation_at_1.initialized,
@@ -576,7 +576,7 @@ module flowx_clmm::oracle {
         assert!(oracle.index == 2, 0);
         let observation_at_2 = vector::borrow(&oracle.observations, 2);
         assert!(
-            observation_at_2.timestamp_s == 7 && 
+            observation_at_2.timestamp_s == 7 &&
             i64::eq(observation_at_2.tick_cumulative, i64::from(20)) &&
             observation_at_2.seconds_per_liquidity_cumulative == 1247702012043441032699040227249816775338 &&
             observation_at_2.initialized,
@@ -592,7 +592,7 @@ module flowx_clmm::oracle {
         assert!(oracle.index == 0, 0);
         let observation_at_0 = vector::borrow(&oracle.observations, 0);
         assert!(
-            observation_at_0.timestamp_s == 12 && 
+            observation_at_0.timestamp_s == 12 &&
             i64::eq(observation_at_0.tick_cumulative, i64::from(14)) &&
             observation_at_0.seconds_per_liquidity_cumulative == 2268549112806256423089164049545121409706 &&
             observation_at_0.initialized,
@@ -608,7 +608,7 @@ module flowx_clmm::oracle {
         assert!(oracle.index == 3, 0);
         let observation_at_1 = vector::borrow(&oracle.observations, 1);
         assert!(
-            observation_at_1.timestamp_s == 3 && 
+            observation_at_1.timestamp_s == 3 &&
             i64::eq(observation_at_1.tick_cumulative, i64::from(0)) &&
             observation_at_1.seconds_per_liquidity_cumulative == 1020847100762815390390123822295304634368 &&
             observation_at_1.initialized,
@@ -616,7 +616,7 @@ module flowx_clmm::oracle {
         );
         let observation_at_2 = vector::borrow(&oracle.observations, 2);
         assert!(
-            observation_at_2.timestamp_s == 7 && 
+            observation_at_2.timestamp_s == 7 &&
             i64::eq(observation_at_2.tick_cumulative, i64::from(12)) &&
             observation_at_2.seconds_per_liquidity_cumulative == 1701411834604692317316873037158841057280 &&
             observation_at_2.initialized,
@@ -624,7 +624,7 @@ module flowx_clmm::oracle {
         );
         let observation_at_3 = vector::borrow(&oracle.observations, 3);
         assert!(
-            observation_at_3.timestamp_s == 12 && 
+            observation_at_3.timestamp_s == 12 &&
             i64::eq(observation_at_3.tick_cumulative, i64::neg_from(23)) &&
             observation_at_3.seconds_per_liquidity_cumulative == 1984980473705474370203018543351981233493 &&
             observation_at_3.initialized,

@@ -1,0 +1,142 @@
+{
+  "move-packages/ranvier-clmm/LICENSE-THIRD-PARTY": {
+    "draft_sha256": "11d1e07b34be219e3bd2767e4d391c0c5670c2c55c0b16f356915856e57a79aa",
+    "source_sha256": "11d1e07b34be219e3bd2767e4d391c0c5670c2c55c0b16f356915856e57a79aa"
+  },
+  "move-packages/ranvier-clmm/Move.toml": {
+    "draft_sha256": "20aa15a50939501baa21c2b0fad658cfac6adf522a168d9a2e18d1ec321419bd",
+    "source_sha256": "7d1d6e29e5ab86000a1dad41dc7ccc13d6dd1388a219c27a53bfb1b0baccf361"
+  },
+  "move-packages/ranvier-clmm/README.md": {
+    "draft_sha256": "9f09c9bd6268b3b88c5758afc077583f16c05aee21dde57916854209a7845857",
+    "source_sha256": "9f09c9bd6268b3b88c5758afc077583f16c05aee21dde57916854209a7845857"
+  },
+  "move-packages/ranvier-clmm/sources/bit_math.move": {
+    "draft_sha256": "2b8d4d4d256c4d459ecb8e2ec850b59a7409982df10b967123f597f20c605acf",
+    "source_sha256": "9e94ee106cec99c8bb44d60178002cf39d82672f8e1275faa9fda433b3f3ea10"
+  },
+  "move-packages/ranvier-clmm/sources/boundary_tests.move": {
+    "draft_sha256": "241e0f63b905cf08371f8f0ea08b2d0e48473e4e6a0559902964481ddf272a43",
+    "source_sha256": "241e0f63b905cf08371f8f0ea08b2d0e48473e4e6a0559902964481ddf272a43"
+  },
+  "move-packages/ranvier-clmm/sources/caster.move": {
+    "draft_sha256": "48eb8b0895a6845644583a0afab48282d8ebe91ddcff8f10c19c59af2badcc60",
+    "source_sha256": "3cff9ab163056d07b068420365119d8958647ade7f7cb0c6711be0c90e9fe097"
+  },
+  "move-packages/ranvier-clmm/sources/comparator.move": {
+    "draft_sha256": "251619f784fe9392f20dafffebcde677b39ca7fe001a9b7f85e8b6aeefb43b32",
+    "source_sha256": "251619f784fe9392f20dafffebcde677b39ca7fe001a9b7f85e8b6aeefb43b32"
+  },
+  "move-packages/ranvier-clmm/sources/constants.move": {
+    "draft_sha256": "4f992fb5f6c3a534c7d801c7d125d9d30f875d7c7d4f7f3b50dca3f7b882d955",
+    "source_sha256": "c7b78859c4147e496186ddc05cbda4c68a0f199c618e247f1a196e9e6f836d2f"
+  },
+  "move-packages/ranvier-clmm/sources/fixture_tests.move": {
+    "draft_sha256": "91a41a0e7d52f10c6e1dcef59f9ec44512ddc4116a831df884bf27536b0505d2",
+    "source_sha256": "91a41a0e7d52f10c6e1dcef59f9ec44512ddc4116a831df884bf27536b0505d2"
+  },
+  "move-packages/ranvier-clmm/sources/full_math_u128.move": {
+    "draft_sha256": "e57998bb9064142e50c4bcf6e4fde746045dd94f49eb707ba55eef7abb9eef13",
+    "source_sha256": "91a89cd3cf6dc0aaf6f0a44881de4b18ec05b137989e26622ff5164475a87090"
+  },
+  "move-packages/ranvier-clmm/sources/full_math_u64.move": {
+    "draft_sha256": "7f42b517ebcdbeeda90c72db7e1a638d8ab7c4269c7dc6450c53341d0d292ba3",
+    "source_sha256": "20b6d837c7e6ace8b0e5c9e74f5a7be933005464d05daae6ef17929b5677383e"
+  },
+  "move-packages/ranvier-clmm/sources/i128.move": {
+    "draft_sha256": "5ad02b2cdd400f6bc170936206726bd822d11fe1924447e2b860ac9cfbbeabad",
+    "source_sha256": "d8454b8599d8818804443a01f88a87702f4b0fea9625441b4ed5a7e81eb53b78"
+  },
+  "move-packages/ranvier-clmm/sources/i32.move": {
+    "draft_sha256": "8b8e1f3e7e80b58392ed1d62be4637e424fb4a38a67b6ac2076ea61aaab71bdc",
+    "source_sha256": "1c70cfcd70e30b6e689d5a702dcbabf21db56991036c9a50d0a87dc389be4463"
+  },
+  "move-packages/ranvier-clmm/sources/i64.move": {
+    "draft_sha256": "251b2ac57c58d23f36443187209ff9f917e800793d3684178c2e29b72ed056bc",
+    "source_sha256": "dce40d4e7df70c287415d6afc57203587b0d8ad6ee1c73737678f8df082c64c2"
+  },
+  "move-packages/ranvier-clmm/sources/liquidity_math.move": {
+    "draft_sha256": "52cd524ee2f27772a61cb061b3cf77accc4d9e8d3ba146302bd7ae0131d0d13b",
+    "source_sha256": "07c4912fdbb6e90e0f2e68a36d5748ec340d3534d86703406d0d8be8500d535a"
+  },
+  "move-packages/ranvier-clmm/sources/math_u256.move": {
+    "draft_sha256": "d7b45c1a8187e9e14a4e2ee719f3c901f1386d7cbf5003fb62e9efb2f86a10d5",
+    "source_sha256": "9c8a6092819c1d7ccb9763b3e96f77446b45db69598d2d3629a8041f53fbc887"
+  },
+  "move-packages/ranvier-clmm/sources/oracle.move": {
+    "draft_sha256": "04676c99a9729a775628d31b129cf840afda204b2d2efa47b9eb2b693462557e",
+    "source_sha256": "3c76347aa70ce470e3e0925059aa4d0b866a639f9076ba5e151765ae7238e32b"
+  },
+  "move-packages/ranvier-clmm/sources/pool.move": {
+    "draft_sha256": "0ba13d53f46c1c982f34b58c047dcf30e9df8091d11bd3d7255bbe43cb762877",
+    "source_sha256": "0ba13d53f46c1c982f34b58c047dcf30e9df8091d11bd3d7255bbe43cb762877"
+  },
+  "move-packages/ranvier-clmm/sources/position_accounting.move": {
+    "draft_sha256": "7b59ae0461028ab623caf78b97a5808b57477e99a244f8b3caf083126ae9a853",
+    "source_sha256": "7b59ae0461028ab623caf78b97a5808b57477e99a244f8b3caf083126ae9a853"
+  },
+  "move-packages/ranvier-clmm/sources/router.move": {
+    "draft_sha256": "a5dd2e790dd29a47ea3f614fcf2515f1cc3ffff01c0088da65bcabe5c5a37ff1",
+    "source_sha256": "a5dd2e790dd29a47ea3f614fcf2515f1cc3ffff01c0088da65bcabe5c5a37ff1"
+  },
+  "move-packages/ranvier-clmm/sources/sqrt_price_math.move": {
+    "draft_sha256": "d62623c7fa453d63fb213ae56bc838e58aaaec1e858cd5d8b487173a6da31c20",
+    "source_sha256": "b2f18e5b300710af6bded4f053eaa49c948d5b83693311daf18a80b1b7a1800c"
+  },
+  "move-packages/ranvier-clmm/sources/swap_math.move": {
+    "draft_sha256": "499693dece493bc6794d9a846ad62539bab1f0ecb46d230ae5bd86a78feb4a3a",
+    "source_sha256": "d8bbdafe3c436fc0f261d472549bfee3a6f4a0d8f76402044636e4e21f37e08f"
+  },
+  "move-packages/ranvier-clmm/sources/test_utils.move": {
+    "draft_sha256": "4c0d7a26ee9182fb2e49b405273e5f1cab25567ef9c71deab568878513356bdc",
+    "source_sha256": "2f9e59e99d75040dda329953c38e0a6f6e15e52052e4fa71221b73cd31568b58"
+  },
+  "move-packages/ranvier-clmm/sources/tick.move": {
+    "draft_sha256": "3bc12b0de2d983af440c0ca06849d600f6bbe46c0f7d3c48586704462eb3b23f",
+    "source_sha256": "03dbc257e9250fed8559113740b60eeadc5ded807903c4bc68bbee5480c32594"
+  },
+  "move-packages/ranvier-clmm/sources/tick_bitmap.move": {
+    "draft_sha256": "9ad06188e6625e41a82703deebbd15c17645cf5f20ad9f353ed664d5224f7768",
+    "source_sha256": "5b29856d21dbd2ea146a32b99265beb793eec6072ed60548030dd48492ec792a"
+  },
+  "move-packages/ranvier-clmm/sources/tick_cleanroom_tests.move": {
+    "draft_sha256": "c9e19e0e69fa0df26268cfda6376c31edb42ca984919b32d925e8bbdc0a66c9a",
+    "source_sha256": "c9e19e0e69fa0df26268cfda6376c31edb42ca984919b32d925e8bbdc0a66c9a"
+  },
+  "move-packages/ranvier-clmm/sources/tick_math.move": {
+    "draft_sha256": "45ab18efdce46af5d7e0308474c0e5dbaeff652b89f69423c1995e83518959ae",
+    "source_sha256": "45ab18efdce46af5d7e0308474c0e5dbaeff652b89f69423c1995e83518959ae"
+  },
+  "move-profiles/clmm-rollback-fixture/Move.toml": {
+    "draft_sha256": "9c90d4e097ba906812413d2aa2fea901f513130e83212a237b0a33f481b3ea07",
+    "source_sha256": "32ef8beddac5dd1e831d7da0022d8b3242225f82ea1750f4126da35ca6d49fc4"
+  },
+  "move-profiles/clmm-rollback-fixture/README.md": {
+    "draft_sha256": "a3a97bdc0c760a458a14a0274eda34e8c217ade808f2bd8057322784826c7d11",
+    "source_sha256": "a3a97bdc0c760a458a14a0274eda34e8c217ade808f2bd8057322784826c7d11"
+  },
+  "move-profiles/clmm-rollback-fixture/sources/fixture.move": {
+    "draft_sha256": "3312682fef7248aa6f047091acaae4c0534e8aba5ccdf88fa0ca2381a918d183",
+    "source_sha256": "3312682fef7248aa6f047091acaae4c0534e8aba5ccdf88fa0ca2381a918d183"
+  },
+  "move-profiles/defi-local/Move.toml": {
+    "draft_sha256": "50ca0a2d4f59e16fe04aeefb0a132d35f3646f63f45366de76b01aa6edfb8ecc",
+    "source_sha256": "4431959c3507e9baf990e70dddcfcaaf780963c8d689c6dadfd56bb2b008be4c"
+  },
+  "move-profiles/defi-local/README.md": {
+    "draft_sha256": "6d57841317b371ff0792d6bbb8233ddd14953b7257a814d5941790ef97c8e8de",
+    "source_sha256": "6d57841317b371ff0792d6bbb8233ddd14953b7257a814d5941790ef97c8e8de"
+  },
+  "move-profiles/defi-local/sources/assets.move": {
+    "draft_sha256": "30a7890d9c66a9d76ac0319c700010f3356015a5a3f16ae8e3dba6161a8e8a60",
+    "source_sha256": "30a7890d9c66a9d76ac0319c700010f3356015a5a3f16ae8e3dba6161a8e8a60"
+  },
+  "move-profiles/defi-local/sources/local_oracle.move": {
+    "draft_sha256": "7447b7bb2b4bdcea6f85a3eb7027096e04460778e4efe50f3dbcc1f4f0e8ba2f",
+    "source_sha256": "7447b7bb2b4bdcea6f85a3eb7027096e04460778e4efe50f3dbcc1f4f0e8ba2f"
+  },
+  "move-profiles/defi-local/sources/price.move": {
+    "draft_sha256": "a8e88a704c0f5205e418bc744f11bc89fa94ec3003d5c5794951466ce56da1a5",
+    "source_sha256": "a8e88a704c0f5205e418bc744f11bc89fa94ec3003d5c5794951466ce56da1a5"
+  }
+}

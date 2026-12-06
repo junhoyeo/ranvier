@@ -52,7 +52,7 @@ module flowx_clmm::full_math_u128 {
             y
         }
     }
-    
+
     public fun wrapping_add(n1: u128, n2: u128): u128 {
         let (sum, _) = overflowing_add(n1, n2);
         sum
@@ -66,12 +66,12 @@ module flowx_clmm::full_math_u128 {
             ((sum as u128), false)
         }
     }
-    
+
     public fun wrapping_sub(n1: u128, n2: u128): u128 {
         let (result, _) = overflowing_sub(n1, n2);
         result
     }
-    
+
     public fun overflowing_sub(n1: u128, n2: u128): (u128, bool) {
         if (n1 >= n2) {
             ((n1 - n2), false)

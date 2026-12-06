@@ -31,7 +31,7 @@ module flowx_clmm::sqrt_price_math {
         if (amount == 0) {
             return sqrt_price
         };
-    
+
         let (numberator, overflowing) = math_u256::checked_shlw(
             full_math_u128::full_mul(sqrt_price, liquidity)
         );

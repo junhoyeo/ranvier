@@ -3,13 +3,14 @@
 This directory is a source-only draft, not an execution result, proof, deployment,
 or evidence of backing. No build or parity run has been performed.
 
-The CLMM package was copied from Ranvier commit
+The CLMM package was copied with trailing whitespace normalized from Ranvier commit
 `d45c5ba8b4807734326dbcc0bfd7061caf17305a`, `move-packages/ranvier-clmm`.
 The local asset and rollback fixture sources were copied from
 `origin/research/defi-settlement-guest`, under
 `tools/defi-settlement-scratch/clmm/move-profiles`. Their named publisher
 addresses are intentionally unresolved in the copied manifests. Resolve them
-only to local test accounts before building. Neither these sources nor their
+only to local test accounts before building. `source-sha256.json` records
+both source and draft hashes, including manifest and whitespace changes. Neither these sources nor their
 old bytecode establish compatibility with the v3 framework. The CLMM package
 is unaudited and carries third-party provenance and license-review caveats;
 see its README and LICENSE-THIRD-PARTY.
