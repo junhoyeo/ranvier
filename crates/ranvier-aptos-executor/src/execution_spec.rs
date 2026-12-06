@@ -30,6 +30,9 @@ pub struct ExecutionSpecV1 {
     pub builtins: BuiltinOverridesV1,
     pub gas_schedule_hash: Calibrated<[u8; 32]>,
     pub fee_policy: Calibrated<FeePolicyV1>,
+    /// User transactions below this price must be rejected before execution.
+    pub minimum_user_gas_unit_price: Calibrated<u64>,
+    pub system_issuance_gas_policy: Calibrated<SystemIssuanceGasPolicyV1>,
     pub reserved_addresses: Vec<[u8; 32]>,
     pub witness: WitnessLimitsV1,
     pub proving_work: ProvingCostPolicy,
@@ -306,6 +309,12 @@ pub enum FeePolicyV1 {
     TransferToHolder,
 }
 
+/// Applies only to the fixed system issuance transaction, not user slots.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SystemIssuanceGasPolicyV1 {
+    ZeroPriceWithoutUserSlotRefunds,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WitnessLimitsV1 {
     pub max_bytes: Calibrated<u64>,
@@ -316,6 +325,81 @@ pub struct WitnessLimitsV1 {
 }
 
 impl ExecutionSpecV1 {
+    /// Check only the declared gas policy and the given user transaction price.
+    /// Callers must authenticate the spec and transaction and enforce admission.
+    pub fn check_user_gas_price(&self, gas_unit_price: u64) -> anyhow::Result<()> {
+        let minimum = match &self.minimum_user_gas_unit_price {
+            Calibrated::Value(value) if *value >= 1 => *value,
+            _ => anyhow::bail!("invalid or uncalibrated minimum user gas price"),
+        };
+        anyhow::ensure!(gas_unit_price >= minimum, "user gas price below minimum");
+        anyhow::ensure!(
+            self.system_issuance_gas_policy
+                == Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds),
+            "system issuance gas policy missing"
+        );
+        Ok(())
+    }
+
+    /// Compare the spec pin and declared minimum with an authenticated gas
+    /// schedule opening and an actual VM environment's effective gas minimum.
+    /// The caller must authenticate the root/version independently and ensure
+    /// the execution environment uses the same authenticated state. This is
+    /// not a complete runtime gas-schedule parity or admission check.
+    pub fn check_authenticated_gas_minimum(
+        &self,
+        state: &crate::authenticated_state::WitnessState,
+        trusted_root: HashValue,
+        trusted_version: u64,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        use anyhow::Context;
+        use aptos_gas_schedule::{AptosGasParameters, FromOnChainGasSchedule};
+        use aptos_types::{
+            on_chain_config::GasScheduleV2,
+            state_store::{state_key::StateKey, TStateView},
+        };
+        anyhow::ensure!(
+            state.root() == trusted_root && state.version() == trusted_version,
+            "gas schedule state mismatch"
+        );
+        let key = StateKey::on_chain_config::<GasScheduleV2>()?;
+        let value = state
+            .get_state_value(&key)?
+            .context("gas schedule absent")?;
+        let bytes = value.bytes().as_ref();
+        let schedule: GasScheduleV2 = bcs::from_bytes(bytes)?;
+        anyhow::ensure!(
+            bcs::to_bytes(&schedule)? == bytes,
+            "noncanonical gas schedule"
+        );
+        let digest: [u8; 32] = *HashValue::sha3_256_of(bytes).as_ref();
+        anyhow::ensure!(
+            self.gas_schedule_hash == Calibrated::Value(digest),
+            "gas schedule digest mismatch or uncalibrated"
+        );
+        let version = schedule.feature_version;
+        let gas =
+            AptosGasParameters::from_on_chain_gas_schedule(&schedule.into_btree_map(), version)
+                .map_err(|error| anyhow::anyhow!("invalid gas schedule: {error}"))?;
+        let observed_minimum: u64 = gas.vm.txn.min_price_per_gas_unit.into();
+        self.check_user_gas_price(observed_minimum)?;
+        anyhow::ensure!(
+            self.minimum_user_gas_unit_price == Calibrated::Value(observed_minimum),
+            "gas minimum differs from spec"
+        );
+        let runtime = environment
+            .gas_params()
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("runtime gas parameters: {error}"))?;
+        let runtime_minimum: u64 = runtime.vm.txn.min_price_per_gas_unit.into();
+        anyhow::ensure!(
+            runtime_minimum == observed_minimum && environment.gas_feature_version() == version,
+            "runtime gas minimum mismatch"
+        );
+        Ok(())
+    }
+
     /// Compare draft declarations with authenticated observations. This checks
     /// only encoded feature controls; effective builtin bytes and runtime
     /// optimization parity remain unverified and cannot authorize finalization.
@@ -460,6 +544,8 @@ mod tests {
             },
             gas_schedule_hash: Calibrated::Placeholder,
             fee_policy: Calibrated::Placeholder,
+            minimum_user_gas_unit_price: Calibrated::Placeholder,
+            system_issuance_gas_policy: Calibrated::Placeholder,
             reserved_addresses: vec![],
             witness: WitnessLimitsV1 {
                 max_bytes: Calibrated::Placeholder,
@@ -561,6 +647,11 @@ mod tests {
         );
         changes_hash!(|s: &mut ExecutionSpecV1| s.gas_schedule_hash = Calibrated::Value([1; 32]));
         changes_hash!(|s: &mut ExecutionSpecV1| s.fee_policy = Calibrated::Value(FeePolicyV1::Burn));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.minimum_user_gas_unit_price = Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds));
         changes_hash!(|s: &mut ExecutionSpecV1| s.reserved_addresses = vec![[1; 32]]);
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_bytes = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_rows = Calibrated::Value(1));
@@ -679,6 +770,9 @@ mod tests {
         spec.builtins.mem_effective_sha3 = Calibrated::Value([0x77; 32]);
         spec.gas_schedule_hash = Calibrated::Value([0x33; 32]);
         spec.fee_policy = Calibrated::Value(FeePolicyV1::TransferToHolder);
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
         spec.reserved_addresses = vec![[0x55; 32]];
         spec.witness.max_bytes = Calibrated::Value(21);
         spec.witness.max_rows = Calibrated::Value(22);
@@ -719,23 +813,23 @@ mod tests {
             119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
             119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51,
             51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
-            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1,
-            21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24,
-            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0,
-            0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0,
-            0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0,
-            0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0,
-            0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0,
-            1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1,
+            23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0,
+            0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            31, 0, 1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0,
+            0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0,
+            0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0,
+            0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0,
+            0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                151, 241, 127, 248, 195, 246, 236, 33, 73, 154, 179, 103, 169, 57, 136, 223, 251,
-                9, 6, 96, 27, 51, 116, 231, 218, 220, 126, 112, 203, 188, 27, 190
+                87, 193, 106, 194, 75, 102, 121, 15, 42, 13, 171, 124, 215, 164, 16, 129, 18, 171,
+                246, 142, 114, 56, 134, 16, 222, 194, 104, 76, 58, 199, 171, 126
             ]
         );
         // Synthetic outer fields with the selected v5 policy. This is a test
@@ -744,8 +838,8 @@ mod tests {
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                39, 105, 251, 111, 122, 35, 139, 93, 75, 125, 112, 60, 251, 130, 1, 223, 131, 65,
-                62, 67, 167, 26, 67, 35, 139, 235, 186, 25, 106, 118, 159, 84
+                186, 207, 205, 99, 92, 134, 49, 112, 139, 221, 120, 182, 10, 116, 18, 174, 116, 72,
+                161, 82, 199, 101, 230, 240, 215, 221, 134, 177, 178, 178, 145, 2
             ]
         );
     }
@@ -931,6 +1025,118 @@ mod tests {
             assert_ne!(changed.draft_hash().unwrap(), pin);
         }
         assert!(spec.validate_for_finalization(&pin).is_err());
+    }
+
+    #[test]
+    fn authenticated_gas_minimum_matches_runtime_environment() -> anyhow::Result<()> {
+        use crate::authenticated_state::{WitnessRow, WitnessState};
+        use aptos_crypto::hash::CryptoHash;
+        use aptos_gas_schedule::{AptosGasParameters, InitialGasSchedule, ToOnChainGasSchedule};
+        use aptos_types::{
+            on_chain_config::GasScheduleV2,
+            proof::{SparseMerkleLeafNode, SparseMerkleProofExt},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::environment::AptosEnvironment;
+        use std::collections::HashMap;
+
+        let schedule = |minimum: u64| {
+            let mut gas = AptosGasParameters::initial();
+            gas.vm.txn.min_price_per_gas_unit = minimum.into();
+            GasScheduleV2 {
+                feature_version: 0,
+                entries: gas.to_on_chain_gas_schedule(0),
+            }
+        };
+        let key = StateKey::on_chain_config::<GasScheduleV2>()?;
+        let bytes = bcs::to_bytes(&schedule(1))?;
+        let value = StateValue::new_legacy(bytes.clone().into());
+        let leaf = SparseMerkleLeafNode::new(key.hash(), value.hash());
+        let root = leaf.hash();
+        let row = WitnessRow {
+            key: key.clone(),
+            value: Some(value.clone()),
+            proof: SparseMerkleProofExt::new(Some(leaf), vec![]),
+            internal_children: vec![],
+        };
+        let state = WitnessState::new(root, 7, &bcs::to_bytes(&vec![row])?)?;
+        let native = LabState(HashMap::from([(key.clone(), value)]));
+        let environment = AptosEnvironment::new(&native);
+        let mut spec = draft();
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
+        spec.check_authenticated_gas_minimum(&state, root, 7, &environment)?;
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, HashValue::zero(), 7, &environment)
+            .is_err());
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 8, &environment)
+            .is_err());
+        spec.gas_schedule_hash = Calibrated::Value([0; 32]);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
+        let bytes_two = bcs::to_bytes(&schedule(2))?;
+        let value_two = StateValue::new_legacy(bytes_two.clone().into());
+        let leaf_two = SparseMerkleLeafNode::new(key.hash(), value_two.hash());
+        let root_two = leaf_two.hash();
+        let row_two = WitnessRow {
+            key: key.clone(),
+            value: Some(value_two.clone()),
+            proof: SparseMerkleProofExt::new(Some(leaf_two), vec![]),
+            internal_children: vec![],
+        };
+        let state_two = WitnessState::new(root_two, 7, &bcs::to_bytes(&vec![row_two])?)?;
+        let native_two = LabState(HashMap::from([(key.clone(), value_two)]));
+        let environment_two = AptosEnvironment::new(&native_two);
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes_two).as_ref());
+        assert!(spec
+            .check_authenticated_gas_minimum(&state_two, root_two, 7, &environment_two)
+            .is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        spec.check_authenticated_gas_minimum(&state_two, root_two, 7, &environment_two)?;
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        let different = LabState(HashMap::from([(
+            key,
+            StateValue::new_legacy(bcs::to_bytes(&schedule(0))?.into()),
+        )]));
+        let wrong_environment = AptosEnvironment::new(&different);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &wrong_environment)
+            .is_err());
+        spec.gas_schedule_hash = Calibrated::Placeholder;
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn user_gas_price_policy_is_explicit_and_fail_closed() {
+        let mut spec = draft();
+        assert!(spec.check_user_gas_price(1).is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(0);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
+        assert!(spec.check_user_gas_price(0).is_err());
+        assert!(spec.check_user_gas_price(1).is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        assert!(spec.check_user_gas_price(0).is_err());
+        assert!(spec.check_user_gas_price(1).is_ok());
+        assert!(spec.check_user_gas_price(u64::MAX).is_ok());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        assert!(spec.check_user_gas_price(1).is_err());
+        assert!(spec.check_user_gas_price(2).is_ok());
+        spec.system_issuance_gas_policy = Calibrated::Placeholder;
+        assert!(spec.check_user_gas_price(2).is_err());
     }
 
     #[test]

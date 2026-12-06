@@ -39,7 +39,15 @@ for a forced Keep. Unsupported forced shapes require an authenticated Discard;
 unsupported ordinary shapes are rejected. The shape classifier itself does not
 verify signatures or authenticate a transaction or queue item. The reservation
 is 1,350,406,078 against a 1,500,000,000 budget, but this arithmetic does not
-establish liveness or cost coverage. A v3 genesis
+establish liveness or cost coverage. The spec binds a minimum user gas-unit
+price of at least 1; a zero-price user transaction must be rejected at
+admission. Only fixed system issuance uses zero price, without user-slot
+refunds. A draft observer checks the SHA3-256 of the authenticated canonical
+GasScheduleV2 bytes, compares its effective minimum with the declared minimum,
+and checks the VM environment's effective minimum. Callers must independently
+pin the state root and version and bind that same state to execution. This does
+not establish full gas-schedule parity or implement transaction admission,
+issuance, or refunds. A v3 genesis
 feature check requires flags 36, 50, 67, and 68 off and `DEFAULT_ACCOUNT_RESOURCE`
 (flag 91 in the pinned Aptos source) on. This is a requirement, not evidence
 that the candidate genesis satisfies it. The proposed verifier limit
