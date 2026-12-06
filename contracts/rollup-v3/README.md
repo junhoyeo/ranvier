@@ -107,14 +107,17 @@ caller-supplied reason is not sufficient. Only single-signer Ed25519 without a
 fee payer is eligible for a forced Keep. Other forced authenticator shapes,
 including sponsored transactions, require a proof-bound forced Discard charged
 at `D_discard + B * signed_bytes`; the cursor advances and the state root stays
-unchanged for that item. Sponsored Ed25519 with two signatures is ordinary-only
-and has a two-signature fixed allowance (`2A`). This primitive does not
-implement or verify these semantics.
+unchanged for that item. Sponsored Ed25519 is ordinary-only and has at most two
+signers but up to three signature-verification attempts, so its fixed allowance
+is `3A`. This primitive does not implement or verify these semantics.
 
 The owner-selected cost proposal in [#218](https://github.com/junhoyeo/ranvier/pull/218)
-is uncalibrated and unenforced. It sums each consumed item once: a kept
-transaction costs `A[auth_kind] + B * signed_bytes + C * gas_used`; a forced
-Discard costs `D_discard + B * signed_bytes`. Ordinary Discards are excluded.
+is uncalibrated and unenforced. The batch cost is `F + D_issue_batch *
+issuance_item_count + W * total_batch_witness_bytes + sum(item_cost)`. Each
+user Keep costs `A[auth_kind] + B * signed_bytes + C_exec * execution_gas +
+C_io * io_gas`; a forced Discard costs `D_discard + B * signed_bytes`. System
+issuance enters only through its own fixed item charge, not user A/B/C terms.
+Ordinary Discards are excluded. Each item is counted once.
 The batch-wide `W` term covers the canonical total batch witness bytes,
 including rows used for forced Discards, with no per-item witness attribution
 or separate `S` term. `W` covers authenticated parent-witness staged bytes.
@@ -123,15 +126,16 @@ satisfying `m <= n <= K` before ordinary work, then admit ordinary items only
 while the same checked sum fits.
 
 The proposed liveness inequality is
-`F + W * max_batch_witness_bytes + K * (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <= batch_budget`.
+`F + D_issue_batch * max_issuance_items + W * max_batch_witness_bytes + K * (B * max_forced_tx_bytes + max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas)) <= batch_budget`.
 `K` caps consumed forced items, including both Keep and Discard. The independently
-pinned `max_forced_gas_limit` bounds the Keep branch only; it is not decoded or
-charged for malformed Discard input. Forced Keep queue membership, prefix and
+pinned forced byte cap applies to both, while the separately pinned execution and
+IO gas component maxima bound the Keep branch only; gas components are not
+decoded or charged for malformed Discard input. Forced Keep queue membership, prefix and
 cursor work must be covered by the existing `F`/`W`/`B`/`A` terms, including
 queue-proof bytes where `W` applies. The fixed cost, coefficients, maxima,
 structural caps and budget must be independently pinned and qualified by the
 execution policy. In-batch overlay code needs a qualified
-work bound covered by `B`/`C` or an explicit cap; the cap alone is not a work
+work bound covered by `B`/`C_exec`/`C_io` or an explicit cap; the cap alone is not a work
 charge. The guest computes and proves the successor cursor; only the vault
 advances the L1 cursor after proof acceptance. This component does not enforce
 the inequality, inspect witness rows, prove a cursor or advance one.
