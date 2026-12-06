@@ -286,21 +286,101 @@ mod tests {
         Ok(([swaps[0], swaps[1]], [versions[0].0, versions[1].0]))
     }
 
-    /// Explicitly pinned inputs are supplied by the diagnostic operator. The
-    /// fixture manifest is used only to compare the oracle's per-tx roots.
+    enum DiagnosticRun {
+        Candidate,
+        Pinned,
+    }
+
+    // Completion receipts are local integrity metadata, never an attestation.
+    // A consumer must check the root, signed input and observation pins from
+    // independent sources and verify the witness against the expected root.
+    fn bundle_receipt(
+        root: HashValue,
+        signed: &[u8],
+        witness: &[u8],
+        observations: &[u8],
+    ) -> Result<Vec<u8>> {
+        Ok(bcs::to_bytes(&(
+            b"ranvier/amm-diagnostic-bundle/v1".to_vec(),
+            root.as_ref().to_vec(),
+            HashValue::sha3_256_of(signed).as_ref().to_vec(),
+            HashValue::sha3_256_of(witness).as_ref().to_vec(),
+            HashValue::sha3_256_of(observations).as_ref().to_vec(),
+        ))?)
+    }
+    fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    }
+    fn publish_bundle(
+        dir: &std::path::Path,
+        root: HashValue,
+        signed: &[u8],
+        witness: &[u8],
+        observations: &[u8],
+        expected_observations: HashValue,
+    ) -> Result<()> {
+        ensure!(
+            HashValue::sha3_256_of(observations) == expected_observations,
+            "observation pin mismatch"
+        );
+        // The directory is new and unique. Partial bundles have no receipt and
+        // must be discarded by readers; retries choose a new directory.
+        std::fs::create_dir(dir)?;
+        write_new(&dir.join("witness.bcs"), witness)?;
+        write_new(&dir.join("observations.bcs"), observations)?;
+        let receipt = bundle_receipt(root, signed, witness, observations)?;
+        write_new(&dir.join("receipt.pending"), &receipt)?;
+        // The target cannot preexist in this newly created private directory.
+        std::fs::rename(dir.join("receipt.pending"), dir.join("receipt.bcs"))?;
+        Ok(())
+    }
+    fn verify_bundle(
+        dir: &std::path::Path,
+        root: HashValue,
+        signed: &[u8],
+        expected_observations: HashValue,
+    ) -> Result<()> {
+        let witness = std::fs::read(dir.join("witness.bcs"))?;
+        let observations = std::fs::read(dir.join("observations.bcs"))?;
+        ensure!(
+            HashValue::sha3_256_of(&observations) == expected_observations,
+            "observation pin mismatch"
+        );
+        let receipt = std::fs::read(dir.join("receipt.bcs"))?;
+        ensure!(
+            receipt == bundle_receipt(root, signed, &witness, &observations)?,
+            "missing or inconsistent diagnostic receipt"
+        );
+        Ok(())
+    }
+
     #[test]
     #[ignore = "requires trusted AMM diagnostic artifacts and the scoped publish gate"]
+    fn amm_observation_candidate() -> Result<()> {
+        run_amm_diagnostic(DiagnosticRun::Candidate)
+    }
+
+    #[test]
+    #[ignore = "requires reviewed observation pin and the scoped publish gate"]
     fn amm_fixture_captures_and_replays_through_shared_lab_core() -> Result<()> {
+        run_amm_diagnostic(DiagnosticRun::Pinned)
+    }
+
+    /// Explicitly pinned inputs are supplied by the diagnostic operator. The
+    /// fixture manifest is used only to compare the oracle's per-tx roots.
+    fn run_amm_diagnostic(run: DiagnosticRun) -> Result<()> {
         use crate::lab_publish_batch::{
             execute_on_assumed_parent, execute_on_assumed_witness, LabBatchContext,
         };
         use anyhow::{ensure, Context};
-        use std::{
-            env,
-            fs::{self, OpenOptions},
-            io::Write,
-            path::PathBuf,
-        };
+        use std::{env, fs, path::PathBuf};
 
         let dir = PathBuf::from(env::var("RANVIER_AMM_FIXTURE")?);
         let root = HashValue::from_hex(&env::var("RANVIER_AMM_PARENT_ROOT")?)?;
@@ -505,16 +585,52 @@ mod tests {
                 .collect::<Vec<_>>(),
             HashValue::sha3_256_of(probe.bytes()).as_ref().to_vec(),
         ))?;
-        let mut output = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(env::var("RANVIER_AMM_WITNESS_OUT")?)?;
-        output.write_all(&captured.witness)?;
-        let mut observations = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(env::var("RANVIER_AMM_OBSERVATIONS_OUT")?)?;
-        observations.write_all(&observation_bytes)?;
+        match run {
+            DiagnosticRun::Candidate => {
+                let path = PathBuf::from(env::var("RANVIER_AMM_OBSERVATION_CANDIDATE_OUT")?);
+                write_new(&path, &observation_bytes)?;
+                eprintln!(
+                    "non-authoritative observation candidate SHA3: {:x}",
+                    HashValue::sha3_256_of(&observation_bytes)
+                );
+            }
+            DiagnosticRun::Pinned => {
+                let expected = HashValue::from_hex(&env::var("RANVIER_AMM_OBSERVATIONS_SHA3")?)?;
+                let dir = PathBuf::from(env::var("RANVIER_AMM_BUNDLE_OUT")?);
+                publish_bundle(
+                    &dir,
+                    root,
+                    &signed,
+                    &captured.witness,
+                    &observation_bytes,
+                    expected,
+                )?;
+                verify_bundle(&dir, root, &signed, expected)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn diagnostic_receipt_binds_all_bundle_inputs() -> Result<()> {
+        let root = HashValue::sha3_256_of(b"root");
+        let baseline = bundle_receipt(root, b"signed", b"witness", b"observations")?;
+        assert_ne!(
+            baseline,
+            bundle_receipt(HashValue::zero(), b"signed", b"witness", b"observations")?
+        );
+        assert_ne!(
+            baseline,
+            bundle_receipt(root, b"other", b"witness", b"observations")?
+        );
+        assert_ne!(
+            baseline,
+            bundle_receipt(root, b"signed", b"other", b"observations")?
+        );
+        assert_ne!(
+            baseline,
+            bundle_receipt(root, b"signed", b"witness", b"other")?
+        );
         Ok(())
     }
 
