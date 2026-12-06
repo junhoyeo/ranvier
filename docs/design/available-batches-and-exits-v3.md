@@ -57,13 +57,14 @@ The immutable queue records each transaction and its original L1 height. The
 guest commits the consumed cursor range `(from, to]`, the queue accumulator at
 `to`, and an L1 anchor block number in its public values. At proof acceptance,
 the vault requires `from` to match the accepted cursor, checks the stored
-accumulator at `to`, and requires a nonfuture anchor at most N blocks old. N is
-not calibrated or finalized and must be at least the qualified proving latency.
-The vault derives the due prefix at the anchor from stored enqueue blocks and
-the pinned delay, and requires the consumed FIFO prefix to cover at least
-`min(K, due_at_anchor - from)` items. Items becoming due after the anchor are
-the next batch's job. The indexing and case where `from` exceeds the due prefix
-must be resolved before implementation. The vault checks the DA commitment from
+accumulator at `to`, and requires the anchor to be nonfuture, at most N blocks
+old, and no earlier than the last accepted anchor. N is not calibrated or
+finalized and must be at least the qualified proving latency. The vault derives
+the due prefix at the anchor from stored enqueue blocks and the pinned delay,
+and requires the consumed FIFO prefix to cover at least
+`min(K, max(0, due_at_anchor - from))` items. Early consumption is allowed;
+items becoming due after the anchor are otherwise the next batch's job. Exact
+cursor indexing must be specified before implementation. The vault checks the DA commitment from
 the same submission calldata and advances head and cursor only after successful
 verification. The guest never needs a future block, timestamp, or L1 block
 hash. It cannot skip an older item. Invalid,
