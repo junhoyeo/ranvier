@@ -118,8 +118,16 @@ and checked age<=N;
 compute due prefix from stored enqueue block+delay at anchor; `from` is current
 cursor; `m=min(K,max(0,due_at_anchor-from))`; require checked `m<=to-from<=K`,
 contiguous oldest-first range with each optional early entry enqueued <=anchor,
-`acc[to]` equals queue storage and proof field. Verify old/new deposit-prefix and
-#205 reserve/supply/fee/outbox conservation and policy invariants. Reject stale
+`acc[to]` equals queue storage and proof field. The guest derives that end
+accumulator by hashing the exact contiguous items starting from its committed
+start checkpoint; collision and second-preimage resistance, together with the
+unambiguous encoding and vault's end-checkpoint match, bind the start and items
+to the on-chain chain. For an empty range the chain is the identity. The same
+argument applies to the deposit prefix; the vault also checks its old and new
+stored deposit checkpoints. This depends on the guest actually deriving the
+chains from the exact executed input and on the chosen hashes' security; it is
+not yet implementation evidence. Verify old/new deposit-prefix and #205
+reserve/supply/fee/outbox conservation and policy invariants. Reject stale
 or conflicting predecessor/epoch/root/queue; no current-block anchor. The actual
 pinned verifier must verify the exact public bytes. Only after successful proof,
 atomically set head, height, root/version, boundary, outbox association, anchor
@@ -180,9 +188,12 @@ gas are derived from exactly one valid V2 FeeStatement for that output, not
 inferred from its total gas field. The guest scans all events and rejects
 missing, duplicate or malformed statements, requires the statement total to equal
 the output gas, and never substitutes zero. The existing last-match helper is
-not sufficient. Tests must exercise each rejection. The current proposed system issuance item
-contains exactly two deposits and occurs at most once; this restriction and
-all coefficients need qualification. Enforce the pinned structural caps and
+not sufficient. Tests must exercise each rejection. The current proposed issuance item contains an ordered vector of zero through
+four matured deposits. `D_issue(n) = D_issue_base + n * D_issue_per`, with the
+base and per-deposit values provisional until calibrated; the forced-only
+capacity inequality includes the maximum issuance charge. The full batch
+witness cap is provisionally 2 MiB. This profile and all coefficients need
+qualification. Enforce the pinned structural caps and
 commit the checked result as `proving_cost_total`. The vault relies on
 the proof and pinned spec digest, not an independent reconstruction of this
 cost. The spec must pin `max_function_definitions = 2048` in the effective
