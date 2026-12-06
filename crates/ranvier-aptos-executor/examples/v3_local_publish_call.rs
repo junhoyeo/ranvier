@@ -67,9 +67,6 @@ fn replay_genesis(genesis_bytes: &[u8], records_bytes: &[u8], publisher: Account
     Ok(parent)
 }
 
-#[derive(serde::Serialize)]
-struct GuestInput { parent_root: [u8; 32], parent_version: u64, signed_transactions: Vec<Vec<u8>>,
-    expected_outputs_sha3: [u8; 32], expected_post_root: [u8; 32] }
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Parent { tag: [u8; 8], version: u64, values: StateSnapshot }
 struct View<'a>(&'a Parent);
@@ -178,12 +175,7 @@ fn main() -> Result<()> {
         "storage_refund_rao":fees.iter().map(|f|f.storage_fee_refund()).collect::<Vec<_>>()});
     let out = Path::new(out_dir);
     ensure!(out.is_dir() && fs::read_dir(out)?.next().is_none(), "output directory must be empty");
-    let guest_input = GuestInput { parent_root: *root.as_ref(), parent_version: 2,
-        signed_transactions: txs.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()?,
-        expected_outputs_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(&outputs)?).as_ref(),
-        expected_post_root: *post_root.as_ref() };
     write_new(out, "verifier-config.bcs", &verifier_bytes)?;
-    write_new(out, "guest-input.bcs", &bcs::to_bytes(&guest_input)?)?;
     write_new(out, "signed.bcs", &bcs::to_bytes(&txs)?)?;
     write_new(out, "native-output.bcs", &bcs::to_bytes(&outputs)?)?;
     write_new(out, "native-post-root.bin", post_root.as_ref())?;
