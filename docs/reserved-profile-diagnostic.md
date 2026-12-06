@@ -44,3 +44,11 @@ These commands are a plan, not evidence of execution. Compare the two runs,
 then pin their actual genesis and funded-parent roots, configuration, signed
 bytes, output status and actual write keys. Gated native/sparse and guest
 integration remains separate and is required before claiming rejection.
+
+## Reserved gate error follow-up
+
+For this laboratory diagnostic, distinguish the reserved destination rejection
+using the typed VM status and its current gate message. The VM status alone is
+shared by other invariant failures. A production design needs a separate
+Ranvier-level typed rejection reason, such as `ReservedAddressWrite`, alongside
+the VM status. That is follow-up work, not a property of this diagnostic.
