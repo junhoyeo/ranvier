@@ -151,9 +151,8 @@ contract ForcedQueueV3 {
     /// Unconsumed fee liability remains refundable after escape.
     function refund(uint256 index) external {
         require(closed && index >= cursor && index < tail && !refunded[index], "not refundable");
-        require(msg.sender == enqueuer[index], "only enqueuer");
         refunded[index] = true;
-        credits[msg.sender] += entryFee[index];
+        credits[enqueuer[index]] += entryFee[index];
     }
 
     /// Pull payments use checks-effects-interactions; revert restores the credit.

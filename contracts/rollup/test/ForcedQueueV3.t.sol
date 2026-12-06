@@ -15,7 +15,7 @@ contract ReentrantEnqueuer {
         queue = target;
         target.enqueue{value: msg.value}(hex"01");
     }
-    function claim() external { queue.refund(0); queue.withdrawFees(); }
+    function claim() external { queue.withdrawFees(); }
     receive() external payable {
         received += msg.value;
         (bool ok,) = address(queue).call(abi.encodeCall(queue.withdrawFees, ()));
@@ -108,8 +108,8 @@ contract ForcedQueueV3Test {
         ReentrantEnqueuer recipient = new ReentrantEnqueuer();
         recipient.enqueue{value: 13}(q);
         q.close();
-        (bool ok,) = address(q).call(abi.encodeCall(q.refund, (0)));
-        require(!ok, "refund stolen");
+        q.refund(0); // anyone can credit the original enqueuer
+        require(q.credits(address(recipient)) == 13 && q.credits(address(this)) == 0, "refund redirected");
         recipient.claim();
         require(recipient.received() == 13 && !recipient.reentrySucceeded(), "reentrant withdrawal");
         require(q.feeBalance() == 0 && q.credits(address(recipient)) == 0, "liability remains");

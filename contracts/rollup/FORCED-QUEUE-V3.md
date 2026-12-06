@@ -22,8 +22,8 @@ per-transaction execution work plus fixed overhead plus an immutable per-byte
 work term based on its exact length. The immutable fee per unit of reserved
 work covers this maximum. Enqueue deposits the L1 fee into the queue. On accepted
 consumption, the queue atomically credits the submitter for each consumed entry,
-including Keep or Discard. After escape, each original enqueuer can credit a
-refund for their unconsumed entries. Credits survive escape and use pull
+including Keep or Discard. After escape, anyone can credit the original enqueuer
+with a refund for an unconsumed entry; the recipient cannot be redirected. Credits survive escape and use pull
 withdrawals; there is no treasury sweep. These L1 liabilities are separate from
 Tao principal. Full integration and fee economics remain unqualified.
 Outstanding work and bytes each have an immutable
