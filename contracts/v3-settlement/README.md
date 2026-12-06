@@ -22,9 +22,8 @@ exists here. Before decoding, the adapter checks canonical outer and nested ABI
 layout and constructor-pinned provisional ceilings: 8 total rows, 256 siblings
 per proof, 4096 bytes per value and 131072 bytes of full call data. The current
 schema has exactly six proofs. Solidity `abi.encodeCall` measures its six-row
-maximum at 75716 bytes; an illustrative seven-balance-row plus recipient schema
-would occupy 100932 bytes. The latter is hypothetical, not supported by this
-codec. Limits and parser require independent review, finalized spec binding,
+maximum at 75716 bytes. The row cap of eight is a ceiling, not a request to
+accept a different, dynamic witness format. Limits and parser require independent review, finalized spec binding,
 and native fixture margin before funding. The proposed narrow resolver covers only the
 account's legacy CoinStore<TaoCoin> and inline primary FungibleStore, added
 with checked arithmetic under one account nullifier. It excludes secondary,

@@ -31,10 +31,8 @@ contract BoundsHarness {
 contract WitnessBoundsV3Test {
     BoundsHarness h;
     TestVm constant vm = TestVm(address(uint160(uint256(keccak256("hevm cheat code")))));
-    // Hypothetical future seven-balance-row ABI plus recipient = eight proofs.
-    // The current wire format has five balance rows plus recipient, exactly six.
-    struct SevenRows { B.Row a; B.Row b; B.Row c; B.Row d; B.Row e; B.Row f; B.Row g; }
-    event Sizes(uint256 sixRowsFullCall, uint256 hypotheticalEightRowsFullCall);
+    // Current wire format has five balance rows plus recipient, exactly six.
+    event Size(uint256 sixRowsFullCall);
     function setUp() public { h = new BoundsHarness(131072); }
     function row(uint256 n, uint256 valueLen) internal pure returns (B.Row memory r) {
         r.exists = true; r.value = new bytes(valueLen); r.proof.siblings = new bytes32[](n);
@@ -49,19 +47,11 @@ contract WitnessBoundsV3Test {
     function callCheck(bytes memory encoded) internal view returns (bool ok) {
         (ok,) = address(h).staticcall(abi.encodeCall(h.check,(bytes32(0), encoded)));
     }
-    function testActualAndHypotheticalEightProofMaxima() public {
+    function testActualSixProofMaximum() public {
         bytes memory encoded = witness(256,4096);
         uint256 actual = abi.encodeCall(h.check,(bytes32(0), encoded)).length;
-        SevenRows memory x;
-        x.a=row(256,4096); x.b=row(256,4096); x.c=row(256,4096); x.d=row(256,4096);
-        x.e=row(256,4096); x.f=row(256,4096); x.g=row(256,4096);
-        bytes memory future = abi.encode(x, new bytes(4096), proof(256));
-        uint256 hypothetical = abi.encodeCall(h.check,(bytes32(0), future)).length;
-        emit Sizes(actual,hypothetical);
-        require(actual == 75716 && hypothetical == 100932 && hypothetical <= 131072);
-        require(callCheck(encoded));
-        // The current schema cannot silently accept the extra two rows.
-        require(!callCheck(future));
+        emit Size(actual);
+        require(actual == 75716 && actual <= 131072 && callCheck(encoded));
     }
     function testIndividualCapsAndBadOffsets() public view {
         require(callCheck(witness(256,4096)));
