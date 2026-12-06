@@ -58,6 +58,29 @@ contract NativeAtomicVaultV3Test {
         (uint64 count,,uint128 total,uint128 supply,,,,,) = vault.acceptedBoundary();
         require(count == 1 && total == 10 && supply == 10);
     }
+    function testForcedDiscardAdvancesCursorAndOverdueFreezes() public {
+        vm.deal(address(this), 10 ether);
+        vault.QUEUE().enqueue{value: 4}(hex"11");
+        vm.roll(102);
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        t.postRoot = t.preRoot; t.forcedTo = 1;
+        (t.forcedAccTo,,,) = vault.QUEUE().checkpoints(1);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.QUEUE().cursor() == 1 && vault.acceptedRoot() == t.preRoot);
+        vault.QUEUE().enqueue{value: 4}(hex"12");
+        vm.roll(block.number + vault.EXPIRY_WINDOW());
+        (bool early,) = address(vault).call(abi.encodeCall(vault.triggerEscape,()));
+        require(!early && !vault.escaped());
+        vm.roll(block.number + 1);
+        t = transition(e); t.postRoot = bytes32(uint256(99)); t.forcedFrom = 1; t.forcedTo = 1;
+        (t.forcedAccTo,,,) = vault.QUEUE().checkpoints(1);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        vault.triggerEscape();
+        require(vault.escaped() && vault.QUEUE().closed());
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+    }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
