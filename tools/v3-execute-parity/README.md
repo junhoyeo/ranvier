@@ -32,12 +32,12 @@ runs two unsigned internal dispatches in order, each with prefix, supply and
 receiver readback, and emits one synthetic deposit witness, two outputs, roots
 and a v2 parent. It does not authenticate L1 records or create a proof.
 
-The optional final arguments `TEST_PRIVATE_KEY FRESH_RECIPIENT_HEX AMOUNT`
+The optional final arguments `TEST_PRIVATE_KEY FRESH_RECIPIENT_TEST_PRIVATE_KEY AMOUNT`
 make the same invocation run the issued sender's first signed TAO transfer to a
 nonissued, previously absent recipient. The key is read from private storage,
 not copied to the output. This source checks execution success and recipient
-balance, but has not been built or run. Fee accounting and guest parity remain
-unverified. Preserve the issuance output directory as one lineage; do not
+balance, sender net fee, and sequence, but has not been built or run. Guest
+parity remains unverified. Preserve the issuance output directory as one lineage; do not
 substitute a pre-existing funded parent.
 
 Payment and AMM setup adapters for the #222 genesis are not yet available.

@@ -6,17 +6,18 @@ use anyhow::{ensure, Context, Result};
 use aptos_crypto::{ed25519::{Ed25519PrivateKey, Ed25519PublicKey}, HashValue};
 use aptos_transaction_simulation::Account;
 use aptos_types::{
+    account_address::create_derived_object_address,
     account_config::AccountResource,
     chain_id::ChainId,
     on_chain_config::{FeatureFlag, Features, OnChainConfig},
-    state_store::{state_key::StateKey, state_slot::StateSlot,
+    state_store::{state_key::{inner::StateKeyInner, StateKey}, state_slot::StateSlot,
         state_storage_usage::StateStorageUsage, StateViewResult, TStateView},
     transaction::{EntryFunction, ExecutionStatus, TransactionStatus},
 };
 use move_core_types::account_address::AccountAddress;
 use ranvier_aptos_executor::{apply_outputs, profile::framework_digest, state_commitment,
     tao_system_dispatch::{dispatch, Deposit}, wire::deposit_transition::move_prefix,
-    AptosExecutor, ExecutionSettings, StateSnapshot};
+    strict_fee_statement, AptosExecutor, ExecutionSettings, StateSnapshot};
 use ranvier_core::{tao_deposit_witness::DepositWitness, tao_deposits::{DepositPrefix, TaoDeposit}};
 use v3_plain_supply::{balance, supply};
 use std::{fs::{self, OpenOptions}, io::Write, path::Path};
@@ -45,6 +46,26 @@ fn digest(s: &str) -> Result<[u8; 32]> {
 fn witness_record_has_receiver(records: &[TaoDeposit], address: &AccountAddress) -> bool {
     records.iter().any(|record| record.move_receiver == address.into_bytes())
 }
+fn account_sequence(parent: &Parent, address: &AccountAddress) -> Result<Option<u64>> {
+    let key = StateKey::resource_typed::<AccountResource>(address)?;
+    parent.values.get(&key).map(|value| {
+        Ok(bcs::from_bytes::<AccountResource>(value.bytes())?.sequence_number())
+    }).transpose()
+}
+fn ensure_fresh(parent: &Parent, address: &AccountAddress) -> Result<()> {
+    let primary = create_derived_object_address(*address, AccountAddress::TEN);
+    ensure!(parent.values.keys().all(|key| match key.inner() {
+        StateKeyInner::AccessPath(path) => path.address != *address && path.address != primary,
+        _ => true,
+    }), "recipient or primary store already has an access-path resource");
+    Ok(())
+}
+fn load_account(key_path: &std::ffi::OsStr) -> Result<Account> {
+    let private = Ed25519PrivateKey::try_from(fs::read(key_path)?.as_slice())
+        .map_err(|_| anyhow::anyhow!("invalid test key"))?;
+    let public = Ed25519PublicKey::from(&private);
+    Ok(Account::with_keypair(private, public))
+}
 fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     OpenOptions::new().write(true).create_new(true).open(dir.join(name))?.write_all(bytes)?;
     Ok(())
@@ -54,7 +75,7 @@ fn main() -> Result<()> {
     let (genesis_path, records_path, output_dir, payment) = match args.as_slice() {
         [g, r, o] => (g, r, o, None),
         [g, r, o, key, receiver, amount] => (g, r, o, Some((key, receiver, amount))),
-        _ => anyhow::bail!("usage: v3_synthetic_two_deposits GENESIS RECORDS_JSON EMPTY_OUTPUT_DIR [TEST_PRIVATE_KEY FRESH_RECIPIENT_HEX AMOUNT]"),
+        _ => anyhow::bail!("usage: v3_synthetic_two_deposits GENESIS RECORDS_JSON EMPTY_OUTPUT_DIR [TEST_PRIVATE_KEY FRESH_RECIPIENT_TEST_PRIVATE_KEY AMOUNT]"),
     };
     let genesis = fs::read(genesis_path)?;
     ensure!(format!("{:x}", HashValue::sha3_256_of(&genesis)) ==
@@ -90,20 +111,18 @@ fn main() -> Result<()> {
         records.push(TaoDeposit { move_receiver: receiver, native_refund_account: refund, amount_rao: record.rao });
     }
     let payment = if let Some((key_path, receiver_arg, amount_arg)) = payment {
-        let private = Ed25519PrivateKey::try_from(fs::read(key_path)?.as_slice())
-            .map_err(|_| anyhow::anyhow!("invalid test key"))?;
-        let public = Ed25519PublicKey::from(&private);
-        let sender = Account::with_keypair(private, public);
-        let recipient = AccountAddress::new(digest(&receiver_arg.to_string_lossy())?);
+        let sender = load_account(key_path)?;
+        let recipient_account = load_account(receiver_arg)?;
+        let recipient = *recipient_account.address();
         let amount: u64 = amount_arg.to_string_lossy().parse()?;
         ensure!(amount > 0 && recipient != AccountAddress::ZERO && *sender.address() != recipient,
             "invalid payment");
         ensure!(witness_record_has_receiver(&records, sender.address()), "sender was not issued funds");
         ensure!(!witness_record_has_receiver(&records, &recipient), "recipient was issued funds");
         for address in [*sender.address(), recipient] {
-            ensure!(!parent.values.contains_key(&StateKey::resource_typed::<AccountResource>(&address)?),
-                "account resource exists at genesis");
+            ensure!(account_sequence(&parent, &address)?.is_none(), "account resource exists at genesis");
         }
+        ensure_fresh(&parent, &recipient)?;
         Some((sender, recipient, amount))
     } else { None };
     let old = DepositPrefix::default();
@@ -138,8 +157,14 @@ fn main() -> Result<()> {
     ensure!(prefix == end && parent.version == 2, "wrong final boundary");
     let payment_artifacts = if let Some((sender, recipient, amount)) = payment {
         let before = View(&parent);
+        ensure_fresh(&parent, &recipient)?;
         let initial_recipient = balance(&before, recipient)?;
-        ensure!(initial_recipient == 0, "recipient already has funds");
+        let initial_sender = balance(&before, *sender.address())?;
+        ensure!(initial_recipient == 0 && account_sequence(&parent, sender.address())?.unwrap_or(0) == 0,
+            "recipient has funds or sender sequence is nonzero");
+        let max_fee = 2_000_000u64.checked_mul(100).context("max fee overflow")?;
+        ensure!(initial_sender >= amount.checked_add(max_fee).context("budget overflow")?,
+            "sender lacks payment plus maximum gas budget");
         let payload = EntryFunction::new(
             "0x1::aptos_account".parse()?, "transfer_coins".parse()?,
             vec!["0x1::tao_coin::TaoCoin".parse()?],
@@ -155,9 +180,24 @@ fn main() -> Result<()> {
         let mut post_values = parent.values.clone();
         apply_outputs(&mut post_values, &payment_outputs);
         let post = Parent { tag: parent.tag, version: parent.version.checked_add(1).context("version overflow")?, values: post_values };
-        ensure!(balance(&View(&post), recipient)? == amount, "recipient payment mismatch");
+        let final_recipient = balance(&View(&post), recipient)?;
+        let final_sender = balance(&View(&post), *sender.address())?;
+        let fee = strict_fee_statement::extract(&payment_outputs[0])?;
+        let gross = u128::from(fee.gas_used()).checked_mul(100).context("gas charge overflow")?;
+        let before_with_refund = u128::from(initial_sender).checked_add(u128::from(fee.storage_fee_refund()))
+            .context("refund overflow")?;
+        let after_with_charge = u128::from(final_sender).checked_add(u128::from(amount))
+            .and_then(|v| v.checked_add(gross)).context("debit overflow")?;
+        ensure!(final_recipient == amount && before_with_refund == after_with_charge,
+            "payment or net fee balance mismatch");
+        ensure!(account_sequence(&post, sender.address())? == Some(1), "sender sequence did not advance");
+        let observation = serde_json::json!({"synthetic":true,"sender":sender.address().to_hex_literal(),
+            "recipient":recipient.to_hex_literal(),"amount":amount,"sender_before":initial_sender,
+            "sender_after":final_sender,"recipient_before":initial_recipient,"recipient_after":final_recipient,
+            "sequence_before":0,"sequence_after":1,"gas_units":fee.gas_used(),"gas_unit_price":100,
+            "gross_rao":gross.to_string(),"storage_refund_rao":fee.storage_fee_refund()});
         Some((bcs::to_bytes(&vec![tx])?, bcs::to_bytes(&payment_outputs)?,
-            *state_commitment(&post.values)?.as_ref()))
+            *state_commitment(&post.values)?.as_ref(), serde_json::to_vec_pretty(&observation)?))
     } else { None };
     let outputs_bytes = bcs::to_bytes(&outputs)?;
     let report = serde_json::json!({"synthetic":true,"l1_authenticated":false,
@@ -172,10 +212,11 @@ fn main() -> Result<()> {
     write_new(dir, "outputs.bcs", &outputs_bytes)?;
     write_new(dir, "post-parent.bcs", &bcs::to_bytes(&parent)?)?;
     write_new(dir, "observation.json", &serde_json::to_vec_pretty(&report)?)?;
-    if let Some((signed, output, post_root)) = payment_artifacts {
+    if let Some((signed, output, post_root, observation)) = payment_artifacts {
         write_new(dir, "payment-signed.bcs", &signed)?;
         write_new(dir, "payment-native-output.bcs", &output)?;
         write_new(dir, "payment-native-post-root.bin", &post_root)?;
+        write_new(dir, "payment-observation.json", &observation)?;
     }
     Ok(())
 }
