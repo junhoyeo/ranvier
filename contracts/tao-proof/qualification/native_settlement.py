@@ -1,0 +1,139 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["eth-account==0.13.7", "xxhash==3.6.0"]
+# ///
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Private #205 native-node adapter. No deposits until separate gate review.
+
+This is restricted to the owner-designated local run, its exact supervisor,
+node binary, pinned runner code and loopback socket. It does not accept a URL.
+The OS sandbox denies outbound network; inbound isolation relies on configured
+loopback binds, repeated socket checks and exclusive trusted-local operation.
+The previous Docker CREATE authorization does not apply to this adapter.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+import sys
+import types
+from pathlib import Path
+
+import rlp
+import private_settlement as core
+
+RUN_DIR = Path("/Users/junhoyeo/ranvier-worktrees/205-native-pilot-4bfd547f")
+RUNNER_DIR = Path("/Users/junhoyeo/ranvier-worktrees/205-native-loopback-runner/qualification/subtensor-grandpa-finality")
+RUN_META_SHA256 = "aaf41fabe0464fbf5aac8e274643ac006683dfd26b4ddf5c2b758084a15fafad"
+NODE_SHA256 = "7f6fa5ff77bd71d4479b87e2d0be6983c5227858515cd785d90fd02f91123b05"
+SPEC_SHA256 = "408c211359eb8db66de568dd092fb3b64cf77cdefa96f4506f4774f415ce7d16"
+RUNNER_SHA256 = {
+    "capture_grandpa":"923f6ce51cea6f3809fe562a0499b08a9a0c5a83eba464cec604f49c5e78f1a9",
+    "live_chain":"6a76c33b185694256184735b58e5415bd6afd8746026841fefcf030f6efb5a71",
+    "native_chain":"d19eee96afa0dab2e19a51e06a2abca1d26f6167763c58eecb7c0d70aa71eab5",
+}
+RUN_ID = "native-manifest-sha256:" + RUN_META_SHA256
+
+
+def load_pinned_runner():
+    # Load the verified source bytes directly rather than relying on a possibly
+    # stale or substituted .pyc. No user-selected runner path or module.
+    loaded = {}
+    for name,digest in RUNNER_SHA256.items():
+        path = RUNNER_DIR / (name + ".py")
+        source = path.read_bytes()
+        core.run.check(hashlib.sha256(source).hexdigest() == digest, "runner source mismatch")
+        core.run.check(name not in sys.modules, "runner module already loaded")
+        module = types.ModuleType(name)
+        module.__file__ = str(path)
+        sys.modules[name] = module
+        exec(compile(source,str(path),"exec"),module.__dict__)
+        loaded[name] = module
+    return loaded["native_chain"],loaded["live_chain"]
+
+
+def verify_dev_raw(raw_hex, directory):
+    raw = bytes.fromhex(raw_hex.removeprefix("0x"))
+    fields = rlp.decode(raw)
+    core.run.check(len(fields) == 9 and (int.from_bytes(fields[6],"big")-35)//2 == 42
+        and core.run.Account.recover_transaction(raw).lower() == core.run.ALITH.address.lower(),
+        "raw transaction is not the fixed chain-42 dev signer")
+    digest = "0x" + core.keccak(raw).hex()
+    journals = [directory / name for name in ("verifier-intent.json","vault-intent.json")]
+    core.run.check(any(path.exists() and json.loads(path.read_text()).get("signed_tx_hash") == digest
+        and json.loads(path.read_text()).get("signed_raw") == "0x"+raw.hex() for path in journals),
+        "raw transaction lacks an exact fsynced intent")
+
+
+class CheckedNode:
+    def __init__(self, native, live, directory, evidence):
+        self.native,self.live,self.directory,self.evidence = native,live,directory,evidence
+
+    def checked(self):
+        manifest = self.directory / "native-chain.json"
+        core.run.check(hashlib.sha256(manifest.read_bytes()).hexdigest() == RUN_META_SHA256,
+            "native run manifest changed")
+        meta = json.loads(manifest.read_text())
+        core.run.check(meta["pid"] == 47161 and meta["supervisor_pid"] == 47160
+            and meta["binary_sha256"] == NODE_SHA256 and meta["spec_sha256"] == SPEC_SHA256
+            and meta["runtime_sha256"] == core.WASM_SHA256 and meta["authority"] == "//One"
+            and meta["rpc_port"] == 55998 and meta["sandbox_profile"] == self.native.PROFILE,
+            "native process/profile pin mismatch")
+        node = self.native.checked_node(self.directory)
+        self.live.check_identity(node)
+        current = node.rpc("state_getRuntimeVersion")
+        core.run.check(current["specVersion"] == 498 and current["stateVersion"] == 1
+            and current["transactionVersion"] == 2
+            and node.rpc("state_getStorageHash","0x3a636f6465") == core.LIVE_CODE_HASH,
+            "live native runtime changed")
+        return node
+
+    def batch(self, calls):
+        for method,params in calls:
+            core.run.check(method in self.native.ALLOWED or method == "eth_sendRawTransaction", "RPC method not allowed")
+            if method == "eth_sendRawTransaction":
+                core.run.check(len(params) == 1, "invalid raw transaction request")
+                verify_dev_raw(params[0],self.evidence)
+        node = self.checked()
+        rows = node.batch(calls)
+        self.checked()
+        return rows
+
+    def rpc(self, method, *args):
+        row, = self.batch([(method,list(args))])
+        core.run.check("result" in row,row)
+        return row["result"]
+
+
+def in_run(path):
+    value = path.resolve()
+    core.run.check(value.is_relative_to(RUN_DIR.resolve()), "path outside authorized run directory")
+    return value
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="phase",required=True)
+    a = sub.add_parser("plan"); a.add_argument("elf",type=Path); a.add_argument("output",type=Path)
+    a = sub.add_parser("deploy"); a.add_argument("output",type=Path); a.add_argument("plan_sha256")
+    a.add_argument("capture",type=Path); a.add_argument("alias_proof",type=Path); a.add_argument("runtime_proof",type=Path)
+    a = sub.add_parser("recover"); a.add_argument("output",type=Path); a.add_argument("journal",type=Path)
+    args = parser.parse_args()
+    native,live = load_pinned_runner()
+    evidence = in_run(args.output)
+    with (RUN_DIR / "alith-signer.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        node = CheckedNode(native,live,RUN_DIR,evidence)
+        if args.phase == "plan":
+            core.run.check(not evidence.exists(), "output already exists")
+            core.run.check(hashlib.sha256(args.elf.read_bytes()).hexdigest() == core.ELF_SHA256, "wrong guest ELF")
+            evidence.mkdir(parents=True)
+            core.plan_deployment(node,evidence,RUN_ID)
+        elif args.phase == "deploy":
+            core.deployment(node,RUN_DIR,evidence,args.plan_sha256,in_run(args.capture),
+                in_run(args.alias_proof),in_run(args.runtime_proof),RUN_ID)
+        else:
+            core.recover(node,in_run(args.journal))
+
+if __name__ == "__main__":
+    main()
