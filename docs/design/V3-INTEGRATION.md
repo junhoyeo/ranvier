@@ -1,0 +1,130 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Proposed single v3 integration PR — draft, not an approved or implemented codec
+
+Evidence inspected: #250 DAEnvelopeCommitment; #219 ForcedQueueAcceptanceV3 at
+6371c9d (provisional values/abstract verifier); #230 execution-spec draft;
+#236 guest seam at 3d00618 (not a full general guest); #205
+TaoProofStatement/TaoProofSettlement and its existing TaoBoundary codec. The
+specific #230/#236 tips must be coordinated and refreshed before freezing.
+
+## Proposed exact public-values bytes
+
+Use a new domain, not a reinterpretation of v1/v2. `||` concatenates raw bytes;
+all integers are unsigned fixed-width big-endian, addresses are 20 raw bytes,
+digests/roots are 32 raw bytes; no ABI padding, BCS length, or text hex. Proposed
+bytes, in order (906 bytes total):
+
+```
+"ranvier/v3/transition/v1" || 00       # 25 bytes incl NUL
+chain_id:u256 || vault:H160 || queue:H160 || instance:bytes32
+execution_spec_digest:bytes32 || predecessor:bytes32
+height:u64 || epoch:u64 || mode:u8
+pre_root:bytes32 || pre_version:u64 || post_root:bytes32 || post_version:u64
+input_count:u64 || kept_count:u64 || outputs_sha3_256:bytes32 || da_commitment:bytes32
+forced_from:u256 || forced_to:u256 || anchor_block:u256 || forced_acc_to:bytes32
+old_boundary:#205 TaoBoundary[152] || new_boundary:#205 TaoBoundary[152]
+outbox_count:u64 || outbox_root:bytes32 || alpha_effects:bytes32 || gas_used_total:u128
+proving_cost_total:u128
+```
+
+Exact existing #205 boundary bytes, not a new codec:
+`deposits_count:u64 || deposits_digest:bytes32 || deposits_cumulative:u128 ||
+supply:u128 || issued_withdrawals:u128 || issued_deposit_refunds:u128 ||
+fee_account_transferred:u128 || escrow_deposited:u128 || escrow_refunded:u128`.
+The cumulative fee and escrow totals are old/new boundary values; derive the
+checked per-batch fee inflow/refund deltas from these, not caller estimates.
+`gas_used_total` is the checked sum of actual Keep output gas units, not rao or
+net fee. `proving_cost_total` is the guest's checked computed value under the
+pinned proving-cost policy, in its specified work units, not gas or a fee. It
+must include the batch fixed and canonical witness charges and every consumed
+item, including forced Discards, exactly once. Asset/policy meanings and any additional fee obligation are pinned by
+the ExecutionSpec and established by guest + conservation checks. If that
+policy cannot express all supported assets, add typed guest-derived effects in a
+separately versioned schema before funding, not ambiguous extra counters.
+
+`da_commitment = Keccak256("ranvier/da-envelope/v1" || 00 ||
+u64be(len(envelope)) || envelope)`. `outputs_sha3_256` retains #205 SHA3-256
+of canonical BCS output vector; this is not Ethereum Keccak. Proof program key,
+proof system, direct non-proxy verifier address and verifier codehash are pinned
+by the vault. Guest commits only the independently pinned ExecutionSpec digest;
+its verifier-config digest is part of that spec, never the guest vkey or ELF
+hash. The vault looks up its immutable pins, and calls the actual verifier with
+the pinned vkey. None of those deployment identities is witness authority.
+Use `sha256(public_values)` as the candidate accepted-head ID (same hash family
+as #205), subject to owner approval. The format above is a proposal, not the
+existing #236 guest ABI; freeze only after independent Rust/Solidity/Python
+vectors and #230/#236 agreement.
+
+## Vault entry and state ordering
+
+`submitV3(TransitionV3 calldata t, bytes calldata envelope, bytes calldata proof)`
+requires `msg.sender == tx.origin && msg.sender.code.length == 0` (target-runtime
+qualification and 7702 negative required), envelope max from finalized spec;
+use exact top-level proof submission calldata. Verify epoch/mode and chain,
+instance, vault, queue, spec; height = checked acceptedHeight+1 and predecessor =
+acceptedHead; pre root/version and old boundary equal accepted state, and
+postVersion=preVersion+keptCount, keptCount<=inputCount. Bind inputs/outputs and
+all context to fixed public bytes; recompute DA from this calldata, never take
+caller digest on faith. Empty or unchanged-root batches cannot replay: same
+height/predecessor fails once a successor is accepted. Owner policy rejects a
+no-progress batch unless `post_root != pre_root` OR the deposit cursor advances
+OR the forced cursor advances. A forced-Discard-only batch qualifies through
+forced-cursor advancement even if the root and version stay unchanged. A version
+increment alone is not a substitute for one of these three conditions.
+
+Enforce anchor monotonic `lastAnchor<=anchor<block.number` and checked age<=N;
+compute due prefix from stored enqueue block+delay at anchor; `from` is current
+cursor; `m=min(K,max(0,due_at_anchor-from))`; require checked `m<=to-from<=K`,
+contiguous oldest-first range with each optional early entry enqueued <=anchor,
+`acc[to]` equals queue storage and proof field. Verify old/new deposit-prefix and
+#205 reserve/supply/fee/outbox conservation and policy invariants. Reject stale
+or conflicting predecessor/epoch/root/queue; no current-block anchor. The actual
+pinned verifier must verify the exact public bytes. Only after successful proof,
+atomically set head, height, root/version, boundary, outbox association, anchor
+and queue cursor, emitting accepted head and DA digest; any revert leaves all
+unchanged. Full envelope is not emitted in final direct-submission design. Escape may be
+triggered only by the oldest unconsumed forced item's deadline at
+`enqueue_block + delay + N + grace`, with eligibility when the current L1 block
+is strictly greater, not by a general inactivity timer. The bound starts from a
+successful L1 enqueue (for example a withdrawal request), not from wall-clock
+operator halt, and assumes L1 access, fee payment, queue admission, and a
+permissionless trigger transaction. If the queue is already full, the oldest
+pending item's deadline is the relevant escape path. The owner resolved the
+prior #225 requirement conflict in favor of this policy; #221's inactivity timer
+must be superseded. Implementation and qualification are still outstanding.
+Separate reentrancy and external-verifier assumptions must be reviewed; static
+verifier and queue interactions cannot silently mutate before authorization.
+
+## Guest, integration and qualification
+
+Guest consumes and canonically re-encodes exactly one bounded replay envelope;
+derive the commitment from the same consumed bytes, execute signed items against
+the authenticated parent and pinned execution policy, derive output digest,
+root/version, full old/new #205 boundary and outbox leaves/effects/fee totals,
+forced outcomes and accumulator from authenticated FIFO records, and computes
+the anchored successor cursor. Enforce the #218 proving-cost bound using
+checked arithmetic: `F + W * witness_bytes + sum(item_cost) <= batch_budget`.
+Each Keep costs `A[auth] + B * signed_bytes + C * gas_used`; each forced
+Discard costs `D_discard + B * signed_bytes`. Enforce the pinned structural
+caps and commit the checked result as `proving_cost_total`. The vault relies on
+the proof and pinned spec digest, not an independent reconstruction of this
+cost. The spec also pins maximum functions per module and per transaction;
+these limits and proving coefficients remain placeholders until calibrated and
+must prevent spec finalization. Forced Discard is an independently verified
+consumed-item outcome with unchanged root, not an ordinary included Discard;
+ordinary Discards are invalid. The guest does not claim host-provided roots,
+queue accumulators, lengths, fee figures or outputs as facts. Anchor and L1
+context are guest-bound inputs checked by vault, not externally trusted witness.
+
+One PR needs shared codec + vectors; guest module in #236 lineage; #219 forced
+checks adapted into vault's single acceptance; concrete proof-only non-upgradeable
+vault in a new v3 namespace (no v2 edits); paired tests against a real proof for
+that exact final ELF/VK on the qualified verifier. Include altered DA/context,
+wrong chain/spec/verifier, stale competitor/replay and unchanged-root/empty,
+parent/epoch/version mismatch, anchor=current/too-old/regression, enqueue exactly
+at/after anchor, early entries/n>K/n<m, root/cursor/acc mismatch, proof failure
+rollback, EOA/7702 negative, forced Discard and #205 conservation/boundary tests.
+A mock verifier can only test plumbing in test contracts, never establish real
+proof acceptance. Independent archival replay from pinned genesis and authenticated
+finality, artifact identities, proof soundness, native custody/runtime behavior,
+calibration of N/grace and cost bound remain separate funding blockers.
