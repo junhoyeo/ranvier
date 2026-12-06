@@ -41,7 +41,7 @@ forced Discard is not a member of that VM input/output vector, but is included
 once in the forced cursor and proving-cost sum. The guest checks exact input to
 output correspondence and rejects ordinary Discards and Retry. `gas_used_total` is informational: it is the checked sum of actual Keep output
 gas units, not rao or net fee. Enforcement uses `proving_cost_total`, which the
-guest computes under #218's schema v3 from the unique native FeeStatement's
+guest computes under #218's schema v4 from the unique native FeeStatement's
 execution and IO components and the pinned policy, not from `gas_used_total`.
 OOG and Discard follow #218's rules. The result is in specified work units, not
 gas or a fee. It
