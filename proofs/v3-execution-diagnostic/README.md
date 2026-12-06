@@ -39,7 +39,8 @@ No build or execution is claimed. To prepare the isolated graph, use
 `python3 proofs/v3-execution-diagnostic/prepare.py APTOS_CHECKOUT REGISTRY_CACHE [RANVIER_REPO]`.
 The Cargo graph explicitly uses the local #271 patched Move verifier, matching
 the native standalone graph. The build guard checks all 19 generated tree
-hashes, not just the block executor; the hashes come from the retained #279
-observer's prepared graph and still require reconstruction from this exact
-snapshot. Cargo lock, staged graph, execution adapter, and fixture remain
+hashes, not just the block executor. Eighteen are unchanged from the retained
+#279 observer's prepared graph; the block-executor hash incorporates the
+isolated patch in this directory. The graph still requires reconstruction from
+this exact snapshot. Cargo lock, staged graph, execution adapter, and fixture remain
 unverified until reviewed and tested from an exact detached snapshot.

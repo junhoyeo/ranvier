@@ -12,7 +12,7 @@ BASE = ROOT / "proofs/chain184-settlement-draft/prepare_overlays.py"
 GRAPH = ROOT / "proofs/signed-transition-check/guest-graph/prepare.py"
 OUTPUT = ROOT / ".v3-execution-guest"
 BEFORE = "ed1ed35e8effdc9eff41ba4fa875cba741b09705757409fdd6e62f5274547b82"
-AFTER = "d88a696c81c919adb00beda292a40328d07cc94c51f42d79f8d3d8ae07436804"
+AFTER = "abf26d4cce7c5cd657e7782ea15e660a5a12e5c3f21bba04864a93c85cd35b7c"
 
 
 def load(name, path):
@@ -36,7 +36,7 @@ def main():
         block = staged / "aptos-block-executor"
         if graph.tree_digest(block) != BEFORE:
             raise SystemExit("unexpected v3 overlay input tree")
-        patch = ROOT / "proofs/chain184-settlement-draft/overlays/aptos-block-executor-v3-draft.patch"
+        patch = ROOT / "proofs/v3-execution-diagnostic/aptos-block-executor.patch"
         subprocess.run(["patch", "-d", str(block), "-p1", "--batch", "--forward", "-i", str(patch)], check=True)
         if graph.tree_digest(block) != AFTER:
             raise SystemExit("unexpected v3 overlay output tree")

@@ -1428,11 +1428,20 @@ mod tests {
         expected.max_function_definitions = Some(17);
         let env = AptosEnvironment::new_with_verifier_config(&state, expected.clone());
         assert!(env.vm_config().delayed_field_optimization_enabled);
+        assert!(env.gas_params().is_ok(), "fixture gas must be usable");
+        assert_eq!(env.features(), &features);
+        assert_eq!(env.gas_feature_version(), gas.feature_version);
         let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None).local.module_cache_config;
         config.prefetch_framework_code = false;
         let metadata = TransactionSliceMetadata::unknown();
         let v3 = AptosModuleCacheManager::new_with_spec_verifier(expected);
-        assert!(v3.try_lock(&state, &config, metadata.clone()).is_err());
+        let error = match v3.try_lock(&state, &config, metadata.clone()) {
+            Ok(_) => panic!("v3 manager accepted delayed field optimization"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, aptos_types::vm_status::VMStatus::Error {
+            message: Some(message), ..
+        } if message == "v3 delayed field optimization enabled"));
         let legacy = AptosModuleCacheManager::new();
         assert!(legacy.try_lock(&state, &config, metadata).is_ok());
         Ok(())
