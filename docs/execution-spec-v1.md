@@ -56,8 +56,11 @@ feature check requires flags 36, 50, 67, and 68 off and `DEFAULT_ACCOUNT_RESOURC
 (flag 91 in the pinned Aptos source) on. This is a requirement, not evidence
 that the candidate genesis satisfies it. The spec binds a complete typed verifier configuration, including the selected
 limit of 2,048 function definitions. The native draft constructor converts the
-full spec-owned configuration and compares the runtime's effective config and
-canonical bytes before execution. The observer performs the same comparison.
+full spec-owned configuration and checks it against a verifier config derived
+from the same state's Features and GasScheduleV2, with only the function limit
+replaced by the spec value. It then compares the runtime's effective config and
+canonical bytes before execution. Authentication of that state remains a caller
+responsibility. The observer compares the effective runtime config and bytes.
 The upstream default remains unchanged. Native draft execution is unqualified;
 the guest path and finalization are not wired. The #273 global research overlay
 is not per-environment integration and must not be treated as one.

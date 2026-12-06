@@ -7,7 +7,8 @@ authenticated state, or an approved execution profile. The witness is checked
 against the independently supplied synthetic root
 `a0b492e09410f2cd7b00eb8ac33176caa672b6321ddfe9da3f1900dff5fd3841`
 at version 0. The spec deliberately leaves genesis and other fields
-uncalibrated and cannot qualify for finalization.
+uncalibrated and cannot qualify for finalization. Its feature flags 50 and 67
+are on, so it does not satisfy the selected v3 genesis feature requirements.
 
 `verifier.bcs` is the observed effective full verifier config, not an inferred
 production pin. SHA-256: `cc3e026acaaea9a961ddfbd875a597857f659ab91f9fb94c610eef358f25a311`.

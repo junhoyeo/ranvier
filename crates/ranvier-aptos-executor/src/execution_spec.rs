@@ -1285,7 +1285,14 @@ mod tests {
             config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata,
         };
         use aptos_vm_environment::environment::AptosEnvironment;
-        let state = LabState(std::collections::HashMap::new());
+        let root = HashValue::from_hex(
+            "a0b492e09410f2cd7b00eb8ac33176caa672b6321ddfe9da3f1900dff5fd3841",
+        )?;
+        let state = crate::authenticated_state::WitnessState::new(
+            root,
+            0,
+            include_bytes!("../fixtures/v3-diagnostic-spec/witness.bcs"),
+        )?;
         let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None)
             .local
             .module_cache_config;
@@ -1295,7 +1302,9 @@ mod tests {
             .vm_config()
             .verifier_config
             .clone();
-        actual.max_function_definitions = Some(2_048);
+        // This intentionally differs from the selected 2,048 profile to show
+        // that the per-environment runtime uses the spec value, not a constant.
+        actual.max_function_definitions = Some(17);
         let environment = AptosEnvironment::new_with_verifier_config(&state, actual.clone());
         let mut spec = draft();
         spec.verifier_config =
@@ -1325,6 +1334,16 @@ mod tests {
             .check_v3_runtime_verifier(guard.environment())
             .is_err());
         drop(guard);
+        let drift = AptosModuleCacheManager::new_with_spec_verifier(altered.v3_verifier_config()?);
+        assert!(drift.try_lock(&state, &config, metadata.clone()).is_err());
+        let missing = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
+        assert!(missing
+            .try_lock(
+                &LabState(std::collections::HashMap::new()),
+                &config,
+                metadata.clone()
+            )
+            .is_err());
         let legacy = AptosModuleCacheManager::new();
         let legacy_guard = legacy
             .try_lock(&state, &config, metadata)
