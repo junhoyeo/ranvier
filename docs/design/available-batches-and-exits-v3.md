@@ -58,12 +58,13 @@ guest commits the consumed cursor range `(from, to]`, the queue accumulator at
 `to`, and an earlier L1 anchor (queue snapshot ID or block number) in its public
 values. At proof acceptance, the vault requires `from` to match the accepted
 cursor, checks the stored accumulator at `to`, and rejects an anchor older than
-N blocks. N is not calibrated or finalized. It also checks at the actual
-acceptance block that every due item has index at most `to`; otherwise it
-rejects the proof. The vault checks the DA commitment from the same submission
-calldata and advances head and cursor only after successful verification. The
-guest never needs to know a future acceptance block or timestamp. An accepted
-successor cannot skip an overdue entry. Invalid,
+N blocks. N is not calibrated or finalized and must be at least the qualified
+proving latency. At the actual acceptance block the vault requires the consumed
+FIFO prefix to include at least `min(K, due_at_acceptance)` items; when more
+than K are due, it accepts a batch consuming exactly the oldest K. The vault
+checks the DA commitment from the same submission calldata and advances head
+and cursor only after successful verification. The guest never needs to know a
+future acceptance block or timestamp. It cannot skip an older item. Invalid,
 expired, or already-consumed requests must have deterministic discard semantics
 so they cannot permanently poison the FIFO. A discarded forced entry is consumed
 without state changes. A kept forced entry follows ordinary Aptos semantics:
@@ -106,10 +107,14 @@ including malformed and discarded entries, batch overhead, and mandatory
 deposits, must be calibrated before it can establish this capacity claim. Test
 the admission cap boundary. Exact accounting and limits remain to be specified
 with proving-gas.
-Absent a prover or L1 access, rejection
-of successors is a safety property, not a guarantee of execution by a deadline.
-The implementation must settle exact interactions with the deposit FIFO and
-publication staleness without allowing a deadline to reset.
+The per-block enqueue cap and per-item fee must be sized so the qualified
+worst-case arrival rate is below K per qualified batch interval. This alone does
+not guarantee that batches are produced. If the oldest due item's deadline
+plus a grace period passes without its consumption, the vault enters escape
+mode. The grace period and rates remain uncalibrated. Absent a prover or L1
+access, rejection of successors is a safety property, not a guarantee of
+execution by a deadline. The implementation must settle exact interactions with
+the deposit FIFO and anchor staleness without allowing a deadline to reset.
 
 ## Escape
 
