@@ -78,7 +78,7 @@ impl TaoBoundary {
         h.update(&self.escrow_refunded.to_be_bytes());
     }
 
-    fn append(&self, out: &mut Vec<u8>) {
+    pub(crate) fn append(&self, out: &mut Vec<u8>) {
         out.extend(self.deposits_count.to_be_bytes());
         out.extend(self.deposits_digest);
         out.extend(self.deposits_cumulative.to_be_bytes());
