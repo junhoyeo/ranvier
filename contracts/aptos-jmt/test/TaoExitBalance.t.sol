@@ -51,7 +51,9 @@ contract TaoExitBalanceTest {
         bytes memory a = member("FungibleStore", store(1));
         bytes memory b = member("ConcurrentFungibleBalance", concurrent(1, 2));
         (bool ok,) = address(h).staticcall(abi.encodeCall(h.parse, (abi.encodePacked(hex"02", a, a)))); require(!ok);
-        (ok,) = address(h).staticcall(abi.encodeCall(h.parse, (abi.encodePacked(hex"02", a, b)))); require(!ok);
+        bytes memory reason;
+        (ok, reason) = address(h).staticcall(abi.encodeCall(h.parse, (abi.encodePacked(hex"02", b, a))));
+        require(!ok && bytes4(reason) == B.InvalidEncoding.selector);
         (ok,) = address(h).staticcall(abi.encodeCall(h.parse, (abi.encodePacked(hex"01", a, hex"00")))); require(!ok);
         (ok,) = address(h).staticcall(abi.encodeCall(h.parse, (hex"8000"))); require(!ok);
     }

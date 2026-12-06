@@ -17,7 +17,7 @@ library TaoExitBalance {
     struct Row { bool exists; bytes value; JMT.Proof proof; }
     struct Witness { Row legacy; Row conversion; Row pairing; Row primary; Row metadata; }
     struct Tag { bytes32 addr; bytes module; bytes name; }
-    struct Members { bool hasStore; bool hasConcurrent; bool hasDispatch; bool hasObjectCore; bytes store; bytes concurrent; }
+    struct Members { bool hasStore; bool hasConcurrent; bool hasDispatch; bool hasObjectCore; bool hasMetadata; bool hasPaired; bytes store; bytes metadata; bytes paired; bytes objectCore; }
     struct Cursor { bytes data; uint256 at; uint256 end; }
 
     function resourceKey(bytes32 owner, bytes memory tag, bool group) internal pure returns (bytes memory) {
@@ -111,15 +111,36 @@ library TaoExitBalance {
             previous = serializedTag;
             bytes memory value = take(c, uleb(c));
             if (t.addr == ONE && keccak256(t.module) == keccak256("object") && keccak256(t.name) == keccak256("ObjectCore")) {
-                m.hasObjectCore = true;
+                m.hasObjectCore = true; m.objectCore = value;
+            }
+            if (t.addr == ONE && keccak256(t.module) == keccak256("coin") && keccak256(t.name) == keccak256("PairedCoinType")) {
+                m.hasPaired = true; m.paired = value;
             }
             if (t.addr == ONE && keccak256(t.module) == keccak256("fungible_asset")) {
                 bytes32 name = keccak256(t.name);
                 if (name == keccak256("FungibleStore")) { m.hasStore = true; m.store = value; }
-                else if (name == keccak256("ConcurrentFungibleBalance")) { m.hasConcurrent = true; m.concurrent = value; }
+                else if (name == keccak256("ConcurrentFungibleBalance")) m.hasConcurrent = true;
                 else if (name == keccak256("DispatchFunctionStore")) m.hasDispatch = true;
+                else if (name == keccak256("Metadata")) { m.hasMetadata = true; m.metadata = value; }
             }
         }
+        if (c.at != c.end) revert InvalidEncoding();
+    }
+    function checkObjectCore(bytes memory raw) internal pure {
+        if (raw.length != 89 || uint8(raw[40]) > 1) revert InvalidEncoding();
+    }
+    function checkMetadata(Members memory m) internal pure {
+        if (!m.hasObjectCore || !m.hasPaired || !m.hasMetadata || m.hasDispatch) revert UnsupportedState();
+        checkObjectCore(m.objectCore);
+        if (keccak256(m.paired) != keccak256(abi.encodePacked(ONE, hex"0874616f5f636f696e0754616f436f696e")))
+            revert UnsupportedState();
+        Cursor memory c = Cursor(m.metadata, 0, m.metadata.length);
+        take(c, uleb(c)); // name
+        bytes memory symbol = take(c, uleb(c));
+        if (keccak256(symbol) != keccak256("TAO") || c.at >= c.end || uint8(c.data[c.at++]) != 9)
+            revert UnsupportedState();
+        take(c, uleb(c)); // icon URI
+        take(c, uleb(c)); // project URI
         if (c.at != c.end) revert InvalidEncoding();
     }
     function legacyBalance(bytes memory raw) internal pure returns (uint64) {
@@ -144,8 +165,7 @@ library TaoExitBalance {
         bytes memory metadata = data(root, objectGroupKey(METADATA), w.metadata);
         if (!w.metadata.exists) revert UnsupportedState();
         Members memory mm = group(metadata);
-        // Reject any dispatch resource, even one without a derived hook.
-        if (mm.hasDispatch) revert UnsupportedState();
+        checkMetadata(mm);
         bytes32 object = JMT.sha3(abi.encodePacked(owner, METADATA, hex"fc"));
         bytes memory primary = data(root, objectGroupKey(object), w.primary);
         if (!w.primary.exists) return old;
@@ -153,6 +173,8 @@ library TaoExitBalance {
         if (pm.hasConcurrent) revert UnsupportedState();
         if (!pm.hasStore) return old;
         if (!pm.hasObjectCore) revert UnsupportedState();
+        checkObjectCore(pm.objectCore);
+        if (readAddress(pm.objectCore, 8) != owner) revert UnsupportedState();
         return old + primaryBalance(pm);
     }
 }
