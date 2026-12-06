@@ -49,20 +49,22 @@ python3 tools/replay-da-bench/v3_vectors.py verify /tmp/new-da-vectors
 
 The owner-approved design requires guest public values to bind the DA digest,
 forced cursor range `(from, to]`, the queue accumulator at `to`, and the L1
-queue snapshot ID or block used as the proof anchor. The proof must bind the
-prefix domain and instance. At acceptance the vault must recompute the DA digest
-from calldata in that same proof submission, match `from` to the current
-accepted cursor, authenticate the anchor and require its age to be at most `N`
-blocks, and match the proven accumulator at `to` to its stored queue prefix.
-At acceptance it must require consumption of at least `min(K, due_at_acceptance)`
-items, oldest first; when more than `K` are due, consume exactly `K`. It need
-not consume every due item. The vault evaluates the due count at acceptance;
-the prover does not need to predict a future L1 block. The proposed L1 enqueue
-rate cap per block and fee must be sized below `K` per qualified batch interval.
-If the oldest due item remains unconsumed beyond its deadline plus grace,
-anyone may trigger objective escape. `N` must cover qualified proving latency. `N`,
-the grace period and rate limits are uncalibrated placeholders; liveness is not
-unconditional when a batch or prover is unavailable.
+anchor block number. The proof must bind the prefix domain and instance. At
+acceptance the vault must recompute the DA digest from calldata in that same
+proof submission, match `from` to the current accepted cursor, require the anchor
+to be at or before the current block and at most `N` blocks old, and match the
+proven accumulator at `to` to its stored queue prefix.
+
+The vault computes `due_at_anchor` from stored enqueue heights and the delay.
+Treat it as the count of the FIFO prefix due at the anchor; define unserved due
+items as `max(0, due_at_anchor - from)`, including when `from > due_at_anchor`.
+Require consumption of at least `min(K, unserved_due)` items, oldest first.
+Items that first become due after the anchor can be processed by the next batch;
+the prover does not need to predict a future L1 block. If the oldest item remains
+unconsumed beyond `enqueue_height + delay + N + grace`, anyone may trigger
+objective escape. `N` must cover qualified proving latency. `N` and the grace
+period are uncalibrated placeholders; liveness is not unconditional when a batch
+or prover is unavailable.
 
 This primitive implements none of the anchor, queue, proof, age or accepted-head
 checks. The exact public-values encoding and queue snapshot authentication still
