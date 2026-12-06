@@ -52,9 +52,11 @@ forced cursor range `(from, to]`, the queue accumulator at `to`, and the L1
 anchor block number. The proof must bind the prefix domain and instance. At
 acceptance the vault must recompute the DA digest from calldata in that same
 proof submission, match `from` to the current accepted cursor, require the anchor
-to be no earlier than the last accepted anchor and no later than the current
-block, require its age to be at most `N` blocks, and match the proven accumulator
-at `to` to its stored queue prefix. The vault stores the last accepted anchor.
+to be no earlier than the last accepted anchor and at most `N` blocks old, and
+match the proven accumulator at `to` to its stored queue prefix. The vault stores
+the last accepted anchor. Whether the anchor must be strictly earlier than the
+current block or may use an acceptance-time intra-block cutoff is unresolved;
+`anchor == current_block` cannot represent later transactions in that block.
 
 Queue entries use zero-based indices `i`. The vault computes `due_at_anchor` as
 the number of entries with `enqueue_block[i] + delay <= anchor`. Cursor counts
@@ -63,9 +65,10 @@ Let `m = min(K, max(0, due_at_anchor - from))` and `n = to - from`. Require a
 contiguous FIFO prefix with `m <= n <= K`, using checked, underflow-safe
 arithmetic. Optional early entries with `i >= due_at_anchor` are permitted only
 when `enqueue_block[i] <= anchor`; no post-anchor entry may appear. The anchored
-snapshot includes all entries enqueued in blocks up to and including the anchor,
-ordered within each block by queue index. The guest sees only that anchored
-snapshot. `acc[j]` is the accumulator after `j` enqueues: the guest commits
+snapshot includes all entries enqueued in blocks up to and including a completed
+anchor block, ordered within each block by queue index. Current-block cutoff
+semantics are unresolved and must not be assumed. The guest sees only the
+specified anchored snapshot. `acc[j]` is the accumulator after `j` enqueues: the guest commits
 `acc[to]`, and the vault compares it to storage.
 
 Items that first become due after the anchor are not required in this batch;
