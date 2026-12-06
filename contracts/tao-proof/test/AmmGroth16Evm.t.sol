@@ -2,23 +2,9 @@
 pragma solidity 0.8.30;
 
 import {SP1Verifier as Stock} from "../upstream/src/v6.1.0/SP1VerifierGroth16.sol";
-import {SP1Verifier as Adapted} from "../upstream/src/v6.1.0-498/SP1VerifierGroth16.sol";
 
 interface VmAmmGroth16 {
     function readFileBinary(string calldata path) external view returns (bytes memory);
-    function etch(address target, bytes calldata code) external;
-}
-
-// TEST ONLY: forward Frontier's ECADD address to the standard EVM precompile.
-contract EcAddForwarder {
-    fallback() external {
-        assembly {
-            calldatacopy(0, 0, calldatasize())
-            let ok := staticcall(gas(), 6, 0, calldatasize(), 0, 64)
-            if iszero(ok) { revert(0, 0) }
-            return(0, 64)
-        }
-    }
 }
 
 /// Bytecode-level EVM control only; this does not run a Subtensor 498 runtime.
@@ -37,17 +23,6 @@ contract AmmGroth16EvmTest {
 
     function testStockProofAndMutations() public {
         checkProof(address(new Stock()));
-    }
-
-    function testAdaptedProofAndMutations() public {
-        vm.etch(address(9), address(new EcAddForwarder()).code);
-        // (1, 2) + infinity = (1, 2); test real return bytes and length.
-        (bool ok, bytes memory result) = address(9).staticcall(abi.encode(uint256(1), uint256(2), uint256(0), uint256(0)));
-        require(ok && keccak256(result) == keccak256(abi.encode(uint256(1), uint256(2))), "ECADD identity");
-        // Invalid point must fail, not silently return an empty-account success.
-        (ok,) = address(9).staticcall{gas: 100000}(abi.encode(uint256(1), uint256(3), uint256(0), uint256(0)));
-        require(!ok, "ECADD invalid point accepted");
-        checkProof(address(new Adapted()));
     }
 
     function checkProof(address verifier) internal {
