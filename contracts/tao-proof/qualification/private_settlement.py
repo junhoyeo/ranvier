@@ -572,6 +572,29 @@ def deposit_input(records):
     return out, digest, total
 
 
+def boundary_tuple(b):
+    return (b["deposits_count"],byte32(b["deposits_digest"]),b["deposits_cumulative"],b["supply"],
+        b["issued_withdrawals"],b["issued_deposit_refunds"],b["fee_account_transferred"],
+        b["escrow_deposited"],b["escrow_refunded"])
+
+
+def statement_tuple(s):
+    return (byte32(s["instance"]),byte32(s["vkey"]),byte32(s["proof_system"]),
+        byte32(s["execution_spec"]),byte32(s["fee_policy"]),byte32(s["predecessor"]),
+        s["height"],s["epoch"],s["mode"],s["input_count"],s["kept_count"],
+        byte32(s["ordered_inputs"]),byte32(s["outputs"]),byte32(s["tao_effects"]),
+        byte32(s["alpha_effects"]),byte32(s["pre_state_root"]),s["pre_version"],
+        byte32(s["post_state_root"]),s["post_version"],boundary_tuple(s["old"]),
+        boundary_tuple(s["new"]),s["outbox_count"],byte32(s["outbox_root"]))
+
+
+def calldata(abi, name, values):
+    entry = next(e for e in abi if e.get("type") == "function" and e.get("name") == name)
+    types = [collapse_if_tuple(x) for x in entry["inputs"]]
+    signature = name + "(" + ",".join(types) + ")"
+    return "0x" + (keccak(text=signature)[:4] + encode(types,values)).hex()
+
+
 def load_deployment(node, directory):
     dep = json.loads((directory / "deployment.json").read_text())
     vault, inbox = dep["vault"], dep["inbox"]

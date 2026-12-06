@@ -135,6 +135,21 @@ class PrivateSettlementTest(unittest.TestCase):
         self.assertNotEqual(p.inbox_publication_keys(address,"0x"+"22"*32),
             p.inbox_publication_keys(address,"0x"+"23"*32))
 
+    def test_public_values_to_contract_abi(self):
+        import decode_public
+        fixture = p.run.ROOT.parents[1] / "fixtures/chain184-prepared-issuance/synthetic-public.bin"
+        parsed = decode_public.decode_public(fixture.read_bytes())
+        values = (bytes.fromhex(parsed["publication_id"]),p.statement_tuple(parsed["statement"]))
+        artifact_path = p.run.ROOT / "out/NativePublicationRedemption.sol/NativePublicationRedemption.json"
+        if not artifact_path.exists(): self.skipTest("forge build required for ABI")
+        abi = p.artifact("NativePublicationRedemption.sol/NativePublicationRedemption.json","src/NativePublicationRedemption.sol")["abi"]
+        entry = next(e for e in abi if e.get("name") == "publicationValues")
+        types = [p.collapse_if_tuple(x) for x in entry["inputs"]]
+        call = bytes.fromhex(p.calldata(abi,"publicationValues",values)[2:])
+        self.assertEqual(p.decode(types,call[4:]),values)
+        self.assertEqual(values[1][6],1)  # statement height
+        self.assertEqual(values[1][20][0],2)  # new deposit count
+
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.
         address = p.predicted_create(p.run.ALITH.address, 0)
