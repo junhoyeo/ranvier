@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Proposed single v3 integration PR — draft, not an approved or implemented codec
+# V3 settlement integration plan
+
+Status: approved plan; proposed codec and implementation remain unqualified.
 
 Evidence inspected: #250 DAEnvelopeCommitment; #219 ForcedQueueAcceptanceV3 at
 6371c9d (provisional values/abstract verifier); #230 execution-spec draft;
