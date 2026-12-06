@@ -10,6 +10,7 @@ interface QueueVm {
 contract ForcedQueueV3Test {
     QueueVm constant vm = QueueVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     ForcedQueueV3 q;
+    function admissionOpen() external pure returns (bool) { return true; }
     function setUp() public {
         vm.deal(address(this), 1 ether);
         // work = 10 + 2 + length; half-batch caps = 30 work, 6 bytes.

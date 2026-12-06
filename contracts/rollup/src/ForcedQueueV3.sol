@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 pragma solidity 0.8.28;
 
+interface IForcedQueueVaultV3 {
+    function admissionOpen() external view returns (bool);
+}
+
 /// FIFO data availability and resource reservations only. The paired vault must
 /// verify a proof binding (start, end, prefixHash) before calling consume.
 /// This contract does not validate signatures or transaction execution.
@@ -72,7 +76,7 @@ contract ForcedQueueV3 {
     /// Every entry reserves the same maximum execution work, plus fixed and
     /// byte-dependent overhead. The guest must enforce the same maximum.
     function enqueue(bytes calldata signedTransaction) external payable {
-        require(!closed, "queue closed");
+        require(!closed && IForcedQueueVaultV3(VAULT).admissionOpen(), "queue closed");
         require(signedTransaction.length > 0, "empty entry");
         uint256 work = MAX_TX_WORK + WORK_OVERHEAD + signedTransaction.length * WORK_PER_BYTE;
         uint256 size = signedTransaction.length + BYTE_OVERHEAD;

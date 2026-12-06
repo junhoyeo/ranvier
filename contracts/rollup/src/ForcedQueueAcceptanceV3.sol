@@ -74,6 +74,10 @@ abstract contract ForcedQueueAcceptanceV3 {
         emit Accepted(from, to, anchor, accumulator, digest);
     }
 
+    function admissionOpen() external view returns (bool) {
+        return !escaped && !_overdue();
+    }
+
     function _overdue() internal view returns (bool) {
         uint256 oldest = QUEUE.cursor();
         if (oldest == QUEUE.tail()) return false;

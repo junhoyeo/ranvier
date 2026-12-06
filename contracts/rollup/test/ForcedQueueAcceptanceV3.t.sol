@@ -104,8 +104,9 @@ contract ForcedQueueAcceptanceV3Test {
     }
     function testEnvelopeCapAndContractCallerRejection() public {
         vm.roll(100); add(); vm.roll(101);
-        require(!attempt(0, 1, 100, hex"", hex""), "empty envelope");
-        require(!attempt(0, 1, 100, hex"0102030405", hex""), "oversize envelope");
+        require(!attempt(0, 1, 100, hex"", proofFor(0, 1, 100, hex"")), "empty envelope");
+        require(!attempt(0, 1, 100, hex"0102030405", proofFor(0, 1, 100, hex"0102030405")),
+            "oversize envelope");
         bytes memory data = hex"01020304";
         bytes memory proof = proofFor(0, 1, 100, data);
         AcceptanceForwarder forwarder = new AcceptanceForwarder();
@@ -152,6 +153,8 @@ contract ForcedQueueAcceptanceV3Test {
         bytes memory validProof = proofFor(0, 1, 7310, hex"01");
         require(!attempt(0, 1, 7310, hex"01", validProof), "overdue consumed before escape");
         require(q.cursor() == 0 && !v.escaped(), "overdue changed state");
+        (ok,) = address(q).call{value: 13}(abi.encodeCall(q.enqueue, (hex"01")));
+        require(!ok && q.tail() == 1, "overdue paid enqueue accepted");
         v.triggerEscape();
         require(v.escaped() && q.closed(), "not escaped and closed");
         (ok,) = address(q).call{value: 13}(abi.encodeCall(q.enqueue, (hex"01")));
