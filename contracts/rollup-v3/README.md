@@ -17,9 +17,11 @@ the **same proof submission**. The selected design requires a direct EOA
 submission, so the exact envelope is recoverable from the top-level transaction
 calldata without emitting it again. A previously stored record is not a
 substitute. `msg.sender == tx.origin` alone does not establish this property on
-chains supporting EIP-7702 delegated account code. The concrete EOA guard and
-top-level calldata recovery require target-runtime qualification, including any
-delegated-code behavior; this abstract primitive does not enforce either one.
+chains supporting EIP-7702 delegated account code. The selected guard requires
+both `msg.sender == tx.origin` and `msg.sender.code.length == 0`. Tests must
+include a 7702-style `vm.etch` negative. The guard and top-level calldata
+recovery require target-runtime qualification, including delegated-code
+behavior; this abstract primitive does not enforce either one.
 It must constrain the size using the pinned execution policy, validate predecessor
 and queue cutoff, domain, policy, current head, epoch and mode, and compare its
 recomputed commitment with the guest public values. The guest must derive that
