@@ -51,11 +51,21 @@ def snapshot(pin, target, executable=False):
     os.chmod(target,0o500 if executable else 0o400)
 
 
+def sandbox_profile(output, runner):
+    for path in (output, runner):
+        require(path.is_absolute() and not any(ord(ch) < 32 for ch in str(path)), "invalid sandbox path")
+    out = json.dumps(str(output),ensure_ascii=False)
+    exe = json.dumps(str(runner),ensure_ascii=False)
+    return ("(version 1)(allow default)(deny network*)(deny file-write*)"
+        f"(allow file-write* (subpath {out}) (literal \"/dev/null\") (literal \"/dev/tty\"))"
+        f"(deny process-exec)(allow process-exec (literal {exe}))")
+
+
 def rows():
-    output=subprocess.check_output(["/bin/ps","-axo","pid=,ppid=,rss="],text=True)
+    output=subprocess.check_output(["/bin/ps","-axo","pid=,ppid=,pgid=,rss="],text=True)
     data=[]
     for line in output.splitlines():
-        fields=line.split(); require(len(fields)==3,"invalid process table")
+        fields=line.split(); require(len(fields)==4,"invalid process table")
         data.append(tuple(map(int,fields)))
     return data
 
@@ -63,7 +73,7 @@ def rows():
 def tree(table,root):
     ids={root}
     while True:
-        found=ids | {pid for pid,ppid,_ in table if ppid in ids}
+        found=ids | {pid for pid,ppid,_,_ in table if ppid in ids}
         if found==ids: return ids
         ids=found
 
@@ -74,6 +84,43 @@ def kill_tree(root,ids):
         except ProcessLookupError: pass
     try: os.killpg(root,signal.SIGKILL)
     except ProcessLookupError: pass
+
+
+def verify_snapshots(inputs,pins):
+    require(inputs.is_dir() and not inputs.is_symlink() and stat.S_IMODE(inputs.stat().st_mode)==0o500,
+        "snapshot directory changed")
+    expected = None
+    for name,pin in pins.items():
+        path=inputs/name
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+        with os.fdopen(fd,"rb") as inp:
+            info=os.fstat(inp.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_size==pin["size"]
+                and stat.S_IMODE(info.st_mode)==(0o500 if name=="runner" else 0o400),
+                "snapshot type, mode or size changed")
+            digest=hashlib.sha256(); chunks=[]
+            for chunk in iter(lambda:inp.read(1024*1024),b""):
+                digest.update(chunk)
+                if name=="expected": chunks.append(chunk)
+            require(digest.hexdigest()==pin["sha256"],"snapshot hash changed")
+            if name=="expected": expected=b"".join(chunks)
+    return expected
+
+
+def read_public(path):
+    try: info=path.lstat()
+    except FileNotFoundError: return None
+    require(stat.S_ISREG(info.st_mode) and not path.is_symlink(), "public output is not a regular file")
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,"rb") as inp:
+        require(stat.S_ISREG(os.fstat(inp.fileno()).st_mode), "public output changed")
+        return inp.read()
+
+
+def confirm_no_remaining(root,seen,table):
+    descendants=tree(table,root)
+    survivors=[pid for pid,_,pgid,_ in table if pgid==root or pid in descendants or pid in seen]
+    require(not survivors,"runner process group or observed descendant remains")
 
 
 def evaluate(mode, exit_code, metrics, public, expected, log, marker):
@@ -103,20 +150,23 @@ def main():
     parent=root.parent; require(parent.resolve()==parent,"symlinked attempt parent")
     info=parent.stat(); require(stat.S_ISDIR(info.st_mode) and info.st_uid==os.getuid()
         and info.st_mode & 0o077 == 0,"attempt parent must be owner-only")
-    root.mkdir(mode=0o700); os.chmod(root,0o700); (root/"tmp").mkdir(mode=0o700)
+    root.mkdir(mode=0o700); os.chmod(root,0o700)
+    inputs=root/"inputs"; output_dir=root/"output"
+    inputs.mkdir(mode=0o700); output_dir.mkdir(mode=0o700); (output_dir/"tmp").mkdir(mode=0o700)
     for name in ("runner","elf","witness","envelope","context","expected"):
-        snapshot(pins[name],root/name,executable=name=="runner")
-    cmd=["/usr/bin/sandbox-exec","-p","(version 1)(allow default)(deny network*)",
-        str(root/"runner"),str(root/"elf"),str(root/"guest.public"),str(root/"witness"),
-        str(root/"envelope"),str(root/"context")]
-    env={"HOME":os.environ["HOME"],"PATH":"/usr/bin:/bin","TMPDIR":str(root/"tmp")}
+        snapshot(pins[name],inputs/name,executable=name=="runner")
+    os.chmod(inputs,0o500)
+    cmd=["/usr/bin/sandbox-exec","-p",sandbox_profile(output_dir,inputs/"runner"),
+        str(inputs/"runner"),str(inputs/"elf"),str(output_dir/"guest.public"),str(inputs/"witness"),
+        str(inputs/"envelope"),str(inputs/"context")]
+    env={"HOME":os.environ["HOME"],"PATH":"/usr/bin:/bin","TMPDIR":str(output_dir/"tmp")}
     lib=ctypes.CDLL("/usr/lib/libproc.dylib",use_errno=True)
     lib.proc_pid_rusage.argtypes=[ctypes.c_int,ctypes.c_int,ctypes.c_void_p]; lib.proc_pid_rusage.restype=ctypes.c_int
     signals={signal.SIGINT,signal.SIGTERM,signal.SIGHUP}
     def interrupted(signum,_): raise RuntimeError(f"interrupted by signal {signum}")
     for sig in signals: signal.signal(sig,interrupted)
-    proc=None; ids=set(); samples=0; reason=None; peaks={"rss":0,"footprint":0}; start=time.monotonic()
-    with new_file(root/"guest.log") as log, new_file(root/"telemetry.jsonl") as telemetry:
+    proc=None; ids=set(); seen=set(); samples=0; reason=None; peaks={"rss":0,"footprint":0}; start=time.monotonic()
+    with new_file(output_dir/"guest.log") as log, new_file(output_dir/"telemetry.jsonl") as telemetry:
         try:
             signal.pthread_sigmask(signal.SIG_BLOCK,signals)
             try:
@@ -127,8 +177,8 @@ def main():
                     start_new_session=True,preexec_fn=child_setup)
             finally: signal.pthread_sigmask(signal.SIG_UNBLOCK,signals)
             while proc.poll() is None:
-                table=rows(); ids=tree(table,proc.pid)
-                rss=sum(rss for pid,_,rss in table if pid in ids)*1024; footprint=0
+                table=rows(); ids=tree(table,proc.pid); seen.update(ids)
+                rss=sum(rss for pid,_,_,rss in table if pid in ids)*1024; footprint=0
                 for pid in ids:
                     data=(ctypes.c_uint64*20)()
                     if lib.proc_pid_rusage(pid,2,ctypes.byref(data)) != 0:
@@ -137,22 +187,31 @@ def main():
                         raise RuntimeError("cannot read live process footprint")
                     footprint+=data[9]
                 samples+=1; peaks["rss"]=max(peaks["rss"],rss); peaks["footprint"]=max(peaks["footprint"],footprint)
+                if max(rss,footprint)>MEMORY_LIMIT:
+                    kill_tree(proc.pid,ids)
+                    raise RuntimeError("sampled memory limit")
                 telemetry.write((json.dumps({"elapsed_s":time.monotonic()-start,"rss":rss,
                     "footprint":footprint,"pids":sorted(ids)})+"\n").encode()); telemetry.flush()
-                require(max(rss,footprint)<=MEMORY_LIMIT,"sampled memory limit")
                 time.sleep(0.15)
         except BaseException as error:
             reason=repr(error)
         finally:
             for sig in signals: signal.signal(sig,signal.SIG_IGN)
             if proc is not None:
-                kill_tree(proc.pid,ids); proc.wait()
-    log=(root/"guest.log").read_text(errors="replace")
+                try:
+                    kill_tree(proc.pid,ids); proc.wait()
+                    confirm_no_remaining(proc.pid,seen,rows())
+                except BaseException as error:
+                    reason = "cleanup failure: " + repr(error)
+    log=(output_dir/"guest.log").read_text(errors="replace")
     matches=METRICS.findall(log)
     metrics=tuple(map(int,matches[0])) if len(matches)==1 else None
-    output=root/"guest.public"
-    public=output.read_bytes() if output.is_file() and not output.is_symlink() else None
-    expected=(root/"expected").read_bytes()
+    try:
+        expected=verify_snapshots(inputs,pins)
+        public=read_public(output_dir/"guest.public")
+    except (OSError,ValueError) as error:
+        reason="snapshot or output failure: "+repr(error)
+        public=None; expected=b""
     success=(proc is not None and reason is None and samples>0 and evaluate(mode,proc.returncode,
         metrics,public,expected,log,marker))
     report={"mode":mode,"success":success,"reason":reason,"process_exit":proc.returncode if proc else None,
@@ -161,7 +220,7 @@ def main():
         "input_sha256":{name:pins[name]["sha256"] for name in pins},
         "public_sha256":hashlib.sha256(public).hexdigest() if public is not None else None,
         "scope":"execute-only; no proof or finality"}
-    with new_file(root/"receipt.json") as result:
+    with new_file(output_dir/"receipt.json") as result:
         result.write((json.dumps(report,indent=2)+"\n").encode()); result.flush(); os.fsync(result.fileno())
     print("execute-only control passed" if success else "execute-only control failed; see private receipt",flush=True)
     return 0 if success else 1

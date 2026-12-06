@@ -32,18 +32,27 @@ attempt directory under an existing owner-only parent with no symlinked path:
 /usr/bin/python3 proofs/execute-host/guarded_unified_execute.py <private-reviewed-config.json> <new-private-attempt-directory>
 ```
 
-The guard copies and hashes private inputs to exclusive 0400 snapshots (0500
-runner), uses an owner-only attempt directory and `sandbox-exec` deny-network,
-then executes the pinned runner as `RUNNER ELF NEW_PUBLIC WITNESS ENVELOPE
-CONTEXT`. It samples descendants every 150 ms, limits the maximum of aggregate
-RSS or physical footprint to 50 GiB (53,687,091,200 bytes), matching the
-proof supervisor. This is a sampled limit, not a measured requirement or a
-hard allocation ceiling. There is no wall-clock timeout, disk threshold, or
-quota. Sampling can overshoot and miss a reparented process;
-there is no independent guardian if the supervisor dies. Inspect and stop any
-remaining workload before another attempt. Same-user processes can modify the
-snapshots despite their mode; exclude concurrent same-user writers. No retry
-is automatic.
+The guard copies and hashes private inputs to an exclusive 0500 `inputs`
+directory (0400 data files, 0500 runner). Its separate 0700 `output` directory
+is the only ordinary writable sandbox subtree; writes are also allowed to
+`/dev/null` and `/dev/tty`. The sandbox denies networking and denies process
+execution except the exact snapshotted runner. The runner uses a new process
+session and executes as `RUNNER ELF NEW_PUBLIC WITNESS ENVELOPE CONTEXT`.
+
+It samples descendants every 150 ms and immediately kills the observed tree
+and process group before telemetry writes if aggregate RSS or physical
+footprint exceeds 50 GiB (53,687,091,200 bytes). After reaping the runner it
+checks for remaining group members and previously observed descendants. It
+rehashes all input snapshots and the comparator before judging output. A
+symlink, directory or other non-regular output is a failure, not absence.
+
+The cap is sampled, not a measured requirement or hard ceiling. There is no
+wall-clock timeout, disk threshold, or quota. Sampling can overshoot and miss a
+process that reparents before it is observed; there is no independent guardian
+if the supervisor dies. Inspect and stop any remaining workload before another
+attempt. Same-user processes can modify snapshots despite their modes and the
+sandbox only constrains the child; exclude concurrent same-user writers. No
+retry is automatic.
 
 `positive` requires process exit 0, VM exit 0, 873 committed bytes, and exact
 byte-for-byte equality to the reviewed comparator. `reject` requires process
@@ -55,7 +64,8 @@ inputs and a separate fresh attempt directory. Receipt records hashes, metrics
 and sampled peaks, not input contents. Guest logs and output may contain
 private data; never publish the attempt directory.
 
-Run synthetic mocked-process tests only, including optimized mode:
+Tests use mocked guest processes and a harmless synthetic `/bin/bash` sandbox
+probe, not the SP1 runner; run them in normal and optimized mode:
 
 ```text
 python3 proofs/execute-host/test_guarded_unified_execute.py
