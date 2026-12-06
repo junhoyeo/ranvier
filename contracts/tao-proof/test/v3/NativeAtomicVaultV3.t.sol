@@ -337,6 +337,17 @@ contract NativeAtomicVaultV3Test {
         vault.claimEscape(c, abi.encode(c, uint64(4)));
         require(vault.paidEscapes() == 8 && !vault.escapedAccount(c));
         require(address(vault).balance == 7e9 && address(0x555).balance == 8e9);
+        bytes32 recordedRefund = bytes32((uint256(1) << 200) | uint256(uint160(depositor)));
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vault.refundUnconsumed(0, bytes32(uint256(7)), recordedRefund, 10);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vault.refundUnconsumed(1, bytes32(uint256(7)), bytes32(uint256(1)), 4);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vault.refundUnconsumed(1, bytes32(uint256(7)), recordedRefund, 3);
+        vault.refundUnconsumed(1, bytes32(uint256(7)), recordedRefund, 4);
+        require(vault.paidUnconsumedRefunds() == 4 && depositor.balance == 4e9 && address(vault).balance == 3e9);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vault.refundUnconsumed(1, bytes32(uint256(7)), recordedRefund, 4);
     }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;

@@ -11,7 +11,8 @@ interface BalanceV3 { function getFreeBalance(bytes32) external view returns (ui
 interface TransferV3 { function transferKeepAlive(bytes32, uint256) external; }
 
 /// PRIVATE DEVELOPMENT ONLY. Deposit source adapts the #205 fixture to
-/// permissionless deposits with a deployment-pinned minimum. There is no withdrawal, refund, or JMT escape payout. Native
+/// permissionless deposits with a deployment-pinned minimum. No real JMT
+/// resolver or outbox withdrawal exists. Native
 /// runtime behavior, a real v3 proof and the deployment are unqualified.
 /// Never deploy or fund on a public chain.
 abstract contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
@@ -21,11 +22,14 @@ abstract contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
     uint64 public frozenVersion;
     uint128 public frozenSupply;
     uint128 public paidEscapes;
+    uint128 public paidUnconsumedRefunds;
     uint64 public immutable ED_RESERVE;
     mapping(bytes32 => bool) public escapedAccount;
-    bool private claimingEscape;
+    mapping(uint64 => bool) public refundedDeposit;
+    bool private claiming;
     event InboxFrozen(uint64 tail, uint64 consumed);
     event Escaped(bytes32 indexed account, bytes32 indexed recipient, uint64 amount);
+    event DepositRefunded(uint64 indexed index, bytes32 indexed recipient, uint64 amount);
 
     constructor(QueueConfig memory c, uint256 k, uint256 maxAge, uint256 grace, uint256 maxEnvelope,
         bytes32 root, uint64 version, bytes32 spec, address verifier_,
@@ -57,25 +61,49 @@ abstract contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
         internal view virtual returns (bytes32, uint64);
 
     function claimEscape(bytes32 account, bytes calldata witness) external {
-        if (!escaped || claimingEscape || escapedAccount[account]) revert Invalid();
-        claimingEscape = true;
+        if (!escaped || claiming || escapedAccount[account]) revert Invalid();
+        claiming = true;
         (bytes32 recipient, uint64 amount) = _resolveExit(frozenRoot, frozenVersion, account, witness);
         if (recipient == bytes32(0) || amount == 0 || amount > frozenSupply - paidEscapes) revert Invalid();
+        escapedAccount[account] = true;
+        paidEscapes += amount;
+        _transferClaim(recipient, amount);
+        claiming = false;
+        emit Escaped(account, recipient, amount);
+    }
+
+    /// Authenticates all deposit fields against the adjacent committed prefix;
+    /// no caller can substitute the recorded refund AccountId32.
+    function refundUnconsumed(uint64 index, bytes32 receiver, bytes32 refund, uint64 amount) external {
+        if (!escaped || claiming || index < acceptedBoundary.depositsCount || index >= frozenInboxTail
+            || refundedDeposit[index] || receiver == bytes32(0) || refund == bytes32(0) || amount == 0) revert Invalid();
+        (bytes32 beforeDigest, uint128 beforeAmount) = INBOX.prefix(index);
+        (bytes32 afterDigest, uint128 afterAmount) = INBOX.prefix(index + 1);
+        if (afterAmount != beforeAmount + amount || afterDigest != sha256(abi.encodePacked(
+            "ranvier/tao-deposit/v1", bytes1(0), instance, beforeDigest, index, receiver, refund, amount
+        ))) revert Invalid();
+        claiming = true;
+        refundedDeposit[index] = true;
+        paidUnconsumedRefunds += amount;
+        _transferClaim(refund, amount);
+        claiming = false;
+        emit DepositRefunded(index, refund, amount);
+    }
+
+    /// Both claim classes share the same full-principal backing check and lock.
+    function _transferClaim(bytes32 recipient, uint64 amount) private {
         bytes32 source = MappingV3(address(0x80c)).addressMapping(address(this));
         if (source == bytes32(0) || source == recipient) revert Invalid();
         uint256 beforeSource = BalanceV3(address(0x80e)).getFreeBalance(source);
         uint256 beforeRecipient = BalanceV3(address(0x80e)).getFreeBalance(recipient);
         (, uint128 principal) = INBOX.prefix(frozenInboxTail);
-        if (beforeSource < uint256(ED_RESERVE) + uint256(principal) - paidEscapes) revert Invalid();
-        escapedAccount[account] = true;
-        paidEscapes += amount;
+        uint256 paid = uint256(paidEscapes) + paidUnconsumedRefunds;
+        if (paid > principal || beforeSource < uint256(ED_RESERVE) + uint256(principal) - paid + amount) revert Invalid();
         TransferV3(address(0x800)).transferKeepAlive(recipient, amount);
         uint256 afterSource = BalanceV3(address(0x80e)).getFreeBalance(source);
         if (afterSource + amount != beforeSource
             || BalanceV3(address(0x80e)).getFreeBalance(recipient) != beforeRecipient + amount
-            || afterSource < uint256(ED_RESERVE) + uint256(principal) - paidEscapes) revert Invalid();
-        claimingEscape = false;
-        emit Escaped(account, recipient, amount);
+            || afterSource < uint256(ED_RESERVE) + uint256(principal) - paid) revert Invalid();
     }
 
     function _validateDeposits(S.TaoBoundary memory oldB, S.TaoBoundary memory newB, uint256 anchor) internal view override {
