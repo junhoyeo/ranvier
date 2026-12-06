@@ -56,7 +56,7 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             spec = json.loads(run.run(docker + ["-v", f"{wasm}:/qual/runtime.wasm:ro",
                 "-e", "SUBTENSOR_LOCALNET_RUNTIME_WASM=/qual/runtime.wasm", run.IMAGE,
-                "build-spec", "--chain", "dev", "--raw", "--disable-default-bootnode"]))
+                "build-spec", "--chain", "dev", "--raw", "--disable-default-bootnode"], timeout=120))
             code = bytes.fromhex(spec["genesis"]["raw"]["top"]["0x3a636f6465"][2:])
             run.check(hashlib.sha256(code).hexdigest() == run.SHA256, "genesis code mismatch")
             run.check(not spec["bootNodes"] and not spec["codeSubstitutes"], "unexpected spec overrides")
