@@ -1,0 +1,201 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Batch proving-cost bound from witness bytes and Aptos gas
+
+**Owner-selected design; not yet calibrated or enforced.** The proposed bound
+for an accepted batch is:
+
+```text
+batch_cost = F + W * total_batch_witness_bytes + Σ consumed_item(item_cost)
+
+Kept transaction: item_cost = A[auth_kind] + B * signed_bytes + C * gas_used
+Forced Discard:   item_cost = D_discard + B * signed_bytes
+```
+
+The sum contains each Kept transaction and each separately proven forced
+Discard exactly once. Ordinary discarded candidates are excluded. D_discard is
+an uncalibrated, pinned constant for re-verifying a forced discard reason.
+
+No new VM event observer is used. The previous observer-led proposals in
+`PROVING-WORK-INTEGRATION.md` and `PROVING-WORK-ATTEMPT.md` are historical,
+not current implementation requirements. No coefficient, schedule, budget
+or safety margin has been qualified; the inequality is not yet a demonstrated
+proving bound or authorization to open deployments.
+
+## Meaning and authoritative inputs
+
+The single independently pinned `ExecutionSpec` binds F, W, each permitted
+`A[auth_kind]`, B, C, D_discard, their units and rounding, budget and structural caps,
+authenticator allowlist/count, exact gas schedule, feature/verifier config,
+implementation identity and outcome rules. Coefficients are nonnegative;
+both the liveness inequality and settlement check use the same pinned,
+fixed-width checked arithmetic and rounding. F, W and B must cover the
+applicable DA and framing work, not just the fixed hash base. A witness never supplies spec
+values. A v3 vault pins the spec hash and the guest commits it. Calibration
+fields remain `Placeholder` and finalization fails closed until qualification.
+
+* `F` is the per-batch fixed allowance for setup, root/witness verification
+  base and DA hash base. It must also account for any fixed finalization work.
+* `total_batch_witness_bytes` is the byte length of the canonical sealed witness
+  the guest receives and authenticates. This is one batch-wide charge, not a
+  sum of per-transaction estimates. Specify exact byte framing and ensure the
+  sequencer and guest use the same witness and deterministic encoding. Root
+  authentication alone is not a proof that two encodings have equal cost.
+* `W` covers variable witness/proof/state-read and root-update work bounded by
+  those bytes and the pinned structural limits. Staged code read from the
+  authenticated parent state is covered as witness data. If code-bearing
+  witness rows are costlier, use the larger justified code-derived coefficient
+  as W for all witness bytes in this formula. A row-type-dependent W would be a
+  separate future model decision. Do not add the dropped S term or count the
+  same bytes twice.
+* `A[auth_kind]` is the per-transaction fixed allowance for the specified
+  allowed authenticator configuration, including its allowed maximum signer
+  count and fixed unmetered framework/prologue/epilogue/cleanup work. The spec
+  rejects unsupported kinds/counts at admission. AA authenticators may be
+  excluded from v1; verify the actual pinned genesis rather than assume it.
+* `signed_bytes` is the byte length of each complete canonical BCS signed
+  transaction, authenticators included. For a forced malformed item use its
+  exact authenticated queue bytes even if no signer can be authenticated. It
+  is not raw transaction size without authenticators or a witness-supplied
+  counter. Vector framing is separate batch overhead. All products, sums, conversions and rounding are checked.
+* `gas_used` is the pinned canonical per-transaction output `gas_used` field for
+  a Kept transaction, under the same pinned schedule and VM rules. It is not a
+  fee after refunds, payer debit, a sum of rounded components, or a
+  prover-supplied estimate. Validate output/transaction correspondence. The C
+  coefficient is an upper-bound hypothesis; measured examples do not prove it.
+
+The sequencer consumes exactly the first `min(K, number_due)` items from the
+authenticated queue head and cutoff, before ordinary transactions. It executes
+natively before sealing, and admits ordinary transactions only while the same
+checked sum including the final canonical witness fits. The guest recomputes
+that one sum and enforces the exact forced prefix: no skipping, duplicate or
+reordering. Due items beyond K remain queued. The post-work
+guest check is a **validity condition, not a pre-work DoS defence**. The
+sequencer and guest check the selected structural caps up front: max signed
+tx bytes, max tx count and max batch witness bytes. Honest-prover pre-proof
+input caps remain important; the current guest `read_vec` allocates before its
+length check. The owner has deferred a new bounded reader. Additional caps or
+schedule changes needed for the inequality must be qualified explicitly; the
+three selected checks alone have not been shown sufficient.
+
+## Outcomes and forced progress
+
+The ordinary sequencer excludes Discard outcomes before sealing; the guest
+rejects a sealed ordinary transaction that Discards. A kept success, abort or
+Aptos OUT_OF_GAS follows the pinned ordinary VM/fee/sequence semantics. Do not
+rewrite an outcome after the fact to satisfy the proving budget. A sealed batch
+whose checked cost exceeds the budget is invalid; a sequencer may close its
+candidate before sealing. Arithmetic overflow fails closed, not via silent
+saturation or a synthetic Keep OOG.
+
+A forced item that Discards is a separate proof-bound consumed-item outcome in
+the same sum, charged `D_discard + B * signed_bytes`. The guest must re-verify
+the discard reason and exact authenticated queue bytes; the
+queue cursor advances and the L2 state root remains unchanged. A forced Keep,
+including abort or OOG, retains ordinary L2 fee/sequence and legitimate writes.
+An invalid batch or host failure consumes nothing. The L1 forced-entry fee pays
+for the L1 reservation and never substitutes for L2 gas. This forced path is
+owned by the DA/queue workstream and is not yet implemented or qualified here.
+
+The selected liveness condition pins K, the maximum forced items consumed per
+batch, and requires the spec-level checked inequality:
+
+```text
+F + W * max_batch_witness_bytes
+  + K * (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit))
+  <= batch_budget
+```
+
+`max_forced_gas_limit` is the independently pinned maximum admissible per
+forced item, including malformed inputs whose gas field cannot be decoded; it
+is not an attacker-supplied value. The whole-witness byte cap is applied to the
+sealed witness, so no per-item witness attribution is required. The remaining
+budget can be used by ordinary accepted transactions. Every forced Discard's
+verification must demonstrably fit its reservation. The inequality, its
+integer widths, maximums and overflow handling require an actual cross-layer
+implementation and adversarial tests; it is not sufficient to assume queue
+admission has done this. Due forced items enter the single sum first; ordinary
+items enter only while it fits, and a forced Keep or Discard is counted once.
+K must be positive and caps consumed forced items, including Keeps and
+Discards; pin its relationship with the total-item cap. The permitted forced
+prefix must actually fit all byte, witness and shape caps; this arithmetic alone
+does not prove that. Queue byte caps apply to malformed items. D_discard is the
+pinned failed-outcome allowance; max_forced_gas_limit bounds the alternative
+Keep branch and is not decoded or charged for a malformed Discard.
+
+## Explicit gaps before a bound can be claimed
+
+The following are not proved by the formula or existing samples. Each needs a
+pinned cap, a justified coefficient, a gas-schedule fix or an implementation
+fix, and native/guest tests:
+
+1. **Witness and state.** Bound witness rows, nested lengths, proof nodes and
+   depth, value/key bytes, duplicate and unused openings, root-update count,
+   output size and allocation. An A/W/F allocation must cover authentication,
+   absent openings, indexes, reads/writes, roots and closure. `W` times byte
+   length is not automatically a proof that CPU, memory or per-byte work is
+   bounded; demonstrate the bound across all permitted proof shapes.
+2. **Authenticators and failed admission.** Fixed A must cover each allowed
+   authenticator and count. Ordinary invalid AA/signatures are filtered by the
+   sequencer and rejected if sealed, so they are not included in that valid
+   batch proof. Failed construction attempts still consume local resources.
+   D_discard must conservatively bound full admissible failed validation,
+   including late metered AA failure if allowed and proof-bound queue/reason
+   verification; measuring a sample or parsing an error code is not a bound. Malformed queue bytes have authenticated
+   queue provenance, not an authenticated signer. Admission filtering still
+   needs host resource protection.
+3. **Unmetered framework work.** Framework prologue and multisig cleanup use
+   `UnmeteredGasMeter`; fixed code can process variable authenticated state.
+   The intended W allowance covers state rows actually read. Show that any
+   loops, repeated reads or derived work are bounded by witness bytes or add an
+   explicit cap/fix. Cache-independent fixed costs are not established by a
+   single profile measurement.
+4. **Publication and upgrades.** Staged bytes read from parent state are in the
+   witness, but code generated or modified in an in-batch overlay need not be a
+   parent-witness value. Demonstrate that B/C or a structural cap bounds that
+   work. Bound module count, sizes, function/handle counts, dependency depth,
+   deserialization, compatibility, native checks, metadata and all verifier
+   passes. Require full verification with equal finite verifier caps. The
+   pinned verifier meter omits passes and is not itself a proof-cycle bound.
+   Existing size lookup/deserialization before dependency gas must be capped
+   or fixed; do not assume post-execution gas pays before work.
+5. **Execution, failure and memory.** Calibrate all enabled bytecodes, native
+   input sizes, cryptographic precompiles, vectors/tables, storage, OOG and
+   cleanup. Increase underpriced gas parameters in the pinned schedule where
+   needed; show oversized precharge/failure cannot escape the cap. Prove a
+   guest allocation/peak-memory and proof-shape bound separately; cycles and
+   gas alone do not establish it. Stated margin is required for every calibrated
+   coefficient, not inferred from one passing sample.
+6. **Parity and availability.** Derive signed bytes, witness bytes, output gas,
+   roots and outcomes identically in native and guest, independent of host
+   cache state. Bind exact queue items and proof/DA inputs. Qualify all allowed
+   Keep/Discard, abort/OOG, failure, retry and closure paths; current lab rejects
+   Discard and does not implement the forced outcome.
+
+## Evidence and calibration status
+
+Historical #187 (`dc51737`) recorded one payment at 33,443,404 RV64 clocks /
+40,087,490 PGU and a 100-payment diagnostic batch at 531,749,589 / 517,578,724,
+including one kept abort. The endpoint slope is 5,033,395.81 clocks and
+4,823,143.78 PGU per added payment in those fixtures. It includes VM, state and
+other work and is not a per-transaction bound. #208 (`0744994`) warm CLMM
+1/10/100 swap batches reported 39,298,383 / 143,578,427 / 1,190,459,940
+clocks and 44,434,888 / 131,033,422 / 1,002,442,519 PGU under unproved warm
+assumptions, a different workload and guest, not a settlement proof. See
+`PROVING-WORK-INTEGRATION.md` for source links and their limits.
+
+The 61c133a direct-call guest experiments covered arithmetic, vector and SHA3
+at N=0/1/10/100/1000/10000 with a production-shaped meter. Their largest
+observed whole-guest ratios were 77.8108 clocks and 69.4018 PGU per internal gas
+at arithmetic N=0; numerator includes guest setup while denominator includes
+only loader/body gas, with a 1,000,000 internal/external scale. These are not
+coefficients for C, proof time, a worst case, or evidence that other paths fit.
+See `docs/evidence/proving-work-real-gas-61c133a.md` and its extended note.
+
+Calibrate F, every A, B, W, C, D_discard, the margin and all required caps only after
+production-relevant signed native/guest runs, authenticator shapes, witness
+extremes, publish successes/failures, OOG/cleanup and held-out adversarial
+workloads are measured. Separately qualify proofs, memory and economic
+coverage. Tests must include byte/row/transaction boundaries, overflow,
+authenticator rejection, native/guest gas/output/root parity, forced Keep and
+Discard outcomes, queue advancement, invalid batch rollback and empty batches.
+Until then, leave the spec placeholders and finalization fail-closed.
