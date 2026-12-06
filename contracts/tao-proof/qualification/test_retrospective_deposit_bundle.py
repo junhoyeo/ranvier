@@ -12,6 +12,19 @@ from unittest.mock import patch
 import retrospective_deposit_bundle as bundle
 
 class BundleUnitTest(unittest.TestCase):
+    def test_post_snapshot_hashes_only_verified_in_memory_values(self):
+        keys = {"absent":"key1", "present":"key2"}
+        values = {"absent":None, "present":b"original"}
+        ancestor = {"block_hash":"block", "state_root":"root", "block_number":123}
+        with patch.object(Path,"read_bytes",side_effect=AssertionError("unexpected proof reread")):
+            snapshot = bundle._post_snapshot(keys,values,ancestor,"block")
+        self.assertEqual(snapshot["value_sha256"],
+            {"absent":None, "present":hashlib.sha256(b"original").hexdigest()})
+        values["present"] = b"changed"
+        self.assertEqual(snapshot["value_sha256"]["present"],hashlib.sha256(b"original").hexdigest())
+        with self.assertRaises(ValueError): bundle._post_snapshot(keys,{"absent":None},ancestor,"block")
+        with self.assertRaises(ValueError): bundle._post_snapshot(keys,values,ancestor,"other")
+
     def test_missing_bundle_fails(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(FileNotFoundError):
             bundle.verify(Path(tmp))

@@ -24,6 +24,16 @@ def _hash(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _post_snapshot(keys, values, ancestor, block):
+    """Summarize authenticated in-memory values without reopening proof files."""
+    core.run.check(values.keys() == keys.keys() and ancestor["block_hash"] == block,
+        "post-state inventory or block mismatch")
+    return {"block_hash":block, "state_root":ancestor["state_root"],
+        "block_number":ancestor["block_number"],
+        "value_sha256":{name:None if value is None else _hash(value)
+            for name,value in values.items()}}
+
+
 def _keys():
     keys = {"vault_alias":core.alias_key(outcome.VAULT), "alith_alias":core.alias_key(core.run.ALITH.address),
         "vault_account":core.system_account_key(outcome.VAULT_ACCOUNT),
@@ -215,7 +225,9 @@ def verify(bundle, chain_dir=native.RUN_DIR):
         _check_intervening_state(values)
         _check_account_history([values[0],values[2],values[3]],
             [accounts[0],accounts[2],accounts[3]])
+    post_snapshot = _post_snapshot(keys, values[3], ancestors[3], blocks[3])
     return {"scope":"offline retrospective evidence; not transaction authorization", "blocks":blocks,
+        "post_snapshot":post_snapshot,
         "input_sha256":{name:_hash(data) for name,data in snapshots.items()},
         "journal_bytes_hex":{name:snapshots[name].hex() for name in names if name.startswith("deposit-")},
         "verifier_sha256":binary_pins,"transaction_hashes":txhashes}
