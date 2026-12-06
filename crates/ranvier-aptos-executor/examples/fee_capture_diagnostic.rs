@@ -12,6 +12,12 @@ fn main() -> Result<()> {
             "vector" => bcs::from_bytes(&bytes)?,
             _ => anyhow::bail!("expected single or vector"),
         };
+        let encoded = match mode.as_str() {
+            "single" => bcs::to_bytes(&outputs[0])?,
+            "vector" => bcs::to_bytes(&outputs)?,
+            _ => unreachable!(),
+        };
+        anyhow::ensure!(encoded == bytes, "non-canonical output encoding: {path}");
         for (i, output) in outputs.iter().enumerate() {
             println!("{path} [{i}] status={:?} gas_used={} fee={:?}", output.status(), output.gas_used(), output.try_extract_fee_statement()?);
             for event in output.events() {
