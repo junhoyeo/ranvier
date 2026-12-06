@@ -1,11 +1,12 @@
 # Proposed #205 retrospective deposit evidence bundle
 
-Status: **design only; no retrospective qualification tool is implemented.**
-There are no deposit journals in the current private run. This proposal does
-not authorize transactions or prove that deposits occurred. All data below
-must be captured from the same private chain run. JSON/RPC fields are witness
-inputs, never proof by themselves. The verifier must read local evidence only,
-never sign, send, or trust a node response as authentication.
+Status: `retrospective_deposit_bundle.py` is a draft offline verifier; it has
+focused unit tests but no cryptographic end-to-end fixture and no real positive
+bundle yet. The owner accepts this limitation for an isolated private test.
+The real post-deposit bundle must pass the independently reviewed verifier or
+settlement stops and no qualified deposit is claimed. There are no deposit
+journals in the current private run. JSON/RPC fields are witness inputs, never
+proof by themselves. The verifier must not sign or send transactions.
 
 ## Bundle inventory
 
@@ -69,8 +70,9 @@ A new immutable directory should contain:
   against the first inclusion header root: prove the first prefix, its exact
   inclusion height, native vault account and both aliases. Verify the native
   free balance rises by exactly deposit 0 between the exact parent and first
-  inclusion state, then by exactly deposit 1 between the first inclusion and
-  final inclusion state. Bind each prefix height and each proof `at` to the
+  inclusion state. Also authenticate `second-parent-proofs/`, require its
+  relevant state to match the first inclusion, and verify the deposit 1 delta
+  between that parent and the final inclusion. Bind each prefix height and each proof `at` to the
   corresponding independently authenticated inclusion header/hash. Prove the
   refund alias is absent at the relevant roots so the pinned legacy mapping
   yields the signed sender's refund account. A block-level state proof says
@@ -95,26 +97,16 @@ closed, not as proof that a deposit failed. Source test
 nonempty synthetic log, but it is not a test of the future deposit event or
 this proposed bundle.
 
-## Missing implementation and acceptance tests
+## Verification limits and acceptance
 
-No implementation of the proposed bundle consumer, signed append journal
-verification, exact event comparison, parent/post state binding or end-to-end
-fixture is supplied here. Before any pass result, add tests with synthetic
-cryptographically valid finality, receipt and trie evidence, including a
-nonempty exact Deposit log, both transactions, the precise first parent,
-and a later actual justification at a non-hardcoded height. Synthetic fixtures
-must use an unrelated offline test key and a test-only chain and inbox; never
-sign a transaction with the live dev key for testing. The pinned receipt
-binary hardcodes Alith, the pinned runtime and the pinned genesis, so it
-cannot validate that unrelated-key fixture unchanged. Exercise a test-only
-verifier configuration bound explicitly to the synthetic chain and key, and
-separately test that the production binary rejects wrong-key and wrong-chain
-inputs. Document this difference; the synthetic fixture does not establish
-production-pin verification by itself. Mutate every
-binding independently (journal raw bytes, event emitter/topics/data, receipt
-status/index, export/justification, parent hash, state root, proofs, runtime,
-aliases, code, prefix words, native balance and missing evidence) and require
-failure. Do not replace authentication with mocked success values. Snapshot
-input bytes once before running pinned verifiers; report their hashes and the
-pinned verifier hashes. Until that implementation and those tests exist,
-retrospective deposit qualification is unavailable.
+The draft verifier snapshots its inputs and invokes pinned receipt, GRANDPA and
+trie verifiers. Its focused unit tests do not exercise a full cryptographic
+positive bundle. The pinned #247 verifier has a synthetic nonempty-log test,
+but that test does not cover this Deposit event or the whole bundle.
+
+The owner accepted skipping a separate full synthetic fixture for this isolated
+private test. This is a test-coverage limitation, not a substitute for proof.
+Do not sign test transactions with the live development key. After the deposits,
+verify the real bundle against an actually justified descendant. Stop if any
+verification fails; never call the deposits qualified on RPC observations or
+unit tests. Preserve the snapshot input hashes and pinned verifier hashes.
