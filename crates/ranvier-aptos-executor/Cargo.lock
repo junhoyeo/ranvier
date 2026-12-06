@@ -559,6 +559,32 @@ version = "0.1.0"
 source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 
 [[package]]
+name = "aptos-jellyfish-merkle"
+version = "0.1.0"
+source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
+dependencies = [
+ "anyhow",
+ "aptos-crypto",
+ "aptos-crypto-derive",
+ "aptos-experimental-runtimes",
+ "aptos-infallible",
+ "aptos-logger",
+ "aptos-metrics-core",
+ "aptos-storage-interface",
+ "aptos-types",
+ "arr_macro",
+ "bcs 0.1.4",
+ "byteorder",
+ "itertools 0.13.0",
+ "num-derive",
+ "num-traits",
+ "once_cell",
+ "rayon",
+ "serde",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "aptos-keygen"
 version = "0.1.0"
 source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
@@ -6254,6 +6280,7 @@ dependencies = [
  "aptos-gas-algebra",
  "aptos-gas-meter",
  "aptos-gas-schedule",
+ "aptos-jellyfish-merkle",
  "aptos-keygen",
  "aptos-logger",
  "aptos-metrics-core",
