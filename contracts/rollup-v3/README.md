@@ -50,9 +50,13 @@ ordinary work, then admit ordinary items only while the same checked sum fits.
 
 The proposed liveness inequality is
 `F + W * max_batch_witness_bytes + K * (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <= batch_budget`.
-`K` caps consumed forced items, including both Keep and Discard. The fixed cost,
-coefficients, maxima, structural caps and budget must be independently pinned
-and qualified by the execution policy. In-batch overlay code needs a qualified
+`K` caps consumed forced items, including both Keep and Discard. The independently
+pinned `max_forced_gas_limit` bounds the Keep branch only; it is not decoded or
+charged for malformed Discard input. Forced Keep queue membership, prefix and
+cursor work must be covered by the existing `F`/`W`/`B`/`A` terms, including
+queue-proof bytes where `W` applies. The fixed cost, coefficients, maxima,
+structural caps and budget must be independently pinned and qualified by the
+execution policy. In-batch overlay code needs a qualified
 work bound covered by `B`/`C` or an explicit cap; the cap alone is not a work
 charge. The guest computes and proves the successor cursor; only the vault
 advances the L1 cursor after proof acceptance. This component does not enforce
