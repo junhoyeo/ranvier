@@ -386,7 +386,8 @@ contract NativeAtomicVaultV3Test {
         t.outboxCount = 1; t.outboxRoot = S.outboxRoot(leaves);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         V.Transition memory next = transition(e); next.postRoot = bytes32(uint256(3));
-        next.oldBoundary = t.newBoundary; next.newBoundary = t.newBoundary;
+        next.oldBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
+        next.newBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
         next.newBoundary.supply = 4; next.newBoundary.issuedWithdrawals = 6;
         S.Obligation memory second = S.Obligation(vault.instance(), 0, 2, 0, leaf.intent, 0, 2, bytes32(uint256(0x888)));
         leaves[0] = second; next.outboxCount = 1; next.outboxRoot = S.outboxRoot(leaves);
