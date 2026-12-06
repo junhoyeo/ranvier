@@ -1,8 +1,32 @@
 # Ranvier
 
-Ranvier executes signed Move payments under scoped spending grants. Its local native service runs a coordinator with a durable SQLite ledger, a Block-STM miner, and an independent serial validator. The Rust and Python reference models remain available for protocol and incentive experiments. A local receipt is not a Bittensor settlement or a withdrawal claim. **Do not deposit TAO or subnet alpha into this prototype.**
+Ranvier is a research prototype of a Move-VM validity rollup for Bittensor's Subtensor. Signed Move transactions execute off-chain on the pinned Aptos Move VM with Block-STM. The same pinned VM, built with patched guest dependencies, is compiled into an SP1 6.10.0 RV64 guest, and Solidity contracts for the Subtensor EVM are written to accept a Groth16 proof of that execution before a settlement head advances. TAO deposits are meant to enter through an L1 inbox contract.
 
-To run the real payment flow, start with the [native process guide](crates/ranvier-node/NATIVE_HTTP.md). The [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md) covers initialization, receipt history, and recovery. The [native execution guide](crates/ranvier-node/NATIVE_EXECUTION.md) describes standalone VM execution without a canonical ledger.
+**Nothing here is deployed, funded or audited. No L1 has accepted a Ranvier settlement proof. A local receipt is not a Bittensor settlement or a withdrawal claim. Do not deposit TAO or subnet alpha into this prototype.**
+
+The repository started as a Bittensor subnet reference model: a coordinator, miner and validator that replay batches and score latency. That model is still in the code and still tested, but it is the legacy track.
+
+## What is in this repository
+
+| Track | State | Start here |
+| --- | --- | --- |
+| **Rollup path** (current work): sparse-witness SP1 guests, proof-binding and settlement contracts, L1 inbox | Local experiments. One local CPU Groth16 proof of a fixed two-transaction payment guest exists, with a synthetic publication and predecessor. The guest crates are labelled source-only and not proof eligible. | [Status](docs/STATUS.md), [architecture](docs/ARCHITECTURE.md), [`proofs/chain184-settlement-draft`](proofs/chain184-settlement-draft/README.md), [`contracts/tao-proof`](contracts/tao-proof/README.md) |
+| **Native payment service**: signed Move payments under scoped spending grants, with a durable SQLite ledger, a Block-STM miner and an independent serial validator on loopback | Runs locally with test assets. These service runs do not produce a witness or proof; rollup guest experiments are separate. | [Native process guide](crates/ranvier-node/NATIVE_HTTP.md), [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md), [standalone VM execution](crates/ranvier-node/NATIVE_EXECUTION.md) |
+| **Legacy reference subnet model**: Rust and Python reference executors, hinted replay, latency scoring, unsigned Subtensor call encoding | Kept for protocol and incentive experiments. It does not run the Aptos VM or Block-STM. | [Legacy reference subnet model](#legacy-reference-subnet-model) |
+
+The [documentation index](docs/README.md) lists the design notes, evidence files and operator guides.
+
+## What is not established
+
+- **No accepted settlement.** No verifier has accepted a proof of a full signed transition against a settlement head, and no head has advanced on one ([#31](https://github.com/junhoyeo/ranvier/issues/31)). The 40,000-rao test withdrawal recorded there is unpaid.
+- **The one Groth16 proof is synthetic test evidence.** Its publication and predecessor are synthetic. A chain-adapted verifier accepted it on a private, network-isolated spec-498 chain in a verifier-only run. That run is not a publication-bound settlement, a payout or finality. See [the proof record](docs/evidence/payment-groth16-1d71844.md) and [the verifier run](contracts/tao-proof/qualification/PAIRED-HISTORY.md).
+- **The proved ELF has not been reproduced.** Rebuilds from pinned sources produce different ELF bytes, and the existing proof does not authenticate them ([#197](https://github.com/junhoyeo/ranvier/issues/197), [evidence](proofs/chain184-settlement-draft/reproducibility-evidence.md)).
+- **The guest assumes parent modules were verified.** An authenticated parent root proves module bytes, not that they passed the bytecode verifier. No audited genesis establishes that assumption ([design note](docs/design/VERIFY-ONCE.md)).
+- **No batch proof.** Batch numbers in the status page are RV64 execution steps, not proof times or prover costs.
+- **No custody.** There is no funded deployment, TAO escrow, enforceable withdrawal claim, forced inclusion or terminal exit on Subtensor. No local balance is redeemable TAO or Alpha.
+- **No public consensus or data availability.** The local coordinator chooses the head.
+- **Hosted CI is not running.** GitHub Actions jobs have not started since an account budget block in early December 2026; see [status](docs/STATUS.md#verification-and-open-settlement-work). Merges since then rely on local gate runs.
+- **DeFi packages are local ports.** The CLMM, lending and Ethereum typed-action code is unaudited and not production-ready.
 
 ## Gas and service assets
 
@@ -12,7 +36,7 @@ The test profile and legacy AptosCoin fixture are different native genesis state
 
 ## Implementation status
 
-See [current status and draft work](docs/STATUS.md) for settlement measurements, DeFi proposals, verification limits, and open settlement items.
+See [current status](docs/STATUS.md) for settlement measurements, DeFi work, verification limits, and open settlement items.
 
 | Component | What the implementation does | What this does not establish |
 | --- | --- | --- |
@@ -21,8 +45,14 @@ See [current status and draft work](docs/STATUS.md) for settlement measurements,
 | Move and Aptos | The vault and payment script compile against the pinned Aptos framework. Signed calls have been compared at one and multiple VM workers, including kept aborts. | Default reference builds do not exercise Block-STM. Use `--features aptos-backend` for the native path. |
 | Subtensor | The Rust node archives actual local checkpoints. Its read-only HTTP client cannot submit transactions. Unsigned encoders are tested against [finalized Testnet metadata](https://github.com/junhoyeo/ranvier/issues/4#issuecomment-7351588663). | Local checkpoints and submission hashes do not prove inclusion or finality. A live result requires a network, NetUID, finalized block and storage readback. |
 | Custody and exits | The Move source defines spending controls for assets in an Aptos vault. | It provides no TAO escrow, enforceable withdrawal claim, forced inclusion or terminal exit on Subtensor. |
+| SP1 guests | `proofs/` holds SP1 6.10.0 RV64 guest and host probe crates. The chain184 payment guest links the same `ranvier-aptos-executor` crate as the native path and was executed and proved locally on one pinned capture. | One fixture is not a general transition proof. The guest READMEs mark the crates source-only and not proof eligible. Step counts are not proof times. |
+| Settlement contracts | `contracts/tao-proof` holds the statement codec, fail-closed settlement wiring, the deposit inbox and redemption contracts, and byte-pinned SP1 Groth16 verifiers including a spec-498 port. Foundry tests and private spec-498 runs exercise them. | Nothing is deployed to a public chain. The pins bind code identity, not audit status. No accepted head, mint or payout exists. |
 
 ## Architecture
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the whole system. This section is a summary.
+
+**Rollup path:** the design has four stages, and each one exists only as local code. (1) The native service below executes an ordered signed batch on the pinned Aptos VM. (2) A sparse witness opens the state rows the batch touches against the parent root. (3) An SP1 RV64 guest re-executes the batch on that witness and commits public values binding the parent, the result and the deposit and withdrawal accounting. (4) A settlement contract on the Subtensor EVM checks those values against its own storage and the inbox's deposit records, calls a pinned Groth16 verifier, and only then advances its head. Stages 2 and 3 have run for fixed local fixtures. Stage 4 has run in Foundry and on private, network-isolated spec-498 chains, never against a publication-bound proof. [Batched settlement](docs/design/BATCHED-SETTLEMENT.md) is a design proposal with an execution-only prototype.
 
 **Native service:** a signed submitter sends an ordered batch to the coordinator. The coordinator supplies its authenticated parent snapshot to the miner and validator. Only the coordinator writes the ledger. A retry with the original key, parent and signed bytes returns the original receipt after a restart. This service uses separate processes, real loopback HTTP and local test assets; it does not connect to a public chain.
 
@@ -62,7 +92,11 @@ Each role uses a local archive. A party with the manifest, parent snapshot and r
   with the bounded latency utility, and archives the checkpoint without submitting a transaction.
 - The benchmark measures the same batch through every path in one process.
 
-## Parallel hinted replay
+## Legacy reference subnet model
+
+The sections from here through [Correctness work in the reference milestone](#correctness-work-in-the-reference-milestone) describe the original subnet reference model, except the payment vault section, which the native service also uses. None of it is part of the proof path.
+
+### Parallel hinted replay
 
 A receipt says what a batch produced. A hint says how the batch can be rebuilt
 without replaying it one transaction at a time.
@@ -96,7 +130,7 @@ transactions from one account always conflict on the sequence key. The benchmark
 reports the measured result per profile, including the profiles where serial replay
 is still faster.
 
-## Measured latency and rewards
+### Measured latency and rewards
 
 A receipt carries the latency the miner claims. The validator never uses that claim.
 
@@ -114,7 +148,7 @@ validator measured in milliseconds, and `tau` is the latency at which a correct
 miner earns half of the maximum utility. A timeout counts as a deadline failure, so
 dropping a hard batch never improves a score.
 
-## Bounded spend payment vault
+### Bounded spend payment vault
 
 The Move module `ranvier::payment_vault` holds custody in a `Vault<CoinType>`
 resource owned by the depositor. An owner issues a `SpendCapability` to an agent with
@@ -148,7 +182,7 @@ abort codes. A successful self-payment leaves the final balance unchanged;
 the sender’s sequence still advances. Withdrawing unspent assets from the Move
 vault does not redeem TAO or subnet alpha on Subtensor.
 
-## Correctness work in this milestone
+### Correctness work in the reference milestone
 
 Each item below has a regression test in Rust and, where the Python layer shares the
 rule, in Python as well.
@@ -178,11 +212,29 @@ rule, in Python as well.
       Move.toml                       package manifest with framework pins
       sources/payment_vault.move      vault, capability, renewal, execution, tests
       scripts/agent_pay.move          reusable agent payment script with grant-scoped nonces
+    move-profiles/                    local framework and genesis profiles (test TaoCoin,
+                                      DeFi fixtures, typed actions, withdrawal prototypes)
+    move-packages/ranvier-clmm/       concentrated-liquidity AMM port
+    move-vendor/aave/                 vendored local lending port
     crates/
-      ranvier-core/                   canonical encoding, models, state, executor, trace
-      ranvier-node/                   coordinator, miner, validator, transport, Subtensor
+      ranvier-core/                   canonical encoding, models, state, executor, trace,
+                                      settlement and TAO statement encoders
+      ranvier-node/                   coordinator, miner, validator, transport, Subtensor,
+                                      native ledger and native HTTP roles
       ranvier-worker/                 worker binary speaking JSON-RPC on stdio
-      ranvier-aptos-executor/         standalone adapter with pinned aptos-core dependencies
+      ranvier-aptos-executor/         standalone adapter with pinned aptos-core dependencies;
+                                      excluded from the workspace, with its own Cargo.lock
+      ranvier-module-metadata-cache/  module metadata memo used by the guest overlays
+    proofs/                           SP1 guest and host probe crates, one per experiment
+    contracts/
+      rollup/                         unverified batch announcements
+      rollup-v2/                      draft v2 wire format
+      tao-proof/                      statement codec, settlement, inbox, redemption,
+                                      vendored SP1 Groth16 verifiers
+      tao-local/                      local TAO custody fixtures for Subtensor spec 498
+      alpha/                          Alpha stake fixture
+    patches/                          local copies of patched guest dependencies
+    qualification/                    standalone qualification harnesses
     python/
       pyproject.toml
       ranvier/                        models, archive, state, worker, coordinator,
@@ -190,6 +242,9 @@ rule, in Python as well.
       tests/                          pytest suite and compiled-worker integration tests
     fixtures/parity_batch.json        cross language parity fixture
     tools/generate_parity_fixture.py  fixture generator
+    tools/                            benchmarks, acceptance scripts, framework materializers
+    examples/typed-actions/           Ethereum typed-action vectors
+    docs/                             status, design notes, evidence, benchmarks
     LICENSE
     THIRD_PARTY_NOTICES.md
 
@@ -212,20 +267,24 @@ The node crate is organized as follows.
 - `archive.rs` holds the content addressed store and the atomic head write.
 - `scale.rs` holds the SCALE primitives.
 - `benchmark.rs` holds the four way harness.
+- `workload.rs` holds the deterministic workload generator and its profiles.
+- `checkpoint.rs` holds the checkpoint models.
+- `native_ledger.rs`, `native_http/` and `bin/` hold the SQLite ledger and the
+  signed loopback roles. They build only with `--features aptos-backend`.
 - `cli.rs` holds the command surface.
 
 ## Getting started
 
 ### Run the native payment and restart check
 
-From the repository root, use Rust 1.90.0 and Aptos CLI 7.11.1. This example publishes the actual vault on local test genesis, signs transactions, and runs three loopback processes with fresh keys. No public chain endpoint or funded wallet is required.
+From the repository root, use Rust 1.97.1, the version pinned by CI, and Aptos CLI 7.11.1. Earlier native guide and benchmark runs used Rust 1.90.0; these updated commands have not been re-run for this revision. This example publishes the actual vault on local test genesis, signs transactions, and runs three loopback processes with fresh keys. No public chain endpoint or funded wallet is required.
 
 ```sh
 RUN=$(mktemp -d)
 aptos move compile --package-dir move --save-metadata
-cargo +1.90.0 run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+cargo +1.97.1 run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
   --example vault_smoke -- move/build/Ranvier --export "$RUN/fixtures"
-cargo +1.90.0 build --locked --features aptos-backend -p ranvier-node --bins
+cargo +1.97.1 build --locked --features aptos-backend -p ranvier-node --bins
 python3 tools/native_http_acceptance.py "${CARGO_TARGET_DIR:-target}/debug/ranvier-native-http" "$RUN/fixtures"
 ```
 
@@ -267,9 +326,12 @@ Compile and test the Move package with the Aptos CLI.
 
 ## Configuration
 
+`ranvier-node` has five commands: `execute`, `coordinator`, `miner`, `validator` and `benchmark`. `ranvier-node --help` prints every flag.
+
 - `--data DIR` selects the archive root. Every role keeps its own archive unless two
   roles are intentionally pointed at the same one.
-- `--listen ADDR` selects the address a server role binds.
+- `--listen ADDR` selects the address a server role binds. The defaults are
+  `127.0.0.1:8090` for the miner and `127.0.0.1:8091` for the coordinator.
 - `--hotkey-seed HEX` and `--scheme ed25519|sr25519` select the node hotkey. A fresh
   key is generated when no seed is given.
 - `--mode sequential_only|parallel_only|both_comparison` selects the execution mode
@@ -290,11 +352,19 @@ Compile and test the Move package with the Aptos CLI.
   submission record or transaction hash. Network endpoints are rejected before
   loading a hotkey. Do not interpret legacy journal entries as inclusion.
 - `--netuid N`, `--tau-ms N`, and `--deadline-ms N` set the subnet id and the scoring
-  parameters.
+  parameters. The defaults are 1, 250 and 2000.
+- `--rounds N`, `--size N`, `--profiles LIST` and `--seed VALUE` shape validator and
+  benchmark workloads. `--output DIR` selects the benchmark report directory.
+- `--backend reference|aptos|ranvier` applies to `execute` and `benchmark`. `aptos`
+  is the legacy AptosCoin profile and `ranvier` is the local test TaoCoin profile;
+  both require a build with `--features aptos-backend`. `--state FILE` and
+  `--input FILE` name the parent snapshot and the manifest or signed batch, and
+  `--warmup N` sets the unmeasured native benchmark pairs.
+- `--epoch N` and `--network NAME` set the coordinator's network epoch and domain.
 
 ## Tests
 
-Every pull request runs two GitHub Actions jobs. **Rust / Python parity** checks the committed goldens without updating them, executes both language suites, and fails on any mismatch in the tested corpus. A passing job is not proof of equivalence for untested inputs. **Signed Move payments survive restart** compiles the pinned Move package, exports signed batches and a sequential oracle, and runs the coordinator, miner and validator on loopback. After the restart and historical retry, it compares the entire state exported from SQLite with the oracle.
+The workflow defines two GitHub Actions jobs for every pull request. Hosted runs have not started since an account budget block in early December 2026, so recent merges rely on local runs of the same steps; local runs do not replace hosted CI. **Rust / Python parity** checks the committed goldens without updating them, executes both language suites, and fails on any mismatch in the tested corpus. A passing job is not proof of equivalence for untested inputs. **Signed Move payments survive restart** compiles the pinned Move package, exports signed batches and a sequential oracle, and runs the coordinator, miner and validator on loopback. After the restart and historical retry, it compares the entire state exported from SQLite with the oracle. The same job now also tests the typed-action, local lending and CLMM Move packages and the standalone executor's default test suite.
 
 Both jobs use disposable GitHub-hosted runners and read-only repository permissions. Setup downloads toolchains and pinned upstream sources; the build and test steps then run in a separate Linux network namespace with only loopback enabled. CI does not use wallet secrets, a faucet, a Subtensor RPC endpoint or a public chain.
 
@@ -317,7 +387,8 @@ For signed Move payments with SQLite durability and all three native processes, 
 
 The following are historical measurements from the Rust reference node benchmark with 256
 transactions per batch over three rounds, one batch per profile per round, fifteen
-batches in total. Every batch was accepted by both replay modes.
+batches in total. Every batch was accepted by both replay modes. The raw report for
+this run is not checked in, so these figures cannot be recomputed from the repository.
 
 | Interval | Mean | Median |
 | --- | --- | --- |
@@ -345,6 +416,7 @@ serial and parallel replay both verify the same receipt.
 
 ## Remaining work
 
+- The rollup path's open items are listed in [status](docs/STATUS.md#verification-and-open-settlement-work): a publication-bound proof accepted on L1, an audited genesis, a reproducible guest build and a funded deployment qualification.
 - Measure with larger native states and real service workloads before treating local timings as capacity. The native ledger currently materializes a full parent snapshot; the database commit, peer validation, and VM intervals are different costs.
 - Public deployment would require authenticated canonical-state distribution, network and identity policy beyond trusted loopback peers, and enforceable custody, proof and exit rules. Publishing a checkpoint is not a substitute for these.
 - The [manual SDK Testnet acceptance procedure](docs/testnet-operator.md) covers a finalized checkpoint and weight readback on an owned subnet. Real Ranvier receipts still require verified wallet recovery, funding, an eligible UID and separate owner approval for each transaction. Native Rust writes remain disabled.
