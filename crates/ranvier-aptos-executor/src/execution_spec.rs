@@ -58,10 +58,11 @@ pub fn provisional_proving_cost_policy() -> ProvingCostPolicy {
     use crate::proving_cost_policy::{AuthAllowance, AuthKind, PROVISIONAL_COST_ESTIMATES as e};
     let v = Calibrated::Value;
     ProvingCostPolicy {
-        schema_version: 5,
+        schema_version: 6,
         batch_fixed: v(e.batch_fixed),
-        issuance_batch_cost: v(e.issuance_item),
-        max_issuance_items: v(e.max_issuance_items),
+        issuance_base: v(e.issuance_base),
+        issuance_per_deposit: v(e.issuance_per_deposit),
+        max_deposits: v(e.max_deposits),
         witness_byte: v(e.witness_byte),
         authenticators: vec![
             AuthAllowance {
@@ -126,7 +127,7 @@ impl CompiledExecutionSpecV1 {
         let spec: ExecutionSpecV1 = bcs::from_bytes(bytes)?;
         anyhow::ensure!(spec.version == 1, "unsupported execution spec version");
         anyhow::ensure!(
-            spec.proving_work.schema_version == 5,
+            spec.proving_work.schema_version == 6,
             "unsupported proving policy schema"
         );
         anyhow::ensure!(
@@ -675,10 +676,11 @@ mod tests {
                 max_proof_nodes: Calibrated::Placeholder,
             },
             proving_work: ProvingCostPolicy {
-                schema_version: 5,
+                schema_version: 6,
                 batch_fixed: Calibrated::Placeholder,
-                issuance_batch_cost: Calibrated::Placeholder,
-                max_issuance_items: Calibrated::Placeholder,
+                issuance_base: Calibrated::Placeholder,
+                issuance_per_deposit: Calibrated::Placeholder,
+                max_deposits: Calibrated::Placeholder,
                 witness_byte: Calibrated::Placeholder,
                 authenticators: vec![],
                 signed_byte: Calibrated::Placeholder,
@@ -784,6 +786,11 @@ mod tests {
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_writes = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_proof_nodes = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.batch_fixed = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.issuance_base = Calibrated::Value(1));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.issuance_per_deposit = Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.max_deposits = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.witness_byte = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.signed_byte = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.execution_gas = Calibrated::Value(1));
@@ -948,30 +955,30 @@ mod tests {
             51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85, 85, 85, 85, 85, 85, 85,
             85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
             85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0,
-            0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0,
-            1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1,
-            36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39,
-            0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0,
-            0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0,
-            0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 1, 5, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32,
+            0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0,
+            1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1,
+            39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42,
+            0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0,
+            0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                37, 183, 4, 152, 156, 188, 118, 248, 252, 112, 164, 31, 38, 212, 140, 117, 48, 145,
-                64, 11, 62, 129, 249, 231, 85, 34, 219, 40, 56, 165, 131, 212
+                43, 3, 140, 185, 139, 226, 248, 178, 48, 166, 139, 199, 148, 45, 239, 135, 47, 8,
+                249, 51, 164, 10, 140, 16, 45, 178, 4, 170, 86, 86, 19, 150
             ]
         );
-        // Synthetic outer fields with the selected v5 policy. This is a test
+        // Synthetic outer fields with the selected v6 policy. This is a test
         // vector, not an approved spec pin.
         spec.proving_work = provisional_proving_cost_policy();
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                242, 115, 194, 74, 184, 105, 31, 152, 61, 215, 2, 109, 108, 121, 72, 12, 5, 161,
-                149, 117, 131, 59, 48, 111, 131, 35, 76, 227, 74, 150, 207, 244
+                247, 2, 217, 166, 193, 34, 196, 113, 44, 249, 33, 140, 3, 197, 62, 254, 88, 248,
+                193, 47, 72, 5, 79, 203, 33, 69, 178, 29, 25, 157, 19, 88
             ]
         );
     }
@@ -1124,7 +1131,7 @@ mod tests {
     fn provisional_cost_policy_binds_selected_values_without_qualification() {
         use crate::proving_cost_policy::{AuthKind, PolicyError};
         let policy = provisional_proving_cost_policy();
-        assert_eq!(policy.schema_version, 5);
+        assert_eq!(policy.schema_version, 6);
         assert_eq!(policy.authenticators[0].kind, AuthKind::SingleEd25519);
         assert_eq!(
             policy.authenticators[0].forced_keep_allowed,
