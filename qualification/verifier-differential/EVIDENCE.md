@@ -4,8 +4,8 @@
 These results are finite diagnostics, not proof of verifier equivalence or
 production qualification. The measured snapshot is `a887cd334480674bd08dd6b3805fc09e6cfe09ff`
 on `perf/acquires-cached-lookup`, not this main-based port. The generic guest
-and its binding are absent from this branch. The verifier overlay source is
-byte-identical between those snapshots. The harness is included here, but the
+and its binding are absent from this branch. The verifier overlay differs between these snapshots only by modification notices
+in the two changed upstream source files. The harness is included here, but the
 frozen evidence below used harness commit `1d2f976a6cc268b00a21cd5d26c389ffc094ddd8`.
 
 ## Upstream suites
@@ -54,6 +54,8 @@ The counts are function definitions in the generated fixture.
 
 | Functions | Original PGU | Patched PGU | Original clocks | Patched clocks |
 |---:|---:|---:|---:|---:|
+| 100 | 149,881,028 | 137,727,333 | 111,998,300 | 99,775,932 |
+| 500 | 556,157,539 | 150,582,840 | 519,071,343 | 115,417,713 |
 | 1,000 | 1,793,571,377 | 166,501,687 | 1,751,752,262 | 134,780,241 |
 | 2,350 | 8,321,015,026 | 185,328,034 | 8,282,719,913 | 178,420,364 |
 
@@ -65,4 +67,4 @@ The exact inputs, hashes, commands and logs are retained locally in
 `/Users/junhoyeo/ranvier-worktrees/evidence-publish-cal-29485ce/FIXED-RERUN.md`.
 The same host-side input artifacts must be independently pinned; a separate
 host calibration tool change exists between the measured source revisions.
-Measurements at 100 and 500 functions are pending.
+The 100- and 500-function reruns also matched the pinned native comparators.
