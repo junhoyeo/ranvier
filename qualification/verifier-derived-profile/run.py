@@ -24,7 +24,9 @@ def main():
     for option in ("binary", "lock", "harness-source", "verifier-source", "build-evidence", "non-verifier-lock"):
         parser.add_argument("--" + option, required=True)
     args = parser.parse_args()
-    inv = json.loads(pathlib.Path(args.inventory).read_text(encoding="utf-8"))
+    inventory_bytes = pathlib.Path(args.inventory).read_bytes()
+    inventory_hash = hashlib.sha256(inventory_bytes).hexdigest()
+    inv = json.loads(inventory_bytes)
     for item in (inv["features"], inv["gas"], *inv["cases"]):
         if digest(item["path"]) != item["sha256"]:
             raise ValueError("input hash mismatch: " + item["path"])
@@ -35,14 +37,16 @@ def main():
     stdout, stderr = out / "run.jsonl", out / "run.stderr"
     with stdout.open("xb") as so, stderr.open("xb") as se:
         process = subprocess.run(argv, stdout=so, stderr=se, check=False)
-    receipt = {"inventory_sha256": digest(args.inventory), "artifacts": artifacts,
+    if digest(args.inventory) != inventory_hash:
+        raise ValueError("inventory changed during run")
+    for item in (inv["features"], inv["gas"], *inv["cases"], *artifacts.values()):
+        if digest(item["path"]) != item["sha256"]:
+            raise ValueError("input or artifact changed during run: " + item["path"])
+    receipt = {"inventory_sha256": inventory_hash, "artifacts": artifacts,
                "run": {"argv": argv, "exit_code": process.returncode,
                        "stdout_path": str(stdout), "stdout_sha256": digest(stdout),
                        "stderr_path": str(stderr), "stderr_sha256": digest(stderr)}}
     (out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-    for item in (inv["features"], inv["gas"], *inv["cases"], *artifacts.values()):
-        if digest(item["path"]) != item["sha256"]:
-            raise ValueError("input or artifact changed during run: " + item["path"])
     if process.returncode:
         raise SystemExit(f"derived-profile process failed: {process.returncode}")
 

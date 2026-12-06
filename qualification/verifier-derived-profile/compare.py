@@ -58,8 +58,11 @@ def main():
                 path = row["path"]
                 if path not in expected or path in found or row["sha256"] != expected[path]["sha256"]:
                     raise ValueError("unexpected, repeated or altered case")
-                for field in ("features_sha256", "gas_sha256", "verifier_config_bcs_sha256", "deserializer_config_bcs_sha256"):
-                    if row[field] != inv[field]:
+                for field, value in (("features_sha256", inv["features"]["sha256"]),
+                                     ("gas_sha256", inv["gas"]["sha256"]),
+                                     ("verifier_config_bcs_sha256", inv["verifier_config_bcs_sha256"]),
+                                     ("deserializer_config_bcs_sha256", inv["deserializer_config_bcs_sha256"])):
+                    if row[field] != value:
                         raise ValueError("configuration identity mismatch: " + field)
                 result = row["result"]
                 if result["outcome"] == "panic" or result.get("major_name") == "VERIFIER_INVARIANT_VIOLATION":
