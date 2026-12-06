@@ -251,6 +251,9 @@ fn main() -> Result<()> {
     ] {
         anyhow::ensure!(!actual_features.is_enabled(flag), "forbidden concurrent feature enabled");
     }
+    anyhow::ensure!(actual_features.is_enabled(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE),
+        "default account resource feature 91 disabled in genesis");
+    println!("feature 91 DEFAULT_ACCOUNT_RESOURCE = enabled");
     let gas_key = StateKey::on_chain_config::<GasScheduleV2>()?;
     let gas_bytes = snapshot
         .get(&gas_key)

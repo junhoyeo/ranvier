@@ -23,7 +23,8 @@ source and bytecode audit with negative controls is required. Package
 immutability alone does not make its framework dependencies immutable.
 
 The measurement example is not an authority audit or admission gate. It now
-disables feature flags 36, 50, 67 and 68. The prior genesis root and feature
+disables feature flags 36, 50, 67 and 68 and requires the genesis readback of
+feature 91 (`DEFAULT_ACCOUNT_RESOURCE`) to be enabled. The prior genesis root and feature
 state digest no longer apply. The pins below are local measurements, not an
 admission profile.
 Build and run only from a pushed, frozen source snapshot, with Rust 1.90.0 and
