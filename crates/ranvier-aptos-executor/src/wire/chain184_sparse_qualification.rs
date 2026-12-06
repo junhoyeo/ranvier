@@ -245,6 +245,7 @@ pub fn derive_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<Sp
     );
     let mut overlay = CumulativeOverlay::new(witness);
     for output in &outputs {
+        super::general_user_output::check_user_output(&overlay, output, &[])?;
         for (k, _) in output.write_set().write_op_iter() {
             ensure!(
                 k != &feature_key && k != &gas_key && k != &cursor_key && k != &clock_key,
