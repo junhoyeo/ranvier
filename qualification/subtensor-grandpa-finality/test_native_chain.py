@@ -60,6 +60,30 @@ class NativeRunnerTests(unittest.TestCase):
             binary.write_bytes(b'changed')
             with self.assertRaises(ValueError): native.checked_node(root)
 
+    def test_supplied_metadata_ignores_manifest_mutation_but_keeps_identity_gates(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); binary = root / 'node'; binary.write_bytes(b'node')
+            (root / 'spec.json').write_text('{}'); (root / 'db').mkdir(); (root / 'keystore').mkdir()
+            meta = {'binary': str(binary), 'binary_sha256': native.digest(binary), 'spec_sha256': native.digest(root / 'spec.json'), 'db_identity': native.identity(root / 'db'), 'keystore_identity': native.identity(root / 'keystore'), 'pid': 42, 'process_start': 'start', 'rpc_port': 12345, 'supervisor_pid': 10, 'supervisor_start': 'sup-start', 'supervisor_executable': '/python'}
+            manifest = root / 'native-chain.json'
+            manifest.write_text(json.dumps(meta))
+            validated = json.loads(manifest.read_text())
+            manifest.write_text('{changed after validation')
+            def proc(pid): return ('start', str(binary)) if pid == 42 else ('sup-start', '/python')
+            tcp = 'p42\nn127.0.0.1:12345\n'
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, '']):
+                self.assertEqual(native.checked_node(root, validated_meta=validated).url, 'http://127.0.0.1:12345')
+            with self.assertRaises(json.JSONDecodeError): native.checked_node(root)
+            for field, wrong in [('binary_sha256', 'bad'), ('spec_sha256', 'bad'), ('db_identity', [0, 0]), ('keystore_identity', [0, 0]), ('pid', 43), ('process_start', 'bad'), ('supervisor_pid', 11), ('supervisor_start', 'bad'), ('supervisor_executable', '/wrong')]:
+                changed = {**validated, field: wrong}
+                with self.subTest(field=field), patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', return_value='10'):
+                    with self.assertRaises(ValueError): native.checked_node(root, validated_meta=changed)
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', 'p42\nn127.0.0.1:9999\n', '']):
+                with self.assertRaises(native.RpcNotReady): native.checked_node(root, validated_meta=validated)
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.os, 'kill') as kill, patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, 'p42\nn*:42\n']):
+                with self.assertRaises(native.IsolationViolation): native.checked_node(root, validated_meta=validated)
+                kill.assert_called_once_with(10, native.signal.SIGTERM)
+
     def test_marker_write_failure_aborts_and_cleans_up_supervisor_child(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td); binary = root / 'node'; binary.write_bytes(b'node')
