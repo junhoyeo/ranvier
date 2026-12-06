@@ -145,6 +145,20 @@ impl AptosExecutor {
         Ok(executor)
     }
 
+    /// Native diagnostic counterpart to the cold on-demand v3 guest path.
+    /// The pin must be build-owned or otherwise independently trusted. This
+    /// does not qualify the spec or establish parent-state provenance.
+    #[cfg(not(target_os = "zkvm"))]
+    pub fn new_v3_draft_sparse(
+        settings: ExecutionSettings,
+        spec: &crate::execution_spec::ExecutionSpecV1,
+        trusted_pin: &[u8; 32],
+    ) -> Result<Self> {
+        let mut executor = Self::new_v3_draft(settings, spec, trusted_pin)?;
+        executor.config.local.module_cache_config.prefetch_framework_code = false;
+        Ok(executor)
+    }
+
     /// Local sparse qualification only: use the same upstream on-demand module
     /// loading as the zkVM candidate. Native production defaults are unchanged.
     /// Public so the native direct-read comparison test can drive the exact
@@ -339,6 +353,25 @@ mod assumed_parent_output_tests {
             WriteSetMut::new(vec![(key, WriteOp::legacy_modification(vec![value].into()))])
                 .freeze().unwrap(),
         )
+    }
+
+    #[test]
+    fn v3_draft_sparse_uses_spec_verifier_and_disables_prefetch() {
+        let compiled = crate::execution_spec::CompiledExecutionSpecV1::from_embedded(
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec-digest.bin"),
+        ).unwrap();
+        let expected = compiled.spec().v3_verifier_config().unwrap();
+        let executor = AptosExecutor::new_v3_draft_sparse(
+            ExecutionSettings { concurrency_level: 1, ..Default::default() },
+            compiled.spec(), compiled.digest(),
+        ).unwrap();
+        assert!(!executor.config.local.module_cache_config.prefetch_framework_code);
+        assert_eq!(executor.draft_v3_verifier, Some(expected));
+        assert!(AptosExecutor::new_v3_draft_sparse(
+            ExecutionSettings { concurrency_level: 1, ..Default::default() },
+            compiled.spec(), &[0; 32],
+        ).is_err());
     }
 
     #[test]
