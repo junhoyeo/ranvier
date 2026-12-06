@@ -25,8 +25,9 @@ BCS tuple containing domain, parent root/version, transaction SHA3, a lab
 profile SHA3, complete output BCS and ordered `(post_root_bytes, version)` after witness closure. An
 independent host must compare all bytes and roots to the full-state oracle.
 A complete sparse witness has not yet been generated for this fixture. The
-native capture also reads balance, price and code during postchecks. This
-scaffold does not yet run those shared observations; their witness rows would
-fail `ensure_no_extra`. Do not weaken closure: implement the same postchecks
-before running the guest. Fixed pre-allocation bootstrap bounds, complete VM
-configuration and effective builtin identity checks are also outstanding.
+guest now invokes #237's shared cumulative-overlay balance, price and code
+observer before closure and checks the locally recorded module hashes and
+fixture swap effects. This is unbuilt and must be checked against the capture
+and independent full-state oracle. Fixed pre-allocation bootstrap bounds,
+complete VM configuration and effective builtin identity checks are also
+outstanding.
