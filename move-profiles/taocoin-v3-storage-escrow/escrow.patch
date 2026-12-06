@@ -17,7 +17,7 @@
  
      /// Stores burn capability to burn the gas fees.
      struct AptosCoinCapabilities has key {
-@@ -82,6 +92,114 @@
+@@ -82,6 +92,147 @@
          account::create_resource_address(&@aptos_framework, b"ranvier fee holding")
      }
  
@@ -113,6 +113,39 @@
 +        assert!(primary_fungible_store::balance(payer_address, metadata) == 8, 2);
 +        let escrow = borrow_global<StorageEscrow>(@aptos_framework);
 +        assert!(escrow.reserved == 12 && escrow.earned == max - 15, 3);
++        coin::destroy_burn_cap(burn_cap);
++        coin::destroy_mint_cap(mint_cap);
++    }
++
++    #[test(core = @0x1, payer = @0xabc)]
++    fun net_refund_and_equal_fees_preserve_donations(core: &signer, payer: &signer)
++    acquires StorageEscrow {
++        use aptos_framework::primary_fungible_store;
++        use aptos_framework::tao_coin;
++        use std::signer;
++
++        let (burn_cap, mint_cap) = tao_coin::initialize_for_test(core);
++        let holding = holding_address();
++        let payer_address = signer::address_of(payer);
++        primary_fungible_store::deposit(
++            holding, coin::coin_to_fungible_asset(coin::mint<TaoCoin>(100, &mint_cap))
++        );
++        primary_fungible_store::deposit(
++            payer_address, coin::coin_to_fungible_asset(coin::mint<TaoCoin>(20, &mint_cap))
++        );
++        let metadata = coin::ensure_paired_metadata<TaoCoin>();
++        initialize_storage_escrow(core, 80, 10);
++        settle_storage_fee(payer_address, 4, 2, 30);
++        assert!(primary_fungible_store::balance(holding, metadata) == 74, 1);
++        assert!(primary_fungible_store::balance(payer_address, metadata) == 46, 2);
++        let escrow = borrow_global<StorageEscrow>(@aptos_framework);
++        assert!(escrow.reserved == 52 && escrow.earned == 12, 3);
++        settle_storage_fee(payer_address, 5, 3, 5);
++        assert!(primary_fungible_store::balance(holding, metadata) == 74, 4);
++        assert!(primary_fungible_store::balance(payer_address, metadata) == 46, 5);
++        let escrow = borrow_global<StorageEscrow>(@aptos_framework);
++        assert!(escrow.reserved == 50 && escrow.earned == 14, 6);
++        assert!(coin::supply<TaoCoin>() == option::some(120), 7);
 +        coin::destroy_burn_cap(burn_cap);
 +        coin::destroy_mint_cap(mint_cap);
 +    }
