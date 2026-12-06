@@ -1,0 +1,9 @@
+stderr: WARNING: Using insecure random number generator.
+stderr:
+stderr: thread '<unnamed>' (1) panicked at src/main.rs:15:63:
+stderr: JWT verification failed: InvalidSignature
+stderr: stack backtrace:
+stderr: note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+stderr: JWT verification failed: InvalidSignature
+SP1 execution: exit=1, global_clk=1029337, elapsed_ms=191, public_bytes=0
+guest did not accept the input
