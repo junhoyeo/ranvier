@@ -232,9 +232,13 @@ co-varying gas and witness changes with coefficients from different fixtures.
 Typed extraction confirms the native sample components; guest parity is still
 unqualified. These checks do not establish an
 independent loading coefficient, a near-cap result, or failure-path coverage.
-No separate loading allowance or gas-schedule change is selected. K,
-D_discard, authenticator kinds and the required structural and forced-gas
-maxima are not selected; the scenarios do not activate a policy. See
+No separate loading allowance or gas-schedule change is selected. The owner
+also specified provisional K = 2, D_discard = 85,535,726 PGU, witness cap
+4,194,304 bytes and one issuance item; user byte/exec/IO caps are
+65,536/500/2,000, and forced caps are 4,096/100/200. The gas caps refer to
+external FeeStatement components, not signed max gas. D_discard is unmeasured,
+the caps are unqualified, and these scenarios do not activate a policy or
+establish queue progress. Authenticator kinds remain unselected. See
 [the diagnostic note](../evidence/proving-work-calibration-draft.md) for the
 inputs, arithmetic and limitations.
 

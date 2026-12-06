@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 /// Owner-selected diagnostic scenarios, not a configured policy or a bound.
 ///
 /// These whole-wrapper and mixed-fixture estimates overlap. They do not select
-/// an authenticator kind, forced-discard allowance, queue limits, input caps,
-/// or a verifier configuration. No conversion to a deployable policy exists.
+/// an authenticator kind or an effective verifier configuration. The discard
+/// allowance is unmeasured, and the selected caps are unqualified scenarios.
+/// No conversion to a deployable policy exists.
 /// C_io is a residual from one matched read/write pair; it is not a bound on
 /// other IO or failure paths. See `docs/evidence/proving-work-calibration-draft.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +24,16 @@ pub struct ProvisionalCostEstimates {
     pub io_gas: u64,
     pub issuance_item: u64,
     pub batch_budget: u64,
+    pub forced_discard: u64,
+    pub max_witness_bytes: u64,
+    pub max_issuance_items: u64,
+    pub max_forced_items: u64,
+    pub max_user_tx_bytes: u64,
+    pub max_user_execution_gas: u64,
+    pub max_user_io_gas: u64,
+    pub max_forced_tx_bytes: u64,
+    pub max_forced_execution_gas: u64,
+    pub max_forced_io_gas: u64,
     /// Proposed verifier setting, not enforced by the cost evaluator.
     pub max_function_definitions_per_module: usize,
 }
@@ -38,6 +49,16 @@ pub const PROVISIONAL_COST_ESTIMATES: ProvisionalCostEstimates = ProvisionalCost
     io_gas: 202_106,
     issuance_item: 229_320_068,
     batch_budget: 1_500_000_000,
+    forced_discard: 85_535_726,
+    max_witness_bytes: 4_194_304,
+    max_issuance_items: 1,
+    max_forced_items: 2,
+    max_user_tx_bytes: 65_536,
+    max_user_execution_gas: 500,
+    max_user_io_gas: 2_000,
+    max_forced_tx_bytes: 4_096,
+    max_forced_execution_gas: 100,
+    max_forced_io_gas: 200,
     max_function_definitions_per_module: 2_048,
 };
 
@@ -203,6 +224,21 @@ mod tests {
             max_forced_execution_gas: Value(9),
             max_forced_io_gas: Value(2),
         }
+    }
+
+    #[test]
+    fn provisional_reservation_is_a_scenario_not_a_policy() {
+        let s = PROVISIONAL_COST_ESTIMATES;
+        let keep = s.auth_per_kept_transaction
+            + s.execution_gas * s.max_forced_execution_gas
+            + s.io_gas * s.max_forced_io_gas;
+        let reserve = s.batch_fixed
+            + s.witness_byte * s.max_witness_bytes
+            + s.issuance_item * s.max_issuance_items
+            + s.max_forced_items
+                * (s.signed_byte * s.max_forced_tx_bytes + s.forced_discard.max(keep));
+        assert_eq!(reserve, 1_350_406_078);
+        assert_eq!(s.batch_budget - reserve, 149_593_922);
     }
 
     #[test]
