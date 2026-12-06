@@ -1,0 +1,163 @@
+--- a/aptos-framework/sources/transaction_fee.move
++++ b/aptos-framework/sources/transaction_fee.move
+@@ -28,6 +28,16 @@
+     const ENO_LONGER_SUPPORTED: u64 = 4;
+ 
+     const EFA_GAS_CHARGING_NOT_ENABLED: u64 = 5;
++    const EESCROW_UNBACKED: u64 = 6;
++    const EESCROW_PAYER_IS_HOLDING: u64 = 7;
++    const EESCROW_REFUND_EXCEEDS_RESERVE: u64 = 8;
++    const EESCROW_DEPOSIT_EXCEEDS_GROSS: u64 = 9;
++
++    /// Amounts backed by the holding store. Extra balance is not earned revenue.
++    struct StorageEscrow has key {
++        reserved: u64,
++        earned: u64,
++    }
+ 
+     /// Stores burn capability to burn the gas fees.
+     struct AptosCoinCapabilities has key {
+@@ -82,6 +92,70 @@
+         account::create_resource_address(&@aptos_framework, b"ranvier fee holding")
+     }
+ 
++    /// Bootstrap is diagnostic until genesis independently verifies every live deposit.
++    public(friend) fun initialize_storage_escrow(
++        framework: &signer, reserved: u64, earned: u64
++    ) {
++        system_addresses::assert_aptos_framework(framework);
++        assert!(
++            aptos_account::is_fungible_balance_at_least(holding_address(), reserved + earned),
++            error::invalid_state(EESCROW_UNBACKED)
++        );
++        move_to(framework, StorageEscrow { reserved, earned });
++    }
++
++    /// Move existing coins only. The VM supplies metadata-derived principal changes.
++    public(friend) fun settle_storage_fee(
++        payer: address, gross: u64, deposit: u64, refund: u64
++    ) acquires StorageEscrow {
++        let holding = holding_address();
++        assert!(payer != holding, error::invalid_argument(EESCROW_PAYER_IS_HOLDING));
++        let escrow = borrow_global_mut<StorageEscrow>(@aptos_framework);
++        assert!(
++            aptos_account::is_fungible_balance_at_least(holding, escrow.reserved + escrow.earned),
++            error::invalid_state(EESCROW_UNBACKED)
++        );
++        let (next_reserved, next_earned) = next_storage_allocation(
++            escrow.reserved, escrow.earned, gross, deposit, refund
++        );
++        aptos_account::transfer_for_gas(payer, holding, gross);
++        aptos_account::transfer_for_gas(holding, payer, refund);
++        escrow.reserved = next_reserved;
++        escrow.earned = next_earned;
++        assert!(
++            aptos_account::is_fungible_balance_at_least(holding, next_reserved + next_earned),
++            error::invalid_state(EESCROW_UNBACKED)
++        );
++    }
++
++    fun next_storage_allocation(
++        reserved: u64, earned: u64, gross: u64, deposit: u64, refund: u64
++    ): (u64, u64) {
++        assert!(refund <= reserved, error::invalid_state(EESCROW_REFUND_EXCEEDS_RESERVE));
++        assert!(deposit <= gross, error::invalid_state(EESCROW_DEPOSIT_EXCEEDS_GROSS));
++        (reserved - refund + deposit, earned + (gross - deposit))
++    }
++
++    #[test]
++    fun storage_allocation_conserves_principal() {
++        let (reserved, earned) = next_storage_allocation(20, 7, 5, 3, 12);
++        assert!(reserved == 11 && earned == 9, 1);
++        let (reserved, earned) = next_storage_allocation(reserved, earned, 6, 4, 0);
++        assert!(reserved == 15 && earned == 11, 2);
++    }
++
++    #[test]
++    #[expected_failure(abort_code = 0x30008, location = Self)]
++    fun storage_allocation_rejects_unbacked_refund() {
++        next_storage_allocation(4, 100, 10, 10, 5);
++    }
++
++    #[test]
++    #[expected_failure(abort_code = 0x30009, location = Self)]
++    fun storage_allocation_rejects_unfunded_deposit() {
++        next_storage_allocation(0, 0, 4, 5, 0);
++    }
++
+     public(friend) fun burn_fee(account: address, fee: u64) {
+         aptos_account::transfer_for_gas(account, holding_address(), fee);
+     }
+--- a/aptos-framework/sources/transaction_validation.move
++++ b/aptos-framework/sources/transaction_validation.move
+@@ -867,4 +867,70 @@
+             account::increment_sequence_number(addr);
+         }
+     }
++
++    fun unified_epilogue_v3(
++        account: signer,
++        gas_payer: signer,
++        storage_fee_deposited: u64,
++        storage_fee_refunded: u64,
++        txn_gas_price: u64,
++        txn_max_gas_units: u64,
++        gas_units_remaining: u64,
++        is_simulation: bool,
++        is_orderless_txn: bool,
++    ) {
++        assert!(txn_max_gas_units >= gas_units_remaining, error::invalid_argument(EOUT_OF_GAS));
++        let gas_used = txn_max_gas_units - gas_units_remaining;
++
++        assert!(
++            (txn_gas_price as u128) * (gas_used as u128) <= MAX_U64,
++            error::out_of_range(EOUT_OF_GAS)
++        );
++        let transaction_fee_amount = txn_gas_price * gas_used;
++
++        let gas_payer_address = signer::address_of(&gas_payer);
++        // it's important to maintain the error code consistent with vm
++        // to do failed transaction cleanup.
++        if (!skip_gas_payment(
++            is_simulation,
++            gas_payer_address
++        )) {
++            if (features::operations_default_to_fa_apt_store_enabled()) {
++                assert!(
++                    aptos_account::is_fungible_balance_at_least(gas_payer_address, transaction_fee_amount),
++                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
++                );
++            } else {
++                assert!(
++                    coin::is_balance_at_least<TaoCoin>(gas_payer_address, transaction_fee_amount),
++                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
++                );
++            };
++
++            transaction_fee::settle_storage_fee(
++                gas_payer_address, transaction_fee_amount, storage_fee_deposited, storage_fee_refunded
++            );
++            if (transaction_fee_amount > storage_fee_refunded) {
++                let burn_amount = transaction_fee_amount - storage_fee_refunded;
++                permissioned_signer::check_permission_consume(
++                    &gas_payer,
++                    (burn_amount as u256),
++                    GasPermission {}
++                );
++            } else if (transaction_fee_amount < storage_fee_refunded) {
++                let mint_amount = storage_fee_refunded - transaction_fee_amount;
++                permissioned_signer::increase_limit(
++                    &gas_payer,
++                    (mint_amount as u256),
++                    GasPermission {}
++                );
++            };
++        };
++
++        if (!is_orderless_txn) {
++            // Increment sequence number
++            let addr = signer::address_of(&account);
++            account::increment_sequence_number(addr);
++        }
++    }
+ }
