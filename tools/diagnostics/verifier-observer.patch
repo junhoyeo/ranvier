@@ -1,17 +1,25 @@
 --- a/third_party/move/move-bytecode-verifier/src/meter.rs
 +++ b/third_party/move/move-bytecode-verifier/src/meter.rs
-@@ -4,7 +4,9 @@
+@@ -4,7 +4,17 @@
  use crate::VerifierConfig;
  use move_binary_format::errors::{PartialVMError, PartialVMResult};
  use move_core_types::vm_status::StatusCode;
 -use std::ops::Mul;
-+use std::{ops::Mul, sync::atomic::{AtomicU64, Ordering}};
++use std::{fmt, io::Write, ops::Mul, sync::atomic::{AtomicBool, AtomicU64, Ordering}};
++
++static OBSERVER_LOG_FAILED: AtomicBool = AtomicBool::new(false);
++
++fn observer_log(args: fmt::Arguments<'_>) {
++    if writeln!(std::io::stderr().lock(), "{args}").is_err() {
++        OBSERVER_LOG_FAILED.store(true, Ordering::Relaxed);
++    }
++}
 +
 +static OBSERVER_NEXT_ID: AtomicU64 = AtomicU64::new(1);
  
  /// Scope of meterinng
  #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-@@ -60,6 +62,7 @@
+@@ -60,6 +70,7 @@
  }
  
  pub struct BoundMeter {
@@ -19,13 +27,13 @@
      mod_bounds: Bounds,
      fun_bounds: Bounds,
  }
-@@ -72,18 +75,31 @@
+@@ -72,18 +83,35 @@
  
  impl Meter for BoundMeter {
      fn enter_scope(&mut self, name: &str, scope: Scope) {
 +        let id = self.observer_id;
          let bounds = self.get_bounds(scope);
-+        eprintln!("VERIFIER_OBSERVER id={id} event=reset scope={scope:?} previous_name={:?} previous_units={} new_name={name:?}", bounds.name, bounds.units);
++        observer_log(format_args!("VERIFIER_OBSERVER id={id} event=reset scope={scope:?} previous_name={:?} previous_units={} new_name={name:?}", bounds.name, bounds.units));
          bounds.name = name.into();
          bounds.units = 0;
      }
@@ -36,8 +44,12 @@
 +        let source_units = self.get_bounds(from).units;
 +        let units = (source_units as f32 * factor) as u128;
 +        let id = self.observer_id;
++        let destination_before = self.get_bounds(to).units;
++        let destination_max = self.get_bounds(to).max;
 +        let result = self.add(to, units);
-+        eprintln!("VERIFIER_OBSERVER id={id} event=transfer from={from:?} to={to:?} factor={factor:?} source_units={source_units} transferred_units={units} ok={}", result.is_ok());
++        let destination_after = self.get_bounds(to).units;
++        let accepted_delta = destination_after.saturating_sub(destination_before);
++        observer_log(format_args!("VERIFIER_OBSERVER id={id} event=transfer from={from:?} to={to:?} factor={factor:?} source_units={source_units} attempted_units={units} destination_before={destination_before} destination_after={destination_after} destination_max={destination_max:?} accepted_delta={accepted_delta} ok={}", result.is_ok()));
 +        result
      }
  
@@ -48,13 +60,13 @@
 +        let before = bounds.units;
 +        let result = bounds.add(units);
 +        if result.is_err() {
-+            eprintln!("VERIFIER_OBSERVER id={id} event=add_rejected scope={scope:?} name={:?} before={before} attempted={units} max={:?}", bounds.name, bounds.max);
++            observer_log(format_args!("VERIFIER_OBSERVER id={id} event=add_rejected scope={scope:?} name={:?} before={before} attempted={units} max={:?}", bounds.name, bounds.max));
 +        }
 +        result
      }
  }
  
-@@ -109,6 +125,7 @@
+@@ -109,6 +137,7 @@
  impl BoundMeter {
      pub fn new(config: &VerifierConfig) -> Self {
          Self {
@@ -62,16 +74,16 @@
              mod_bounds: Bounds {
                  name: "<unknown>".to_string(),
                  units: 0,
-@@ -122,12 +139,26 @@
+@@ -122,12 +151,26 @@
          }
      }
  
 +    pub fn observer_context(&self, identity: &str, config: &VerifierConfig) {
-+        eprintln!("VERIFIER_OBSERVER id={} event=start identity={identity:?} config={config:?}", self.observer_id);
++        observer_log(format_args!("VERIFIER_OBSERVER id={} event=start identity={identity:?} config={config:?}", self.observer_id));
 +    }
 +
 +    pub fn observer_result(&self, ok: bool) {
-+        eprintln!("VERIFIER_OBSERVER id={} event=result ok={ok}", self.observer_id);
++        observer_log(format_args!("VERIFIER_OBSERVER id={} event=result ok={ok}", self.observer_id));
 +    }
 +
      fn get_bounds(&mut self, scope: Scope) -> &mut Bounds {
@@ -85,7 +97,7 @@
 +
 +impl Drop for BoundMeter {
 +    fn drop(&mut self) {
-+        eprintln!("VERIFIER_OBSERVER id={} event=finish function_name={:?} function_units={} module_units={}", self.observer_id, self.fun_bounds.name, self.fun_bounds.units, self.mod_bounds.units);
++        observer_log(format_args!("VERIFIER_OBSERVER id={} event=finish function_name={:?} function_units={} module_units={} log_failed={}", self.observer_id, self.fun_bounds.name, self.fun_bounds.units, self.mod_bounds.units, OBSERVER_LOG_FAILED.load(Ordering::Relaxed)));
      }
  }
  
@@ -120,3 +132,41 @@
          Ok(())
      }
  
+@@ -87,19 +93,25 @@
+         script: &'a CompiledScript,
+     ) -> PartialVMResult<()> {
+         let mut meter = BoundMeter::new(verifier_config);
++        meter.observer_context("<script>", verifier_config);
+         // create `FunctionView` and `BinaryIndexedView`
+-        let function_view = control_flow::verify_script(verifier_config, script)?;
++        let function_view = control_flow::verify_script(verifier_config, script).map_err(|err| {
++            meter.observer_result(false);
++            err
++        })?;
+         let resolver = BinaryIndexedView::Script(script);
+         let name_def_map = HashMap::new();
+ 
+         if let Some(limit) = verifier_config.max_basic_blocks_in_script {
+             if function_view.cfg().blocks().len() > limit {
++                meter.observer_result(false);
+                 return Err(PartialVMError::new(StatusCode::TOO_MANY_BASIC_BLOCKS));
+             }
+         }
+ 
+         if let Some(limit) = verifier_config.max_back_edges_per_function {
+             if function_view.cfg().num_back_edges() > limit {
++                meter.observer_result(false);
+                 return Err(PartialVMError::new(StatusCode::TOO_MANY_BACK_EDGES));
+             }
+         }
+@@ -111,7 +123,9 @@
+             function_view,
+             name_def_map: &name_def_map,
+         };
+-        code_unit_verifier.verify_common(verifier_config, &mut meter)
++        let result = code_unit_verifier.verify_common(verifier_config, &mut meter);
++        meter.observer_result(result.is_ok());
++        result
+     }
+ 
+     fn verify_function(
