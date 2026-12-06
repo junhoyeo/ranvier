@@ -31,6 +31,7 @@ enum Run {
     Pinned,
     BlobCandidate,
     BlobPinned,
+    BlobReplay,
 }
 
 fn read_pinned(dir: &Path, name: &str, pin: &str) -> Result<Vec<u8>> {
@@ -321,8 +322,14 @@ fn witness_size_pinned_capture() -> Result<()> {
     run(Run::BlobPinned)
 }
 
+#[test]
+#[ignore = "requires independently pinned witness-size research fixture"]
+fn witness_size_replay_only_capture() -> Result<()> {
+    run(Run::BlobReplay)
+}
+
 fn run(run: Run) -> Result<()> {
-    let blob_size: Option<u64> = if matches!(&run, Run::BlobCandidate | Run::BlobPinned) {
+    let blob_size: Option<u64> = if matches!(&run, Run::BlobCandidate | Run::BlobPinned | Run::BlobReplay) {
         let size = env::var("RANVIER_MIN_BLOB_BYTES")?.parse()?;
         ensure!(size > 0, "blob size must be positive");
         Some(size)
@@ -585,7 +592,7 @@ fn run(run: Run) -> Result<()> {
     };
     let mut full_observation = None;
     let captured = capture(&parent, root, version, limits, |view| {
-        let gated = execute_on_assumed_full(&context, root, version, view, absent, &signed)?;
+        let gated = execute_on_assumed_full(&context, root, version, view, absent.clone(), &signed)?;
         ensure!(
             gated.post_version == version.checked_add(2).context("version overflow")?,
             "full post version mismatch"
@@ -672,6 +679,43 @@ fn run(run: Run) -> Result<()> {
     );
     replay.witness.ensure_no_extra()?;
     let observation_bytes = bcs::to_bytes(&sparse_observation)?;
+    // The replay-only witness is captured separately so observer reads do not
+    // become mandatory inputs to a generic replay guest. The observation is
+    // retained as a native diagnostic sidecar, not a guest public value.
+    let replay_only = if matches!(&run, Run::BlobReplay) {
+        let replay_capture = capture(&parent, root, version, limits, |view| {
+            let gated = execute_on_assumed_full(&context, root, version, view, absent, &signed)?;
+            ensure!(
+                gated.post_version == version.checked_add(2).context("version overflow")?,
+                "replay-only full post version mismatch"
+            );
+            Ok((gated.outputs, gated.roots))
+        })?;
+        ensure!(
+            replay_capture.roots == captured.roots
+                && bcs::to_bytes(&replay_capture.outputs)? == expected_outputs,
+            "replay-only full execution differs"
+        );
+        let input = WitnessState::new(root, version, &replay_capture.witness)?;
+        let replay = execute_on_assumed_witness(&context, root, version, &input, &signed)?;
+        ensure!(
+            replay.post_version == version.checked_add(2).context("version overflow")?
+                && replay.roots == captured.roots
+                && bcs::to_bytes(&replay.outputs)? == expected_outputs,
+            "replay-only sparse execution differs"
+        );
+        ensure!(
+            replay
+                .witness
+                .accessed_keys()?
+                .contains(blob_key.as_ref().context("missing blob key")?),
+            "replay-only sparse execution did not read blob"
+        );
+        replay.witness.ensure_no_extra()?;
+        Some(replay_capture.witness)
+    } else {
+        None
+    };
     match run {
         Run::Candidate | Run::BlobCandidate => {
             let path = std::path::PathBuf::from(env::var("RANVIER_MIN_OBSERVATION_CANDIDATE_OUT")?);
@@ -681,7 +725,7 @@ fn run(run: Run) -> Result<()> {
                 HashValue::sha3_256_of(&observation_bytes)
             );
         }
-        Run::Pinned | Run::BlobPinned => {
+        Run::Pinned | Run::BlobPinned | Run::BlobReplay => {
             let expected = HashValue::from_hex(&env::var("RANVIER_MIN_OBSERVATIONS_SHA3")?)?;
             let path = std::path::PathBuf::from(env::var("RANVIER_MIN_BUNDLE_OUT")?);
             publish_bundle(
@@ -689,7 +733,7 @@ fn run(run: Run) -> Result<()> {
                 root,
                 version,
                 &signed,
-                &captured.witness,
+                replay_only.as_deref().unwrap_or(&captured.witness),
                 &observation_bytes,
                 expected,
             )?;
