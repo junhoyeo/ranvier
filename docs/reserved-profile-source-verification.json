@@ -1,0 +1,18 @@
+{
+  "scope": "read-only local-test bundle and source manifest verification; not a reproducible build or genesis audit",
+  "repository_commit": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+  "artifact_directory": "/Users/junhoyeo/ranvier-worktrees/taocoin-qualification-9hlr9jb9/ranvier-packages-exact-tip",
+  "checksums_file": "move-profiles/taocoin-local-test/checksums.json",
+  "bundle_sha3": "5331b058260b0abe589e5a88b6c1085cc71096ebf0788161e0240bd65c40139c",
+  "expected_bundle_sha3": "5331b058260b0abe589e5a88b6c1085cc71096ebf0788161e0240bd65c40139c",
+  "manifest_sha3": "01a5a7a84f4edf88d942b8b5d99591fe573ce225d66d15b38340c90434b3ebb5",
+  "expected_manifest_sha3": "01a5a7a84f4edf88d942b8b5d99591fe573ce225d66d15b38340c90434b3ebb5",
+  "manifest_file_count": 290,
+  "missing_or_mismatched": [],
+  "unlisted_files_count": 2190,
+  "unlisted_non_build_files": [
+    "aptos-move/framework/tao-consume-pkg/Move.toml",
+    "aptos-move/framework/tao-consume-pkg/sources/tao_consume.move"
+  ],
+  "notes": "Existing build outputs and unlisted source files are not authenticated by the manifest; do not consume them as verified sources. No artifact was modified."
+}
