@@ -144,6 +144,55 @@ mod tests {
         );
     }
     #[test]
+    fn rejects_v1_and_noncanonical_matching_events_but_ignores_other_types() {
+        use aptos_types::event::EventKey;
+        let tag: TypeTag = "0x1::tao_withdraw::WithdrawalRequested".parse().unwrap();
+        let valid = event(0, 1, vec![1; 32]);
+        let data = valid.event_data().to_vec();
+        let legacy = ContractEvent::new_v1(
+            EventKey::new(0, AccountAddress::ONE),
+            0,
+            tag.clone(),
+            data.clone(),
+        )
+        .unwrap();
+        let mut trailing = data.clone();
+        trailing.push(0);
+        let mut nonminimal = data.clone();
+        // 32-byte sender, nonce and amount precede the vector's ULEB length.
+        nonminimal.splice(48..49, [0xa0, 0]);
+        for bad in [
+            legacy,
+            ContractEvent::new_v2(tag.clone(), trailing).unwrap(),
+            ContractEvent::new_v2(tag, nonminimal).unwrap(),
+        ] {
+            assert!(withdrawal_leaves(
+                [1; 32],
+                0,
+                0,
+                &[output(
+                    TransactionStatus::Keep(ExecutionStatus::Success),
+                    vec![bad]
+                )]
+            )
+            .is_err());
+        }
+        let unrelated =
+            ContractEvent::new_v2("0x1::other::Event".parse().unwrap(), vec![0xff]).unwrap();
+        let leaves = withdrawal_leaves(
+            [1; 32],
+            0,
+            0,
+            &[output(
+                TransactionStatus::Keep(ExecutionStatus::Success),
+                vec![unrelated, valid],
+            )],
+        )
+        .unwrap();
+        assert_eq!(leaves.len(), 1);
+        assert_eq!(leaves[0].amount, 1);
+    }
+    #[test]
     fn rejects_bad_or_duplicate_requests_and_nonkept() {
         for events in [
             vec![event(0, 0, vec![1; 32])],
