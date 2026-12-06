@@ -25,7 +25,7 @@ class PreliminaryTest(unittest.TestCase):
         self.assertIn("UNVERIFIED",result["scope"])
         with self.assertRaisesRegex(RuntimeError,"native_publication_a_verify"): a.verify_publication()
     def test_mutated_context_slots_or_heights_rejected(self):
-        for key,value in (("predecessor","0x"+"11"*32),("eligible_count",1),("cutoff",1197),
+        for key,value in (("chain_id",42.0),("chain_id",True),("predecessor","0x"+"11"*32),("eligible_count",1),("cutoff",1197),
                 ("mode",1),("input_count",1),("timestamp",-1)):
             old=copy.deepcopy(self.p); self.p[key]=value
             with self.subTest(key=key), self.assertRaises(ValueError): self.candidate()

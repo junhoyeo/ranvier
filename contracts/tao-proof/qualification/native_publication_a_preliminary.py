@@ -20,7 +20,8 @@ import encode as wire
 def candidate(publication, expected_ordered, prefix_heights, accepted_head, slots):
     """Check a claimed record and seven claimed slot values; no proof is checked."""
     check=core.run.check
-    check(publication["chain_id"] == 42 and publication["inbox"].lower() == outcome.INBOX.lower()
+    check(type(publication["chain_id"]) is int and publication["chain_id"] == 42
+        and publication["inbox"].lower() == outcome.INBOX.lower()
         and publication["ordered_inputs"].removeprefix("0x").lower() == expected_ordered.hex()
         and expected_ordered != bytes(32) and publication["predecessor"].removeprefix("0x") == "00"*32
         and accepted_head == bytes(32) and publication["epoch"] == core.EPOCH
