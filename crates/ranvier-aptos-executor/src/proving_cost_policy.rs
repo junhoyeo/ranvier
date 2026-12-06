@@ -6,6 +6,41 @@
 use crate::proving_work_spec::Calibrated;
 use serde::{Deserialize, Serialize};
 
+/// Owner-selected diagnostic scenarios, not a configured policy or a bound.
+///
+/// These whole-wrapper and mixed-fixture estimates overlap. They do not select
+/// an authenticator kind, forced-discard allowance, queue limits, input caps,
+/// or a verifier configuration. No conversion to a deployable policy exists.
+/// C_io is a residual from one matched read/write pair; it is not a bound on
+/// other IO or failure paths. See `docs/evidence/proving-work-calibration-draft.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProvisionalCostEstimates {
+    pub batch_fixed: u64,
+    pub auth_per_kept_transaction: u64,
+    pub signed_byte: u64,
+    pub witness_byte: u64,
+    pub execution_gas: u64,
+    pub io_gas: u64,
+    pub issuance_item: u64,
+    pub batch_budget: u64,
+    /// Proposed verifier setting, not enforced by the cost evaluator.
+    pub max_function_definitions_per_module: usize,
+}
+
+/// Diagnostic scenarios only. They must not be installed into an execution spec
+/// or used to authorize finalization without separate calibration and review.
+pub const PROVISIONAL_COST_ESTIMATES: ProvisionalCostEstimates = ProvisionalCostEstimates {
+    batch_fixed: 85_535_726,
+    auth_per_kept_transaction: 85_535_726,
+    signed_byte: 4_518,
+    witness_byte: 119,
+    execution_gas: 1_237_514,
+    io_gas: 202_106,
+    issuance_item: 229_320_068,
+    batch_budget: 1_500_000_000,
+    max_function_definitions_per_module: 2_048,
+};
+
 /// Each kind denotes one allowed authenticator configuration, with a maximum
 /// signer count covered by its fixed allowance.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +202,27 @@ mod tests {
             max_batch_witness_bytes: Value(7),
             max_forced_execution_gas: Value(9),
             max_forced_io_gas: Value(2),
+        }
+    }
+
+    #[test]
+    fn estimates_do_not_fill_missing_policy_fields() {
+        let mutations: [fn(&mut ProvingCostPolicy); 6] = [
+            |policy| policy.discard = Placeholder,
+            |policy| policy.forced_count = Placeholder,
+            |policy| policy.max_tx_bytes = Placeholder,
+            |policy| policy.max_batch_witness_bytes = Placeholder,
+            |policy| policy.max_forced_execution_gas = Placeholder,
+            |policy| policy.max_forced_io_gas = Placeholder,
+        ];
+        for leave_unspecified in mutations {
+            let mut policy = sample();
+            leave_unspecified(&mut policy);
+            assert_eq!(policy.validate_structure(), Err(PolicyError::Placeholder));
+            assert_eq!(
+                policy.validate_for_finalization(),
+                Err(PolicyError::Placeholder)
+            );
         }
     }
 

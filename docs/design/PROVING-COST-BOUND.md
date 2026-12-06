@@ -220,15 +220,21 @@ fix, and native/guest tests:
 Owner-designated provisional diagnostic scenarios are F = 85,535,726 PGU/batch,
 A = 85,535,726 PGU once per Kept transaction of the pinned authenticator kind,
 not per signer, B = 4,518 PGU/signed byte, W = 119 PGU/witness byte, and
-C_exec = 1,237,514 PGU/external execution gas. C_io is unknown. F and A each
-reuse twice the same whole-wrapper baseline, not separate setup and
-authentication measurements; B is a mixed-ELF composite secant. These are not
+C_exec = 1,237,514 PGU/external execution gas, C_io = 202,106 PGU/external
+IO gas, D_issue_batch = 229,320,068 PGU and budget = 1,500,000,000 PGU. The
+proposed verifier cap is 2,048 function definitions per module, to be pinned
+in the effective verifier configuration, not enforced by this cost schema.
+C_io is a residual from one read/write comparison, not a bound on other IO
+paths. F and A each reuse twice the same whole-wrapper baseline, not separate
+setup and authentication measurements; B is a mixed-ELF composite secant. These are not
 policy defaults or an established bound. The preliminary fanout checks combine
 co-varying gas and witness changes with coefficients from different fixtures.
 Typed extraction confirms the native sample components; guest parity is still
 unqualified. These checks do not establish an
 independent loading coefficient, a near-cap result, or failure-path coverage.
-No separate loading allowance or gas-schedule change is selected. See
+No separate loading allowance or gas-schedule change is selected. K,
+D_discard, authenticator kinds and the required structural and forced-gas
+maxima are not selected; the scenarios do not activate a policy. See
 [the diagnostic note](../evidence/proving-work-calibration-draft.md) for the
 inputs, arithmetic and limitations.
 
