@@ -27,6 +27,9 @@ pub struct ExecutionSpecV1 {
     pub native_struct_implementation_hash: Calibrated<[u8; 32]>,
     /// Exact canonical encoding of the effective verifier configuration.
     pub verifier_config_bcs: Calibrated<Vec<u8>>,
+    /// Exact canonical BCS of the full effective upstream Features value.
+    pub features_bcs: Calibrated<Vec<u8>>,
+    pub delayed_field_optimization: Calibrated<DelayedFieldOptimizationV1>,
     pub builtins: BuiltinOverridesV1,
     pub gas_schedule_hash: Calibrated<[u8; 32]>,
     pub fee_policy: Calibrated<FeePolicyV1>,
@@ -34,6 +37,15 @@ pub struct ExecutionSpecV1 {
     pub witness: WitnessLimitsV1,
     pub proving_work: ProvingWorkSpecV1,
     pub data_availability: DataAvailabilitySpecV1,
+}
+
+/// Declared policy must eventually be checked against the pinned Features and
+/// the native and guest implementations. This draft performs no such check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+pub enum DelayedFieldOptimizationV1 {
+    Disabled,
+    Enabled,
 }
 
 /// Effective builtin overrides and their upstream feature controls. Hashes bind
@@ -151,6 +163,8 @@ mod tests {
             deserializer_implementation_hash: Calibrated::Placeholder,
             native_struct_implementation_hash: Calibrated::Placeholder,
             verifier_config_bcs: Calibrated::Placeholder,
+            features_bcs: Calibrated::Placeholder,
+            delayed_field_optimization: Calibrated::Placeholder,
             builtins: BuiltinOverridesV1 {
                 enum_option: Calibrated::Placeholder,
                 framework_for_option: Calibrated::Placeholder,
@@ -262,6 +276,9 @@ mod tests {
                 Calibrated::Value([1; 32])
         );
         changes_hash!(|s: &mut ExecutionSpecV1| s.verifier_config_bcs = Calibrated::Value(vec![1]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.features_bcs = Calibrated::Value(vec![1]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.delayed_field_optimization =
+            Calibrated::Value(DelayedFieldOptimizationV1::Disabled));
         changes_hash!(|s: &mut ExecutionSpecV1| s.builtins.enum_option = Calibrated::Value(true));
         changes_hash!(
             |s: &mut ExecutionSpecV1| s.builtins.framework_for_option = Calibrated::Value(true)
@@ -442,6 +459,9 @@ mod tests {
         spec.deserializer_implementation_hash = Calibrated::Value([0x43; 32]);
         spec.native_struct_implementation_hash = Calibrated::Value([0x44; 32]);
         spec.verifier_config_bcs = Calibrated::Value(vec![0xaa, 0xbb]);
+        // Arbitrary bytes for wire testing only, not an upstream Features value.
+        spec.features_bcs = Calibrated::Value(vec![0x24, 0x29]);
+        spec.delayed_field_optimization = Calibrated::Value(DelayedFieldOptimizationV1::Disabled);
         spec.builtins.enum_option = Calibrated::Value(true);
         spec.builtins.framework_for_option = Calibrated::Value(false);
         spec.builtins.option_effective_sha3 = Calibrated::Value([0x66; 32]);
@@ -482,29 +502,30 @@ mod tests {
             66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67, 67,
             67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67,
             67, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
-            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 1, 1, 0, 1, 102,
-            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
-            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 1, 119, 119, 119,
+            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 2, 36, 41, 1, 0, 1,
+            1, 1, 0, 1, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
+            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 1,
             119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
-            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51, 51, 51, 51, 51,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51,
             51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
-            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0,
-            0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0,
-            0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0,
-            1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0,
-            0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0,
-            0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0,
-            1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1,
-            45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1,
+            21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24,
+            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1,
+            35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38,
+            0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0,
+            0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0,
+            0, 0, 0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                74, 212, 25, 1, 138, 140, 230, 141, 238, 124, 4, 136, 79, 238, 14, 160, 233, 32,
-                94, 90, 154, 93, 71, 32, 67, 56, 249, 184, 219, 195, 144, 101
+                156, 91, 148, 187, 202, 37, 86, 49, 58, 43, 117, 174, 188, 36, 186, 37, 53, 26, 92,
+                184, 29, 153, 128, 250, 84, 240, 203, 86, 46, 204, 161, 194
             ]
         );
     }

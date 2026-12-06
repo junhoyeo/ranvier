@@ -15,8 +15,10 @@ proving-work types from #218. The finalization method always rejects, even if
 those types later pass validation. No untrusted decoder is exposed: nested BCS
 sequences need independently enforced allocation bounds before decoding.
 Verifier validation, independent supported-kind inventories, queue semantics,
-upstream builtin-override selection and effective-byte hash verification, and
-integration with the settlement pin remain incomplete. Builtin feature controls
+upstream builtin-override selection and effective-byte hash verification,
+full Features decoding and agreement with the delayed-field optimization policy,
+and integration with the settlement pin remain incomplete. The owner intends
+flag 36 disabled in the future v3 profile; this draft selects no value for it. Builtin feature controls
 and the SHA3 hashes of effective `0x1::option` and `0x1::mem` bytes are bound
 as explicit placeholders or values; neither a witness nor this draft authenticates
 the effective bytes. Encoding and fields
