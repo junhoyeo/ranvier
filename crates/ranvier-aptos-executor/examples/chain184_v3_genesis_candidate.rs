@@ -234,6 +234,9 @@ fn main() -> Result<()> {
     anyhow::ensure!(registry.packages == vec![packs[0].metadata.clone()],
         "publisher package registry differs from immutable release metadata");
     let root = state_commitment(&snapshot)?;
+    anyhow::ensure!(format!("{root:x}") ==
+        "a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5",
+        "unexpected v3 candidate genesis root");
     let features_key = StateKey::on_chain_config::<Features>()?;
     let features_bytes = snapshot
         .get(&features_key)
@@ -254,6 +257,9 @@ fn main() -> Result<()> {
         .ok_or_else(|| anyhow::anyhow!("missing on-chain gas schedule"))?
         .bytes();
     let features_sha3 = HashValue::sha3_256_of(features_bytes);
+    anyhow::ensure!(format!("{features_sha3:x}") ==
+        "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0",
+        "unexpected genesis features digest");
     let gas_sha3 = HashValue::sha3_256_of(gas_bytes);
     anyhow::ensure!(
         format!("{gas_sha3:x}")
@@ -313,6 +319,9 @@ fn main() -> Result<()> {
         "unexpected v3 candidate framework digest");
     println!("framework_digest={framework_digest}");
     let parent = encode_parent(0, snapshot)?;
+    anyhow::ensure!(format!("{:x}", HashValue::sha3_256_of(&parent)) ==
+        "35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e",
+        "unexpected v3 candidate parent digest");
     fs::create_dir(&args[1])?;
     fs::write(args[1].join("parent.bcs"), &parent)?;
     println!(

@@ -24,7 +24,8 @@ immutability alone does not make its framework dependencies immutable.
 
 The measurement example is not an authority audit or admission gate. It now
 disables feature flags 36, 50, 67 and 68. The prior genesis root and feature
-state digest no longer apply. The new identity has not yet been measured.
+state digest no longer apply. The pins below are local measurements, not an
+admission profile.
 Build and run only from a pushed, frozen source snapshot, with Rust 1.90.0 and
 the lockfile:
 
@@ -36,6 +37,17 @@ cargo +1.90.0 run --locked --offline --example chain184_v3_framework_build -- /p
 cargo +1.90.0 run --locked --offline --features v3-genesis --example chain184_v3_genesis_candidate -- /path/to/new-source/ranvier-chain184-v3.mrb /path/to/new-genesis
 ```
 
-Earlier v3 measurements are superseded by the feature configuration change.
-The release artifact and authority audit must bind exact bytecode, metadata,
-source, full state, native implementation and verifier configuration.
+Two processes using the same frozen `800842e` builder and previously reproduced
+bundle produced byte-identical parents. This is not an independent source or
+build audit. The checked measurements are:
+
+- Bundle SHA3-256: `60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1`
+- Parent SHA3-256: `35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e`
+- State root: `a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5`
+- Feature state SHA3-256: `7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0`
+- Framework digest: `558cf90cd194839b787f1cbc31c27b76783f76eaa8673a86c9c2fa4b23101000`
+- Gas state SHA3-256: `55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc`
+
+The pin-checking builder needs a fresh frozen build and run. The release
+artifact and authority audit must bind exact bytecode, metadata, source, full
+state, native implementation and verifier configuration.
