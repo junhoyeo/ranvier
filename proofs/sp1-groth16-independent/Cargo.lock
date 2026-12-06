@@ -626,6 +626,7 @@ dependencies = [
 name = "ranvier-sp1-groth16-independent"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "sha2",
  "sp1-verifier",
 ]

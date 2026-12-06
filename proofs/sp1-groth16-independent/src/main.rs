@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use sha2::{Digest, Sha256};
 use sp1_verifier::{Groth16Verifier, GROTH16_VK_BYTES};
-use std::{env, fs, process};
+use std::{env, ffi::OsStr, fs::OpenOptions, io::Read, os::unix::fs::OpenOptionsExt, process};
 
 const PROGRAM_VKEY: &str = "0x001319f86c7f1ab259c26e7fc7406c6f9476467c1541abd4ee1e24c1a5d01efd";
 const PROOF_SHA256: &str = "0560a30b3c9ee4ced5e03a8b45241b1c2dc8780dc2688caeee9fdaca04dcb841";
@@ -12,13 +12,33 @@ fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+fn read_input(path: &OsStr, expected_len: usize) -> Result<Vec<u8>, String> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|e| format!("open input: {e}"))?;
+    let metadata = file.metadata().map_err(|e| format!("stat input: {e}"))?;
+    if !metadata.is_file() || metadata.len() != expected_len as u64 {
+        return Err(format!("input must be a regular file of {expected_len} bytes"));
+    }
+    let mut bytes = Vec::with_capacity(expected_len + 1);
+    file.take(expected_len as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("read input: {e}"))?;
+    if bytes.len() != expected_len {
+        return Err(format!("input must contain {expected_len} bytes"));
+    }
+    Ok(bytes)
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() != 2 {
         return Err("usage: ranvier-sp1-groth16-independent PROOF_SOLIDITY PUBLIC_VALUES".into());
     }
-    let proof = fs::read(&args[0]).map_err(|e| format!("read proof: {e}"))?;
-    let public = fs::read(&args[1]).map_err(|e| format!("read public values: {e}"))?;
+    let proof = read_input(&args[0], 356)?;
+    let public = read_input(&args[1], 88_230)?;
     for (name, actual, expected) in [
         ("proof", sha256(&proof), PROOF_SHA256),
         ("public", sha256(&public), PUBLIC_SHA256),
@@ -47,6 +67,7 @@ fn run() -> Result<(), String> {
         Err(e) => println!("altered proof rejected: {e:?}"),
         Ok(()) => return Err("altered proof accepted".into()),
     }
+    println!("all verification checks passed");
     Ok(())
 }
 

@@ -7,5 +7,6 @@ edition = "2021"
 publish = false
 
 [dependencies]
+libc = "=0.2.191"
 sha2 = "=0.10.9"
 sp1-verifier = { version = "=6.10.0", default-features = false }
