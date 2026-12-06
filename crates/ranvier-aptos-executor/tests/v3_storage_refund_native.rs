@@ -147,7 +147,11 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         ChainId::fetch_config(&state).map(|c| c.id()) == Some(184),
         "wrong diagnostic chain"
     );
-    let module: ModuleId = "0xa11ce::refund_slot".parse()?;
+    let module: ModuleId = env::var("RANVIER_ESCROW_FIXTURE_MODULE")?.parse()?;
+    ensure!(
+        module.name().as_str() == "refund_slot" && !module.address().is_special(),
+        "invalid fixture publisher"
+    );
     let module_key = StateKey::module_id(&module);
     let module_bytes = state
         .values
@@ -265,7 +269,7 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             "unexpected fixture call"
         );
     }
-    let slot = StateKey::resource(&sender, &"0xa11ce::refund_slot::Slot".parse()?)?;
+    let slot = StateKey::resource(&sender, &format!("{module}::Slot").parse()?)?;
     ensure!(
         !state.values.contains_key(&slot),
         "fixture slot already exists"
