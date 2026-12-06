@@ -26,6 +26,17 @@ pub struct StoragePrincipal {
     pub bytes: PrincipalChange,
 }
 
+/// Sum the deposits in a complete snapshot. This is not valid for sparse witnesses.
+pub fn live_storage_principal(state: &StateSnapshot) -> u128 {
+    state
+        .values()
+        .map(|value| {
+            u128::from(value.metadata().slot_deposit())
+                + u128::from(value.metadata().bytes_deposit())
+        })
+        .sum()
+}
+
 /// Differences are per key and per metadata field. This avoids cancelling a
 /// deletion against a creation at a different key. It measures boundary
 /// changes, not intra-transaction movements or the VM's fee statement.
