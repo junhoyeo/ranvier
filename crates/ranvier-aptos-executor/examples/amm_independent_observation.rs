@@ -5,6 +5,7 @@ use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_transaction_simulation::{InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
+    on_chain_config::{FeatureFlag, Features},
     state_store::{state_key::StateKey, state_value::StateValue},
     transaction::{
         ExecutionStatus, SignedTransaction, TransactionOutput, TransactionPayload,
@@ -120,7 +121,7 @@ fn main() -> Result<()> {
     let parent = read_pin(
         dir,
         "parent.bcs",
-        "1334c49544b3cb8f9231bc76cf59f9c4e5608c4814886a73718c9ab4301b9800",
+        "1c2e7e9dee1393a6f502688f686af35050a9aa43daa95501f830203f85a6f4da",
     )?;
     let output_bytes = read_pin(
         dir,
@@ -135,18 +136,18 @@ fn main() -> Result<()> {
     let manifest_bytes = read_pin(
         dir,
         "manifest.json",
-        "279346b33f6bf58f84b5c38335ff5e51a9e0ebb21bf0c945b46514f3a23a7179",
+        "99e9a9a562b836d1c25f7d92ecd3180a3240cffa846cd6204f3b590117712b39",
     )?;
     let final_bytes = read_pin(
         dir,
         "final-parent.bcs",
-        "96789d4cb0757cd8824ea7de4b86810d59e4b3bf57d8ce4fd0ac9dd26e85a7e3",
+        "9188ca07521a4cd91015e9291fc8e5cb8700cf8aef94d6187409e5efe9e0e44e",
     )?;
     let parent = decode_snapshot(&parent)?;
     ensure!(
         parent.version == 2
             && parent.chain_id == 4
-            && parent.root == "3a437d36ed6a9b9dfd35b983f9026c41bf096ffc75cb60d1ca429cd0be42ce86",
+            && parent.root == "19fe833bf3a51d590fc1b599a280fcc366560743f442ff1e20d25a25a5f817e9",
         "wrong parent"
     );
     let rows: BTreeMap<StateKey, StateValue> = parent
@@ -154,10 +155,34 @@ fn main() -> Result<()> {
         .into_iter()
         .map(|(k, v)| Ok((bcs::from_bytes(&k)?, bcs::from_bytes(&v)?)))
         .collect::<Result<_>>()?;
+    let features_bytes = read_pin(
+        dir,
+        "features.bcs",
+        "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316",
+    )?;
+    let features_key = StateKey::on_chain_config::<Features>()?;
+    let state_features = rows.get(&features_key).context("missing parent features")?;
+    ensure!(
+        state_features.bytes().as_ref() == features_bytes.as_slice(),
+        "parent features mismatch"
+    );
+    let features: Features = bcs::from_bytes(&features_bytes)?;
+    ensure!(
+        !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS)
+            && features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET),
+        "wrong local lab feature profile"
+    );
     let state = InMemoryStateStore::new_with_state_values(rows);
     let outputs: Vec<TransactionOutput> = bcs::from_bytes(&output_bytes)?;
     let txs: Vec<SignedTransaction> = bcs::from_bytes(&tx_bytes)?;
     let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)?;
+    ensure!(
+        manifest["scope"] == "local-full-state-no-delayed-fields-diagnostic"
+            && manifest["lab_features_disabled"] == serde_json::json!([36])
+            && manifest["feature_41_enabled"] == true
+            && manifest["delayed_field_optimization_enabled"] == false,
+        "wrong manifest profile"
+    );
     let roots = manifest["roots_after"]
         .as_array()
         .context("missing roots")?;
