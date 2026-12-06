@@ -265,8 +265,27 @@ fn replay_fixture_setup(
     };
     ensure!(
         entry.module() == &"0x1::code".parse::<ModuleId>()?
-            && entry.function().as_str() == "publish_package_txn",
+            && entry.function().as_str() == "publish_package_txn"
+            && entry.ty_args().is_empty()
+            && entry.args().len() == 2,
         "unexpected publication"
+    );
+    let metadata_bytes: Vec<u8> = bcs::from_bytes(&entry.args()[0])?;
+    let metadata: aptos_framework::natives::code::PackageMetadata =
+        bcs::from_bytes(&metadata_bytes)?;
+    ensure!(
+        bcs::to_bytes(&metadata)? == metadata_bytes
+            && metadata.name == "V3StorageRefundDiagnostic"
+            && metadata.modules.len() == 1
+            && metadata.modules[0].name == "refund_slot",
+        "unexpected publication metadata"
+    );
+    let modules: Vec<Vec<u8>> = bcs::from_bytes(&entry.args()[1])?;
+    ensure!(
+        modules.len() == 1
+            && modules[0] == fs::read(dir.join("refund_slot.mv"))?
+            && format!("{:x}", HashValue::sha3_256_of(&modules[0])) == FIXTURE_MODULE_SHA3,
+        "unexpected publication bytecode"
     );
     let vm = AptosExecutor::new(ExecutionSettings {
         concurrency_level: 1,

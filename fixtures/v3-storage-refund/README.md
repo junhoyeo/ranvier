@@ -21,7 +21,9 @@ proof. The caller supplies `RANVIER_ESCROW_TEST_FIXTURE`,
 anchor. The checked fixture source and bytecode digests are pinned in the
 builder and test: CLI and Rust BuiltPackage produced identical bytes from two
 clean source materializations on the same host. This is not an independent
-compiler or runtime verification.
+compiler or runtime verification. Replay requires one pinned module and
+canonical metadata, but the complete package metadata is not independently
+pinned; it does not establish a complete source-package identity.
 
 The test compares E against all live metadata and checks distinct creator and
 creation/deletion sponsors, separate Coin and FA supplies, signed rollback and
