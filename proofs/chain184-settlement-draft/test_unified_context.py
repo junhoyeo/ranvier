@@ -5,6 +5,7 @@ import hashlib
 import unittest
 from pathlib import Path
 import encode
+import decode_public
 import unified_context as codec
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +30,17 @@ class UnifiedContextTest(unittest.TestCase):
         self.assertEqual(public[start:start+32], codec.execution_spec(account))
         self.assertNotEqual(codec.execution_spec(account), codec.execution_spec("09"*32))
         with self.assertRaises(ValueError): codec.execution_spec(zero)
+
+    def test_public_decode_roundtrip_and_rejection(self):
+        public = (FIXTURE/"synthetic-public.bin").read_bytes()
+        decoded = decode_public.decode_public(public)
+        self.assertEqual(decoded["statement"]["height"], 1)
+        self.assertEqual(decoded["statement"]["new"]["deposits_count"], 2)
+        self.assertEqual(decoded["statement"]["new"]["supply"], 1_000_100_000)
+        self.assertEqual(encode.statement(decoded["statement"]), public[len(encode.PUBLIC)+32:])
+        with self.assertRaises(ValueError): decode_public.decode_public(public[:-1])
+        corrupt = bytearray(public); corrupt[0] ^= 1
+        with self.assertRaises(ValueError): decode_public.decode_public(corrupt)
 
 if __name__ == "__main__":
     unittest.main()
