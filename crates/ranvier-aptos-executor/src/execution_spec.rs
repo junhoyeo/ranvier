@@ -1069,8 +1069,36 @@ mod tests {
             Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
         spec.check_authenticated_gas_minimum(&state, root, 7, &environment)?;
         assert!(spec
+            .check_authenticated_gas_minimum(&state, HashValue::zero(), 7, &environment)
+            .is_err());
+        assert!(spec
             .check_authenticated_gas_minimum(&state, root, 8, &environment)
             .is_err());
+        spec.gas_schedule_hash = Calibrated::Value([0; 32]);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
+        let bytes_two = bcs::to_bytes(&schedule(2))?;
+        let value_two = StateValue::new_legacy(bytes_two.clone().into());
+        let leaf_two = SparseMerkleLeafNode::new(key.hash(), value_two.hash());
+        let root_two = leaf_two.hash();
+        let row_two = WitnessRow {
+            key: key.clone(),
+            value: Some(value_two.clone()),
+            proof: SparseMerkleProofExt::new(Some(leaf_two), vec![]),
+            internal_children: vec![],
+        };
+        let state_two = WitnessState::new(root_two, 7, &bcs::to_bytes(&vec![row_two])?)?;
+        let native_two = LabState(HashMap::from([(key.clone(), value_two)]));
+        let environment_two = AptosEnvironment::new(&native_two);
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes_two).as_ref());
+        assert!(spec
+            .check_authenticated_gas_minimum(&state_two, root_two, 7, &environment_two)
+            .is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        spec.check_authenticated_gas_minimum(&state_two, root_two, 7, &environment_two)?;
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
         spec.minimum_user_gas_unit_price = Calibrated::Value(2);
         assert!(spec
             .check_authenticated_gas_minimum(&state, root, 7, &environment)
