@@ -16,7 +16,23 @@ supplied genesis, or that the transaction was accepted. Preserve the capture
 commands, input/output hashes, parent and setup history separately. It does not
 create a proof, authorize custody, or qualify a deployment.
 
-Payment and AMM capture adapters for the #222 genesis are not yet available.
+The unbuilt `v3_synthetic_two_deposits` example accepts the #222 genesis,
+a JSON record file, and an empty output directory. Its input has this shape:
+
+```json
+{"instance":"<64 hex>","deposits":[
+  {"index":0,"receiver":"<64 hex>","refund":"<64 hex>","rao":100000},
+  {"index":1,"receiver":"<64 hex>","refund":"<64 hex>","rao":1000000000}
+]}
+```
+
+The amounts above are unqualified historical test values, not calibrated
+requirements. Addresses must come from approved ephemeral test keys. The example
+runs two unsigned internal dispatches in order, each with prefix, supply and
+receiver readback, and emits one synthetic deposit witness, two outputs, roots
+and a v2 parent. It does not authenticate L1 records or create a proof.
+
+Payment and AMM setup adapters for the #222 genesis are not yet available.
 The genesis has no funded accounts or supplied keys. A fixture must use approved
 local test-only keys and explicitly replay documented synthetic issuance and
 setup before signed transactions; it must not reuse a prior parent or imply
