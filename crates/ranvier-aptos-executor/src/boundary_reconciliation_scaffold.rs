@@ -27,6 +27,8 @@ pub(crate) struct Observation {
 
 /// Algebraic necessary conditions only: no inference here establishes that
 /// the observations came from the VM, or that no offsetting movements occurred.
+/// Apply this per transaction, since its refund cannot exceed the reserve at
+/// the start of that transaction; a batch aggregate would lose this ordering.
 pub(crate) fn check_fee(old: Totals, o: Observation) -> Result<Totals> {
     ensure!(o.deposited <= o.gross, "storage deposit exceeds gross fee");
     ensure!(o.refunded <= o.reserved_before, "refund exceeds reserve");
@@ -82,6 +84,8 @@ pub(crate) fn check_fee(old: Totals, o: Observation) -> Result<Totals> {
 }
 
 /// Arithmetic only; issued and burned amounts have not been authenticated.
+/// Computing issuance before burn can reject a representable final supply if
+/// the actual execution interleaves the two; it must not be used for admission.
 pub(crate) fn check_supply(pre: u128, post: u128, issued: u128, burned: u128) -> Result<()> {
     let expected = pre
         .checked_add(issued)
@@ -146,11 +150,26 @@ mod tests {
         let mut bad = observation(10, 3, 2);
         bad.refunded = 41;
         assert!(check_fee(old(), bad).is_err());
-        let bad = Totals {
+        let max = Totals {
             gross: u128::MAX,
-            ..old()
+            deposited: 0,
+            refunded: 0,
         };
-        assert!(check_fee(bad, observation(10, 3, 2)).is_err());
+        let overflow = Observation {
+            gross: 1,
+            deposited: 0,
+            refunded: 0,
+            holding_before: u128::MAX,
+            holding_after: 0,
+            reserved_before: 0,
+            reserved_after: 0,
+            earned_before: u128::MAX,
+            earned_after: 0,
+        };
+        assert!(check_fee(max, overflow)
+            .unwrap_err()
+            .to_string()
+            .contains("gross overflow"));
     }
     #[test]
     fn supply_equation_rejects_bad_burns_and_overflow() {
