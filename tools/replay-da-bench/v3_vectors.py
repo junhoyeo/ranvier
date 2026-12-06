@@ -14,6 +14,7 @@ VECTORS = {
     "empty": (b"", "3aa9a1b8dc01e3ab5dd863f620ff806d1a33cc766f1f595e34cd051db976c29a"),
     "abc": (b"abc", "5d46414725cc7dd2d022f733fe903395cf1ffead8e9911e1aacf395e67c8e92b"),
     "binary": (bytes.fromhex("000102ff00"), "5c974c4cf5e38696dcce67c27b1fe77b3a39dd48d2282a749750e3d371032ef5"),
+    "long": (bytes(range(256)), "97354dcf84122945141f4e4c7f0d322cb032c1dbb0453dce6457f6af1114ce33"),
 }
 
 

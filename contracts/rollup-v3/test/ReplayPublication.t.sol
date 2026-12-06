@@ -84,6 +84,14 @@ contract ReplayPublicationTest {
             harness.digest(hex"000102ff00") == 0x5c974c4cf5e38696dcce67c27b1fe77b3a39dd48d2282a749750e3d371032ef5,
             "binary"
         );
+        bytes memory longEnvelope = new bytes(256);
+        for (uint256 i; i < longEnvelope.length; ++i) {
+            longEnvelope[i] = bytes1(uint8(i));
+        }
+        require(
+            harness.digest(longEnvelope) == 0x97354dcf84122945141f4e4c7f0d322cb032c1dbb0453dce6457f6af1114ce33,
+            "u64 length"
+        );
     }
 
     function testBoundsAndUnknownPublication() public {

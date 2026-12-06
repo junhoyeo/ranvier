@@ -41,6 +41,7 @@ python3 tools/replay-da-bench/v3_vectors.py write /tmp/new-da-vectors
 openssl dgst -KECCAK-256 -binary /tmp/new-da-vectors/empty.preimage > /tmp/new-da-vectors/empty.digest
 openssl dgst -KECCAK-256 -binary /tmp/new-da-vectors/abc.preimage > /tmp/new-da-vectors/abc.digest
 openssl dgst -KECCAK-256 -binary /tmp/new-da-vectors/binary.preimage > /tmp/new-da-vectors/binary.digest
+openssl dgst -KECCAK-256 -binary /tmp/new-da-vectors/long.preimage > /tmp/new-da-vectors/long.digest
 python3 tools/replay-da-bench/v3_vectors.py verify /tmp/new-da-vectors
 ```
 
