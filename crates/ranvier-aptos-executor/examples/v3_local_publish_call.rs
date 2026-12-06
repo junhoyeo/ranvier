@@ -2,6 +2,8 @@
 //! Diagnostic signed publish and call on a synthetic post-deposit parent.
 #[path = "support/v3_plain_supply.rs"]
 mod v3_plain_supply;
+#[path = "support/v3_draft_executor.rs"]
+mod v3_draft_executor;
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::{ed25519::{Ed25519PrivateKey, Ed25519PublicKey}, HashValue};
 use aptos_transaction_simulation::Account;
@@ -9,7 +11,7 @@ use aptos_types::{chain_id::ChainId, state_store::{state_key::StateKey, state_sl
     state_storage_usage::StateStorageUsage, StateViewResult, TStateView},
     transaction::{EntryFunction, ExecutionStatus, TransactionStatus}};
 use ranvier_aptos_executor::{apply_outputs, state_commitment, strict_fee_statement,
-    AptosExecutor, ExecutionSettings, StateSnapshot};
+    StateSnapshot};
 use std::{fs::{self, OpenOptions}, io::Write, path::Path};
 use move_binary_format::CompiledModule;
 use move_core_types::{account_address::AccountAddress, language_storage::{ModuleId, StructTag}};
@@ -66,7 +68,8 @@ fn replay_genesis(genesis_bytes: &[u8], records_bytes: &[u8], publisher: Account
 }
 
 #[derive(serde::Serialize)]
-struct GuestInput { parent_root: [u8; 32], parent_version: u64, signed_transactions: Vec<Vec<u8>> }
+struct GuestInput { parent_root: [u8; 32], parent_version: u64, signed_transactions: Vec<Vec<u8>>,
+    expected_outputs_sha3: [u8; 32], expected_post_root: [u8; 32] }
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Parent { tag: [u8; 8], version: u64, values: StateSnapshot }
 struct View<'a>(&'a Parent);
@@ -86,8 +89,8 @@ fn main() -> Result<()> {
     const GAS_PRICE: u64 = 100;
     const MAX_GAS: u64 = 2_000_000;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let [genesis_path, records_path, parent_path, expected_root, key_path, metadata_path, module_path, out_dir] = args.as_slice() else {
-        anyhow::bail!("usage: v3_local_publish_call GENESIS RECORDS_JSON POST_DEPOSIT_PARENT EXPECTED_ROOT TEST_KEY METADATA_BCS MODULE_MV EMPTY_OUTPUT_DIR");
+    let [genesis_path, records_path, parent_path, expected_root, key_path, metadata_path, module_path, spec_path, pin_path, out_dir] = args.as_slice() else {
+        anyhow::bail!("usage: v3_local_publish_call GENESIS RECORDS_JSON POST_DEPOSIT_PARENT EXPECTED_ROOT TEST_KEY METADATA_BCS MODULE_MV GUEST_SPEC GUEST_PIN EMPTY_OUTPUT_DIR");
     };
     let parent_bytes = fs::read(parent_path)?;
     let mut parent: Parent = bcs::from_bytes(&parent_bytes)?;
@@ -119,7 +122,11 @@ fn main() -> Result<()> {
     for tx in &txs { tx.verify_signature().map_err(|_| anyhow::anyhow!("invalid signature"))?; }
     let start_balance = v3_plain_supply::balance(&View(&parent), *publisher.address())?;
     ensure!(start_balance >= 2 * MAX_GAS * GAS_PRICE, "publisher lacks maximum gas budget");
-    let vm = AptosExecutor::new(ExecutionSettings { concurrency_level: 1, ..Default::default() })?;
+    let features_key = StateKey::on_chain_config::<aptos_types::on_chain_config::Features>()?;
+    let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
+    let vm = v3_draft_executor::executor(spec_path, pin_path,
+        parent.values.get(&features_key).context("missing features")?.bytes().as_ref(),
+        parent.values.get(&gas_key).context("missing gas schedule")?.bytes().as_ref())?;
     let outputs = vm.execute(&View(&parent), txs.clone(), ranvier_core::Mode::SequentialOnly)?;
     ensure!(outputs.len() == 2 && outputs.iter().all(|o| o.status() == &TransactionStatus::Keep(ExecutionStatus::Success)),
         "publish/call failed: {:?}", outputs.iter().map(|o| o.status()).collect::<Vec<_>>());
@@ -127,8 +134,6 @@ fn main() -> Result<()> {
     let mut steps = Vec::new();
     for (index, (tx, expected)) in txs.iter().zip(&outputs).enumerate() {
         let root = state_commitment(&parent.values)?;
-        let actual = vm.execute(&View(&parent), vec![tx.clone()], ranvier_core::Mode::SequentialOnly)?;
-        ensure!(actual.as_slice() == std::slice::from_ref(expected), "single-step output differs from batch");
         let feature_key = StateKey::on_chain_config::<aptos_types::on_chain_config::Features>()?;
         let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
         let features = parent.values.get(&feature_key).context("missing features")?.bytes().to_vec();
@@ -168,7 +173,9 @@ fn main() -> Result<()> {
     let out = Path::new(out_dir);
     ensure!(out.is_dir() && fs::read_dir(out)?.next().is_none(), "output directory must be empty");
     let guest_input = GuestInput { parent_root: *root.as_ref(), parent_version: 2,
-        signed_transactions: txs.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()? };
+        signed_transactions: txs.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()?,
+        expected_outputs_sha3: *HashValue::sha3_256_of(&bcs::to_bytes(&outputs)?).as_ref(),
+        expected_post_root: *post_root.as_ref() };
     write_new(out, "verifier-config.bcs", &verifier_bytes)?;
     write_new(out, "guest-input.bcs", &bcs::to_bytes(&guest_input)?)?;
     write_new(out, "signed.bcs", &bcs::to_bytes(&txs)?)?;

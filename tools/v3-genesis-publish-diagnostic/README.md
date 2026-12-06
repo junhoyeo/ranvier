@@ -13,9 +13,10 @@ parent. The included Move package is a minimal candidate, not yet compiled.
 Retain the replay records, parent, observation and compilation provenance together. Guest
 execution and parity are not implemented. The native example also emits singleton
 signed vectors, parent snapshots, roots and same-parent feature/gas bytes for
-both steps, after requiring single-step outputs to match batch execution. Pass
-each step to the sparse capture separately. The resulting inputs have not yet
-been verified by a guest. Do not use this draft as proof,
+both steps for debugging only. Capture the entire ordered batch against the
+pre-publish parent for the guest; never concatenate step witnesses. The resulting
+inputs have not yet been verified by a guest. Serialized output comparison covers
+statuses, gas, writes and events, not serde-skipped TransactionAuxiliaryData. Do not use this draft as proof,
 authorization, production evidence, or a claim of parity.
 
 Genesis handoff: local evidence directory `v3-genesis-evidence-800842e`,

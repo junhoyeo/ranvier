@@ -4,6 +4,8 @@
 #[allow(dead_code)]
 #[path = "chain83_deposit_state_witness.rs"]
 mod exporter;
+#[path = "support/v3_draft_executor.rs"]
+mod v3_draft_executor;
 
 use anyhow::{ensure, Result};
 use aptos_crypto::HashValue;
@@ -13,7 +15,7 @@ use aptos_types::{
     transaction::{SignedTransaction, TransactionStatus},
 };
 use ranvier_aptos_executor::{apply_outputs, authenticated_state::WitnessState,
-    state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot};
+    state_commitment, StateSnapshot};
 use ranvier_core::Mode;
 use std::{collections::BTreeSet, fs::{self, OpenOptions}, io::Write, path::Path, sync::Mutex};
 
@@ -38,8 +40,8 @@ fn write_new(path: &Path, data: &[u8]) -> Result<()> {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let [parent_file, parent_root, signed_file, out_dir] = args.as_slice() else {
-        anyhow::bail!("usage: v3_local_sparse_capture PARENT EXPECTED_PARENT_ROOT_HEX SIGNED_VECTOR EMPTY_OUTPUT_DIR");
+    let [parent_file, parent_root, signed_file, spec_path, pin_path, out_dir] = args.as_slice() else {
+        anyhow::bail!("usage: v3_local_sparse_capture PARENT EXPECTED_PARENT_ROOT_HEX SIGNED_VECTOR GUEST_SPEC GUEST_PIN EMPTY_OUTPUT_DIR");
     };
     let data = fs::read(parent_file)?;
     let parent: Parent = bcs::from_bytes(&data)?;
@@ -52,18 +54,25 @@ fn main() -> Result<()> {
     let txs: Vec<SignedTransaction> = bcs::from_bytes(&signed)?;
     ensure!(!txs.is_empty() && bcs::to_bytes(&txs)? == signed, "invalid signed vector");
     let view = Recording { parent: &parent, reads: Mutex::new(BTreeSet::new()) };
-    let vm = AptosExecutor::new(ExecutionSettings { concurrency_level: 1, ..Default::default() })?;
+    let feature_key = StateKey::on_chain_config::<aptos_types::on_chain_config::Features>()?;
+    let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
+    let chain_key = StateKey::on_chain_config::<aptos_types::chain_id::ChainId>()?;
+    let features = parent.values.get(&feature_key).ok_or_else(|| anyhow::anyhow!("missing features"))?.bytes();
+    let gas = parent.values.get(&gas_key).ok_or_else(|| anyhow::anyhow!("missing gas"))?.bytes();
+    let vm = v3_draft_executor::executor(spec_path, pin_path, features.as_ref(), gas.as_ref())?;
     let outputs = vm.execute(&view, txs.clone(), Mode::SequentialOnly)?;
     ensure!(outputs.len() == txs.len(), "output count mismatch");
     ensure!(outputs.iter().all(|out| matches!(out.status(), TransactionStatus::Keep(_))),
         "discard or retry is outside this local capture");
     let mut keys = view.reads.into_inner().map_err(|_| anyhow::anyhow!("poisoned reads"))?;
+    keys.extend([feature_key.clone(), gas_key.clone(), chain_key.clone()]);
     for output in &outputs { keys.extend(output.write_set().write_op_iter().map(|(key, _)| key.clone())); }
     let leaves = exporter::leaves(&parent.values)?;
     let rows = keys.into_iter().map(|key| exporter::opening(&parent.values, &leaves, root, key))
         .collect::<Result<Vec<_>>>()?;
     let witness = bcs::to_bytes(&rows)?;
     let sparse = WitnessState::new(root, parent.version, &witness)?;
+    for key in [&feature_key, &gas_key, &chain_key] { sparse.get_state_slot(key)?; }
     let sparse_outputs = vm.execute(&sparse, txs, Mode::SequentialOnly)?;
     ensure!(sparse_outputs == outputs, "sparse output mismatch");
     let roots = sparse.roots_after(&sparse_outputs)?;
