@@ -45,6 +45,7 @@ contract TransferMock {
         v.deal(target, target.balance + amount * 1e9);
     }
 }
+contract RevertTransferMock { function transferKeepAlive(bytes32, uint256) external pure { revert("transfer"); } }
 contract TestVerifier {
     bytes32 expectedHash;
     bool strict;
@@ -267,6 +268,10 @@ contract NativeAtomicVaultV3Test {
         bytes32 a = bytes32(uint256(1)); bytes32 b = bytes32(uint256(2)); bytes32 c = bytes32(uint256(3));
         (bool wrong,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, hex"01")));
         require(!wrong && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
+        vm.etch(address(0x800), address(new RevertTransferMock()).code);
+        (bool failedTransfer,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
+        require(!failedTransfer && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
+        vm.etch(address(0x800), address(new TransferMock()).code);
         vault.claimEscape(a, abi.encode(a, uint64(4)));
         (bool replay,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
         require(!replay);
