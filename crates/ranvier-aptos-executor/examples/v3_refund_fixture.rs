@@ -1,0 +1,533 @@
+//! Local synthetic fixture generator. No output is an admitted anchor or L1 evidence.
+use anyhow::{ensure, Context, Result};
+use aptos_crypto::{hash::CryptoHash, HashValue};
+use aptos_scratchpad::{FrozenSparseMerkleTree, SparseMerkleTree};
+use aptos_transaction_simulation::Account;
+use aptos_types::{
+    account_address::create_derived_object_address,
+    account_config::{AccountResource, ObjectGroupResource},
+    chain_id::ChainId,
+    on_chain_config::{CurrentTimeMicroseconds, OnChainConfig},
+    state_store::{
+        state_key::{inner::StateKeyInner, StateKey},
+        state_slot::StateSlot,
+        state_storage_usage::StateStorageUsage,
+        StateViewResult, TStateView,
+    },
+    transaction::{
+        EntryFunction, ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus,
+    },
+};
+use move_core_types::{
+    account_address::AccountAddress,
+    identifier::Identifier,
+    language_storage::{ModuleId, TypeTag},
+    move_resource::MoveStructType,
+};
+use ranvier_aptos_executor::{
+    apply_outputs, state_commitment,
+    storage_principal::{live_storage_principal, storage_principal},
+    strict_fee_statement,
+    tao_system_dispatch::{self, Deposit},
+    wire::encode_parent,
+    AptosExecutor, ExecutionSettings, StateSnapshot,
+};
+use ranvier_core::Mode;
+use serde::{Deserialize, Serialize};
+use std::{env, fs, path::PathBuf};
+
+const GENESIS_BYTES_SHA3: &str = "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
+const GENESIS_ROOT: &str = "e7109e1d13b1c71774d591e286f73c1488f5d33cbf960eabcdd26fccf24315da";
+const FEE_MODULE_SHA3: &str = "e88c4a5f186d0833ac39c1811f0f8d76878dbe2abc375ff413ede9fd8c5f347c";
+const VALIDATION_MODULE_SHA3: &str =
+    "2d93ff2ae2809c6dc3f3b9f4edcb36f2228d80d50572ffeb7e9fe8ffbd13141b";
+// Public deterministic test keys and a synthetic instance; never use with real funds.
+const TEST_KEY_SEED: [u8; 32] = [71; 32];
+const INSTANCE: [u8; 32] = [
+    0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
+    0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb,
+];
+
+#[derive(Serialize, Deserialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: StateSnapshot,
+}
+impl TStateView for Parent {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 {
+        self.version + 1
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        Ok(StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        Ok(StateSlot::from_db_get(
+            self.values.get(key).cloned().map(|v| (self.version, v)),
+        ))
+    }
+}
+fn escrow(state: &Parent) -> Result<(u64, u64)> {
+    let key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::transaction_fee::StorageEscrow".parse()?,
+    )?;
+    Ok(bcs::from_bytes(
+        state.values.get(&key).context("escrow missing")?.bytes(),
+    )?)
+}
+fn root(state: &Parent) -> Result<String> {
+    Ok(format!("{:x}", state_commitment(&state.values)?))
+}
+fn apply_checked(
+    state: &mut Parent,
+    tree: &mut FrozenSparseMerkleTree,
+    output: &TransactionOutput,
+) -> Result<()> {
+    let writes = output
+        .write_set()
+        .write_op_iter()
+        .map(|(key, op)| {
+            (
+                key.hash(),
+                op.as_state_value_opt().map(|value| value.hash()),
+            )
+        })
+        .collect::<Vec<_>>();
+    *tree = tree.batch_update(writes.iter(), &())?;
+    apply_outputs(&mut state.values, std::slice::from_ref(output));
+    ensure!(
+        tree.root_hash() == state_commitment(&state.values)?,
+        "committed root mismatch"
+    );
+    state.version = state.version.checked_add(1).context("version overflow")?;
+    Ok(())
+}
+fn view(
+    state: &Parent,
+    module: &str,
+    function: &str,
+    types: Vec<TypeTag>,
+    args: Vec<Vec<u8>>,
+) -> Result<Vec<Vec<u8>>> {
+    aptos_vm::AptosVM::execute_view_function(
+        state,
+        ModuleId::new(AccountAddress::ONE, Identifier::new(module)?),
+        Identifier::new(function)?,
+        types,
+        args,
+        2_000_000,
+    )
+    .values
+    .map_err(|e| anyhow::anyhow!("{module}::{function}: {e:?}"))
+}
+fn balance(state: &Parent, owner: AccountAddress) -> Result<u64> {
+    let values = view(
+        state,
+        "primary_fungible_store",
+        "balance",
+        vec!["0x1::fungible_asset::Metadata".parse()?],
+        vec![bcs::to_bytes(&owner)?, bcs::to_bytes(&AccountAddress::TEN)?],
+    )?;
+    Ok(bcs::from_bytes(values.first().context("balance missing")?)?)
+}
+fn supply(state: &Parent) -> Result<u128> {
+    let values = view(
+        state,
+        "coin",
+        "supply",
+        vec!["0x1::tao_coin::TaoCoin".parse()?],
+        vec![],
+    )?;
+    bcs::from_bytes::<Option<u128>>(values.first().context("supply missing")?)?
+        .context("untracked supply")
+}
+fn account_sequence(state: &Parent, who: &Account) -> Result<u64> {
+    let key = StateKey::resource_typed::<AccountResource>(who.address())?;
+    match state.values.get(&key) {
+        Some(value) => Ok(bcs::from_bytes::<AccountResource>(value.bytes())?.sequence_number()),
+        None => {
+            ensure!(
+                who.auth_key() == who.address().to_vec(),
+                "absent account does not match authentication key"
+            );
+            Ok(0)
+        }
+    }
+}
+fn check_module(state: &Parent, name: &str, expected: &str) -> Result<()> {
+    let module = ModuleId::new(AccountAddress::ONE, Identifier::new(name)?);
+    let value = state
+        .values
+        .get(&StateKey::module_id(&module))
+        .context("missing framework module")?;
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(value.bytes())) == expected,
+        "framework module mismatch"
+    );
+    Ok(())
+}
+fn main() -> Result<()> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    ensure!(args.len() == 8, "usage: v3_refund_fixture GENESIS.bcs MATERIALIZED_FRAMEWORK NEW_OUTPUT MINT_PER_ACTOR GAS_PRICE MAX_GAS OOG_MAX_GAS EXPIRATION_SECONDS");
+    let framework = PathBuf::from(&args[1]);
+    for (name, expected) in [
+        (
+            "transaction_fee.move",
+            "f996bd37a3d84085915fb53f74e118f56c6a7739d917f144f18355da0bbf94e2",
+        ),
+        (
+            "transaction_validation.move",
+            "e13731226de58966186b65b5e49b670ca8161983bf489f776ce918bc185b93a0",
+        ),
+    ] {
+        let source = fs::read(framework.join("aptos-framework/sources").join(name))?;
+        ensure!(
+            format!("{:x}", HashValue::sha3_256_of(&source)) == expected,
+            "framework source mismatch: {name}"
+        );
+    }
+    let output_dir = PathBuf::from(&args[2]);
+    let mint: u64 = args[3].parse()?;
+    let price: u64 = args[4].parse()?;
+    let max_gas: u64 = args[5].parse()?;
+    let oog_gas: u64 = args[6].parse()?;
+    let expiry: u64 = args[7].parse()?;
+    ensure!(
+        mint > 0 && price > 0 && max_gas > 0 && oog_gas > 0 && expiry > 0,
+        "zero diagnostic amount"
+    );
+    ensure!(
+        u128::from(mint) >= u128::from(price) * u128::from(max_gas.max(oog_gas)),
+        "actor funding does not cover gross maximum"
+    );
+    let bytes = fs::read(&args[0])?;
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(&bytes)) == GENESIS_BYTES_SHA3,
+        "unexpected diagnostic genesis bytes"
+    );
+    let mut state: Parent = bcs::from_bytes(&bytes)?;
+    ensure!(
+        state.tag == *b"RVAPAR01" && state.version == 0 && bcs::to_bytes(&state)? == bytes,
+        "noncanonical diagnostic genesis"
+    );
+    ensure!(
+        root(&state)? == GENESIS_ROOT && ChainId::fetch_config(&state).map(|c| c.id()) == Some(184),
+        "wrong diagnostic root or chain"
+    );
+    check_module(&state, "transaction_fee", FEE_MODULE_SHA3)?;
+    check_module(&state, "transaction_validation", VALIDATION_MODULE_SHA3)?;
+    let timestamp = CurrentTimeMicroseconds::fetch_config(&state).context("missing timestamp")?;
+    ensure!(
+        expiry > timestamp.microseconds / 1_000_000,
+        "expiry is not in the future"
+    );
+    let holding: AccountAddress =
+        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
+    let exists = view(
+        &state,
+        "primary_fungible_store",
+        "primary_store_exists",
+        vec!["0x1::fungible_asset::Metadata".parse()?],
+        vec![
+            bcs::to_bytes(&holding)?,
+            bcs::to_bytes(&AccountAddress::TEN)?,
+        ],
+    )?;
+    ensure!(
+        bcs::from_bytes::<bool>(exists.first().context("holding store view missing")?)?,
+        "holding primary store missing"
+    );
+    ensure!(
+        escrow(&state)? == (0, 0)
+            && live_storage_principal(&state.values) == 0
+            && balance(&state, holding)? == 0
+            && supply(&state)? == 0,
+        "genesis is not zero backed"
+    );
+    let mut keys = aptos_keygen::KeyGen::from_seed(TEST_KEY_SEED);
+    let publisher = Account::new_from_seed(&mut keys);
+    let creator = Account::new_from_seed(&mut keys);
+    let create_sponsor = Account::new_from_seed(&mut keys);
+    let delete_sponsor = Account::new_from_seed(&mut keys);
+    let actors = [&publisher, &creator, &create_sponsor, &delete_sponsor];
+    let reserved: AccountAddress = "0xa11ce".parse()?;
+    let mut addresses = std::collections::BTreeSet::new();
+    for actor in actors {
+        let address = *actor.address();
+        ensure!(
+            actor.auth_key() == address.to_vec(),
+            "test key does not derive actor address"
+        );
+        ensure!(
+            addresses.insert(address) && !address.is_special() && address != reserved,
+            "invalid test actor"
+        );
+        let store = create_derived_object_address(address, AccountAddress::TEN);
+        ensure!(
+            !state
+                .values
+                .contains_key(&StateKey::resource_typed::<AccountResource>(&address)?)
+                && !state.values.contains_key(&StateKey::resource_group(
+                    &store,
+                    &ObjectGroupResource::struct_tag()
+                )),
+            "actor already exists"
+        );
+        for key in state.values.keys() {
+            if let StateKeyInner::AccessPath(path) = key.inner() {
+                ensure!(
+                    path.address != address && path.address != store,
+                    "actor or store has existing state"
+                );
+            }
+        }
+    }
+    fs::create_dir(&output_dir)?;
+    fs::write(output_dir.join("genesis.bcs"), &bytes)?;
+    let empty = SparseMerkleTree::new_empty();
+    let leaves = state
+        .values
+        .iter()
+        .map(|(key, value)| (key.hash(), Some(value.hash())))
+        .collect::<Vec<_>>();
+    let mut tree = empty.freeze(&empty).batch_update(leaves.iter(), &())?;
+    ensure!(
+        tree.root_hash() == state_commitment(&state.values)?,
+        "initial scratchpad root mismatch"
+    );
+    let mut steps = Vec::new();
+    for (index, actor) in actors.into_iter().enumerate() {
+        let before = root(&state)?;
+        let record = Deposit {
+            instance: INSTANCE,
+            receiver: *actor.address(),
+            refund: *actor.address(),
+            index: index as u64,
+            rao: mint,
+        };
+        let out = tao_system_dispatch::dispatch(&state, &record)?;
+        ensure!(
+            out.status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+            "synthetic issuance failed"
+        );
+        let principal = storage_principal(&state.values, &out);
+        ensure!(
+            principal.slot.added_rao == 0
+                && principal.slot.removed_rao == 0
+                && principal.bytes.added_rao == 0
+                && principal.bytes.removed_rao == 0,
+            "system issuance changed storage principal"
+        );
+        fs::write(
+            output_dir.join(format!("issuance-{index}.output.bcs")),
+            bcs::to_bytes(&out)?,
+        )?;
+        apply_checked(&mut state, &mut tree, &out)?;
+        ensure!(
+            escrow(&state)? == (0, 0)
+                && live_storage_principal(&state.values) == 0
+                && balance(&state, holding)? == 0
+                && balance(&state, *actor.address())? == mint
+                && supply(&state)? == (index as u128 + 1) * u128::from(mint),
+            "issuance changed escrow, funding or supply unexpectedly"
+        );
+        fs::write(
+            output_dir.join(format!("issuance-{index}.parent.bcs")),
+            encode_parent(state.version, state.values.clone())?,
+        )?;
+        steps.push(serde_json::json!({"kind":"synthetic_issuance","index":index,"receiver":actor.address().to_hex_literal(),"rao":mint,"before_root":before,"after_root":root(&state)?}));
+    }
+    // The package is adjacent to the caller's isolated materialized framework,
+    // ensuring stable relative dependency metadata. Never use a shared checkout.
+    let package_dir = framework.join("v3-refund-diagnostic-package");
+    fs::create_dir(&package_dir)?;
+    fs::create_dir(package_dir.join("sources"))?;
+    fs::write(
+        package_dir.join("sources/refund_slot.move"),
+        include_bytes!("../../../fixtures/v3-storage-refund/sources/refund_slot.move"),
+    )?;
+    let manifest = format!("[package]\nname = \"V3StorageRefundDiagnostic\"\nversion = \"0.0.0\"\n\n[addresses]\nranvier = \"{}\"\n\n[dependencies]\nRanvierFramework = {{ local = \"../aptos-framework\" }}\n", publisher.address().to_hex_literal());
+    fs::write(package_dir.join("Move.toml"), manifest)?;
+    let built = aptos_framework::BuiltPackage::build(
+        package_dir,
+        aptos_framework::BuildOptions {
+            skip_fetch_latest_git_deps: true,
+            ..Default::default()
+        },
+    )?;
+    let module = ModuleId::new(*publisher.address(), Identifier::new("refund_slot")?);
+    let compiled = built.extract_code();
+    ensure!(
+        compiled.len() == 1
+            && built.modules().count() == 1
+            && built.modules().next().context("missing module")?.self_id() == module,
+        "unexpected compiled fixture modules"
+    );
+    let module_hash = format!("{:x}", HashValue::sha3_256_of(&compiled[0]));
+    let publish = EntryFunction::new(
+        "0x1::code".parse()?,
+        Identifier::new("publish_package_txn")?,
+        vec![],
+        vec![
+            bcs::to_bytes(&bcs::to_bytes(&built.extract_metadata()?)?)?,
+            bcs::to_bytes(&compiled)?,
+        ],
+    );
+    let chain = ChainId::new(184);
+    let publication = publisher
+        .transaction()
+        .sequence_number(account_sequence(&state, &publisher)?)
+        .chain_id(chain)
+        .ttl(expiry)
+        .gas_unit_price(price)
+        .max_gas_amount(max_gas)
+        .entry_function(publish)
+        .fee_payer(create_sponsor.clone())
+        .sign_fee_payer();
+    publication.verify_signature()?;
+    let vm = AptosExecutor::new(ExecutionSettings {
+        concurrency_level: 1,
+        ..Default::default()
+    })?;
+    let before = root(&state)?;
+    let sponsor_before = balance(&state, *create_sponsor.address())?;
+    let holder_before = balance(&state, holding)?;
+    let publisher_before = balance(&state, *publisher.address())?;
+    let supply_before = supply(&state)?;
+    let result = vm.execute(&state, vec![publication.clone()], Mode::SequentialOnly)?;
+    ensure!(
+        result.len() == 1
+            && result[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+        "signed publication failed: {:?}",
+        result.first().map(|x| x.status())
+    );
+    let fee = strict_fee_statement::extract(&result[0])?;
+    ensure!(fee.gas_used() > 0, "publication gas is zero");
+    let principal = storage_principal(&state.values, &result[0]);
+    let added = principal.slot.added_rao + principal.bytes.added_rao;
+    let removed = principal.slot.removed_rao + principal.bytes.removed_rao;
+    let gross = u128::from(fee.gas_used()) * u128::from(price);
+    let (e0, earned0) = escrow(&state)?;
+    ensure!(
+        removed <= u128::from(e0)
+            && added <= gross
+            && removed == u128::from(fee.storage_fee_refund()),
+        "publication principal mismatch"
+    );
+    fs::write(
+        output_dir.join("publish.signed.bcs"),
+        bcs::to_bytes(&publication)?,
+    )?;
+    fs::write(
+        output_dir.join("publish.output.bcs"),
+        bcs::to_bytes(&result[0])?,
+    )?;
+    apply_checked(&mut state, &mut tree, &result[0])?;
+    let (e1, earned1) = escrow(&state)?;
+    ensure!(
+        u128::from(e1) == u128::from(e0) - removed + added
+            && u128::from(earned1) == u128::from(earned0) + gross - added
+            && u128::from(e1) == live_storage_principal(&state.values),
+        "publication escrow invariant failed; patched VM required"
+    );
+    let holder_after = balance(&state, holding)?;
+    let sponsor_after = balance(&state, *create_sponsor.address())?;
+    ensure!(
+        gross <= u128::from(u64::MAX) && removed <= u128::from(u64::MAX),
+        "fee exceeds u64"
+    );
+    let net = gross as i128 - removed as i128;
+    ensure!(
+        i128::from(holder_after) - i128::from(holder_before) == net
+            && i128::from(sponsor_before) - i128::from(sponsor_after) == net
+            && balance(&state, *publisher.address())? == publisher_before
+            && supply(&state)? == supply_before
+            && u128::from(holder_after) >= u128::from(e1) + u128::from(earned1),
+        "publication transfer, supply or holding mismatch"
+    );
+    let installed = state
+        .values
+        .get(&StateKey::module_id(&module))
+        .context("published module missing")?;
+    ensure!(
+        installed.bytes().as_ref() == compiled[0].as_slice(),
+        "published bytecode differs from compiled source"
+    );
+    steps.push(serde_json::json!({"kind":"signed_publication","before_root":before,"after_root":root(&state)?,"gross":gross.to_string(),"deposit":added.to_string(),"refund":removed.to_string()}));
+    let parent = encode_parent(state.version, state.values.clone())?;
+    let parent_sha = format!("{:x}", HashValue::sha3_256_of(&parent));
+    let parent_root = root(&state)?;
+    fs::write(output_dir.join("parent.bcs"), &parent)?;
+    fs::write(output_dir.join("refund_slot.mv"), &compiled[0])?;
+    let seq = account_sequence(&state, &creator)?;
+    let make = |offset: u64,
+                name: &str,
+                args: Vec<Vec<u8>>,
+                sponsor: &Account,
+                limit: u64|
+     -> Result<SignedTransaction> {
+        let entry = EntryFunction::new(module.clone(), Identifier::new(name)?, vec![], args);
+        let tx = creator
+            .transaction()
+            .sequence_number(seq.checked_add(offset).context("sequence overflow")?)
+            .chain_id(chain)
+            .ttl(expiry)
+            .gas_unit_price(price)
+            .max_gas_amount(limit)
+            .entry_function(entry)
+            .fee_payer(sponsor.clone())
+            .sign_fee_payer();
+        tx.verify_signature()?;
+        Ok(tx)
+    };
+    let payload = bcs::to_bytes(&vec![0x5au8; 4096])?;
+    for (name, tx) in [
+        (
+            "create.bcs",
+            make(0, "create", vec![payload.clone()], &create_sponsor, max_gas)?,
+        ),
+        (
+            "delete.bcs",
+            make(1, "remove", vec![], &delete_sponsor, max_gas)?,
+        ),
+        (
+            "recreate.bcs",
+            make(2, "create", vec![payload], &create_sponsor, max_gas)?,
+        ),
+        (
+            "abort.bcs",
+            make(3, "abort_after_write", vec![], &create_sponsor, max_gas)?,
+        ),
+        (
+            "oog.bcs",
+            make(
+                4,
+                "exhaust_gas_after_write",
+                vec![bcs::to_bytes(&u64::MAX)?],
+                &create_sponsor,
+                oog_gas,
+            )?,
+        ),
+        (
+            "oog_control.bcs",
+            make(
+                4,
+                "exhaust_gas_after_write",
+                vec![bcs::to_bytes(&0u64)?],
+                &create_sponsor,
+                oog_gas,
+            )?,
+        ),
+    ] {
+        fs::write(output_dir.join(name), bcs::to_bytes(&tx)?)?;
+    }
+    let report = serde_json::json!({"qualification":"local diagnostic only; not an admitted anchor, proof or funded profile", "genesis_sha3":GENESIS_BYTES_SHA3,"genesis_root":GENESIS_ROOT,"framework_fee_sha3":FEE_MODULE_SHA3,"framework_validation_sha3":VALIDATION_MODULE_SHA3,"fixture_source_sha3":format!("{:x}", HashValue::sha3_256_of(include_bytes!("../../../fixtures/v3-storage-refund/sources/refund_slot.move"))),"fixture_module":format!("{}::refund_slot", publisher.address().to_hex_literal()),"fixture_module_sha3":module_hash,"parent_sha3":parent_sha,"parent_root":parent_root,"mint_per_actor":mint,"gas_price":price,"max_gas":max_gas,"oog_max_gas":oog_gas,"expiry":expiry,"steps":steps});
+    fs::write(
+        output_dir.join("diagnostic-manifest.json"),
+        serde_json::to_vec_pretty(&report)?,
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
