@@ -45,10 +45,13 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   witness attribution. The proposed forced-coverage inequality is
   `F + W * max_batch_witness + K * (A_max + B * max_tx_bytes + C * gas_limit)
   <= budget`. `W` covers authenticated parent-witness staged-module bytes;
-  there is no separate `S` term. In-batch-generated overlay code must be
-  bounded by `B` and `C` or an explicit cap. All bounds and coefficients need
-  calibration. This prototype's reservation is not established sound under
-  that model.
+  there is no separate `S` term. `K` includes attempted forced entries that
+  produce `Discard`, and the total witness bound includes their witness rows.
+  In-batch-generated overlay code must be bounded by `B` and `C` or an explicit
+  cap. Integration must pin units, caps, and checked overflow behavior, and
+  account for mandatory deposits and system work in the batch budget. All
+  bounds and coefficients need calibration. This prototype's reservation is
+  not established sound under that model.
 - The guest must prove the successor cursor as part of the transition. Only the
   paired vault may update the L1 cursor after verifying that proof; the guest
   does not update L1 state directly.
