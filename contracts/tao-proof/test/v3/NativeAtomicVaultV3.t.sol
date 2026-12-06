@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 import {NativeAtomicVaultV3} from "../../src/v3/NativeAtomicVaultV3.sol";
 import {AtomicAdmissionV3} from "../../src/v3/AtomicAdmissionV3.sol";
-import {V3Transition as V} from "../../src/v3/V3Transition.sol";
+import {V3Transition as V} from "../../src/V3Transition.sol";
 import {DAEnvelopeCommitment as DA} from "../../src/v3/DAEnvelopeCommitment.sol";
 interface Vm { function roll(uint256) external; function chainId(uint256) external; function prank(address,address) external; function prank(address) external; function expectRevert(bytes4) external; function etch(address,bytes calldata) external; function deal(address,uint256) external; }
 // Test controls do not establish target-runtime precompile behavior.

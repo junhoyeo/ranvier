@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {ForcedQueueV3} from "./ForcedQueueV3.sol";
 import {DAEnvelopeCommitment} from "./DAEnvelopeCommitment.sol";
-import {V3Transition as V} from "./V3Transition.sol";
+import {V3Transition as V} from "../V3Transition.sol";
 import {TaoProofStatement as S} from "../TaoProofStatement.sol";
 import {ISP1Verifier} from "../ISP1Verifier.sol";
 

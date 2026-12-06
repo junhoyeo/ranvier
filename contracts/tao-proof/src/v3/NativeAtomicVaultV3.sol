@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {AtomicAdmissionV3} from "./AtomicAdmissionV3.sol";
 import {NativePublicationInboxV3} from "./NativePublicationInboxV3.sol";
-import {V3Transition as V} from "./V3Transition.sol";
+import {V3Transition as V} from "../V3Transition.sol";
 import {TaoProofStatement as S} from "../TaoProofStatement.sol";
 
 interface MappingV3 { function addressMapping(address) external view returns (bytes32); }

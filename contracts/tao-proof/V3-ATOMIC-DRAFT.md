@@ -39,7 +39,7 @@ implemented escape accounting path has no production resolver. Later refunds mus
 deposit fields against adjacent prefixes or retained on-chain records.
 
 Anchor-based maturity differs from #205 publication-block timing and still
-requires guest interoperability review. The duplicated #219 and #270 sources
-are draft snapshots; reconcile with their upstream branches before merging.
+requires guest interoperability review. The queue is a draft #219 snapshot and must be reconciled with upstream before
+merging. The transition codec imports the merged canonical #270 library.
 Tests use mock precompiles and a mock verifier; they establish no runtime or
 proof properties. The v2 files are unchanged.
