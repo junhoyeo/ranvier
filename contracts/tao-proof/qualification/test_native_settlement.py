@@ -118,6 +118,48 @@ class NativeSettlementTest(unittest.TestCase):
                 with self.assertRaises(ValueError): n.verify_dev_raw(good["signed_raw"], directory, deposit_context=context)
                 duplicate.unlink()
 
+    def test_offline_signed_intent_uses_only_snapshot_and_explicit_pins(self):
+        import hashlib
+        signer = n.core.run.ALITH
+        inbox = n.core.to_checksum_address("0x" + "ab" * 20)
+        calldata = bytes.fromhex("12345678" + "12" * 32)
+        params = dict(signer=signer.address, chain_id=1337, nonce=3, inbox=inbox,
+            value=123, calldata=calldata, gas_price=7, gas=100000)
+        signed = signer.sign_transaction(dict(chainId=1337, nonce=3, to=inbox,
+            value=123, data=calldata, gasPrice=7, gas=100000))
+        raw = bytes(signed.raw_transaction)
+        digest = "0x" + n.core.keccak(raw).hex()
+        intent = dict(chain_id=1337, sender=signer.address, nonce=3, to=inbox,
+            value=123, input_sha256=hashlib.sha256(calldata).hexdigest(),
+            signed_raw="0x"+raw.hex(), signed_tx_hash=digest)
+        snapshot = json.dumps(intent).encode()
+        with patch.object(type(signer), "sign_transaction", side_effect=AssertionError("signing forbidden")), \
+             patch.object(n.core.run.Account, "sign_transaction", side_effect=AssertionError("signing forbidden")):
+            self.assertEqual(n.verify_signed_deposit_intent(snapshot, **params), digest)
+            for key, value in (("signer", "0x"+"55"*20), ("chain_id", 42), ("nonce", 4),
+                    ("inbox", "0x"+"55"*20), ("value", 124), ("calldata", b"wrong"),
+                    ("gas_price", 8), ("gas", 100001)):
+                with self.subTest(pin=key), self.assertRaises(Exception):
+                    n.verify_signed_deposit_intent(snapshot, **dict(params, **{key:value}))
+            for key, value in (("chain_id", True), ("nonce", 3.0), ("value", True),
+                    ("sender", "wrong"), ("to", "wrong"), ("input_sha256", "wrong"),
+                    ("signed_tx_hash", "0x"+"00"*32)):
+                with self.subTest(field=key), self.assertRaises(Exception):
+                    n.verify_signed_deposit_intent(json.dumps(dict(intent, **{key:value})).encode(), **params)
+            fields = n.rlp.decode(raw)
+            order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+            high = list(fields)
+            high_v = int.from_bytes(high[6], "big")
+            high[6] = (2710 if high_v == 2709 else 2709).to_bytes(len(high[6]), "big")
+            high_s = order - int.from_bytes(high[8], "big")
+            high[8] = high_s.to_bytes((high_s.bit_length()+7)//8, "big")
+            bad_integer = list(fields); bad_integer[0] = b"\x00" + bad_integer[0]
+            for altered in (n.rlp.encode(high), n.rlp.encode(bad_integer), b"\xc0"):
+                forged = dict(intent, signed_raw="0x"+altered.hex(),
+                    signed_tx_hash="0x"+n.core.keccak(altered).hex())
+                with self.assertRaises(Exception):
+                    n.verify_signed_deposit_intent(json.dumps(forged).encode(), **params)
+
     def test_checked_node_receives_the_hash_validated_manifest_snapshot(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:

@@ -66,6 +66,46 @@ class DepositAuthorizationContext:
     expected_hash: str
 
 
+def verify_signed_deposit_intent(intent_bytes, *, signer, chain_id, nonce, inbox, value, calldata,
+                                 gas_price, gas):
+    """Validate a signed legacy journal snapshot against caller-supplied pins.
+
+    This checks the signature and journal consistency, not finality, receipt,
+    state, provenance of the pins, or authorization to send a transaction.
+    """
+    intent = json.loads(intent_bytes)
+    raw_hex = intent["signed_raw"]
+    core.run.check(isinstance(raw_hex, str) and raw_hex.startswith("0x"), "invalid signed raw bytes")
+    raw = bytes.fromhex(raw_hex[2:])
+    fields = rlp.decode(raw)
+    core.run.check(isinstance(fields, list) and len(fields) == 9
+        and all(isinstance(field, bytes) for field in fields), "invalid legacy signed transaction")
+    numeric = (0, 1, 2, 4, 6, 7, 8)
+    canonical = all(fields[i] == b"" or fields[i][0] != 0 for i in numeric)
+    tx_nonce, tx_gas_price, tx_gas, tx_value, v, r, signature_s = [
+        int.from_bytes(fields[i], "big") for i in numeric]
+    order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+    digest = "0x" + core.keccak(raw).hex()
+    core.run.check(type(chain_id) is int and chain_id >= 0 and type(nonce) is int and nonce >= 0
+        and type(value) is int and value >= 0 and type(gas_price) is int and gas_price >= 0
+        and type(gas) is int and gas >= 0 and isinstance(calldata, bytes)
+        and rlp.encode(fields) == raw and canonical and raw_hex == "0x" + raw.hex()
+        and tx_nonce == nonce and tx_gas_price == gas_price and tx_gas == gas
+        and len(fields[3]) == 20 and fields[3] == bytes.fromhex(inbox.removeprefix("0x"))
+        and tx_value == value and fields[5] == calldata
+        and v in (chain_id * 2 + 35, chain_id * 2 + 36)
+        and 0 < r < order and 0 < signature_s <= order // 2
+        and core.run.Account.recover_transaction(raw).lower() == signer.lower()
+        and type(intent.get("chain_id")) is int and intent["chain_id"] == chain_id
+        and type(intent.get("nonce")) is int and type(intent.get("value")) is int
+        and intent.get("sender") == signer and intent.get("nonce") == nonce
+        and intent.get("to") == inbox and intent.get("value") == value
+        and intent.get("input_sha256") == hashlib.sha256(calldata).hexdigest()
+        and intent.get("signed_tx_hash") == digest,
+        "deposit intent does not match the expected signed payload")
+    return digest
+
+
 def verify_dev_raw(raw_hex, directory, deposit_context=None):
     raw = bytes.fromhex(raw_hex.removeprefix("0x"))
     fields = rlp.decode(raw)
@@ -78,11 +118,12 @@ def verify_dev_raw(raw_hex, directory, deposit_context=None):
     matches = []
     for path in journals:
         if path.exists():
-            intent = json.loads(path.read_bytes())
+            intent_bytes = path.read_bytes()
+            intent = json.loads(intent_bytes)
             if intent.get("signed_tx_hash") == digest and intent.get("signed_raw") == "0x"+raw.hex():
-                matches.append((path.name, intent))
+                matches.append((path.name, intent_bytes))
     core.run.check(len(matches) == 1, "raw transaction lacks exactly one fsynced intent")
-    name, intent = matches[0]
+    name, intent_bytes = matches[0]
     if name in ("verifier-intent.json", "vault-intent.json"):
         core.run.check(deposit_context is None and fields[3] == b"",
             "CREATE intent cannot authorize a call or a deposit context")
@@ -91,32 +132,17 @@ def verify_dev_raw(raw_hex, directory, deposit_context=None):
     index = 0 if name == "deposit-0-intent.json" else 1
     receiver, amount = ((core.OWNER, 100_000), (core.SPONSOR, 1_000_000_000))[index]
     payload = core.run.data("append(bytes32)", receiver)
-    value = amount * core.WEI_PER_RAO
     core.run.check(isinstance(deposit_context, DepositAuthorizationContext)
         and type(deposit_context.start_nonce) is int and deposit_context.start_nonce >= 0
         and type(deposit_context.index) is int and deposit_context.index == index
         and deposit_context.expected_hash == digest
         and directory.resolve() == DEPOSIT_EVIDENCE.resolve(),
         "deposit authorization context unavailable or mismatched")
-    nonce = deposit_context.start_nonce + index
-    # Require canonical legacy EIP-155 encoding and a low-S signature. The
-    # journal supplies neither the expected transaction nor the signer.
-    order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
-    numeric = (0, 1, 2, 4, 6, 7, 8)
-    canonical = all(fields[i] == b"" or fields[i][0] != 0 for i in numeric)
-    numbers = [int.from_bytes(fields[i], "big") for i in numeric]
-    tx_nonce, gas_price, gas, tx_value, v, r, signature_s = numbers
-    core.run.check(rlp.encode(fields) == raw and canonical
-        and tx_nonce == nonce and gas_price == 20_000_000_000 and gas == 10_000_000
-        and fields[3] == bytes.fromhex(DEPOSIT_INBOX[2:]) and tx_value == value
-        and fields[5] == bytes.fromhex(payload.removeprefix("0x"))
-        and v in (119, 120) and 0 < r < order and 0 < signature_s <= order // 2
-        and type(intent.get("chain_id")) is int and intent["chain_id"] == 42
-        and type(intent.get("nonce")) is int and type(intent.get("value")) is int
-        and intent.get("sender") == core.run.ALITH.address and intent.get("nonce") == nonce
-        and intent.get("to") == DEPOSIT_INBOX and intent.get("value") == value
-        and intent.get("input_sha256") == hashlib.sha256(bytes.fromhex(payload.removeprefix("0x"))).hexdigest(),
-        "deposit intent does not match the fixed private fixture")
+    verified_hash = verify_signed_deposit_intent(intent_bytes, signer=core.run.ALITH.address,
+        chain_id=42, nonce=deposit_context.start_nonce + index, inbox=DEPOSIT_INBOX,
+        value=amount * core.WEI_PER_RAO, calldata=bytes.fromhex(payload.removeprefix("0x")),
+        gas_price=20_000_000_000, gas=10_000_000)
+    core.run.check(verified_hash == digest, "signed payload differs from authorized transaction")
 
 
 class CheckedNode:
