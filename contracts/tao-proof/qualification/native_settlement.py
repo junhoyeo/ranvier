@@ -17,6 +17,7 @@ import hashlib
 import json
 import sys
 import types
+from dataclasses import dataclass
 from pathlib import Path
 
 import rlp
@@ -35,6 +36,8 @@ RUNNER_SHA256 = {
     "native_chain":"806a5b5ebfebc208e9466430661ffb17d2e61cb7c58053fd58d99442ab70dba2",
 }
 RUN_ID = "native-manifest-sha256:" + RUN_META_SHA256
+# These calls are confined to the inbox of the designated native deployment.
+DEPOSIT_INBOX = "0x5eBA1C5821de8FC5DB70336b286C226120dFf497"
 
 
 def load_pinned_runner():
@@ -54,21 +57,49 @@ def load_pinned_runner():
     return loaded["native_chain"],loaded["live_chain"]
 
 
-def verify_dev_raw(raw_hex, directory):
+@dataclass(frozen=True)
+class DepositAuthorizationContext:
+    """Input from a future verified gate; this object is not proof by itself."""
+    start_nonce: int
+
+
+def verify_dev_raw(raw_hex, directory, deposit_context=None):
     raw = bytes.fromhex(raw_hex.removeprefix("0x"))
     fields = rlp.decode(raw)
     core.run.check(len(fields) == 9 and (int.from_bytes(fields[6],"big")-35)//2 == 42
         and core.run.Account.recover_transaction(raw).lower() == core.run.ALITH.address.lower(),
         "raw transaction is not the fixed chain-42 dev signer")
     digest = "0x" + core.keccak(raw).hex()
-    journals = [directory / name for name in ("verifier-intent.json","vault-intent.json")]
+    journals = [directory / name for name in (
+        "verifier-intent.json", "vault-intent.json", "deposit-0-intent.json", "deposit-1-intent.json")]
     matches = []
     for path in journals:
         if path.exists():
             intent = json.loads(path.read_bytes())
             if intent.get("signed_tx_hash") == digest and intent.get("signed_raw") == "0x"+raw.hex():
-                matches.append(path)
+                matches.append((path.name, intent))
     core.run.check(len(matches) == 1, "raw transaction lacks exactly one fsynced intent")
+    name, intent = matches[0]
+    if name in ("verifier-intent.json", "vault-intent.json"):
+        core.run.check(fields[3] == b"", "CREATE intent cannot authorize a call")
+        return
+
+    index = 0 if name == "deposit-0-intent.json" else 1
+    receiver, amount = ((core.OWNER, 100_000), (core.SPONSOR, 1_000_000_000))[index]
+    payload = core.run.data("append(bytes32)", receiver)
+    value = amount * core.WEI_PER_RAO
+    core.run.check(isinstance(deposit_context, DepositAuthorizationContext)
+        and type(deposit_context.start_nonce) is int and deposit_context.start_nonce >= 0,
+        "deposit authorization context unavailable")
+    nonce = deposit_context.start_nonce + index
+    request = dict(chainId=42, nonce=nonce, gas=10_000_000, gasPrice=20_000_000_000,
+        to=DEPOSIT_INBOX, data=payload, value=value)
+    expected = bytes(core.run.ALITH.sign_transaction(request).raw_transaction)
+    core.run.check(raw == expected and intent.get("chain_id") == 42
+        and intent.get("sender") == core.run.ALITH.address and intent.get("nonce") == nonce
+        and intent.get("to") == DEPOSIT_INBOX and intent.get("value") == value
+        and intent.get("input_sha256") == hashlib.sha256(bytes.fromhex(payload.removeprefix("0x"))).hexdigest(),
+        "deposit intent does not match the fixed private fixture")
 
 
 class CheckedNode:

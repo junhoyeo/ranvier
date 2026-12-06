@@ -31,6 +31,52 @@ class NativeSettlementTest(unittest.TestCase):
             bad_raw = n.core.run.ALITH.sign_transaction(wrong_chain).raw_transaction
             with self.assertRaises(ValueError): n.verify_dev_raw("0x"+bad_raw.hex(),directory)
 
+    def test_deposit_journals_authorize_only_the_fixed_signed_calls(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            context = n.DepositAuthorizationContext(start_nonce=2)
+            for index, (receiver, amount) in enumerate(((n.core.OWNER, 100_000),
+                    (n.core.SPONSOR, 1_000_000_000))):
+                payload = n.core.run.data("append(bytes32)", receiver)
+                request = dict(chainId=42, nonce=2 + index, gas=10_000_000,
+                    gasPrice=20_000_000_000, to=n.DEPOSIT_INBOX, data=payload,
+                    value=amount * n.core.WEI_PER_RAO)
+                def journal_for(req):
+                    raw = bytes(n.core.run.ALITH.sign_transaction(req).raw_transaction)
+                    return {"chain_id":req["chainId"], "sender":n.core.run.ALITH.address,
+                        "nonce":req["nonce"], "to":req["to"], "value":req["value"],
+                        "input_sha256":hashlib.sha256(bytes.fromhex(req["data"][2:])).hexdigest(),
+                        "signed_raw":"0x"+raw.hex(), "signed_tx_hash":"0x"+n.core.keccak(raw).hex()}
+                path = directory / f"deposit-{index}-intent.json"
+                good = journal_for(request)
+                path.write_text(json.dumps(good))
+                with self.assertRaises(ValueError): n.verify_dev_raw(good["signed_raw"], directory)
+                n.verify_dev_raw(good["signed_raw"], directory, deposit_context=context)
+                with self.assertRaises(ValueError):
+                    n.verify_dev_raw(good["signed_raw"], directory,
+                        deposit_context=n.DepositAuthorizationContext(start_nonce=3))
+                for changes in ({"nonce":request["nonce"]+1}, {"value":request["value"]+1},
+                        {"to":"0x0000000000000000000000000000000000000001"},
+                        {"data":n.core.run.data("append(bytes32)", bytes(32))},
+                        {"gas":request["gas"]+1}, {"gasPrice":request["gasPrice"]+1},
+                        {"chainId":1}):
+                    bad = journal_for(dict(request, **changes))
+                    path.write_text(json.dumps(bad))
+                    with self.assertRaises(ValueError): n.verify_dev_raw(bad["signed_raw"], directory, deposit_context=context)
+                for key, value in (("chain_id", 1), ("sender", "wrong"), ("nonce", 99),
+                        ("to", "wrong"), ("value", 1), ("input_sha256", "wrong")):
+                    bad = dict(good, **{key:value})
+                    path.write_text(json.dumps(bad))
+                    with self.assertRaises(ValueError): n.verify_dev_raw(good["signed_raw"], directory, deposit_context=context)
+                path.write_text(json.dumps(good))
+                duplicate = directory / "verifier-intent.json"
+                duplicate.write_text(json.dumps(good))
+                with self.assertRaises(ValueError): n.verify_dev_raw(good["signed_raw"], directory, deposit_context=context)
+                path.unlink()
+                with self.assertRaises(ValueError): n.verify_dev_raw(good["signed_raw"], directory, deposit_context=context)
+                duplicate.unlink()
+
     def test_checked_node_receives_the_hash_validated_manifest_snapshot(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:
