@@ -7,4 +7,7 @@ words (previous hash, uint256 index, left-padded address, Keccak of signed
 bytes, uint256 deadline). Hashes were generated independently with Foundry
 `cast keccak` over the stored hex preimages; the DA preimage is the NUL-ended
 `ranvier/da-envelope/v1` domain, u64 big-endian byte length, then the exact
-stored envelope bytes. This does not qualify a DA, queue or settlement policy.
+stored envelope bytes. `carry.json` independently encodes two deposits, two
+forced records crossing index 255 to 256, and 128 ordinary records (a two-byte
+ULEB128 count); both append hashes and DA use `cast keccak`. This does not
+qualify a DA, queue or settlement policy.

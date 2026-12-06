@@ -56,7 +56,8 @@ pub struct Limits {
     pub max_envelope_bytes: usize,
     pub max_forced_items: usize,
     pub max_ordinary_items: usize,
-    pub max_signed_bytes: usize,
+    pub max_forced_signed_bytes: usize,
+    pub max_ordinary_signed_bytes: usize,
 }
 
 impl ReplayEnvelope {
@@ -66,6 +67,7 @@ impl ReplayEnvelope {
     /// function alone does not bound allocation in the enclosing I/O layer.
     pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self> {
         ensure!(bytes.len() <= limits.max_envelope_bytes, "oversized envelope");
+        preflight(bytes, limits)?;
         let envelope: Self = bcs::from_bytes(bytes).context("invalid replay envelope")?;
         ensure!(bcs::to_bytes(&envelope)? == bytes, "noncanonical replay envelope");
         let Self::V1(body) = &envelope;
@@ -80,12 +82,12 @@ impl ReplayEnvelope {
         let mut index = body.forced_from;
         for item in &body.forced {
             ensure!(item.index == index, "noncontiguous forced index");
-            ensure!(!item.signed_bytes.is_empty() && item.signed_bytes.len() <= limits.max_signed_bytes,
+            ensure!(!item.signed_bytes.is_empty() && item.signed_bytes.len() <= limits.max_forced_signed_bytes,
                 "invalid forced byte length");
             index = increment(index).context("forced index overflow")?;
         }
         for item in &body.ordinary {
-            ensure!(!item.is_empty() && item.len() <= limits.max_signed_bytes, "invalid ordinary byte length");
+            ensure!(!item.is_empty() && item.len() <= limits.max_ordinary_signed_bytes, "invalid ordinary byte length");
         }
         Ok(envelope)
     }
@@ -98,6 +100,58 @@ impl ReplayEnvelope {
         hasher.update(bytes);
         Ok(hasher.finalize().into())
     }
+}
+
+/// Scan the BCS structure without allocating any attacker-selected vectors.
+/// This is a separate bound from input I/O, which must reject oversized hints
+/// before allocating them. The deserializer still validates the full encoding.
+fn preflight(bytes: &[u8], limits: &Limits) -> Result<()> {
+    fn take(bytes: &[u8], cursor: &mut usize, length: usize) -> Result<()> {
+        let end = cursor.checked_add(length).context("length overflow")?;
+        ensure!(end <= bytes.len(), "truncated envelope");
+        *cursor = end;
+        Ok(())
+    }
+    fn uleb(bytes: &[u8], cursor: &mut usize) -> Result<usize> {
+        let mut value = 0u32;
+        for i in 0..5 {
+            let byte = *bytes.get(*cursor).context("truncated length")?;
+            *cursor += 1;
+            let part = u32::from(byte & 0x7f);
+            ensure!(i < 4 || part <= 0x0f, "length overflow");
+            value |= part << (7 * i);
+            if byte & 0x80 == 0 {
+                ensure!(i == 0 || part != 0, "nonminimal length");
+                return usize::try_from(value).context("length exceeds usize");
+            }
+        }
+        anyhow::bail!("length overflow")
+    }
+    let mut cursor = 0usize;
+    ensure!(uleb(bytes, &mut cursor)? == 0, "unsupported envelope version");
+    take(bytes, &mut cursor, 32 + 8 + 32 + 32 + 32)?;
+    match uleb(bytes, &mut cursor)? {
+        0 => (),
+        1 => take(bytes, &mut cursor, 2 * (32 + 32 + 8))?,
+        _ => anyhow::bail!("invalid issuance option"),
+    }
+    let forced = uleb(bytes, &mut cursor)?;
+    ensure!(forced <= limits.max_forced_items, "too many forced items");
+    for _ in 0..forced {
+        take(bytes, &mut cursor, 32 + 20 + 32)?;
+        let n = uleb(bytes, &mut cursor)?;
+        ensure!(n > 0 && n <= limits.max_forced_signed_bytes, "invalid forced byte length");
+        take(bytes, &mut cursor, n)?;
+    }
+    let ordinary = uleb(bytes, &mut cursor)?;
+    ensure!(ordinary <= limits.max_ordinary_items, "too many ordinary items");
+    for _ in 0..ordinary {
+        let n = uleb(bytes, &mut cursor)?;
+        ensure!(n > 0 && n <= limits.max_ordinary_signed_bytes, "invalid ordinary byte length");
+        take(bytes, &mut cursor, n)?;
+    }
+    ensure!(cursor == bytes.len(), "trailing envelope bytes");
+    Ok(())
 }
 
 /// Derive a candidate checkpoint over exactly the envelope's forced bytes. The
@@ -145,7 +199,7 @@ mod tests {
         )).unwrap();
         let bytes = decode_hex(vector["envelope_bcs_hex"].as_str().unwrap());
         let limits = Limits { max_envelope_bytes: 1024, max_forced_items: 2,
-            max_ordinary_items: 2, max_signed_bytes: 1024 };
+            max_ordinary_items: 2, max_forced_signed_bytes: 1024, max_ordinary_signed_bytes: 1024 };
         (ReplayEnvelope::decode(&bytes, &limits).unwrap(), bytes, vector)
     }
     #[test]
@@ -164,7 +218,7 @@ mod tests {
     fn rejects_bad_lengths_indices_and_noncanonical_data() {
         let (envelope, bytes, _) = fixture();
         let limits = Limits { max_envelope_bytes: 1024, max_forced_items: 2,
-            max_ordinary_items: 2, max_signed_bytes: 1024 };
+            max_ordinary_items: 2, max_forced_signed_bytes: 1024, max_ordinary_signed_bytes: 1024 };
         let mut trailing = bytes.clone(); trailing.push(0);
         assert!(ReplayEnvelope::decode(&trailing, &limits).is_err());
         let mut nonminimal = vec![0x80, 0]; nonminimal.extend_from_slice(&bytes[1..]);
@@ -176,6 +230,41 @@ mod tests {
         assert!(ReplayEnvelope::decode(&bcs::to_bytes(&ReplayEnvelope::V1(body.clone())).unwrap(), &limits).is_err());
         body.forced_from = [0xff; 32]; body.forced[0].index = body.forced_from;
         assert!(forced_checkpoint(&body).is_err());
+    }
+    #[test]
+    fn independent_two_deposit_multibyte_and_u256_carry_vector() {
+        let vector: serde_json::Value = serde_json::from_str(include_str!(
+            "../fixtures/v3-replay-envelope/carry.json"
+        )).unwrap();
+        let bytes = decode_hex(vector["envelope_bcs_hex"].as_str().unwrap());
+        let limits = Limits { max_envelope_bytes: 4096, max_forced_items: 2,
+            max_ordinary_items: 128, max_forced_signed_bytes: 8, max_ordinary_signed_bytes: 1 };
+        let ReplayEnvelope::V1(body) = ReplayEnvelope::decode(&bytes, &limits).unwrap();
+        assert_eq!(body.issuance.as_ref().unwrap()[0].amount_rao, 123);
+        assert_eq!(body.issuance.as_ref().unwrap()[1].amount_rao, 456);
+        assert_eq!(body.forced.len(), 2);
+        assert_eq!(body.ordinary.len(), 128);
+        let (to, hash) = forced_checkpoint(&body).unwrap();
+        assert_eq!(to.as_slice(), decode_hex(vector["forced_to_hex"].as_str().unwrap()));
+        assert_eq!(hash.as_slice(), decode_hex(vector["forced_acc_to_hex"].as_str().unwrap()));
+        assert_eq!(ReplayEnvelope::da_commitment(&bytes).unwrap().as_slice(),
+            decode_hex(vector["da_commitment_hex"].as_str().unwrap()));
+        assert!(ReplayEnvelope::decode(&bytes, &Limits { max_forced_signed_bytes: 1, ..limits }).is_err());
+        assert!(ReplayEnvelope::decode(&bytes, &Limits { max_ordinary_items: 127, ..limits }).is_err());
+    }
+    #[test]
+    fn preflight_rejects_claimed_giant_counts_and_lengths_before_deserialization() {
+        let (_, bytes, _) = fixture();
+        let limits = Limits { max_envelope_bytes: 1024, max_forced_items: 2,
+            max_ordinary_items: 2, max_forced_signed_bytes: 3, max_ordinary_signed_bytes: 2 };
+        // BCS enum + fixed header + None option. Replace forced Vec length.
+        let offset = 1 + 32 + 8 + 32 + 32 + 32 + 1;
+        let mut oversized = bytes[..offset].to_vec();
+        oversized.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0x0f]);
+        assert!(preflight(&oversized, &limits).is_err());
+        assert!(ReplayEnvelope::decode(&oversized, &limits).is_err());
+        assert!(ReplayEnvelope::decode(&bytes, &Limits { max_forced_signed_bytes: 2, ..limits }).is_err());
+        assert!(ReplayEnvelope::decode(&bytes, &Limits { max_ordinary_signed_bytes: 1, ..limits }).is_err());
     }
     #[test]
     fn forced_bytes_are_opaque_but_bound() {
