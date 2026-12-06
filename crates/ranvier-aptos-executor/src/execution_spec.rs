@@ -179,8 +179,9 @@ mod tests {
                 read_byte: Calibrated::Placeholder,
                 write_base: Calibrated::Placeholder,
                 write_byte: Calibrated::Placeholder,
-                module_load_base: Calibrated::Placeholder,
-                module_load_byte: Calibrated::Placeholder,
+                module_access: Calibrated::Placeholder,
+                module_first_use_base: Calibrated::Placeholder,
+                module_first_use_byte: Calibrated::Placeholder,
                 publish_verification_fixed: Calibrated::Placeholder,
                 publish_verification_module_byte: Calibrated::Placeholder,
                 publish_verification_function: Calibrated::Placeholder,
@@ -194,6 +195,9 @@ mod tests {
                 batch_limit: Calibrated::Placeholder,
                 transaction_allocation_bytes: Calibrated::Placeholder,
                 batch_allocation_bytes: Calibrated::Placeholder,
+                transaction_module_access_limit: Calibrated::Placeholder,
+                module_name_max_bytes: Calibrated::Placeholder,
+                batch_first_use_limit: Calibrated::Placeholder,
             },
             data_availability: DataAvailabilitySpecV1 {
                 envelope_codec: Calibrated::Placeholder,
@@ -287,11 +291,12 @@ mod tests {
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.read_byte = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.write_base = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.write_byte = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.module_access = Calibrated::Value(1));
         changes_hash!(
-            |s: &mut ExecutionSpecV1| s.proving_work.module_load_base = Calibrated::Value(1)
+            |s: &mut ExecutionSpecV1| s.proving_work.module_first_use_base = Calibrated::Value(1)
         );
         changes_hash!(
-            |s: &mut ExecutionSpecV1| s.proving_work.module_load_byte = Calibrated::Value(1)
+            |s: &mut ExecutionSpecV1| s.proving_work.module_first_use_byte = Calibrated::Value(1)
         );
         changes_hash!(
             |s: &mut ExecutionSpecV1| s.proving_work.publish_verification_fixed =
@@ -326,6 +331,16 @@ mod tests {
         );
         changes_hash!(
             |s: &mut ExecutionSpecV1| s.proving_work.batch_allocation_bytes = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.transaction_module_access_limit =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.module_name_max_bytes = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.batch_first_use_limit = Calibrated::Value(1)
         );
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.bytecodes.push(
             crate::proving_work_spec::KindWeight {
@@ -477,19 +492,19 @@ mod tests {
             85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0,
             0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0,
             0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0,
-            1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1,
-            36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39,
-            0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0,
-            0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0,
-            0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0,
+            1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0,
+            0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0,
+            0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0,
+            1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1,
+            45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                97, 16, 214, 141, 210, 93, 212, 237, 195, 74, 136, 204, 245, 140, 39, 131, 44, 116,
-                253, 243, 210, 36, 31, 12, 184, 214, 147, 168, 159, 30, 58, 133
+                74, 212, 25, 1, 138, 140, 230, 141, 238, 124, 4, 136, 79, 238, 14, 160, 233, 32,
+                94, 90, 154, 93, 71, 32, 67, 56, 249, 184, 219, 195, 144, 101
             ]
         );
     }
