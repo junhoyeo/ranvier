@@ -138,6 +138,15 @@ fn capture_direct_boundary() -> Result<()> {
         }
     };
     report["cold_status"] = format!("{:?}", oracle[0].status()).into();
+    report["cold_class"] = match oracle[0].status() {
+        TransactionStatus::Keep(aptos_types::transaction::ExecutionStatus::Success) => {
+            "keep-success"
+        }
+        TransactionStatus::Keep(_) => "keep-failure",
+        TransactionStatus::Discard(_) => "discard",
+        TransactionStatus::Retry => "retry",
+    }
+    .into();
     let output_bytes = bcs::to_bytes(&oracle)?;
     write_new(&output, "cold-outputs.bcs", &output_bytes)?;
     let result =
@@ -146,6 +155,35 @@ fn capture_direct_boundary() -> Result<()> {
                 matches!(oracle[0].status(), TransactionStatus::Keep(_)),
                 "cold output not Keep"
             );
+            use aptos_types::write_set::TransactionWrite;
+            let module_key =
+                aptos_types::state_store::state_key::StateKey::module_id(&module.self_id());
+            let module_writes: Vec<_> = oracle[0]
+                .write_set()
+                .write_op_iter()
+                .filter(|(key, _)| *key == &module_key)
+                .collect();
+            if oracle[0].status()
+                == &TransactionStatus::Keep(aptos_types::transaction::ExecutionStatus::Success)
+            {
+                ensure!(
+                    module_writes.len() == 1,
+                    "successful publish did not write exactly one target module"
+                );
+                let written = module_writes[0]
+                    .1
+                    .as_state_value()
+                    .context("target module was deleted")?;
+                ensure!(
+                    written.bytes().as_ref() == modules[0].as_slice(),
+                    "target module bytes differ"
+                );
+            } else {
+                ensure!(
+                    module_writes.is_empty(),
+                    "failed transaction wrote target module"
+                );
+            }
             let mut absent = BTreeSet::new();
             for key in cold.accessed_keys()? {
                 if let Some(id) = strict_module_id(&key)? {
