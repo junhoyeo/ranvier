@@ -17,6 +17,6 @@ pub fn main() {
     let compiled = CompiledExecutionSpecV1::from_embedded(SPEC, &DIGEST)
         .expect("invalid embedded diagnostic spec");
     // Finalization is deliberately unavailable; no public values are emitted.
-    let _qualified = compiled.qualify_for_finalization()
+    compiled.spec().validate_for_finalization(compiled.digest())
         .expect("diagnostic spec is not qualified");
 }
