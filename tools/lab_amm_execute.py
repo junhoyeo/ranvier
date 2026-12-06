@@ -18,10 +18,12 @@ import stat
 import sys
 from pathlib import Path
 
-ROOT = bytes.fromhex("3a437d36ed6a9b9dfd35b983f9026c41bf096ffc75cb60d1ca429cd0be42ce86")
+ROOT = bytes.fromhex("19fe833bf3a51d590fc1b599a280fcc366560743f442ff1e20d25a25a5f817e9")
 VERSION = 2
 SIGNED_LEN = 171_820
 SIGNED_SHA3 = "e92dda86ff523ba9906055712dd2eb0ac17f03486ca45a2750256e8118952997"
+WITNESS_SHA3 = "ad4a9220b61838fcd41ddf7b17b23da2061180ee5e36743b219052b608d286a3"
+PROFILE_SHA3 = "9b7d56106cb3bb08917168d152bff590a081619db6f0134789fa7053736da4cc"
 # Existing WitnessState::MAX_WITNESS_BYTES; this is a lab input bound, not a
 # qualified production consensus cap.
 WITNESS_MAX = 8 * 1024 * 1024
@@ -30,8 +32,8 @@ STDERR_MAX = 8 * 1024 * 1024
 DOMAIN = b"ranvier/amm-diagnostic-bundle/v1"
 # Exact sizes measured from the independently identified lab build/oracle,
 # not production limits. A different ELF or host needs a new reviewed profile.
-ELF_SIZE = 28_521_896
-ELF_SHA256 = "6893ecc09d71e2f02ca5d17c0ce3c48f34ad638040332f4ae806c45fe370dd79"
+ELF_SIZE = 28_519_312
+ELF_SHA256 = "9ccbfc750a15230664db8c72919d0e18d3d3e12f0fd7e961f47bdc7c8195adda"
 HOST_SIZE = 39_305_832
 HOST_SHA256 = "5fb25308ac47e73aa9ea88007606c127189e886a46f44759096835acff37d462"
 INTERPRETER_SIZE = 8_240_808
@@ -214,6 +216,8 @@ def main():
     if (a.elf_sha256 != ELF_SHA256 or a.gas_host_sha256 != HOST_SHA256
             or a.interpreter_sha256 != INTERPRETER_SHA256):
         raise ValueError("ELF or runner pin does not match this lab profile")
+    if a.witness_sha3 != WITNESS_SHA3:
+        raise ValueError("witness does not match the new lab bundle pin")
     if a.observations_size != OBSERVATIONS_SIZE or a.observations_sha3 != OBSERVATIONS_SHA3:
         raise ValueError("observation does not match independently reviewed lab pin")
     # This is a single-user lab. The output parent must be private to the
@@ -275,6 +279,11 @@ def main():
         raise RuntimeError("invalid or oversized gas report; see retained logs")
     gas, instructions, public_hex = match.groups()
     public = bytes.fromhex(public_hex)
+    expected_prefix = (bcs_vec(b"ranvier/lab-open-user-publish/v1") + bcs_vec(ROOT)
+                       + VERSION.to_bytes(8, "little") + bcs_vec(bytes.fromhex(SIGNED_SHA3))
+                       + bcs_vec(bytes.fromhex(PROFILE_SHA3)))
+    if not public.startswith(expected_prefix):
+        raise RuntimeError("guest public values do not match independently fixed lab context")
     write_new(a.out / "guest.public", public)
     # Independently measure SP1 interpreter global_clk on the same copied ELF
     # and exact same ordered input bytes; do not equate instructions with cycles.
