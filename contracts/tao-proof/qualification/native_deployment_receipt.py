@@ -42,10 +42,11 @@ def check_result(result, expected_block, expected_parent, expected_tx, expected_
         and result.get("status") == 1 and result.get("logs") == [], "verified receipt differs from intended CREATE")
 
 
-def verify_snapshot(binary, evidence, export_bytes):
+def verify_snapshot(binary_bytes, evidence, export_bytes):
     """The verifier receives private copies of the validated input bytes."""
     with tempfile.TemporaryDirectory(prefix="ranvier-frontier-proof-") as temporary:
         scratch = Path(temporary)
+        binary = core.snapshot_executable(scratch,"frontier-receipt-verifier",binary_bytes)
         private_export = scratch/"export.bin"
         private_export.write_bytes(export_bytes)
         snapshot = copy.deepcopy(evidence)
@@ -76,7 +77,11 @@ def run(capture, output):
         and dep["plan_sha256"] == PLAN_SHA256, "plan changed")
     plan = json.loads(plan_bytes)
     core.run.check(plan["run_identity"] == native.RUN_ID and plan["verifier_nonce"] == 0
-        and plan["vault_nonce"] == 1 and dep["vkey"] == "0x"+core.VKEY.hex(), "wrong run or guest pin")
+        and plan["vault_nonce"] == 1 and dep["vkey"] == "0x"+core.VKEY.hex()
+        and dep["verifier"] == plan["verifier"] == core.predicted_create(core.run.ALITH.address,0)
+        and dep["vault"] == plan["vault"] == core.predicted_create(core.run.ALITH.address,1)
+        and dep["inbox"] == plan["inbox"] == core.predicted_create(dep["vault"],1),
+        "wrong run, CREATE addresses or guest pin")
     verifier_art = core.artifact("v6.1.0-498/SP1VerifierGroth16.sol/SP1Verifier.json", "upstream/src/v6.1.0-498/SP1VerifierGroth16.sol")
     vault_art = core.artifact("NativePublicationRedemption.sol/NativePublicationRedemption.json", "src/NativePublicationRedemption.sol")
     verifier_init = bytes.fromhex(verifier_art["bytecode"]["object"].removeprefix("0x"))
@@ -85,8 +90,8 @@ def run(capture, output):
         and hashlib.sha256(vault_init).hexdigest() == core.VAULT_INIT_SHA256, "wrong initcode")
     constructor = bytes.fromhex(dep["constructor_arg_bytes"].removeprefix("0x"))
     transactions = [
-        core.verify_signed_journal(deployment,"verifier",0,0,verifier_init),
-        core.verify_signed_journal(deployment,"vault",1,core.ED_RAO*core.WEI_PER_RAO,vault_init+constructor),
+        core.verify_signed_journal(deployment,"verifier",0,0,verifier_init,dep["verifier_tx"]),
+        core.verify_signed_journal(deployment,"vault",1,core.ED_RAO*core.WEI_PER_RAO,vault_init+constructor,dep["vault_tx"]),
     ]
     core.run.check([t["hash"] for t in transactions] == [dep["verifier_tx"]["hash"],dep["vault_tx"]["hash"]],
         "manifest and signed journals differ")
@@ -111,9 +116,11 @@ def run(capture, output):
         f.write(export_bytes); f.flush()
         import os
         os.fsync(f.fileno())
-    binary = core.pinned_binary(chain,"frontier-receipt-f48e25c",RECEIPT_BIN_SHA256)
+    binary_bytes = core.read_pinned_binary(chain,"frontier-receipt-f48e25c",RECEIPT_BIN_SHA256)
     results = []
-    for (number,block_hash,block_file,parent_code,target_code,parent_pending,target_pending,receipt_file), transaction in zip(configs,transactions):
+    for (number,block_hash,block_file,parent_code,target_code,parent_pending,target_pending,receipt_file), transaction, name in zip(
+        configs,transactions,("verifier_tx","vault_tx")):
+        pinned_receipt = dep[name]["receipt"]
         block = json.loads(block_file.read_text())["result"]["block"]
         header = block["header"]
         encoded_header = native_module.c.scale_header(header)
@@ -134,8 +141,8 @@ def run(capture, output):
             "parent_pending_proof":proof(parent_pending,PENDING_KEY,parent_hash),
             "target_pending_proof":proof(target_pending,PENDING_KEY,block_hash)}
         input_path = output / f"block{number}-receipt-input.json"
-        result,input_bytes = verify_snapshot(binary,evidence,export_bytes)
-        check_result(result,block_hash,parent_hash,txhash,transaction["receipt"]["blockHash"])
+        result,input_bytes = verify_snapshot(binary_bytes,evidence,export_bytes)
+        check_result(result,block_hash,parent_hash,txhash,pinned_receipt["blockHash"])
         # The verifier input and retained export use the same relative path;
         # replay the retained input with its evidence directory as cwd.
         with input_path.open("xb") as f:

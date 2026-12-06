@@ -74,6 +74,25 @@ def alias_key(address):
         + hashlib.blake2b(raw, digest_size=16).digest() + raw).hex()
 
 
+def system_account_key(account):
+    run.check(isinstance(account,bytes) and len(account) == 32, "wrong AccountId32")
+    return "0x" + (twox128("System") + twox128("Account")
+        + hashlib.blake2b(account,digest_size=16).digest() + account).hex()
+
+
+def decode_account_info_v498(data):
+    """Pinned V14 System.Account AccountInfo<u32, AccountData<TaoBalance(u64)>>."""
+    run.check(isinstance(data,bytes) and len(data) == 56, "wrong v498 AccountInfo length")
+    return {"nonce":int.from_bytes(data[0:4],"little"),
+        "consumers":int.from_bytes(data[4:8],"little"),
+        "providers":int.from_bytes(data[8:12],"little"),
+        "sufficients":int.from_bytes(data[12:16],"little"),
+        "free":int.from_bytes(data[16:24],"little"),
+        "reserved":int.from_bytes(data[24:32],"little"),
+        "frozen":int.from_bytes(data[32:40],"little"),
+        "flags":int.from_bytes(data[40:56],"little")}
+
+
 def evm_code_key(address):
     raw = bytes.fromhex(address.removeprefix("0x"))
     run.check(len(raw) == 20, "wrong H160 length")
@@ -305,21 +324,32 @@ def alias_observation(node, address, block_hash):
     return {"key":key, "at":block_hash, "value":value, "proof":proof}
 
 
-def pinned_binary(directory, name, digest):
-    path = directory / "verifier-binaries" / name
-    run.check(hashlib.sha256(path.read_bytes()).hexdigest() == digest, f"wrong verifier binary: {name}")
-    return str(path)
+def read_pinned_binary(directory, name, digest):
+    data = (directory / "verifier-binaries" / name).read_bytes()
+    run.check(hashlib.sha256(data).hexdigest() == digest, f"wrong verifier binary: {name}")
+    return data
 
 
-def verify_ancestor(directory, capture, block_hash, vault, alias_proof, code_proof):
+def snapshot_executable(scratch, name, data):
+    destination = scratch/name
+    destination.write_bytes(data)
+    destination.chmod(0o700)
+    return str(destination)
+
+
+def snapshot_capture(capture):
+    """One capture snapshot may be shared across all ancestor checks."""
+    return ((capture / "capture.json").read_bytes(), (capture / "export.bin").read_bytes())
+
+
+def verify_ancestor(directory, capture, block_hash, vault, alias_proof, code_proof, capture_snapshot=None):
     """Authenticate an ancestor using one immutable snapshot of each input.
 
     Capture/export and proofs are copied once to a private temporary directory;
     block/key checks, subprocesses and reported hashes all use those same bytes.
     Caller still establishes runtime/host provenance and local writer isolation.
     """
-    meta_bytes = (capture / "capture.json").read_bytes()
-    export_bytes = (capture / "export.bin").read_bytes()
+    meta_bytes,export_bytes = capture_snapshot if capture_snapshot is not None else snapshot_capture(capture)
     alias_bytes = alias_proof.read_bytes()
     code_bytes = code_proof.read_bytes()
     meta = json.loads(meta_bytes)
@@ -330,11 +360,14 @@ def verify_ancestor(directory, capture, block_hash, vault, alias_proof, code_pro
     code = json.loads(code_bytes)
     run.check(code.get("result",{}).get("at") == block_hash
         and code.get("key") == "0x3a636f6465", "runtime proof binding mismatch")
-    grandpa = pinned_binary(directory, "subtensor-grandpa-finality-qualification", GRANDPA_VERIFY_SHA256)
-    alias_bin = pinned_binary(directory, "alias_absence-6a0dbff", ALIAS_VERIFY_SHA256)
-    trie_bin = pinned_binary(directory, "read_proof", TRIE_VERIFY_SHA256)
+    grandpa_bytes = read_pinned_binary(directory, "subtensor-grandpa-finality-qualification", GRANDPA_VERIFY_SHA256)
+    alias_binary_bytes = read_pinned_binary(directory, "alias_absence-6a0dbff", ALIAS_VERIFY_SHA256)
+    trie_bytes = read_pinned_binary(directory, "read_proof", TRIE_VERIFY_SHA256)
     with tempfile.TemporaryDirectory(prefix="ranvier-deployment-proof-") as temporary:
         scratch = Path(temporary)
+        grandpa = snapshot_executable(scratch,"grandpa",grandpa_bytes)
+        alias_bin = snapshot_executable(scratch,"alias-verifier",alias_binary_bytes)
+        trie_bin = snapshot_executable(scratch,"trie-verifier",trie_bytes)
         export_snapshot,alias_snapshot,code_snapshot = (scratch/"export.bin",scratch/"alias.json",scratch/"code.json")
         export_snapshot.write_bytes(export_bytes)
         alias_snapshot.write_bytes(alias_bytes)
@@ -451,9 +484,11 @@ def optional_proved(directory, root, block_hash, key, proof):
     data = json.loads(proof_bytes)
     run.check(data.get("key") == key and data.get("result",{}).get("at") == block_hash,
         "storage proof binding mismatch")
-    binary = pinned_binary(directory,"read_proof_optional",OPTIONAL_TRIE_VERIFY_SHA256)
+    binary_bytes = read_pinned_binary(directory,"read_proof_optional",OPTIONAL_TRIE_VERIFY_SHA256)
     with tempfile.TemporaryDirectory(prefix="ranvier-slot-proof-") as temporary:
-        snapshot = Path(temporary)/"proof.json"
+        scratch = Path(temporary)
+        binary = snapshot_executable(scratch,"optional-trie-verifier",binary_bytes)
+        snapshot = scratch/"proof.json"
         snapshot.write_bytes(proof_bytes)
         result = json.loads(subprocess.check_output([binary,root,block_hash,key,str(snapshot)],text=True))
     value = result["value"]
@@ -717,8 +752,10 @@ def negative_submission_cases(abi, public, proof):
     return cases
 
 
-def load_deployment(node, directory):
-    dep = json.loads((directory / "deployment.json").read_text())
+def load_deployment(node, directory, manifest_bytes=None):
+    if manifest_bytes is None:
+        manifest_bytes = (directory / "deployment.json").read_bytes()
+    dep = json.loads(manifest_bytes)
     vault, inbox = dep["vault"], dep["inbox"]
     account = byte32(dep["vault_native"])
     run.check(byte32(dep["vkey"]) == VKEY and byte32(dep["genesis_root"]) == GENESIS
@@ -732,30 +769,50 @@ def load_deployment(node, directory):
     return dep
 
 
-def verify_signed_journal(directory, name, nonce, expected_value, expected_init):
-    intent = json.loads((directory / f"{name}-intent.json").read_text())
-    transaction = json.loads((directory / f"{name}-tx.json").read_text())
+def verify_signed_journal(directory, name, nonce, expected_value, expected_init, expected_record):
+    intent_bytes = (directory / f"{name}-intent.json").read_bytes()
+    transaction_bytes = (directory / f"{name}-tx.json").read_bytes()
+    intent = json.loads(intent_bytes)
+    transaction = json.loads(transaction_bytes)
     raw = bytes.fromhex(intent["signed_raw"].removeprefix("0x"))
     digest = "0x" + keccak(raw).hex()
     fields = rlp.decode(raw)
+    signer = run.Account.recover_transaction(raw)
     run.check(len(fields) == 9 and int.from_bytes(fields[0],"big") == nonce
         and fields[3] == b"" and int.from_bytes(fields[4],"big") == expected_value
         and fields[5] == expected_init and (int.from_bytes(fields[6],"big") - 35)//2 == 42
-        and run.Account.recover_transaction(raw).lower() == run.ALITH.address.lower()
-        and intent["signed_tx_hash"] == digest and transaction["hash"] == digest
-        and transaction["receipt"]["transactionHash"].lower() == digest
-        and int(transaction["receipt"]["status"],16) == 1, "signed deployment journal mismatch")
+        and signer.lower() == run.ALITH.address.lower()
+        and intent["signed_tx_hash"] == digest and intent["chain_id"] == 42
+        and intent["sender"].lower() == signer.lower() and intent["nonce"] == nonce
+        and intent["to"] is None and intent["value"] == expected_value
+        and intent["input_sha256"] == hashlib.sha256(expected_init).hexdigest()
+        and transaction["hash"] == digest and transaction == expected_record,
+        "signed deployment journal/manifest mismatch")
+    tx = transaction["transaction"]
+    receipt = transaction["receipt"]
+    address = predicted_create(signer,nonce)
+    run.check(tx["hash"].lower() == digest and tx["from"].lower() == signer.lower()
+        and tx.get("to") is None and int(tx["nonce"],16) == nonce and int(tx["value"],16) == expected_value
+        and int(tx["chainId"],16) == 42 and tx["input"].lower() == "0x"+expected_init.hex()
+        and receipt["transactionHash"].lower() == digest and receipt["from"].lower() == signer.lower()
+        and receipt.get("to") is None and int(receipt["status"],16) == 1 and receipt["logs"] == []
+        and to_checksum_address(receipt["contractAddress"]) == address
+        and receipt["blockHash"] == tx["blockHash"] and receipt["blockNumber"] == tx["blockNumber"]
+        and receipt["transactionIndex"] == tx["transactionIndex"] and int(receipt["transactionIndex"],16) == 0,
+        "CREATE sender, address, block, index or receipt mismatch")
     return transaction
 
 
 def inspect_deployment_state(node, directory, chain_dir, capture, manifest_sha256):
     """Verify post-CREATE state for review; does not authorize deposits."""
     manifest = directory / "deployment.json"
-    run.check(hashlib.sha256(manifest.read_bytes()).hexdigest() == manifest_sha256, "deployment manifest pin mismatch")
-    dep = load_deployment(node,directory)
+    manifest_bytes = manifest.read_bytes()
+    run.check(hashlib.sha256(manifest_bytes).hexdigest() == manifest_sha256, "deployment manifest pin mismatch")
+    dep = load_deployment(node,directory,manifest_bytes)
     plan_path = directory / "plan.json"
-    run.check(hashlib.sha256(plan_path.read_bytes()).hexdigest() == dep["plan_sha256"], "plan mismatch")
-    plan = json.loads(plan_path.read_text())
+    plan_bytes = plan_path.read_bytes()
+    run.check(hashlib.sha256(plan_bytes).hexdigest() == dep["plan_sha256"], "plan mismatch")
+    plan = json.loads(plan_bytes)
     nonce = plan["verifier_nonce"]
     run.check(dep["verifier"] == plan["verifier"] == predicted_create(run.ALITH.address,nonce)
         and dep["vault"] == plan["vault"] == predicted_create(run.ALITH.address,nonce+1)
@@ -768,15 +825,18 @@ def inspect_deployment_state(node, directory, chain_dir, capture, manifest_sha25
     run.check(hashlib.sha256(verifier_init).hexdigest() == VERIFIER_INIT_SHA256
         and hashlib.sha256(vault_init).hexdigest() == VAULT_INIT_SHA256, "initcode changed")
     args = bytes.fromhex(dep["constructor_arg_bytes"].removeprefix("0x"))
-    verifier_journal = verify_signed_journal(directory,"verifier",nonce,0,verifier_init)
-    vault_journal = verify_signed_journal(directory,"vault",nonce+1,ED_RAO*WEI_PER_RAO,vault_init+args)
+    verifier_journal = verify_signed_journal(directory,"verifier",nonce,0,verifier_init,dep["verifier_tx"])
+    vault_journal = verify_signed_journal(directory,"vault",nonce+1,ED_RAO*WEI_PER_RAO,vault_init+args,dep["vault_tx"])
     run.check(verifier_journal["hash"] == dep["verifier_tx"]["hash"]
         and vault_journal["hash"] == dep["vault_tx"]["hash"], "manifest transaction hash mismatch")
+    capture_snapshot = snapshot_capture(capture)
     pre = verify_ancestor(chain_dir,capture,dep["immediate_predeploy_hash"],dep["vault"],
-        directory/"immediate-predeploy-alias-proof.json",directory/"immediate-predeploy-code-proof.json")
+        directory/"immediate-predeploy-alias-proof.json",directory/"immediate-predeploy-code-proof.json",capture_snapshot)
     post = verify_ancestor(chain_dir,capture,dep["deployment_substrate_hash"],dep["vault"],
-        directory/"deploy-alias-proof.json",directory/"deploy-code-proof.json")
+        directory/"deploy-alias-proof.json",directory/"deploy-code-proof.json",capture_snapshot)
     run.check(pre["finalized_hash"] == post["finalized_hash"]
+        and pre["grandpa_export_sha256"] == post["grandpa_export_sha256"]
+        and pre["capture_metadata_sha256"] == post["capture_metadata_sha256"]
         and pre["ancestor"]["block_number"] + 1 == post["ancestor"]["block_number"],
         "predeployment block is not the deployment parent")
     root = post["ancestor"]["state_root"]
@@ -797,6 +857,19 @@ def inspect_deployment_state(node, directory, chain_dir, capture, manifest_sha25
         vault_immutable_words(dep["verifier"],dep["inbox"],spec,keccak(inbox_code)))
     verify_runtime(inbox_code,inbox_art,INBOX_TEMPLATE_SHA256,INBOX_REFS_SHA256,
         inbox_immutable_words(dep["verifier"],dep["vault"]))
+    # Authenticate the deployment-block reserve and empty-state facts, rather
+    # than promoting deployment-time RPC readbacks to chain evidence.
+    strict = chain_dir/"deployment-strict-proofs"
+    account_value,account_hash = optional_proved(chain_dir,root,block,system_account_key(account),strict/"account.json")
+    head_value,head_hash = optional_proved(chain_dir,root,block,evm_storage_key(dep["vault"],1),strict/"vault_slot1.json")
+    count_value,count_hash = optional_proved(chain_dir,root,block,evm_storage_key(dep["inbox"],0),strict/"inbox_slot0.json")
+    run.check(account_value is not None, "vault native account absent")
+    reserve = decode_account_info_v498(account_value)
+    run.check(reserve["free"] == ED_RAO and reserve["reserved"] == 0 and reserve["frozen"] == 0
+        and reserve["providers"] > 0, "authenticated reserve mismatch")
+    run.check(head_value in (None,bytes(32)) and count_value == (1).to_bytes(32,"big"),
+        "authenticated genesis head or inbox length mismatch")
+    proof_hashes.update({"vault-native-account":account_hash,"accepted-head":head_hash,"inbox-records-length":count_hash})
     for address, code in [(dep["verifier"],verifier_code),(dep["vault"],vault_code),(dep["inbox"],inbox_code)]:
         run.check(bytes.fromhex(node.rpc("eth_getCode",address,"latest").removeprefix("0x")) == code,
             "live code differs from authenticated deployment")
@@ -811,6 +884,8 @@ def inspect_deployment_state(node, directory, chain_dir, capture, manifest_sha25
         "predeploy":pre, "deploy":post,
         "deployment_manifest_sha256":manifest_sha256,
         "deployment_storage_proof_sha256":proof_hashes,
+        "authenticated_vault_account_info":reserve,
+        "authenticated_inbox_records_length":1,
         "verifier_runtime_sha256":hashlib.sha256(verifier_code).hexdigest(),
         "vault_runtime_sha256":hashlib.sha256(vault_code).hexdigest(),
         "inbox_runtime_sha256":hashlib.sha256(inbox_code).hexdigest()}

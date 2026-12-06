@@ -59,15 +59,15 @@ class PrivateSettlementTest(unittest.TestCase):
             alias.write_text(json.dumps({"key":p.alias_key(vault),"result":{"at":block,"proof":[]}}))
             code.write_text(json.dumps({"key":"0x3a636f6465","result":{"at":block,"proof":[]}}))
             def fake(args, **_):
-                if args[0] == "grandpa": return json.dumps({"ancestor":{"block_hash":block,"state_root":root}})
-                if args[0] == "alias": return "storage_key="+p.alias_key(vault)+"\n"
-                if args[0] == "trie": return json.dumps({"value":"0x"+b"wasm".hex()})
+                if Path(args[0]).name == "grandpa": return json.dumps({"ancestor":{"block_hash":block,"state_root":root}})
+                if Path(args[0]).name == "alias-verifier": return "storage_key="+p.alias_key(vault)+"\n"
+                if Path(args[0]).name == "trie-verifier": return json.dumps({"value":"0x"+b"wasm".hex()})
                 raise AssertionError(args)
             def binary(_,name,__):
-                return {"subtensor-grandpa-finality-qualification":"grandpa", "alias_absence-6a0dbff":"alias", "read_proof":"trie"}[name]
+                return {"subtensor-grandpa-finality-qualification":b"grandpa", "alias_absence-6a0dbff":b"alias", "read_proof":b"trie"}[name]
             # Mock only the independently tested verifiers; this checks the
             # host binding of block, root, key and pinned code bytes.
-            with patch.object(p,"pinned_binary",side_effect=binary), patch.object(p.subprocess,"check_output",side_effect=fake), \
+            with patch.object(p,"read_pinned_binary",side_effect=binary), patch.object(p.subprocess,"check_output",side_effect=fake), \
                  patch.object(p,"WASM_SHA256",hashlib.sha256(b"wasm").hexdigest()):
                 self.assertEqual(p.verify_ancestor(d,capture,block,vault,alias,code)["ancestor"]["state_root"],root)
                 alias.write_text(json.dumps({"key":p.alias_key(vault),"result":{"at":"0x"+"44"*32,"proof":[]}}))
@@ -103,26 +103,60 @@ class PrivateSettlementTest(unittest.TestCase):
             code.write_text(json.dumps({"key":"0x3a636f6465","result":{"at":block,"proof":["0x02"]}}))
             original_export,original_alias,original_code = export.read_bytes(),alias.read_bytes(),code.read_bytes()
             def fake(args, **_):
-                if args[0] == "grandpa":
+                if Path(args[0]).name == "grandpa":
                     self.assertEqual(Path(args[2]).read_bytes(),original_export)
                     export.write_bytes(b"replacement-export"); alias.write_text("{}")
                     code.write_text("{}")
                     return json.dumps({"ancestor":{"block_hash":block,"state_root":root}})
-                if args[0] == "alias":
+                if Path(args[0]).name == "alias-verifier":
                     self.assertEqual(Path(args[3]).read_bytes(),original_alias)
                     return "storage_key="+p.alias_key(vault)+"\n"
-                if args[0] == "trie":
+                if Path(args[0]).name == "trie-verifier":
                     self.assertEqual(Path(args[4]).read_bytes(),original_code)
                     return json.dumps({"value":"0x"+b"wasm".hex()})
                 raise AssertionError(args)
             def binary(_,name,__):
-                return {"subtensor-grandpa-finality-qualification":"grandpa", "alias_absence-6a0dbff":"alias", "read_proof":"trie"}[name]
-            with patch.object(p,"pinned_binary",side_effect=binary), patch.object(p.subprocess,"check_output",side_effect=fake), \
+                return {"subtensor-grandpa-finality-qualification":b"grandpa", "alias_absence-6a0dbff":b"alias", "read_proof":b"trie"}[name]
+            with patch.object(p,"read_pinned_binary",side_effect=binary), patch.object(p.subprocess,"check_output",side_effect=fake), \
                  patch.object(p,"WASM_SHA256",hashlib.sha256(b"wasm").hexdigest()):
                 result = p.verify_ancestor(d,capture,block,vault,alias,code)
                 self.assertEqual(result["grandpa_export_sha256"],hashlib.sha256(original_export).hexdigest())
                 self.assertEqual(result["alias_proof_sha256"],hashlib.sha256(original_alias).hexdigest())
                 self.assertEqual(result["code_proof_sha256"],hashlib.sha256(original_code).hexdigest())
+
+    def test_both_ancestor_checks_share_capture_snapshot(self):
+        import hashlib, json, tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        one="0x"+"11"*32; two="0x"+"22"*32; tip="0x"+"33"*32; root="0x"+"44"*32; vault="0x"+"55"*20
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp); capture=d/"capture"; capture.mkdir()
+            (capture/"capture.json").write_text(json.dumps({"finalized_head":tip}))
+            (capture/"export.bin").write_bytes(b"first-export")
+            snapshots=p.snapshot_capture(capture)
+            original_hash=hashlib.sha256(snapshots[1]).hexdigest()
+            alias=d/"alias.json"; code=d/"code.json"
+            def write_proofs(block):
+                alias.write_text(json.dumps({"key":p.alias_key(vault),"result":{"at":block,"proof":["0x01"]}}))
+                code.write_text(json.dumps({"key":"0x3a636f6465","result":{"at":block,"proof":["0x02"]}}))
+            def fake(args,**_):
+                if Path(args[0]).name=="grandpa":
+                    self.assertEqual(Path(args[2]).read_bytes(),b"first-export")
+                    block=args[args.index("--ancestor-hash")+1]
+                    return json.dumps({"ancestor":{"block_hash":block,"state_root":root}})
+                if Path(args[0]).name=="alias-verifier": return "storage_key="+p.alias_key(vault)+"\n"
+                if Path(args[0]).name=="trie-verifier": return json.dumps({"value":"0x"+b"wasm".hex()})
+                raise AssertionError(args)
+            with patch.object(p,"read_pinned_binary",return_value=b"verifier"), patch.object(p.subprocess,"check_output",side_effect=fake), \
+                 patch.object(p,"WASM_SHA256",hashlib.sha256(b"wasm").hexdigest()):
+                write_proofs(one)
+                first=p.verify_ancestor(d,capture,one,vault,alias,code,snapshots)
+                (capture/"export.bin").write_bytes(b"replacement-export")
+                write_proofs(two)
+                second=p.verify_ancestor(d,capture,two,vault,alias,code,snapshots)
+                self.assertEqual(first["grandpa_export_sha256"],original_hash)
+                self.assertEqual(second["grandpa_export_sha256"],original_hash)
+                self.assertEqual(first["capture_metadata_sha256"],second["capture_metadata_sha256"])
 
     def test_optional_proof_verifies_and_hashes_same_bytes(self):
         import hashlib, json, tempfile
@@ -137,7 +171,7 @@ class PrivateSettlementTest(unittest.TestCase):
                 proof.write_text("{}")
                 self.assertEqual(Path(args[4]).read_bytes(),original)
                 return json.dumps({"value":"0x1234"})
-            with patch.object(p,"pinned_binary",return_value="trie"), patch.object(p.subprocess,"check_output",side_effect=fake):
+            with patch.object(p,"read_pinned_binary",return_value=b"trie"), patch.object(p.subprocess,"check_output",side_effect=fake):
                 value,digest=p.optional_proved(d,root,block,key,proof)
                 self.assertEqual(value,bytes.fromhex("1234"))
                 self.assertEqual(digest,hashlib.sha256(original).hexdigest())
@@ -298,6 +332,55 @@ class PrivateSettlementTest(unittest.TestCase):
         with patch.object(p,"inspect_deployment_state",return_value=({},{})):
             with self.assertRaisesRegex(ValueError,"inclusion verification not integrated"):
                 p.verify_deployment_gate(None,None,None,None,"unused")
+
+    def test_v498_native_account_key_and_layout(self):
+        account=bytes.fromhex("435572c73d3fd6646057b592aec04fdb6f426e163679b9e8e2674e429e12ae86")
+        self.assertEqual(p.system_account_key(account),
+            "0x26aa394eea5630e07c48ae0c9558cef7b99d880ec681799c0cf30e8886371da9eab33126897eb0eb1a370258d26e0ee7435572c73d3fd6646057b592aec04fdb6f426e163679b9e8e2674e429e12ae86")
+        raw=(2).to_bytes(4,"little")+(0).to_bytes(4,"little")+(1).to_bytes(4,"little")+(1).to_bytes(4,"little")
+        raw+=(500).to_bytes(8,"little")+(0).to_bytes(8,"little")+(0).to_bytes(8,"little")+(2**127).to_bytes(16,"little")
+        parsed=p.decode_account_info_v498(raw)
+        self.assertEqual(parsed,{"nonce":2,"consumers":0,"providers":1,"sufficients":1,"free":500,"reserved":0,"frozen":0,"flags":2**127})
+        with self.assertRaises(ValueError): p.decode_account_info_v498(raw[:-1])
+
+    def test_create_journal_receipt_must_equal_pinned_manifest(self):
+        import copy, json, tempfile
+        from pathlib import Path
+        evidence=p.run.ROOT/"qualification/evidence/native-498-settlement/deployment"
+        dep=json.loads((evidence/"deployment.json").read_bytes())
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            for name,nonce,value in [("verifier",0,0),("vault",1,p.ED_RAO*p.WEI_PER_RAO)]:
+                intent=(evidence/f"{name}-intent.json").read_bytes()
+                expected=dep[f"{name}_tx"]
+                init=bytes.fromhex(expected["transaction"]["input"][2:])
+                (directory/f"{name}-intent.json").write_bytes(intent)
+                path=directory/f"{name}-tx.json"
+                path.write_text(json.dumps(expected))
+                self.assertEqual(p.verify_signed_journal(directory,name,nonce,value,init,expected),expected)
+                for field,changed in [("contractAddress","0x"+"99"*20),("blockNumber","0x7f"),
+                    ("transactionIndex","0x1"),("blockHash","0x"+"ab"*32),("logs",[{}])]:
+                    altered=copy.deepcopy(expected); altered["receipt"][field]=changed
+                    path.write_text(json.dumps(altered))
+                    with self.assertRaises(ValueError,msg=(name,field)):
+                        p.verify_signed_journal(directory,name,nonce,value,init,expected)
+                altered=copy.deepcopy(expected); altered["receipt"]["contractAddress"]="0x"+"99"*20
+                path.write_text(json.dumps(altered))
+                # Even if the caller supplied that wrong record, signature-derived
+                # CREATE address still rejects it independently.
+                with self.assertRaises(ValueError): p.verify_signed_journal(directory,name,nonce,value,init,altered)
+
+    def test_pinned_executable_snapshot_uses_verified_bytes(self):
+        import hashlib, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp); (d/"verifier-binaries").mkdir(); source=d/"verifier-binaries/verify"
+            source.write_bytes(b"first-verifier")
+            verified=p.read_pinned_binary(d,"verify",hashlib.sha256(b"first-verifier").hexdigest())
+            source.write_bytes(b"replacement")
+            snapshot=Path(p.snapshot_executable(d,"private-verify",verified))
+            self.assertEqual(snapshot.read_bytes(),b"first-verifier")
+            with self.assertRaises(ValueError): p.read_pinned_binary(d,"verify",hashlib.sha256(b"first-verifier").hexdigest())
 
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.

@@ -71,15 +71,19 @@ class CheckedNode:
 
     def checked(self):
         manifest = self.directory / "native-chain.json"
-        core.run.check(hashlib.sha256(manifest.read_bytes()).hexdigest() == RUN_META_SHA256,
+        manifest_bytes = manifest.read_bytes()
+        core.run.check(hashlib.sha256(manifest_bytes).hexdigest() == RUN_META_SHA256,
             "native run manifest changed")
-        meta = json.loads(manifest.read_text())
+        meta = json.loads(manifest_bytes)
         core.run.check(meta["pid"] == 47161 and meta["supervisor_pid"] == 47160
             and meta["binary_sha256"] == NODE_SHA256 and meta["spec_sha256"] == SPEC_SHA256
             and meta["runtime_sha256"] == core.WASM_SHA256 and meta["authority"] == "//One"
             and meta["rpc_port"] == 55998 and meta["sandbox_profile"] == self.native.PROFILE,
             "native process/profile pin mismatch")
         node = self.native.checked_node(self.directory)
+        # checked_node verifies process/sockets using the on-disk manifest.
+        # Detect a changed identity before accepting its returned endpoint.
+        core.run.check(manifest.read_bytes() == manifest_bytes, "native run manifest changed during check")
         self.live.check_identity(node)
         current = node.rpc("state_getRuntimeVersion")
         core.run.check(current["specVersion"] == 498 and current["stateVersion"] == 1

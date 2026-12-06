@@ -32,13 +32,14 @@ class DeploymentReceiptTest(unittest.TestCase):
             def fake(args, **kwargs):
                 source.write_bytes(b"replacement-export")
                 evidence["receipt_proof"]["at"] = "replacement"
+                self.assertEqual(Path(args[-2]).read_bytes(),b"pinned-verifier")
                 snapshot=json.loads(Path(args[-1]).read_bytes())
                 self.assertEqual(snapshot["export"],"export.bin")
                 self.assertEqual((Path(kwargs["cwd"])/snapshot["export"]).read_bytes(),b"original-export")
                 self.assertEqual(snapshot["receipt_proof"]["at"],"original")
                 return json.dumps({"status":1})
             with patch.object(receipt.subprocess,"check_output",side_effect=fake):
-                result,input_bytes=receipt.verify_snapshot("pinned-verifier",evidence,export_bytes)
+                result,input_bytes=receipt.verify_snapshot(b"pinned-verifier",evidence,export_bytes)
                 self.assertEqual(result["status"],1)
                 self.assertEqual(json.loads(input_bytes)["receipt_proof"]["at"],"original")
 
