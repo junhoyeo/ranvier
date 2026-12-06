@@ -66,12 +66,13 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   anchor is no more than `N` L1 blocks old, that the accumulator equals its
   stored value at `to`, and that the accepted cursor continues from `from`.
   The anchor is an L1 block number no later than the current block, with age at
-  most `N`. From stored enqueue heights and delay, the vault computes the due
-  prefix at that anchor and requires the oldest FIFO prefix to consume at least
-  `min(K, due_at_anchor - from)` entries. The submitted DA must match the same
-  proof. Entries becoming due after the anchor can be included in a later batch.
-  If `from` exceeds the anchored due prefix, the subtraction needs an explicit
-  clamp to zero or a prohibition on early consumption; this policy remains open.
+  most `N` and no earlier than the last accepted anchor stored by the vault.
+  From stored enqueue heights and delay, the vault computes the due prefix at
+  that anchor and requires the oldest FIFO prefix to consume at least
+  `min(K, max(0, due_at_anchor - from))` entries. Early consumption is allowed;
+  the clamp prevents underflow if the cursor is ahead of the due prefix. The
+  submitted DA must match the same proof. Entries becoming due after the anchor
+  can be included in a later batch.
   The guest proves the successor cursor; only the paired vault advances the L1
   cursor after proof admission. The mapping between this boundary notation and
   the queue's exclusive `end` must be pinned at integration. None of these
@@ -85,7 +86,8 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   grace, rates and qualified interval are uncalibrated placeholders. Anchor
   checks, escape and rate/liveness claims are not implemented or tested here.
   Integration tests must cover more than `K` due entries, anchored versus
-  newly due entries, the cursor-ahead case, future and stale anchors, and
-  the deadline-plus-`N`-plus-grace escape boundary.
+  newly due entries, early consumption and the cursor-ahead clamp, future,
+  stale and regressing anchors, and the deadline-plus-`N`-plus-grace escape
+  boundary.
 
 No guest, vault, or v2 behavior is modified by this component.
