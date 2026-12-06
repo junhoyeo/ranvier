@@ -15,6 +15,10 @@ mod test_sparse_openings;
 pub(crate) static VERIFIER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 mod verify_once_tests;
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../examples/reserved_profile_diagnostic.rs"]
+mod test_reserved_profile_generator;
 
 pub mod authenticated_state;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]

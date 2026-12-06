@@ -28,6 +28,11 @@ fn main() -> Result<()> {
             "usage: reserved_profile_diagnostic TEST_BUNDLE NEW_PACKAGE_DIR NEW_OUTPUT_DIR"
         );
     };
+    generate(bundle, package, output)
+}
+
+/// Generate a separate local test profile; output paths must not exist.
+pub(crate) fn generate(bundle: &PathBuf, package: &PathBuf, output: &PathBuf) -> Result<()> {
     let mut features = Features::default();
     features.disable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
     let state = tao_genesis::build_with_features(bundle, Some(features.clone()))?;

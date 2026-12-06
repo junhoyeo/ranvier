@@ -677,6 +677,33 @@ mod assumed_parent_output_tests {
         assert!(reject_module_and_verifier_config_writes(&ordinary).is_ok());
     }
 
+    // Opt-in: the local-test MRB is generated separately from pinned sources.
+    // This is not a hermetic CI test and does not establish production authority.
+    #[test]
+    #[ignore = "requires pinned local-test bundle and a new scratch directory"]
+    fn regenerate_reserved_profile_from_pinned_bundle() {
+        use aptos_crypto::HashValue;
+        use std::{fs, path::PathBuf};
+        let bundle = PathBuf::from(std::env::var_os("RANVIER_LOCAL_TEST_BUNDLE").expect("set test bundle path"));
+        let scratch = PathBuf::from(std::env::var_os("RANVIER_DIAGNOSTIC_SCRATCH").expect("set new scratch path"));
+        fs::create_dir(&scratch).expect("scratch must be new");
+        let package = scratch.join("package");
+        let output = scratch.join("output");
+        crate::test_reserved_profile_generator::generate(&bundle, &package, &output).unwrap();
+        for (name, expected) in [
+            ("genesis.bcs", "0f7beed923891a5617891e2dfc4a0d3bc829a98906da7e6b8adbeb720474c253"),
+            ("parent.bcs", "9e3c3b2c25830d42e69be28ae9319f667e80422a332e511c2bf2dea9f2512749"),
+            ("funding.bcs", "8a3e028853a30766f9cd3c32c66c74eb94303361b27320795c27abfd590e127d"),
+            ("control.bcs", "a3fd2115e2686421ec6961a1c86afc8bb5a209707b8f1743e8951698af6351ab"),
+            ("control-outputs.bcs", "7726a16bd2fc91ea4ec4fa753f0f85ae944635eb6a3849a26bafde8f4ddcc35d"),
+            ("publish.bcs", "92641817088787741b88b4294e188977070e9ce89d846e9fcc1a43d56bcc779b"),
+            ("raw-outputs.bcs", "541c22e578f48ab41bd442df64b81a297f58e8d5462b2dba92f92d66350e1682"),
+        ] {
+            let bytes = fs::read(output.join(name)).unwrap();
+            assert_eq!(format!("{:x}", HashValue::sha3_256_of(&bytes)), expected, "{name}");
+        }
+    }
+
     #[test]
     fn scoped_real_publish_call_upgrade_and_aborted_publish() {
         use aptos_framework::natives::code::{ModuleMetadata, PackageMetadata, UpgradePolicy};
