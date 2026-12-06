@@ -63,12 +63,17 @@ fields remain `Placeholder` and finalization fails closed until qualification.
   prover-supplied estimate. Validate output/transaction correspondence. The C
   coefficient is an upper-bound hypothesis; measured examples do not prove it.
 
-The sequencer consumes exactly the first `min(K, number_due)` items from the
-authenticated queue head and cutoff, before ordinary transactions. It executes
-natively before sealing, and admits ordinary transactions only while the same
-checked sum including the final canonical witness fits. The guest recomputes
-that one sum and enforces the exact forced prefix: no skipping, duplicate or
-reordering. Due items beyond K remain queued. The post-work
+Before ordinary transactions, the sequencer consumes a FIFO prefix of at most K
+items from the authenticated queue head. Early consumption is allowed; the
+required minimum is `min(K, max(0, due_at_anchor - from))`, where `from` is
+the current cursor and `due_at_anchor` is the authenticated due cutoff. The
+anchor must be at least the last accepted anchor, not in the future, and no
+older than the pinned age limit N. The guest must authenticate and enforce
+these conditions; this queue design is not yet implemented or qualified.
+The sequencer executes natively before sealing, and admits ordinary transactions
+only while the same checked sum including the final canonical witness fits.
+The guest recomputes that one sum and enforces the forced prefix: no skipping,
+duplicate or reordering. Due items beyond K remain queued. The post-work
 guest check is a **validity condition, not a pre-work DoS defence**. The
 sequencer and guest check the selected structural caps up front: max signed
 tx bytes, max tx count and max batch witness bytes. Honest-prover pre-proof
@@ -116,8 +121,8 @@ the existing F/W/B/A terms, including queue proof bytes when W covers them,
 before treating the reservation as sufficient. The inequality, its
 integer widths, maximums and overflow handling require an actual cross-layer
 implementation and adversarial tests; it is not sufficient to assume queue
-admission has done this. Due forced items enter the single sum first; ordinary
-items enter only while it fits, and a forced Keep or Discard is counted once.
+admission has done this. The selected forced prefix enters the single sum first;
+ordinary items enter only while it fits, and a forced Keep or Discard is counted once.
 K must be positive and caps consumed forced items, including Keeps and
 Discards; pin its relationship with the total-item cap. The permitted forced
 prefix must actually fit all byte, witness and shape caps; this arithmetic alone
