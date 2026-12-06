@@ -204,6 +204,9 @@ impl AssumedVerifiedParentModules {
         self
     }
 
+    /// Whether this execution requires strict parent provenance.
+    pub fn rejects_unqualified_modules(&self) -> bool { self.reject_unqualified_modules }
+
     /// Whether this execution spec requires the actual configuration to match.
     pub fn rejects_config_mismatch(&self) -> bool { self.reject_config_mismatch }
 

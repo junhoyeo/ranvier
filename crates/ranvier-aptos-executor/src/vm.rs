@@ -171,9 +171,11 @@ impl LabPinnedConfig {
         gas_v1: Option<Vec<u8>>, gas_v2: Vec<u8>,
         override_pins: move_vm_runtime::StrictOverridePins,
     ) -> Result<Self> {
-        use aptos_types::on_chain_config::{Features, GasSchedule, GasScheduleV2};
+        use aptos_types::on_chain_config::{FeatureFlag, Features, GasSchedule, GasScheduleV2};
         ensure!(chain_id != 0, "zero chain id is invalid");
         let fixed_features: Features = bcs::from_bytes(&features)?;
+        ensure!(!fixed_features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+            "unsupported lab profile: delayed-field feature enabled");
         let fixed_gas: GasScheduleV2 = bcs::from_bytes(&gas_v2)?;
         ensure!(bcs::to_bytes(&fixed_features)? == features && bcs::to_bytes(&fixed_gas)? == gas_v2,
             "noncanonical pinned features or gas v2");
@@ -691,9 +693,21 @@ mod assumed_parent_output_tests {
 
         let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let state = InMemoryStateStore::from_head_genesis();
+        // This is a new local no-delayed profile, fixed before any setup. Keep
+        // all other feature bits and state-value metadata unchanged.
+        use aptos_types::{on_chain_config::FeatureFlag, state_store::TStateView};
+        let feature_key = StateKey::on_chain_config::<Features>().unwrap();
+        let mut feature_value = state.get_state_value(&feature_key).unwrap().unwrap();
+        let mut features: Features = bcs::from_bytes(feature_value.bytes()).unwrap();
+        assert!(features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET));
+        features.disable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+        assert!(features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET));
+        feature_value.set_bytes(bcs::to_bytes(&features).unwrap().into());
+        state.set_state_value(feature_key, feature_value).unwrap();
         let sender = Account::new();
         state.store_and_fund_account(sender.clone(), 1_000_000_000, 0).unwrap();
-        let environment = AptosEnvironment::new(&state);
+        let environment = AptosEnvironment::new_with_delayed_field_optimization_enabled(&state);
+        assert!(!environment.vm_config().delayed_field_optimization_enabled);
         let identity = VerifierIdentity::new(
             environment.vm_config().verifier_config.clone(),
             environment.vm_config().deserializer_config.clone(),
@@ -859,6 +873,10 @@ mod assumed_parent_output_tests {
         ];
         assert!(LabPinnedConfig::new(full_root, 0, lab_pins.chain_id, vec![0xff], lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone(), pins).is_err());
         assert!(LabPinnedConfig::new(full_root, 0, 0, lab_pins.features.clone(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone(), pins).is_err());
+        let mut delayed_features: Features = bcs::from_bytes(&lab_pins.features).unwrap();
+        delayed_features.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+        assert!(delayed_features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET));
+        assert!(LabPinnedConfig::new(full_root, 0, lab_pins.chain_id, bcs::to_bytes(&delayed_features).unwrap(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone(), pins).is_err());
         let failure_view = AuthenticatedFullRecordingView::new(lab_full_view.snapshot().clone(), 0, full_root).unwrap();
         let failure_parent = AuthenticatedParent::from_full_recording(&failure_view, full_parent.absent_modules.clone()).unwrap();
         let vm_calls = executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed);

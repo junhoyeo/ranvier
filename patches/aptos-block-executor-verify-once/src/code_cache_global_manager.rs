@@ -57,6 +57,25 @@ macro_rules! alert_or_println {
 pub type ModuleHotCacheSnapshot =
     GlobalModuleCache<ModuleId, CompiledModule, Module, AptosModuleExtension>;
 
+/// The strict lab path does not support delayed fields on either backend.
+/// Check the actual environment before VM initialization, in addition to
+/// checking independently pinned feature bytes at the adapter boundary.
+pub fn validate_strict_no_delayed_fields(
+    features: &aptos_types::on_chain_config::Features,
+    config: &move_vm_runtime::config::VMConfig,
+) -> Result<(), VMStatus> {
+    use aptos_types::on_chain_config::FeatureFlag;
+    if features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS)
+        || config.delayed_field_optimization_enabled
+    {
+        return Err(VMStatus::error(
+            move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+            Some("unsupported lab profile: delayed fields enabled".to_string()),
+        ));
+    }
+    Ok(())
+}
+
 /// Manages module caches and the execution environment, possibly across multiple blocks.
 pub struct ModuleCacheManager<K, D, V, E> {
     /// Records the last observed metadata associated with a batch of executed transactions. When a
@@ -247,6 +266,9 @@ impl AptosModuleCacheManager {
             AptosEnvironment::new_with_delayed_field_optimization_enabled(&state_view);
         if let Some(qualification) = &qualification {
             let actual = storage_environment.vm_config();
+            if qualification.rejects_unqualified_modules() {
+                validate_strict_no_delayed_fields(storage_environment.features(), actual)?;
+            }
             if actual.verifier_config.verify_nothing()
                 || (qualification.rejects_config_mismatch() && !qualification.matches_config(actual))
             {
@@ -266,6 +288,11 @@ impl AptosModuleCacheManager {
                 if let Some(qualification) = qualification {
                     let runtime = guard.environment.as_ref().expect("ready environment").runtime_environment();
                     let actual = runtime.vm_config();
+                    if qualification.rejects_unqualified_modules() {
+                        validate_strict_no_delayed_fields(
+                            guard.environment.as_ref().expect("ready environment").features(), actual,
+                        )?;
+                    }
                     if actual.verifier_config.verify_nothing()
                         || (qualification.rejects_config_mismatch() && !qualification.matches_config(actual))
                     {
