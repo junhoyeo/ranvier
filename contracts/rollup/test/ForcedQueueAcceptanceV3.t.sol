@@ -154,6 +154,17 @@ contract ForcedQueueAcceptanceV3Test {
         accept(0, 1, 7305);
         require(q.cursor() == 1 && !v.escaped(), "equality rejected");
     }
+    function testAdmissionClosesAtRepresentableHorizon() public {
+        vm.roll(100);
+        uint256 age = type(uint256).max - 7200 - 102;
+        ConfigurableAcceptance other = new ConfigurableAcceptance(age, 0);
+        ForcedQueueV3 otherQueue = other.QUEUE();
+        vm.roll(101);
+        otherQueue.enqueue{value: 13}(hex"01");
+        vm.roll(102);
+        (bool ok,) = address(otherQueue).call{value: 13}(abi.encodeCall(otherQueue.enqueue, (hex"01")));
+        require(!ok && otherQueue.tail() == 1, "unreachable expiry admitted");
+    }
     function testRejectExpiryParameterOverflow() public {
         try new ConfigurableAcceptance(type(uint256).max, 1) {
             revert("age overflow accepted");
