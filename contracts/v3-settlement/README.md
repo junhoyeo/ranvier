@@ -7,7 +7,10 @@ that its queue, minimum deposit, verifier or other parameters match the
 finalized ExecutionSpec. The inbox fixes deposit maturity at two L1 blocks and the provisional per-batch
 cap at 4. Both require spec and guest agreement. The estimated combined
 worst case is 1,417,060,648 work against the provisional 1,500,000,000 budget;
-these are uncalibrated estimates, not proven capacity or liveness. This draft
+these are uncalibrated estimates, not proven capacity or liveness. The
+owner-selected issuance work model is D_issue(0) = 0 and, for positive n,
+D_issue(n) = D_issue_base + n * D_issue_per. The guest must derive and enforce
+this cost from the pinned spec; the vault does not calculate it. This draft
 must not be funded. A codehash does not qualify a verifier or
 prove it is a non-proxy. No real proof, native deposit, transfer, refund, exit
 claim, direct JMT proof or custody behavior has been qualified for this v3.
