@@ -183,8 +183,9 @@ boundary and multiple modules. The guest executes and proves the entire selected
 prefix before ordinary items. Forced Discard is an independently verified
 consumed-item outcome with unchanged root, not an ordinary included Discard;
 ordinary Discards and Retry are invalid. Only a single-signer Ed25519 forced
-item without a fee payer can be kept. Any other authenticator, including a
-sponsored transaction, is a proof-bound forced Discard charged `D_discard + B *
+item without a fee payer can be kept, using either legacy Ed25519 or
+SingleSender Ed25519. Any other authenticator, including a sponsored
+transaction, is a proof-bound forced Discard charged `D_discard + B *
 signed_bytes`, advancing the cursor without changing the root. Sponsored
 Ed25519 with at most two signers is ordinary-only and reserves three A terms
 for up to three verification attempts. Before spec finalization, establish
