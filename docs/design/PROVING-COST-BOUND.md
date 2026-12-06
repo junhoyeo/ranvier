@@ -72,11 +72,10 @@ are allowed only if their enqueue block is at most the anchor; post-anchor
 entries are excluded. `acc[j]` is the accumulator after j enqueues; the proof
 commits `acc[to]`, which the vault compares with its stored accumulator.
 The vault checks `from` against its current cursor, the anchor against its last
-accepted anchor, and that the anchor is not in the future or older than the
-pinned age limit N. The guest verifies the prefix and cutoff against the
-anchored snapshot and proof-bound inputs; it cannot independently check live
-L1 freshness or the vault's current state. This queue design is not implemented
-or qualified.
+accepted anchor, that the anchor is not in the future or older than the pinned
+age limit N, and the accumulator against its stored value. The guest commits
+these proof-bound values; it cannot independently check live L1 freshness or
+the vault's current state. This queue design is not implemented or qualified.
 The sequencer executes natively before sealing, and admits ordinary transactions
 only while the same checked sum including the final canonical witness fits.
 The guest recomputes that one sum and enforces the forced prefix: no skipping,
