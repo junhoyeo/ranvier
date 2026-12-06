@@ -171,6 +171,7 @@ impl LabPinnedConfig {
         override_pins: move_vm_runtime::StrictOverridePins,
     ) -> Result<Self> {
         use aptos_types::on_chain_config::{Features, GasSchedule, GasScheduleV2};
+        ensure!(chain_id != 0, "zero chain id is invalid");
         let fixed_features: Features = bcs::from_bytes(&features)?;
         let fixed_gas: GasScheduleV2 = bcs::from_bytes(&gas_v2)?;
         ensure!(bcs::to_bytes(&fixed_features)? == features && bcs::to_bytes(&fixed_gas)? == gas_v2,
@@ -856,6 +857,7 @@ mod assumed_parent_output_tests {
             make_pins(full_root, 0, lab_pins.chain_id, lab_pins.features.clone(), lab_pins.gas_v1.clone(), bcs::to_bytes(&other_gas).unwrap()),
         ];
         assert!(LabPinnedConfig::new(full_root, 0, lab_pins.chain_id, vec![0xff], lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone(), pins).is_err());
+        assert!(LabPinnedConfig::new(full_root, 0, 0, lab_pins.features.clone(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone(), pins).is_err());
         let failure_view = AuthenticatedFullRecordingView::new(lab_full_view.snapshot().clone(), 0, full_root).unwrap();
         let failure_parent = AuthenticatedParent::from_full_recording(&failure_view, full_parent.absent_modules.clone()).unwrap();
         let vm_calls = executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed);
