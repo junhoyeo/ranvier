@@ -862,6 +862,63 @@ mod tests {
     }
 
     #[test]
+    fn v3_manager_observes_effective_runtime_and_rejects_mismatch() -> anyhow::Result<()> {
+        use aptos_block_executor::code_cache_global_manager::AptosModuleCacheManager;
+        use aptos_types::block_executor::{
+            config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata,
+        };
+        use aptos_vm_environment::environment::AptosEnvironment;
+        let state = LabState(std::collections::HashMap::new());
+        let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None)
+            .local
+            .module_cache_config;
+        config.prefetch_framework_code = false;
+        let metadata = TransactionSliceMetadata::unknown();
+        let limit = crate::proving_cost_policy::PROVISIONAL_COST_ESTIMATES
+            .max_function_definitions_per_module;
+        let environment = AptosEnvironment::new_with_verifier_limit(&state, limit);
+        let bytes = environment.verifier_config_bytes().clone();
+        let mut spec = draft();
+        spec.verifier_config_bcs = Calibrated::Value(bytes.clone());
+        let pin = spec.draft_hash()?;
+        let settings = || crate::ExecutionSettings {
+            concurrency_level: 1,
+            max_gas_per_block: 1,
+        };
+        assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &[0; 32]).is_err());
+        assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &pin).is_ok());
+        let manager = AptosModuleCacheManager::new_with_spec_verifier(limit, bytes.clone());
+        let guard = manager
+            .try_lock(&state, &config, metadata.clone())
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        spec.check_v3_runtime_verifier(guard.environment())?;
+        assert_eq!(
+            guard
+                .environment()
+                .vm_config()
+                .verifier_config
+                .max_function_definitions,
+            Some(limit)
+        );
+        drop(guard);
+        let invalid = AptosModuleCacheManager::new_with_spec_verifier(limit, vec![0]);
+        assert!(invalid.try_lock(&state, &config, metadata.clone()).is_err());
+        let legacy = AptosModuleCacheManager::new();
+        let legacy_guard = legacy
+            .try_lock(&state, &config, metadata)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        assert_eq!(
+            legacy_guard
+                .environment()
+                .vm_config()
+                .verifier_config
+                .max_function_definitions,
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
     fn v3_genesis_feature_requirements() -> anyhow::Result<()> {
         use aptos_types::on_chain_config::{FeatureFlag, Features};
         let flags = [

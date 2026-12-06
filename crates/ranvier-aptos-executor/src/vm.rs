@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 use crate::ExecutionSettings;
 use anyhow::{ensure, Result};
 use aptos_block_executor::{
@@ -69,6 +70,8 @@ impl CheckedForExecution {
 pub struct AptosExecutor {
     pool: Arc<rayon::ThreadPool>,
     config: BlockExecutorConfig,
+    #[cfg(not(target_os = "zkvm"))]
+    draft_v3_verifier: Option<Vec<u8>>,
 }
 
 impl AptosExecutor {
@@ -113,7 +116,27 @@ impl AptosExecutor {
         let mut config =
             BlockExecutorConfig::new_maybe_block_limit(workers, Some(settings.max_gas_per_block));
         config.local.allow_fallback = false;
-        Ok(Self { pool, config })
+        Ok(Self { pool, config, #[cfg(not(target_os = "zkvm"))] draft_v3_verifier: None })
+    }
+
+    /// Draft-only v3 execution. The pin must come from trusted local code or
+    /// configuration, never from a transaction or witness. This does not qualify
+    /// a profile, validate finalization, or establish genesis provenance.
+    #[cfg(not(target_os = "zkvm"))]
+    pub fn new_v3_draft(
+        settings: ExecutionSettings,
+        spec: &crate::execution_spec::ExecutionSpecV1,
+        trusted_pin: &[u8; 32],
+    ) -> Result<Self> {
+        use crate::proving_work_spec::Calibrated;
+        ensure!(spec.version == 1 && spec.matches_trusted_pin(trusted_pin)?, "untrusted execution spec");
+        let bytes = match &spec.verifier_config_bcs {
+            Calibrated::Value(bytes) => bytes.clone(),
+            Calibrated::Placeholder => anyhow::bail!("verifier configuration uncalibrated"),
+        };
+        let mut executor = Self::new(settings)?;
+        executor.draft_v3_verifier = Some(bytes);
+        Ok(executor)
     }
 
     /// Local sparse qualification only: use the same upstream on-demand module
@@ -262,9 +285,24 @@ impl AptosExecutor {
         let mut config = self.config.clone();
         config.local.concurrency_level = workers;
         let manager = match assumption {
-            ParentExecution::Cold => AptosModuleCacheManager::new(),
+            ParentExecution::Cold => {
+                #[cfg(not(target_os = "zkvm"))]
+                let manager = if let Some(bytes) = &self.draft_v3_verifier {
+                    AptosModuleCacheManager::new_with_spec_verifier(
+                        crate::proving_cost_policy::PROVISIONAL_COST_ESTIMATES.max_function_definitions_per_module,
+                        bytes.clone(),
+                    )
+                } else { AptosModuleCacheManager::new() };
+                #[cfg(target_os = "zkvm")]
+                let manager = AptosModuleCacheManager::new();
+                manager
+            },
             #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-            ParentExecution::Assumed(qualification) => AptosModuleCacheManager::new_assuming_verified_parent(qualification),
+            ParentExecution::Assumed(qualification) => {
+                #[cfg(not(target_os = "zkvm"))]
+                ensure!(self.draft_v3_verifier.is_none(), "v3 assumed-parent execution is not implemented");
+                AptosModuleCacheManager::new_assuming_verified_parent(qualification)
+            },
         };
         let output = AptosVMBlockExecutorWrapper::execute_block_on_thread_pool::<
             _,
