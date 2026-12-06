@@ -7,10 +7,10 @@ fixture accepts externally generated test keys; do not publish private keys.
 The copied sparse capture can replay signed vectors but does not establish their
 lineage or guest parity. `v3_local_publish_call` is an unbuilt native draft for
 an externally compiled one-module package and no-argument entry function; it
-requires the synthetic post-deposit parent and a test private key. The included
-Move package is a minimal candidate, not yet compiled. Verify the publisher in
-the deposit records matches the address derived from the private key; retain the
-replay records, parent, observation and compilation provenance together. Guest
+replays two deposits from pinned genesis, checks the key-derived publisher was
+issued funds and requires the complete replayed parent to match the supplied
+parent. The included Move package is a minimal candidate, not yet compiled.
+Retain the replay records, parent, observation and compilation provenance together. Guest
 execution and parity are not implemented. The native example also emits singleton
 signed vectors, parent snapshots, roots and same-parent feature/gas bytes for
 both steps, after requiring single-step outputs to match batch execution. Pass
