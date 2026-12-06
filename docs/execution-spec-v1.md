@@ -27,8 +27,20 @@ schema, and resource limits are not selected here. The proving-work section
 remains provisional and its uncalibrated fields remain placeholders; do not
 freeze BCS until the reviewed replacement type is integrated.
 
-The draft embeds the gas-owned `ProvingCostPolicy` as its sole proving-cost
-section. Its staged-module `S` term, total-item and admission bounds, and outcome
+The draft embeds the gas-owned v4 `ProvingCostPolicy` as its sole proving-cost
+section. The provisional constructor binds the owner-selected numerical estimates
+and accepts an independently selected authenticator inventory; no kind or signer
+cap is approved here. The estimates are not a qualified policy. A v3 genesis
+feature check requires flags 36, 50, 67, and 68 off. The proposed verifier limit
+is 2,048 function definitions. A fail-closed observer compares the actual
+runtime verifier bytes and limit with the spec, but it does not configure or
+select the runtime. The upstream environment currently has no such limit, so
+v3 execution cannot be authorized until a v3-specific constructor receives
+and applies the spec-derived configuration and both native and guest execution
+are wired to that environment. The #273 global research overlay is not that
+per-environment integration and must not be treated as one.
+
+The Its staged-module `S` term, total-item and admission bounds, and outcome
 policies are not yet represented. The relationship between its limits and the
 DA section's overlapping limits is unresolved. No ownership or conflict
 resolution is implied; qualification must resolve these before finalization.
@@ -45,8 +57,8 @@ and integration with the settlement pin remain incomplete. A draft-only reader
 checks a witness root and version supplied from an independently trusted source,
 canonical Features BCS, flag 36 and the independently pinned flag 41. It can
 compare feature controls against an actual Aptos environment but does not
-establish the root's provenance or verify the effective builtin module bytes. The owner intends
-flag 36 disabled in the future v3 profile; this draft selects no value for it. Builtin feature controls
+establish the root's provenance or verify the effective builtin module bytes. The v3 genesis check is separate from the general observation and does not
+itself authenticate or authorize the profile. Builtin feature controls
 and the SHA3 hashes of effective `0x1::option` and `0x1::mem` bytes are bound
 as explicit placeholders or values; neither a witness nor this draft authenticates
 the effective bytes. Encoding and fields

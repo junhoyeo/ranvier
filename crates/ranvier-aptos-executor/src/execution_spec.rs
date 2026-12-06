@@ -39,6 +39,44 @@ pub struct ExecutionSpecV1 {
     pub data_availability: DataAvailabilitySpecV1,
 }
 
+/// Owner-selected diagnostic policy, not qualified for finalization. The
+/// authenticator inventory must be independently selected; an empty inventory
+/// cannot validate. Costs apply to the selected entries, not to unknown kinds.
+pub fn provisional_proving_cost_policy(
+    authenticator_inventory: &[(u32, u64)],
+) -> ProvingCostPolicy {
+    use crate::proving_cost_policy::{AuthAllowance, PROVISIONAL_COST_ESTIMATES as e};
+    let v = Calibrated::Value;
+    ProvingCostPolicy {
+        schema_version: 4,
+        batch_fixed: v(e.batch_fixed),
+        issuance_batch_cost: v(e.issuance_item),
+        max_issuance_items: v(e.max_issuance_items),
+        witness_byte: v(e.witness_byte),
+        authenticators: authenticator_inventory
+            .iter()
+            .map(|&(kind, max_signers)| AuthAllowance {
+                kind,
+                max_signers: v(max_signers),
+                cost: v(e.auth_per_kept_transaction),
+            })
+            .collect(),
+        signed_byte: v(e.signed_byte),
+        execution_gas: v(e.execution_gas),
+        io_gas: v(e.io_gas),
+        discard: v(e.forced_discard),
+        forced_count: v(e.max_forced_items),
+        batch_budget: v(e.batch_budget),
+        max_tx_bytes: v(e.max_user_tx_bytes),
+        max_forced_tx_bytes: v(e.max_forced_tx_bytes),
+        max_user_execution_gas: v(e.max_user_execution_gas),
+        max_user_io_gas: v(e.max_user_io_gas),
+        max_batch_witness_bytes: v(e.max_witness_bytes),
+        max_forced_execution_gas: v(e.max_forced_execution_gas),
+        max_forced_io_gas: v(e.max_forced_io_gas),
+    }
+}
+
 /// Declared policy must eventually be checked against the pinned Features and
 /// the native and guest implementations. This draft performs no such check.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -82,6 +120,25 @@ impl DraftFeaturesObservation {
     }
     pub fn framework_for_option(&self) -> bool {
         self.framework_for_option
+    }
+
+    /// Check the additional v3 genesis feature requirements. This does not
+    /// authenticate the observation or approve a genesis profile.
+    pub fn check_v3_genesis_features(&self) -> anyhow::Result<()> {
+        use aptos_types::on_chain_config::{FeatureFlag, Features};
+        let features: Features = bcs::from_bytes(&self.features_bcs)?;
+        for flag in [
+            FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+            FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+        ] {
+            anyhow::ensure!(
+                !features.is_enabled(flag),
+                "v3 genesis requires feature {flag:?} disabled"
+            );
+        }
+        Ok(())
     }
 
     /// Compare one actual environment, not a caller-provided runtime summary.
@@ -209,6 +266,30 @@ impl ExecutionSpecV1 {
         Ok(())
     }
 
+    /// Compare the actual runtime verifier with the pinned draft bytes and the
+    /// proposed v3 limit. This check does not alter the environment or establish
+    /// that execution uses it; callers must enforce that binding themselves.
+    pub fn check_v3_runtime_verifier(
+        &self,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        let verifier = &environment.vm_config().verifier_config;
+        anyhow::ensure!(
+            verifier.max_function_definitions == Some(2_048),
+            "v3 verifier limit mismatch"
+        );
+        let bytes = bcs::to_bytes(verifier)?;
+        anyhow::ensure!(
+            &bytes == environment.verifier_config_bytes(),
+            "runtime verifier bytes mismatch"
+        );
+        anyhow::ensure!(
+            self.verifier_config_bcs == Calibrated::Value(bytes),
+            "spec verifier bytes mismatch or uncalibrated"
+        );
+        Ok(())
+    }
+
     /// BCS field order follows the declarations above; the domain is not BCS.
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, bcs::Error> {
         bcs::to_bytes(self)
@@ -308,17 +389,25 @@ mod tests {
                 max_proof_nodes: Calibrated::Placeholder,
             },
             proving_work: ProvingCostPolicy {
+                schema_version: 4,
                 batch_fixed: Calibrated::Placeholder,
+                issuance_batch_cost: Calibrated::Placeholder,
+                max_issuance_items: Calibrated::Placeholder,
                 witness_byte: Calibrated::Placeholder,
                 authenticators: vec![],
                 signed_byte: Calibrated::Placeholder,
-                gas: Calibrated::Placeholder,
+                execution_gas: Calibrated::Placeholder,
+                io_gas: Calibrated::Placeholder,
                 discard: Calibrated::Placeholder,
                 forced_count: Calibrated::Placeholder,
                 batch_budget: Calibrated::Placeholder,
                 max_tx_bytes: Calibrated::Placeholder,
+                max_forced_tx_bytes: Calibrated::Placeholder,
+                max_user_execution_gas: Calibrated::Placeholder,
+                max_user_io_gas: Calibrated::Placeholder,
                 max_batch_witness_bytes: Calibrated::Placeholder,
-                max_forced_gas: Calibrated::Placeholder,
+                max_forced_execution_gas: Calibrated::Placeholder,
+                max_forced_io_gas: Calibrated::Placeholder,
             },
             data_availability: DataAvailabilitySpecV1 {
                 envelope_codec: Calibrated::Placeholder,
@@ -401,7 +490,8 @@ mod tests {
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.batch_fixed = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.witness_byte = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.signed_byte = Calibrated::Value(1));
-        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.gas = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.execution_gas = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.io_gas = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.discard = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.forced_count = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.batch_budget = Calibrated::Value(1));
@@ -410,7 +500,8 @@ mod tests {
             |s: &mut ExecutionSpecV1| s.proving_work.max_batch_witness_bytes = Calibrated::Value(1)
         );
         changes_hash!(
-            |s: &mut ExecutionSpecV1| s.proving_work.max_forced_gas = Calibrated::Value(1)
+            |s: &mut ExecutionSpecV1| s.proving_work.max_forced_execution_gas =
+                Calibrated::Value(1)
         );
         changes_hash!(
             |s: &mut ExecutionSpecV1| s.proving_work.authenticators.push(
@@ -550,20 +641,20 @@ mod tests {
             51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
             85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1,
             21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24,
-            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0,
-            0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0,
-            0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0,
-            1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1,
-            44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0,
+            0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0,
+            0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0,
+            0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0,
+            0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0,
+            1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                183, 229, 255, 230, 119, 10, 45, 209, 36, 178, 36, 209, 127, 110, 118, 140, 75, 36,
-                122, 153, 144, 160, 140, 70, 128, 222, 119, 131, 21, 46, 47, 37
+                13, 227, 254, 200, 182, 59, 252, 144, 157, 251, 53, 64, 211, 17, 178, 60, 113, 250,
+                49, 16, 217, 54, 188, 110, 152, 245, 251, 151, 49, 19, 6, 180
             ]
         );
     }
@@ -644,6 +735,14 @@ mod tests {
         assert!(!runtime.vm_config().delayed_field_optimization_enabled);
         observed.check_runtime(&runtime)?;
         let mut spec = draft();
+        spec.verifier_config_bcs = Calibrated::Value(runtime.verifier_config_bytes().clone());
+        // The upstream runtime has no function-definition limit. Matching its
+        // bytes is insufficient: v3 must fail closed until its runtime is wired.
+        assert_eq!(
+            runtime.vm_config().verifier_config.max_function_definitions,
+            None
+        );
+        assert!(spec.check_v3_runtime_verifier(&runtime).is_err());
         assert!(spec.check_declared_feature_bits(&observed).is_err());
         spec.features_bcs = Calibrated::Value(observed.features_bcs.clone());
         spec.delayed_field_optimization = Calibrated::Value(DelayedFieldOptimizationV1::Disabled);
@@ -698,6 +797,49 @@ mod tests {
         trailing.push(0);
         assert!(check(trailing).is_err());
         assert!(check(vec![0x80, 0x00]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn provisional_cost_policy_binds_selected_values_without_qualification() {
+        let policy = provisional_proving_cost_policy(&[(1, 1)]);
+        assert_eq!(policy.authenticators[0].cost, Calibrated::Value(85_535_726));
+        assert_eq!(policy.validate_structure(), Ok(()));
+        assert!(policy.validate_for_finalization().is_err());
+        assert!(provisional_proving_cost_policy(&[])
+            .validate_structure()
+            .is_err());
+        let mut spec = draft();
+        let original = spec.draft_hash().unwrap();
+        spec.proving_work = policy;
+        assert_ne!(spec.draft_hash().unwrap(), original);
+    }
+
+    #[test]
+    fn v3_genesis_feature_requirements() -> anyhow::Result<()> {
+        use aptos_types::on_chain_config::{FeatureFlag, Features};
+        let flags = [
+            FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+            FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+        ];
+        let mut features = Features::default();
+        for flag in flags {
+            features.disable(flag);
+        }
+        let observation = |features: &Features| DraftFeaturesObservation {
+            features_bcs: bcs::to_bytes(features).unwrap(),
+            resource_groups_split: false,
+            enum_option: false,
+            framework_for_option: false,
+        };
+        observation(&features).check_v3_genesis_features()?;
+        for flag in flags {
+            let mut changed = features.clone();
+            changed.enable(flag);
+            assert!(observation(&changed).check_v3_genesis_features().is_err());
+        }
         Ok(())
     }
 
