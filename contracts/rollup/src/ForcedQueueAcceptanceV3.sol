@@ -49,7 +49,9 @@ abstract contract ForcedQueueAcceptanceV3 {
     /// Override must verify a pinned guest key over the canonical derived values.
     function _verifyAcceptance(bytes memory derivedValues, bytes calldata proof) internal view virtual returns (bool);
 
-    function accept(uint256 from, uint256 to, uint256 anchor, bytes calldata envelope, bytes calldata proof) external {
+    /// Called only from the integrating vault's single settlement entrypoint.
+    /// That entrypoint must atomically verify and apply the canonical transition.
+    function _accept(uint256 from, uint256 to, uint256 anchor, bytes calldata envelope, bytes calldata proof) internal {
         require(!escaped, "escaped");
         require(msg.sender == tx.origin && msg.sender.code.length == 0, "direct EOA only");
         require(!_overdue(), "escape required");

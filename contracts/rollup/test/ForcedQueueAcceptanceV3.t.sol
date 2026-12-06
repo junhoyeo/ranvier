@@ -17,6 +17,9 @@ contract TestAcceptance is ForcedQueueAcceptanceV3 {
     function _verifyAcceptance(bytes memory values, bytes calldata proof) internal pure override returns (bool) {
         return proof.length == 32 && keccak256(values) == bytes32(proof);
     }
+    function accept(uint256 from, uint256 to, uint256 anchor, bytes calldata envelope, bytes calldata proof) external {
+        _accept(from, to, anchor, envelope, proof);
+    }
 }
 
 contract ConfigurableAcceptance is ForcedQueueAcceptanceV3 {
