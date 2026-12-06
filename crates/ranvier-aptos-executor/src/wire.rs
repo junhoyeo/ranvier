@@ -3,6 +3,8 @@
 pub(crate) mod diagnostic_capture;
 #[cfg(test)]
 mod minimal_amm_capture;
+#[cfg(test)]
+mod publish_calibration_capture;
 pub mod chain83_local;
 pub mod deposit_transition;
 mod ledger;
