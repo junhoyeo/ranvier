@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 pragma solidity 0.8.30;
 
-/// Draft #283 ExitSpecV1 BCS parser only. It does not authenticate a spec or
-/// supply a policy hash. No hash domain for this subrecord has been defined.
+/// Draft #283 ExitSpecV1 BCS parser and owner-selected component hash.
+/// It does not authenticate policy inclusion in a qualified ExecutionSpec.
 library ExitPolicyV3 {
     error InvalidPolicy();
     struct Limits { uint64 maxRows; uint64 maxCalldata; uint64 maxValue; uint64 maxSiblings; }
 
     function u64le(bytes memory b, uint256 pos) private pure returns (uint64 n) {
         for (uint256 i; i < 8; ++i) n |= uint64(uint8(b[pos + i])) << (8 * i);
+    }
+
+    function policyHash(bytes memory b) internal pure returns (bytes32) {
+        parse(b);
+        return keccak256(bytes.concat("ranvier/exit-policy/v1", b));
     }
 
     function parse(bytes memory b) internal pure returns (Limits memory l) {

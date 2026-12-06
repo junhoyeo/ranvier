@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 pragma solidity 0.8.30;
 import {ExitPolicyV3 as P} from "../src/ExitPolicyV3.sol";
-contract PolicyHarness { function parse(bytes memory b) external pure returns (P.Limits memory) { return P.parse(b); } }
+contract PolicyHarness {
+    function parse(bytes memory b) external pure returns (P.Limits memory) { return P.parse(b); }
+    function policyHash(bytes memory b) external pure returns (bytes32) { return P.policyHash(b); }
+}
 contract ExitPolicyV3Test {
     function testCanonicalAndInvalidBytes() public {
         PolicyHarness h = new PolicyHarness();
         bytes memory good = hex"000001020304050800000000000000004001000000000000100000000000000001000000000000";
         require(good.length == 39);
+        require(h.policyHash(good) == 0x3109339e6897e113a6f955df0862f332d9ca5ca1460b39165ce0dfd70c50185e);
         P.Limits memory x = h.parse(good);
         require(x.maxRows == 8 && x.maxCalldata == 81920 && x.maxValue == 4096 && x.maxSiblings == 256);
         for (uint256 i; i < good.length; ++i) {
