@@ -23,6 +23,15 @@ contract ReentrantEnqueuer {
     }
 }
 
+contract RejectingEnqueuer {
+    ForcedQueueV3 public queue;
+    bool public accepts;
+    function enqueue(ForcedQueueV3 target) external payable { queue = target; target.enqueue{value: msg.value}(hex"01"); }
+    function withdraw() external { queue.withdrawFees(); }
+    function allowPayment() external { accepts = true; }
+    receive() external payable { require(accepts, "reject"); }
+}
+
 contract ForcedQueueV3Test {
     QueueVm constant vm = QueueVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     ForcedQueueV3 q;
@@ -113,6 +122,15 @@ contract ForcedQueueV3Test {
         recipient.claim();
         require(recipient.received() == 13 && !recipient.reentrySucceeded(), "reentrant withdrawal");
         require(q.feeBalance() == 0 && q.credits(address(recipient)) == 0, "liability remains");
+    }
+    function testRejectedFeeTransferRestoresCreditAndCanRetry() public {
+        RejectingEnqueuer recipient = new RejectingEnqueuer();
+        recipient.enqueue{value: 13}(q);
+        q.close(); q.refund(0);
+        (bool ok,) = address(recipient).call(abi.encodeCall(recipient.withdraw, ()));
+        require(!ok && q.credits(address(recipient)) == 13 && q.feeBalance() == 13, "credit lost");
+        recipient.allowPayment(); recipient.withdraw();
+        require(q.credits(address(recipient)) == 0 && q.feeBalance() == 0, "retry failed");
     }
     function testDeadlineAndIndependentPrefix() public {
         vm.roll(100);

@@ -147,6 +147,7 @@ contract ForcedQueueAcceptanceV3Test {
         require(!attempt(0, 1, 100, hex"abce", proof), "DA mismatch");
         require(!attempt(0, 1, 100, hex"abcd", hex"00"), "invalid proof");
         require(q.cursor() == 0 && v.lastAnchor() == 0 && q.outstandingWork() == 13, "rollback");
+        require(q.feeBalance() == 13 && q.credits(address(0x1234)) == 0, "invalid proof paid fee");
         vm.prank(address(0x1234), address(0x1234));
         v.accept(0, 1, 100, hex"abcd", proof);
         require(q.cursor() == 1 && v.lastAnchor() == 100, "accept");
