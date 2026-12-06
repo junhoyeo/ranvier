@@ -47,14 +47,28 @@ pub enum IntrinsicLimitPolicy {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DynamicLimitPolicy {
-    /// Revert body writes only. Kept out-of-gas retains ordinary fee,
-    /// sequence, and epilogue effects; replay uses a fresh meter scope.
-    KeepOutOfGasRevertWritesReplayFreshScope,
+    /// Evaluate the transaction cap first. A dynamic precharge crossing it
+    /// yields Keep OOG and clamps transaction work to its limit. Check the
+    /// batch as batch-before-transaction plus clamped transaction total;
+    /// do not add already counted transaction charges again. Exceeding the
+    /// batch cap invalidates the batch; the sequencer must not seal it. Only
+    /// body writes revert;
+    /// ordinary fee, sequence and epilogue effects remain. Replay uses a
+    /// fresh meter scope.
+    TransactionFirstClampThenBatchKeepOutOfGasReplayFreshScope,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BatchLimitPolicy {
     InvalidBatch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModulePublicationPolicy {
+    /// Staged or uncommitted code is covered by publish precharge. It does
+    /// not acquire a committed-generation first-use key before commit. The
+    /// first subsequent use after commit pays the normal first-use charge.
+    StagedPublishPrechargeCommittedFirstUseAfterCommit,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +123,7 @@ pub struct ProvingWorkSpecV1 {
     pub dynamic_limit_policy: Calibrated<DynamicLimitPolicy>,
     pub batch_limit_policy: Calibrated<BatchLimitPolicy>,
     pub forced_outcome_policy: Calibrated<ForcedOutcomePolicy>,
+    pub module_publication_policy: Calibrated<ModulePublicationPolicy>,
 }
 
 /// These sets are independently trusted and describe the complete supported
@@ -209,6 +224,7 @@ impl ProvingWorkSpecV1 {
         require_calibrated(&self.dynamic_limit_policy)?;
         require_calibrated(&self.batch_limit_policy)?;
         require_calibrated(&self.forced_outcome_policy)?;
+        require_calibrated(&self.module_publication_policy)?;
         if transaction == 0
             || batch == 0
             || transaction > batch
@@ -301,11 +317,14 @@ mod tests {
             cleanup_reserve: Value(8),
             intrinsic_limit_policy: Value(IntrinsicLimitPolicy::MempoolDiscardSealedBatchInvalid),
             dynamic_limit_policy: Value(
-                DynamicLimitPolicy::KeepOutOfGasRevertWritesReplayFreshScope,
+                DynamicLimitPolicy::TransactionFirstClampThenBatchKeepOutOfGasReplayFreshScope,
             ),
             batch_limit_policy: Value(BatchLimitPolicy::InvalidBatch),
             forced_outcome_policy: Value(
                 ForcedOutcomePolicy::KeepFeesAndSequenceDiscardRootUnchangedConsumeQueue,
+            ),
+            module_publication_policy: Value(
+                ModulePublicationPolicy::StagedPublishPrechargeCommittedFirstUseAfterCommit,
             ),
         }
     }
@@ -405,9 +424,38 @@ mod tests {
             append_value(&mut expected, value);
         }
         append_value(&mut expected, 8);
-        // Four calibrated Value variants, each followed by policy variant 0.
-        expected.extend_from_slice(&[1, 0, 1, 0, 1, 0, 1, 0]);
+        // Five calibrated Value variants, each followed by policy variant 0.
+        expected.extend_from_slice(&[1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
         assert_eq!(bcs::to_bytes(&spec).unwrap(), expected);
+    }
+
+    #[test]
+    fn policy_placeholders_have_distinct_wire_positions() {
+        let base = sample();
+        let encoded = bcs::to_bytes(&base).unwrap();
+        let prefix_len = encoded.len() - 10;
+        assert_eq!(&encoded[prefix_len..], &[1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
+        for missing in 0..5 {
+            let mut spec = base.clone();
+            match missing {
+                0 => spec.intrinsic_limit_policy = Placeholder,
+                1 => spec.dynamic_limit_policy = Placeholder,
+                2 => spec.batch_limit_policy = Placeholder,
+                3 => spec.forced_outcome_policy = Placeholder,
+                4 => spec.module_publication_policy = Placeholder,
+                _ => unreachable!(),
+            }
+            let mut expected = encoded[..prefix_len].to_vec();
+            for position in 0..5 {
+                if position == missing {
+                    expected.push(0);
+                } else {
+                    expected.extend_from_slice(&[1, 0]);
+                }
+            }
+            assert_eq!(bcs::to_bytes(&spec).unwrap(), expected);
+            assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        }
     }
 
     #[test]
@@ -501,6 +549,9 @@ mod tests {
         assert_eq!(check(&spec), Err(SpecError::Placeholder));
         spec = sample();
         spec.forced_outcome_policy = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.module_publication_policy = Placeholder;
         assert_eq!(check(&spec), Err(SpecError::Placeholder));
         spec = sample();
         spec.transaction_limit = Value(21);
