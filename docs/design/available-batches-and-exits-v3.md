@@ -54,8 +54,12 @@ so they cannot permanently poison the FIFO. A discarded forced entry is consumed
 without state changes. A kept forced entry follows ordinary Aptos semantics:
 success, Move abort, and out-of-gas all apply their legitimate epilogue writes,
 including L2 fees and sequence increments. Retry is invalid. The L1 reservation
-fee is separate and never substitutes for L2 gas. Such a discard does not
-promise successful execution. Each entry pays an L1 fee, and per-block admitted
+fee is separate and never substitutes for L2 gas. Proving-work exhaustion can
+be a kept out-of-gas outcome only after authentication and prologue succeed and
+the deterministic guest meter reaches its limit. Decode, authentication,
+recording, and epilogue work need separately bounded headroom. A host prover
+failure or timeout is not a transaction outcome and cannot charge the sender.
+Such a discard does not promise successful execution. Each entry pays an L1 fee, and per-block admitted
 bytes and proving work are
 capped in the pinned spec. In addition, all outstanding forced entries together
 are capped at a fixed fraction of one batch's proving-work and byte limits;
