@@ -8,6 +8,7 @@
 pub mod authenticated_state;
 pub mod profile;
 mod snapshot;
+pub mod storage_footprint;
 pub mod storage_principal;
 pub mod tao_system_dispatch;
 mod vm;
