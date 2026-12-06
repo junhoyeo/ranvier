@@ -10,3 +10,5 @@ cargo run --offline --bin vector -- ../../examples/typed-actions/golden.json
 ```
 
 The separate Move and full VM probes are experimental and use synthetic local governance state. See `docs/design/ETHEREUM-TYPED-ACTIONS.md` for security limitations.
+
+`node --experimental-strip-types test.ts --chain184` checks `golden-chain184.json`, the same Supply message for the framework-hosted authenticator `0x1::eip712_account` on chain 184 with TAO gas metadata (9 decimals). Add `--write` to regenerate it. The independent Rust check (`vector`) hardcodes the `0xcafe` identity and has not been extended to this vector. No VM has executed it.
