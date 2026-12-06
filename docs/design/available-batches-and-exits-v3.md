@@ -96,14 +96,14 @@ consumed-item outcome: the guest re-verifies the discard reason, the cursor
 advances, the root stays unchanged, and its proving work is charged against
 the forced reservation. There is no per-transaction witness attribution: the
 proving bound uses the sealed batch's total witness bytes, including rows used
-to verify forced discards outside the sealed transaction list. The proposed
-forced coverage rule is `F + W * max_batch_witness_bytes + K * (B *
-max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <=
-batch_budget`, where `K` is the pinned required forced-item coverage count,
-including forced discards. The independently pinned forced gas limit applies
-to the Keep branch; malformed Discards are bounded by `D_discard` without
-decoding or charging a gas limit. Queue membership, prefix and cursor work for
-forced Keeps must be covered by the existing F/W/B/A terms. The guest proves
+to verify forced discards outside the sealed transaction list. The canonical
+provisional proving-cost and forced-capacity equations are in
+[#218's schema v5 design](https://github.com/junhoyeo/ranvier/blob/fec8a3e8f7bcb8b2760f1529045858565402c360/docs/design/PROVING-COST-BOUND.md).
+They include the issuance allowance, separate execution and IO gas terms, and
+forced-specific bounds. K counts kept forced items and forced Discards. The
+independently pinned forced gas limits apply to the Keep branch; malformed
+Discards use `D_discard` without decoding a gas limit. Queue membership, prefix
+and cursor work for forced Keeps must fit the pinned terms. The guest proves
 the successor cursor; only the vault advances the L1 cursor after proof acceptance. `W` covers
 authenticated parent-witness staged bytes. The spec must still show that
 in-batch-generated overlay code and mandatory system work fit the bound without
