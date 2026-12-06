@@ -10,7 +10,9 @@ metadata, not transaction-supplied values or the informational fee statement.
 The resource holds reserved principal and earned fees; excess holding balance is
 not earned. Settlement transfers gross from the actual gas payer and refund back
 to that payer. Refunds above the old reserve and deposits above gross abort.
-There is no payout function.
+There is no payout function. This draft rejects permissioned senders and payers
+and requires default-to-FA gas operations. Both restrictions must be part of the
+admitted v3 execution spec and tested; they are not compatibility claims.
 
 `initialize_storage_escrow` is friend-only and asserts balance backing, but does
 not establish that reserve equals all live storage deposits. Genesis and anchor

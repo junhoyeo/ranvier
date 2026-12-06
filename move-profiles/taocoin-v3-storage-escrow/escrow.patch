@@ -90,7 +90,16 @@
      }
 --- a/aptos-framework/sources/transaction_validation.move
 +++ b/aptos-framework/sources/transaction_validation.move
-@@ -867,4 +867,70 @@
+@@ -56,6 +56,8 @@
+     /// Transaction exceeded its allocated max gas
+     const EOUT_OF_GAS: u64 = 6;
+     const EREFUND_SETTLEMENT_UNAVAILABLE: u64 = 7;
++    const EV3_FA_GAS_REQUIRED: u64 = 8;
++    const EV3_PERMISSIONED_SIGNER_UNSUPPORTED: u64 = 9;
+ 
+     /// Prologue errors. These are separated out from the other errors in this
+     /// module since they are mapped separately to major VM statuses, and are
+@@ -867,4 +869,56 @@
              account::increment_sequence_number(addr);
          }
      }
@@ -106,6 +115,15 @@
 +        is_simulation: bool,
 +        is_orderless_txn: bool,
 +    ) {
++        assert!(
++            !permissioned_signer::is_permissioned_signer(&account)
++                && !permissioned_signer::is_permissioned_signer(&gas_payer),
++            error::permission_denied(EV3_PERMISSIONED_SIGNER_UNSUPPORTED)
++        );
++        assert!(
++            features::operations_default_to_fa_apt_store_enabled(),
++            error::invalid_state(EV3_FA_GAS_REQUIRED)
++        );
 +        assert!(txn_max_gas_units >= gas_units_remaining, error::invalid_argument(EOUT_OF_GAS));
 +        let gas_used = txn_max_gas_units - gas_units_remaining;
 +
@@ -122,36 +140,13 @@
 +            is_simulation,
 +            gas_payer_address
 +        )) {
-+            if (features::operations_default_to_fa_apt_store_enabled()) {
-+                assert!(
-+                    aptos_account::is_fungible_balance_at_least(gas_payer_address, transaction_fee_amount),
-+                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
-+                );
-+            } else {
-+                assert!(
-+                    coin::is_balance_at_least<TaoCoin>(gas_payer_address, transaction_fee_amount),
-+                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
-+                );
-+            };
-+
++            assert!(
++                aptos_account::is_fungible_balance_at_least(gas_payer_address, transaction_fee_amount),
++                error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
++            );
 +            transaction_fee::settle_storage_fee(
 +                gas_payer_address, transaction_fee_amount, storage_fee_deposited, storage_fee_refunded
 +            );
-+            if (transaction_fee_amount > storage_fee_refunded) {
-+                let burn_amount = transaction_fee_amount - storage_fee_refunded;
-+                permissioned_signer::check_permission_consume(
-+                    &gas_payer,
-+                    (burn_amount as u256),
-+                    GasPermission {}
-+                );
-+            } else if (transaction_fee_amount < storage_fee_refunded) {
-+                let mint_amount = storage_fee_refunded - transaction_fee_amount;
-+                permissioned_signer::increase_limit(
-+                    &gas_payer,
-+                    (mint_amount as u256),
-+                    GasPermission {}
-+                );
-+            };
 +        };
 +
 +        if (!is_orderless_txn) {
