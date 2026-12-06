@@ -166,9 +166,11 @@ contains exactly two deposits and occurs at most once; this restriction and
 all coefficients need qualification. Enforce the pinned structural caps and
 commit the checked result as `proving_cost_total`. The vault relies on
 the proof and pinned spec digest, not an independent reconstruction of this
-cost. The spec also pins maximum functions per module and per transaction;
-these limits and proving coefficients remain placeholders until calibrated and
-must prevent spec finalization. The guest executes and proves the entire selected authenticated FIFO forced
+cost. The spec pins `max_function_definitions = 2048` per compiled module,
+enforced by the verifier; it does not impose a per-transaction aggregate
+function limit. Signed and authenticated witness bytes are priced through B
+and W. Proving coefficients and other structural limits remain placeholders
+until calibrated and must prevent spec finalization. The guest executes and proves the entire selected authenticated FIFO forced
 prefix before ordinary items. Forced Discard is an independently verified
 consumed-item outcome with unchanged root, not an ordinary included Discard;
 ordinary Discards and Retry are invalid. Before spec finalization, establish
