@@ -110,6 +110,10 @@ pub trait ExecutorTask {
 
 /// Traits for execution result of a single transaction.
 pub trait BeforeMaterializationOutput<Txn: Transaction> {
+    /// Test-only observation at sequential apply entry; not a production hook.
+    #[cfg(test)]
+    fn test_mark_apply_entry(&self) {}
+
     /// Get the writes of a transaction from its output, separately for resources,
     /// modules and aggregator_v1.
     fn resource_write_set(

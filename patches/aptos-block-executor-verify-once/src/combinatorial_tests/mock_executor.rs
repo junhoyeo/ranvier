@@ -138,6 +138,7 @@ pub(crate) struct MockOutput<K, E> {
     )>,
     pub(crate) module_writes: BTreeMap<K, ModuleWrite<ValueType>>,
     pub(crate) publish_candidates: Option<Vec<(ModuleId, [u8; 32])>>,
+    pub(crate) apply_entries: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     pub(crate) deltas: Vec<(K, DeltaOp, Option<(DelayedFieldID, bool)>)>,
     pub(crate) events: Vec<E>,
     pub(crate) read_results: Vec<Option<Vec<u8>>>,
@@ -179,6 +180,7 @@ impl<K: Ord + Clone + Debug + Eq + PartialEq + Hash, E: Clone> MockOutputBuilder
             group_writes: Vec::with_capacity(mock_incarnation.group_writes.len()),
             module_writes: mock_incarnation.module_writes.clone().into_iter().collect(),
             publish_candidates: mock_incarnation.publish_candidates.clone(),
+            apply_entries: mock_incarnation.apply_entries.clone(),
             deltas: Vec::with_capacity(mock_incarnation.deltas.len()),
             events: mock_incarnation.events.to_vec(),
             read_results: Vec::with_capacity(mock_incarnation.resource_reads.len()),
@@ -654,6 +656,7 @@ impl<K, E> MockOutput<K, E> {
             group_writes: vec![],
             module_writes: BTreeMap::new(),
             publish_candidates: None,
+            apply_entries: None,
             deltas: vec![],
             events: vec![],
             read_results: vec![],
@@ -679,6 +682,7 @@ impl<K, E> MockOutput<K, E> {
             group_writes: vec![],
             module_writes: BTreeMap::new(),
             publish_candidates: None,
+            apply_entries: None,
             deltas: vec![],
             events: vec![],
             read_results: vec![],
@@ -790,6 +794,12 @@ where
     K: PartialOrd + Ord + Send + Sync + Clone + Hash + Eq + ModulePath + Debug + 'static,
     E: Send + Sync + Debug + Clone + TransactionEvent + 'static,
 {
+    fn test_mark_apply_entry(&self) {
+        if let Some(counter) = &self.apply_entries {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
     fn resource_write_set(
         &self,
     ) -> HashMap<K, (TriompheArc<ValueType>, Option<TriompheArc<MoveTypeLayout>>)> {

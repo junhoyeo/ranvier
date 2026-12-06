@@ -17,7 +17,7 @@ use crate::{
 use aptos_types::{
     block_executor::{config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata},
     state_store::{state_key::StateKey, state_value::StateValueMetadata, MockStateView},
-    transaction::AuxiliaryInfo,
+    transaction::{AuxiliaryInfo, AuxiliaryInfoTrait},
     write_set::WriteOpKind,
 };
 use aptos_vm_types::module_write_set::ModuleWrite;
@@ -44,6 +44,8 @@ fn run_synthetic(id: ModuleId, injection: Injection) {
     let value = ValueType::new(Some(bytes.into()), StateValueMetadata::none(), WriteOpKind::Creation);
     let key = StateKey::module_id(&id);
     let mut first: MockIncarnation<StateKey, MockEvent> = MockIncarnation::new(vec![], vec![], vec![], vec![], 0);
+    let first_apply_entries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    first.apply_entries = Some(Arc::clone(&first_apply_entries));
     if matches!(injection, Injection::Hidden) {
         // A module-shaped key in the resource category is a synthetic hidden
         // write. The concrete Aptos output matcher must report no candidates.
@@ -107,14 +109,16 @@ fn run_synthetic(id: ModuleId, injection: Injection) {
             Err(SequentialBlockExecutionError::ErrorToReturn(BlockExecutionError::FatalBlockExecutorError(err))) => assert_eq!(err, &expected),
             _ => panic!("precommit did not return the expected gate error"),
         }
+        assert_eq!(first_apply_entries.load(Ordering::SeqCst), 0, "rejected output reached local apply");
         assert_eq!(second_calls.load(Ordering::SeqCst), 0, "later attempt was executed");
         assert_eq!(guard.module_cache().num_modules(), 0, "rejected module reached global cache");
     } else {
         let block = result.expect("nonreserved matched candidate should commit");
+        assert_eq!(first_apply_entries.load(Ordering::SeqCst), 1, "positive output did not reach local apply");
         let (outputs, _) = block.into_inner();
         assert_eq!(second_calls.load(Ordering::SeqCst), 1);
         assert_eq!(outputs[1].module_read_results.len(), 1);
-        assert!(outputs[1].module_read_results[0].is_some(), "later attempt did not see committed module");
+        assert!(outputs[1].module_read_results[0].is_some(), "later attempt did not see committed module metadata");
     }
 }
 
@@ -137,6 +141,6 @@ fn missing_mismatched_and_hidden_signals_stop_before_later_execution() {
 }
 
 #[test]
-fn matched_nonreserved_module_is_visible_to_later_execution() {
+fn matched_nonreserved_module_metadata_is_visible_to_later_attempt() {
     run_synthetic("0x10::m".parse().unwrap(), Injection::Matched);
 }

@@ -2193,6 +2193,8 @@ where
             (TriompheArc<T::Value>, Option<TriompheArc<MoveTypeLayout>>),
         >,
     ) -> Result<(), SequentialBlockExecutionError<E::Error>> {
+        #[cfg(test)]
+        output_before_guard.test_mark_apply_entry();
         for (key, (write_op, layout)) in resource_write_set.into_iter() {
             unsync_map.write(key, write_op, layout);
         }
