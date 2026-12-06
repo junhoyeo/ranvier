@@ -103,6 +103,14 @@ contract WitnessBoundsV3Test {
         require(!adapter.escapedAccount(bytes32(uint256(9))) && adapter.paidEscapes() == 0);
         ActualAdapterHarness fullCap = new ActualAdapterHarness{value: 1e9}(c, address(verifier), 81920);
         fullCap.freezeForTest();
+        // This input is canonical in both calls; only the configured cap differs.
+        b = witness(0,33);
+        bytes memory canonicalOver = abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b);
+        require(full.length == 2180 && canonicalOver.length == 2372);
+        (ok,err) = address(adapter).call(canonicalOver);
+        require(!ok && bytes4(err) == AtomicAdmissionV3.Invalid.selector);
+        (ok,err) = address(fullCap).call(canonicalOver);
+        require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
         b = witness(256,4096);
         (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
         require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
@@ -117,6 +125,20 @@ contract WitnessBoundsV3Test {
         for (uint256 i; i < truncated.length; ++i) truncated[i] = b[i];
         (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), truncated));
         require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
+    }
+    function testConstructorMinimumCalldataLimit() public {
+        vm.chainId(42); vm.deal(address(this), 2e9);
+        BoundsVerifier verifier = new BoundsVerifier();
+        AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
+        try new ActualAdapterHarness{value: 1e9}(c, address(verifier), 1987) returns (ActualAdapterHarness) {
+            revert("1987 accepted");
+        } catch {}
+        ActualAdapterHarness minAdapter = new ActualAdapterHarness{value: 1e9}(c, address(verifier), 1988);
+        minAdapter.freezeForTest();
+        bytes memory callData = abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), witness(0,0));
+        require(callData.length == 1988);
+        (bool ok, bytes memory err) = address(minAdapter).call(callData);
+        require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
     }
     function testCallLengthCapAndPlusOne() public {
         bytes memory b = witness(0,0);
