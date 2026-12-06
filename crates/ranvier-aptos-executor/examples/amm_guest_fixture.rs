@@ -5,7 +5,7 @@ use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
     account_config::AccountResource,
-    on_chain_config::{CurrentTimeMicroseconds, Features, GasSchedule, GasScheduleV2},
+    on_chain_config::{CurrentTimeMicroseconds, FeatureFlag, Features, GasSchedule, GasScheduleV2},
     state_store::{
         state_key::StateKey, state_slot::StateSlot, state_storage_usage::StateStorageUsage,
         state_value::StateValue, StateViewResult, TStateView,
@@ -454,6 +454,40 @@ fn main() -> Result<()> {
     );
     let genesis = InMemoryStateStore::from_head_genesis();
     let mut values = genesis.to_btree_map();
+    // This is a new lab genesis/profile, not a mutation of an accepted parent.
+    // Keep all features except delayed fields exactly as in upstream test genesis.
+    let features_key = StateKey::on_chain_config::<Features>()?;
+    let old_features = values
+        .get(&features_key)
+        .context("missing genesis features")?;
+    let original_features = old_features.bytes().to_vec();
+    let mut features: Features = bcs::from_bytes(&original_features)?;
+    ensure!(
+        features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+        "original feature 36 was not on"
+    );
+    ensure!(
+        features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET),
+        "original feature 41 was not on"
+    );
+    let original_vector = features.features.clone();
+    features.disable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+    let mut expected_vector = original_vector;
+    expected_vector[36 / 8] &= !(1 << (36 % 8));
+    ensure!(
+        features.features == expected_vector
+            && !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS)
+            && features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET),
+        "unexpected feature mutation"
+    );
+    values.insert(
+        features_key,
+        StateValue::new_with_metadata(
+            bcs::to_bytes(&features)?.into(),
+            old_features.metadata().clone(),
+        ),
+    );
+    fs::write(dir.join("original-features.bcs"), &original_features)?;
     let clock_key = StateKey::on_chain_config::<CurrentTimeMicroseconds>()?;
     let old = values.get(&clock_key).context("clock")?;
     let mut clock: CurrentTimeMicroseconds = bcs::from_bytes(old.bytes())?;
@@ -463,6 +497,11 @@ fn main() -> Result<()> {
         StateValue::new_with_metadata(bcs::to_bytes(&clock)?.into(), old.metadata().clone()),
     );
     let state = InMemoryStateStore::new_with_state_values(values);
+    let environment = aptos_vm_environment::environment::AptosEnvironment::new_with_delayed_field_optimization_enabled(&state);
+    ensure!(
+        !environment.vm_config().delayed_field_optimization_enabled,
+        "delayed-field optimization must be off"
+    );
     let faucet = Account::new_genesis_account(AccountAddress::from_hex_literal("0xa11ce")?);
     state.store_and_fund_account(faucet.clone(), 5_000_000_000, 0)?;
     let vm = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
@@ -982,7 +1021,9 @@ fn main() -> Result<()> {
             config_hashes.insert(name.into(), serde_json::json!({"present":false}));
         }
     }
-    let info = serde_json::json!({"scope":"local-full-state-diagnostic", "aptos_pin":APTOS_PIN,
+    let info = serde_json::json!({"scope":"local-full-state-no-delayed-fields-diagnostic", "aptos_pin":APTOS_PIN,
+        "lab_features_disabled":[36], "feature_41_enabled":true, "delayed_field_optimization_enabled":false,
+        "original_features_sha256":ranvier_core::sha256::sha256_hex(&original_features),
         "publisher":publisher.address().to_hex_literal(), "caller":caller.address().to_hex_literal(),
         "chain_id":state.get_chain_id()?.id(), "parent_version":2, "parent_root":format!("{parent_root:x}"),
         "final_version":2 + txns.len(), "roots_after":roots, "setup_roots":setup_roots,
