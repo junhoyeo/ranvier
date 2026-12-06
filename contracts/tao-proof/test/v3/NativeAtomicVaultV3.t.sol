@@ -24,6 +24,26 @@ contract FeeReceiver {
     }
 }
 contract BalanceMock { function getFreeBalance(bytes32 a) external view returns (uint256) { return address(uint160(uint256(a))).balance / 1e9; } }
+// Test-only resolver, never a production balance proof.
+contract TestVault is NativeAtomicVaultV3 {
+    constructor(QueueConfig memory c, address verifier)
+        payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
+            bytes32(uint256(2)), bytes32(uint256(3)), verifier, verifier.codehash,
+            bytes32(uint256(4)), 1, 10, 2, 1) {}
+    function _resolveExit(bytes32 account, bytes calldata witness) internal pure override returns (bytes32, uint64) {
+        require(keccak256(witness) == keccak256(abi.encode(account, uint64(4))), "invalid proof");
+        return (bytes32(uint256(uint160(address(0x555)))), 4);
+    }
+}
+// Simulates transfer behavior solely for local accounting tests.
+contract TransferMock {
+    function transferKeepAlive(bytes32 recipient, uint256 amount) external {
+        Vm v = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+        address target = address(uint160(uint256(recipient)));
+        v.deal(msg.sender, msg.sender.balance - amount * 1e9);
+        v.deal(target, target.balance + amount * 1e9);
+    }
+}
 contract TestVerifier {
     bytes32 expectedHash;
     bool strict;
@@ -43,9 +63,9 @@ contract NativeAtomicVaultV3Test {
         vm.etch(address(0x80e), address(new BalanceMock()).code);
         TestVerifier verifier = new TestVerifier();
         AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
-        vault = new NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
-            bytes32(uint256(2)), bytes32(uint256(3)), address(verifier), address(verifier).codehash,
-            bytes32(uint256(4)), 1, 10, 2);
+        vm.etch(address(0x800), address(new TransferMock()).code);
+        vm.deal(address(this), 1e9);
+        vault = new TestVault{value: 1e9}(c, address(verifier));
     }
     function transition(bytes memory envelope) private view returns (V.Transition memory t) {
         t.chainId = block.chainid; t.vault = address(vault); t.queue = address(vault.QUEUE());
@@ -121,11 +141,11 @@ contract NativeAtomicVaultV3Test {
         vm.deal(zeroMapped, 3e9); vm.deal(other, 3e9);
         vm.prank(zeroMapped);
         (bool ok,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
-        require(!ok && vault.INBOX().count() == 0 && address(vault).balance == 0);
+        require(!ok && vault.INBOX().count() == 0 && address(vault).balance == 1e9);
         vm.etch(address(0x80e), address(new BrokenBalanceMock()).code);
         vm.prank(other);
         (ok,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
-        require(!ok && vault.INBOX().count() == 0 && address(vault).balance == 0 && other.balance == 3e9);
+        require(!ok && vault.INBOX().count() == 0 && address(vault).balance == 1e9 && other.balance == 3e9);
     }
     function testForcedDiscardAdvancesCursorAndOverdueFreezes() public {
         vm.deal(address(this), 10 ether);
@@ -230,6 +250,29 @@ contract NativeAtomicVaultV3Test {
         vm.etch(address(123), hex"ef01000000000000000000000000000000000000000001");
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+    }
+    function testFrozenEscapeAccountingWithTestResolver() public {
+        address depositor = address(0x111); address inbox = address(vault.INBOX());
+        vm.deal(depositor, 10e9); vm.prank(depositor);
+        (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(sent);
+        vm.roll(102); bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        t.newBoundary.depositsCount = 1;
+        (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
+        t.newBoundary.supply = 10;
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
+        vm.roll(block.number + vault.EXPIRY_WINDOW() + 1); vault.triggerEscape();
+        bytes32 a = bytes32(uint256(1)); bytes32 b = bytes32(uint256(2)); bytes32 c = bytes32(uint256(3));
+        (bool wrong,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, hex"01")));
+        require(!wrong && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
+        vault.claimEscape(a, abi.encode(a, uint64(4)));
+        (bool replay,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
+        require(!replay);
+        vault.claimEscape(b, abi.encode(b, uint64(4)));
+        (bool over,) = address(vault).call(abi.encodeCall(vault.claimEscape,(c, abi.encode(c, uint64(4)))));
+        require(!over && vault.paidEscapes() == 8 && !vault.escapedAccount(c));
+        require(address(vault).balance == 3e9 && address(0x555).balance == 8e9);
     }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
