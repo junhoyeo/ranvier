@@ -52,9 +52,12 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   `max_forced_gas_limit` bounds the Keep branch; it is neither decoded nor
   charged for malformed Discard. Forced Keep queue membership, prefix, and
   cursor work must be covered by the existing `F`/`W`/`B`/`A` terms, including
-  queue proof bytes where `W` applies. The sequencer must
-  consume the first `min(K, number_due)` authenticated queue items before
-  ordinary transactions; the guest verifies that exact prefix. `W` covers the
+  queue proof bytes where `W` applies. The mandatory first
+  `min(K, number_due)` authenticated queue items must be included in the full
+  contiguous proved prefix before ordinary transactions; early consumption may
+  add items. Whether `K` caps the entire prefix and whether optional entries
+  may have been enqueued after the anchor require owner decisions. The guest
+  verifies the full prefix. `W` covers the
   entire canonical sealed witness, including forced Discard rows and staged
   modules read from authenticated parent state; no per-item attribution or `S`
   term applies. Overlay-generated code requires `B`/`C` coverage or a cap.
@@ -74,15 +77,16 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   submitted DA must match the same proof. Entries becoming due after the anchor
   can be included in a later batch.
   The guest proves the successor cursor; only the paired vault advances the L1
-  cursor after proof admission. The mapping between this boundary notation and
-  the queue's exclusive `end` must be pinned at integration. None of these
-  anchor checks is implemented here.
+  cursor after proof admission. `due_at_anchor` is a prefix count, not a
+  zero-based entry index. `from` and `to` must use the same checkpoint-count
+  convention; the exact mapping to the queue's exclusive `end` must be pinned
+  at integration. None of these anchor checks is implemented here.
 - While the anchored due backlog is at least `K`, qualified accepted batches
   consume at least `K` items each. L1 has a per-block admission cap and a
   per-item fee; the arrival rate must be sized below `K` per qualified batch
   interval. This does not guarantee batches will be available. If the oldest
-  entry remains unconsumed past `enqueue block + delay + N + grace`, escape
-  must be triggered. `N` must be at least the qualified proving latency. `N`,
+  entry remains unconsumed and the current block is strictly greater than
+  `enqueue block + delay + N + grace`, escape must be triggered. `N` must be at least the qualified proving latency. `N`,
   grace, rates and qualified interval are uncalibrated placeholders. Anchor
   checks, escape and rate/liveness claims are not implemented or tested here.
   Integration tests must cover more than `K` due entries, anchored versus
