@@ -32,7 +32,7 @@ scenario, not an independently isolated IO price. F and A each reuse twice the s
 they are not independent setup and authentication measurements. B comes from a
 mixed-ELF composite secant, not an isolated byte price.
 The owner also selected a provisional 1,500,000,000-PGU budget and a
-2,048-function publish cap. These are scenarios, not deployed limits; K,
+2,048-function cap per compiled module, not per transaction. These are scenarios, not deployed limits; K,
 D_discard, and structural maxima remain unspecified. These values do not
 establish coverage, and must not be installed as policy. Conceptually the model must also cover module loading,
 publishing, and commitments. These measurements do not uniquely separate their
@@ -249,8 +249,8 @@ retained manifests. Values are in PGU; no storage octas are added as gas.
 | publish match1000, fixed ELF | 61,022 | 135,588 | 77 / 13 | 560,819,776 | 166,501,687 |
 | publish near, fixed ELF | 63,918 | 135,588 | 80 / 14 | 577,818,552 | 185,328,034 |
 
-The near case has 2,350 functions, so it exceeds the owner's provisional
-2,048-function cap; its row is a diagnostic comparison, not an admissibility
+The near case's single compiled module has 2,350 functions, so it exceeds
+the owner's provisional 2,048-function per-module cap; its row is a diagnostic comparison, not an admissibility
 claim. The B coefficient itself came from the mixed-ELF baseline/near secant,
 and F and A repeat a whole-wrapper baseline, so these are not held-out fits.
 For loading fanout 1/100/200, with a single qualifying A and S signed bytes,
