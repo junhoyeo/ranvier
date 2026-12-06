@@ -38,16 +38,22 @@ against the forced reservation. Merely advancing a cursor or repeating a
 caller-supplied reason is not sufficient. This primitive does not implement
 or verify these semantics.
 
-Future work accounting uses the total batch witness bytes, including rows for
-forced Discards outside the sealed transaction list, not per-item witness
-attribution. Forced coverage must satisfy the policy inequality
-`F + W·max_batch_witness + K·(A_max + B·max_tx_bytes + C·gas_limit) <= budget`,
-where `K` is the policy's required forced-item coverage and `W` covers
-authenticated parent-witness staged bytes. The fixed cost, coefficients,
-maxima and budget must be defined and qualified by the execution policy.
-In-batch overlay code must be covered by the `B`/`C` terms or an explicit cap.
-A byte cap alone is not a work charge: its qualified worst-case work must fit
-within the inequality's terms and budget. The guest computes and proves the
-successor cursor; only the vault advances
-the L1 cursor after it accepts the proof. This component does not inspect witness
-rows, enforce the inequality, prove a cursor or advance one.
+The owner-selected cost proposal in [#218](https://github.com/junhoyeo/ranvier/pull/218)
+is uncalibrated and unenforced. It sums each consumed item once: a kept
+transaction costs `A[auth_kind] + B * signed_bytes + C * gas_used`; a forced
+Discard costs `D_discard + B * signed_bytes`. Ordinary Discards are excluded.
+The batch-wide `W` term covers the canonical total batch witness bytes,
+including rows used for forced Discards, with no per-item witness attribution
+or separate `S` term. `W` covers authenticated parent-witness staged bytes.
+The sequencer and guest must require the exact due forced prefix before
+ordinary work, then admit ordinary items only while the same checked sum fits.
+
+The proposed liveness inequality is
+`F + W * max_batch_witness_bytes + K * (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <= batch_budget`.
+`K` caps consumed forced items, including both Keep and Discard. The fixed cost,
+coefficients, maxima, structural caps and budget must be independently pinned
+and qualified by the execution policy. In-batch overlay code needs a qualified
+work bound covered by `B`/`C` or an explicit cap; the cap alone is not a work
+charge. The guest computes and proves the successor cursor; only the vault
+advances the L1 cursor after proof acceptance. This component does not enforce
+the inequality, inspect witness rows, prove a cursor or advance one.
