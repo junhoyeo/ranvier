@@ -16,8 +16,17 @@ semantics to permissionless callers, preserving refund identity via 0x80c.
 The settlement/custody base is abstract and cannot be deployed. Its escape
 accounting depends on an unimplemented internal resolver: only the test
 subclass supplies a mock. No deployable production implementation or real
-JMT balance proof exists here. The constructor's existential reserve amount
-is an unqualified parameter and must be tied to the finalized spec.
+JMT balance proof exists here. The proposed narrow resolver covers only the
+account's legacy CoinStore<TaoCoin> and inline primary FungibleStore, added
+with checked arithmetic under one account nullifier. It excludes secondary,
+contract-held, and escrow balances, which remain locked. The new v3 genesis
+and ExecutionSpec must pin feature flags 36, 50, 67 and 68 off and TaoCoin
+non-dispatchable; the frozen-root proof must authenticate absence of both
+DispatchFunctionStore and ConcurrentFungibleBalance. These assumptions,
+creation-path analysis, bytecode/native fixtures, and payment/AMM parity under
+the new profile are unverified; no resolver is wired. The constructor's
+existential reserve amount is an unqualified parameter and must be tied to
+the finalized spec.
 
 The isolated queue adapts #219 for Solidity 0.8.30 and fee credits: each
 consumed item's fee is credited to the batch submitter, and each unconsumed
