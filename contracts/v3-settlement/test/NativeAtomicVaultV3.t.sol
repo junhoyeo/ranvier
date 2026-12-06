@@ -159,38 +159,39 @@ contract NativeAtomicVaultV3Test {
         require(count == 2 && total == 4);
     }
     function testDepositCapAndIncompletePrefix() public {
-        depositMany(17); vm.roll(103); bytes memory e = hex"01";
-        V.Transition memory t = transition(e); setDepositBoundary(t, 17);
+        depositMany(5); vm.roll(103); bytes memory e = hex"01";
+        V.Transition memory t = transition(e); setDepositBoundary(t, 5);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
-        setDepositBoundary(t, 15);
+        setDepositBoundary(t, 3);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
-        setDepositBoundary(t, 16); t.newBoundary.depositsDigest = bytes32(uint256(1));
+        setDepositBoundary(t, 4); t.newBoundary.depositsDigest = bytes32(uint256(1));
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.acceptedHeight() == 0 && vault.QUEUE().cursor() == 0);
-        setDepositBoundary(t, 16);
+        setDepositBoundary(t, 4);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         (uint64 count,,uint128 total,,,,,,) = vault.acceptedBoundary();
-        require(count == 16 && total == 32 && vault.INBOX().count() == 17);
+        require(count == 4 && total == 8 && vault.INBOX().count() == 5);
         V.Transition memory next = transition(e);
         next.oldBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
         next.newBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
-        setDepositBoundary(next, 17);
+        setDepositBoundary(next, 5);
         vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
         (count,,total,,,,,,) = vault.acceptedBoundary();
-        require(count == 17 && total == 34);
+        require(count == 5 && total == 10);
     }
     function testImmatureTailAfterNonzeroCursor() public {
         depositMany(2); vm.roll(103); bytes memory e = hex"01";
         V.Transition memory t = transition(e); setDepositBoundary(t, 2);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
-        depositMany(1); // block 103; cannot be mature at anchor 102
+        depositMany(1); // block 103; enqueued by anchor 104 but not mature.
+        vm.roll(105);
         V.Transition memory next = transition(e);
         next.oldBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
         next.newBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
-        next.postRoot = bytes32(uint256(3)); setDepositBoundary(next, 3);
+        next.postRoot = bytes32(uint256(3)); next.anchorBlock = 104; setDepositBoundary(next, 3);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
         require(vault.acceptedHeight() == 1);
@@ -202,8 +203,11 @@ contract NativeAtomicVaultV3Test {
     function testForcedAccumulatorMismatchRollsBack() public {
         vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
         vm.roll(102); bytes memory e = hex"01"; V.Transition memory t = transition(e);
-        t.forcedTo = 1; (bytes32 correct,,,) = vault.QUEUE().checkpoints(1);
-        t.forcedAccTo = bytes32(uint256(correct) ^ 1);
+        t.forcedTo = 1; (bytes32 correct,,,uint256 deadline) = vault.QUEUE().checkpoints(1);
+        // Correct item with a deliberately wrong start checkpoint; unlike a
+        // guest proof, this test-only hash does not establish real execution.
+        t.forcedAccTo = keccak256(abi.encode(bytes32(uint256(1)), uint256(0), address(this), keccak256(hex"11"), deadline));
+        require(t.forcedAccTo != correct);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.acceptedHeight() == 0 && vault.QUEUE().cursor() == 0 && vault.QUEUE().feeCredit(address(123)) == 0);

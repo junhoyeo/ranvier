@@ -5,9 +5,10 @@ Private development artifact only. **Do not deploy or fund.** The constructor
 pins a supplied spec digest and config independently: it does not authenticate
 that its queue, minimum deposit, verifier or other parameters match the
 finalized ExecutionSpec. The inbox fixes deposit maturity at two L1 blocks and the provisional per-batch
-cap at 16. Both require spec and guest agreement. At 115M work per issue, 16
-items alone exceed the old 1.5B work budget; capacity and liveness are not
-qualified and this draft must not be funded. A codehash does not qualify a verifier or
+cap at 4. Both require spec and guest agreement. The estimated combined
+worst case is 1,417,060,648 work against the provisional 1,500,000,000 budget;
+these are uncalibrated estimates, not proven capacity or liveness. This draft
+must not be funded. A codehash does not qualify a verifier or
 prove it is a non-proxy. No real proof, native deposit, transfer, refund, exit
 claim, direct JMT proof or custody behavior has been qualified for this v3.
 The minimum deposit is an uncalibrated immutable constructor placeholder; do
@@ -66,6 +67,15 @@ nonnegative counter check is only a provisional arithmetic policy, not proof of
 the actual holder balance. Guest enforcement, authenticated G/D/R and balance
 deltas, a new profile, and reserve tests remain required. The #205 R=0
 semantics and #270 boundary byte encoding remain unchanged.
+
+The vault checks the forced start index against its cursor and the proof-bound
+end accumulator against the queue checkpoint. The guest must recompute the
+unambiguous hash chain from the actual starting checkpoint and exact ordered
+items; equality at the end relies on collision and second-preimage resistance
+of Keccak256, including the identity case for an empty range. The deposit old
+and new boundaries similarly bind the SHA256 prefix chain and exact records.
+This is a design assumption, not established guest execution: the real guest
+must derive and prove these chains before use.
 
 Anchor-based maturity differs from #205 publication-block timing and still
 requires guest interoperability review. The queue is a draft #219 snapshot and must be reconciled with upstream before

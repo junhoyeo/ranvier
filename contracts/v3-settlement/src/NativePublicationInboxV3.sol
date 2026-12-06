@@ -30,7 +30,7 @@ contract NativePublicationInboxV3 {
     uint256 public constant maturity = 2;
     uint64 public immutable MIN_DEPOSIT_RAO;
     /// Provisional: unqualified until proving-work capacity is calibrated.
-    uint64 public constant MAX_DEPOSITS_PER_BATCH = 16;
+    uint64 public constant MAX_DEPOSITS_PER_BATCH = 4;
     address public immutable VAULT;
 
     Prefix[] private records;
