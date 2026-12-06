@@ -821,6 +821,10 @@ mod assumed_parent_output_tests {
             }
             _ => panic!("unexpected strict gate error: {err:?}"),
         }
+        // The observer covers scoped dispatch, not hypothetical work before
+        // attachment. The high-level counter and source ordering are separate
+        // checks; neither alone proves production scheduling behavior.
+        assert_eq!(reserved_executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(reserved_starts.starts(), vec![0], "reserved failure must precede transaction N+1");
         assert_eq!(crate::state_commitment(strict.snapshot()).unwrap(), root);
         let after = executor.execute(&strict, vec![sentinel], ranvier_core::Mode::SequentialOnly).unwrap();
@@ -905,6 +909,7 @@ mod assumed_parent_output_tests {
         let positive_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings { concurrency_level: 1, max_gas_per_block: 8_000_000 }).unwrap()
             .with_test_txn_start_observer(Arc::clone(&positive_starts));
         let positive = positive_executor.execute_checked_full_assuming_verified_publishes(&positive_parent, checked, &pins).unwrap();
+        assert_eq!(positive_executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(positive_starts.starts(), vec![0, 1]);
         assert_eq!(positive.outputs, positive_raw);
         assert_eq!(positive.roots, cold_roots);
