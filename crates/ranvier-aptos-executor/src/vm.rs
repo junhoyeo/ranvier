@@ -811,6 +811,8 @@ mod assumed_parent_output_tests {
         module.address_identifiers[self_handle.address.0 as usize] = *sponsor.address();
         let positive_id = module.self_id();
         assert_eq!(*positive_id.address(), *sponsor.address());
+        let positive_key = StateKey::module_id(&positive_id);
+        assert!(!parent.values.contains_key(&positive_key), "positive module must be absent at the parent");
         let function_index = module.function_handles.iter().position(|handle| {
             module.identifiers[handle.name.0 as usize].as_str() == "value"
         }).expect("missing public value function");
@@ -842,6 +844,10 @@ mod assumed_parent_output_tests {
         let positive_raw = executor.execute(&positive_cold, vec![positive_publish.clone(), call.clone()], ranvier_core::Mode::SequentialOnly).unwrap();
         assert_eq!(positive_raw.len(), 2);
         assert!(positive_raw.iter().all(|out| out.status() == &TransactionStatus::Keep(ExecutionStatus::Success)));
+        use aptos_types::write_set::TransactionWrite;
+        let writes: Vec<_> = positive_raw[0].write_set().write_op_iter().filter(|(key, _)| *key == &positive_key).collect();
+        assert_eq!(writes.len(), 1, "positive publish must write the exact module key");
+        assert!(writes[0].1.is_creation(), "positive module write must be a creation");
         let mut positive_keys = positive_cold.accessed_keys().unwrap();
         for out in &positive_raw { positive_keys.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone())); }
         let mut positive_absent = BTreeSet::new();
