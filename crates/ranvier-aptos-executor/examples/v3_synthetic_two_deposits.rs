@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Local synthetic deposit replay. These records have no L1 authentication.
+#[path = "support/v3_plain_supply.rs"]
+mod v3_plain_supply;
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
@@ -11,9 +13,10 @@ use aptos_types::{
 };
 use move_core_types::account_address::AccountAddress;
 use ranvier_aptos_executor::{apply_outputs, profile::framework_digest, state_commitment,
-    tao_system_dispatch::{dispatch, Deposit}, wire::deposit_transition::{balance, move_prefix, supply},
+    tao_system_dispatch::{dispatch, Deposit}, wire::deposit_transition::{balance, move_prefix},
     StateSnapshot};
 use ranvier_core::{tao_deposit_witness::DepositWitness, tao_deposits::{DepositPrefix, TaoDeposit}};
+use v3_plain_supply::supply;
 use std::{fs::{self, OpenOptions}, io::Write, path::Path};
 
 #[derive(serde::Serialize, serde::Deserialize)]
