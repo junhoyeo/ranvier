@@ -86,8 +86,9 @@ contract SyntheticBalanceProofTest {
         w.metadata.proof.siblings[1] = hex"5350415253455f4d45524b4c455f504c414345484f4c4445525f484153480000";
         w.metadata.proof.siblings[2] = hex"182c518710b2d7735badba6859df1e071a9e53b80704d67d74fcba6664ec63f0";
     }
-    function testSameRootLegacyPlusConcurrent() public view {
-        require(h.resolve(hex"a8f46fad4de5bd5bb3aaff2197a732336c1a0ac7faaab27874d1071b6a480dbc", hex"5555555555555555555555555555555555555555555555555555555555555555", witness()) == 24);
+    function testConcurrentBalanceFailsClosed() public view {
+        (bool ok, bytes memory why) = address(h).staticcall(abi.encodeCall(h.resolve, (bytes32(hex"a8f46fad4de5bd5bb3aaff2197a732336c1a0ac7faaab27874d1071b6a480dbc"), bytes32(hex"5555555555555555555555555555555555555555555555555555555555555555"), witness())));
+        require(!ok && bytes4(why) == B.UnsupportedState.selector);
     }
     function testSubstitutionsFailProof() public view {
         B.Witness memory w = witness();

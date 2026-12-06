@@ -35,11 +35,17 @@ contract TaoExitBalanceTest {
         (bool ok,) = address(h).staticcall(abi.encodeCall(h.legacy, (raw)));
         require(!ok);
     }
-    function testInlineAndConcurrentFallback() public view {
-        bytes memory group = abi.encodePacked(hex"02", member("ConcurrentFungibleBalance", concurrent(17, 100)), member("FungibleStore", store(42)));
+    function testInlineBalance() public view {
+        bytes memory group = abi.encodePacked(hex"01", member("FungibleStore", store(42)));
         require(h.primary(group) == 42);
-        group = abi.encodePacked(hex"02", member("ConcurrentFungibleBalance", concurrent(17, 100)), member("FungibleStore", store(0)));
-        require(h.primary(group) == 17);
+    }
+    function testSerializedTagOrdering() public view {
+        bytes memory objectCore = abi.encodePacked(ONE, hex"066f626a6563740a4f626a656374436f72650000");
+        bytes memory fungibleStore = member("FungibleStore", store(5));
+        B.Members memory m = h.parse(abi.encodePacked(hex"02", objectCore, fungibleStore));
+        require(m.hasObjectCore && m.hasStore);
+        (bool ok,) = address(h).staticcall(abi.encodeCall(h.parse, (abi.encodePacked(hex"02", fungibleStore, objectCore))));
+        require(!ok);
     }
     function testRejectDuplicateAndUnsortedAndTrailing() public view {
         bytes memory a = member("FungibleStore", store(1));

@@ -4,7 +4,9 @@ pragma solidity ^0.8.30;
 import {AptosSparseMerkle as JMT} from "./AptosSparseMerkle.sol";
 
 /// @notice Experimental balance resolver. Not a claim, deployment, or payout authority.
-/// @dev The caller MUST authenticate root, framework/genesis schema and recipient.
+/// @dev Caller must bind root, recipient and the new genesis/spec with flags
+/// 36, 50, 67 and 68 disabled. This covers only the account's legacy CoinStore
+/// and primary inline FA store, not secondary stores or contract/escrow holdings.
 /// Native fixtures, target runtime and security review remain mandatory.
 library TaoExitBalance {
     error InvalidEncoding();
@@ -15,7 +17,7 @@ library TaoExitBalance {
     struct Row { bool exists; bytes value; JMT.Proof proof; }
     struct Witness { Row legacy; Row conversion; Row pairing; Row primary; Row metadata; }
     struct Tag { bytes32 addr; bytes module; bytes name; }
-    struct Members { bool hasStore; bool hasConcurrent; bool hasDispatch; bytes store; bytes concurrent; }
+    struct Members { bool hasStore; bool hasConcurrent; bool hasDispatch; bool hasObjectCore; bytes store; bytes concurrent; }
     struct Cursor { bytes data; uint256 at; uint256 end; }
 
     function resourceKey(bytes32 owner, bytes memory tag, bool group) internal pure returns (bytes memory) {
@@ -91,25 +93,26 @@ library TaoExitBalance {
         if (a.length > b.length) return 1;
         return 0;
     }
-    function before(Tag memory a, Tag memory b) internal pure returns (bool) {
-        if (a.addr != b.addr) return uint256(a.addr) < uint256(b.addr);
-        int256 m = compare(a.module, b.module);
-        if (m != 0) return m < 0;
-        return compare(a.name, b.name) < 0;
-    }
     function group(bytes memory raw) internal pure returns (Members memory m) {
         Cursor memory c = Cursor(raw, 0, raw.length);
         uint256 n = uleb(c);
-        Tag memory previous;
+        bytes memory previous;
         for (uint256 i; i < n; ++i) {
+            uint256 start = c.at;
             Tag memory t;
             t.addr = readAddress(c.data, c.at); c.at += 32;
             t.module = identifier(c); t.name = identifier(c);
-            // Generic group members need a complete TypeTag ordering implementation.
+            // Generic group members need a complete TypeTag parser.
             if (uleb(c) != 0) revert UnsupportedState();
-            if (i != 0 && !before(previous, t)) revert InvalidEncoding();
-            previous = t;
+            uint256 end = c.at;
+            c.at = start;
+            bytes memory serializedTag = take(c, end - start);
+            if (i != 0 && compare(previous, serializedTag) >= 0) revert InvalidEncoding();
+            previous = serializedTag;
             bytes memory value = take(c, uleb(c));
+            if (t.addr == ONE && keccak256(t.module) == keccak256("object") && keccak256(t.name) == keccak256("ObjectCore")) {
+                m.hasObjectCore = true;
+            }
             if (t.addr == ONE && keccak256(t.module) == keccak256("fungible_asset")) {
                 bytes32 name = keccak256(t.name);
                 if (name == keccak256("FungibleStore")) { m.hasStore = true; m.store = value; }
@@ -127,13 +130,7 @@ library TaoExitBalance {
     function primaryBalance(Members memory m) internal pure returns (uint64) {
         if (m.store.length != 41 || readAddress(m.store, 0) != METADATA || uint8(m.store[40]) > 1)
             revert UnsupportedState();
-        uint64 inlineBalance = readU64(m.store, 32);
-        if (inlineBalance != 0) return inlineBalance;
-        if (!m.hasConcurrent) return 0;
-        if (m.concurrent.length != 16) revert InvalidEncoding();
-        uint64 value = readU64(m.concurrent, 0);
-        if (value > readU64(m.concurrent, 8)) revert InvalidEncoding();
-        return value;
+        return readU64(m.store, 32);
     }
     function resolve(bytes32 root, bytes32 owner, Witness memory w) internal view returns (uint64) {
         bytes memory legacy = data(root, coinStoreKey(owner), w.legacy);
@@ -144,17 +141,18 @@ library TaoExitBalance {
         bytes memory mappingValue = data(root, mappingKey(readAddress(conversion, 0)), w.pairing);
         if (!w.pairing.exists || mappingValue.length != 32 || readAddress(mappingValue, 0) != METADATA)
             revert UnsupportedState();
-        bytes32 object = JMT.sha3(abi.encodePacked(owner, METADATA, hex"fc"));
-        bytes memory primary = data(root, objectGroupKey(object), w.primary);
-        if (!w.primary.exists) return old;
-        Members memory pm = group(primary);
-        if (!pm.hasStore) return old;
         bytes memory metadata = data(root, objectGroupKey(METADATA), w.metadata);
-        // Without the metadata group we cannot rule out a derived balance hook.
         if (!w.metadata.exists) revert UnsupportedState();
         Members memory mm = group(metadata);
         // Reject any dispatch resource, even one without a derived hook.
         if (mm.hasDispatch) revert UnsupportedState();
+        bytes32 object = JMT.sha3(abi.encodePacked(owner, METADATA, hex"fc"));
+        bytes memory primary = data(root, objectGroupKey(object), w.primary);
+        if (!w.primary.exists) return old;
+        Members memory pm = group(primary);
+        if (pm.hasConcurrent) revert UnsupportedState();
+        if (!pm.hasStore) return old;
+        if (!pm.hasObjectCore) revert UnsupportedState();
         return old + primaryBalance(pm);
     }
 }
