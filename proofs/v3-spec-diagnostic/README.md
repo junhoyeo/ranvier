@@ -9,13 +9,16 @@ executor patch output tree; it refuses to replace an existing staged graph.
 python3 proofs/v3-spec-diagnostic/prepare.py APTOS_CHECKOUT REGISTRY_CACHE [RANVIER_REPO]
 ```
 
-The included spec is an intentionally synthetic wire test vector. Its
-verifier bytes are not a usable verifier configuration. The present entrypoint
-checks only the compiled bytes and fails closed at finalization; it does **not**
-observe an effective verifier configuration. A valid synthetic embedded profile
-and a reviewed spec-derived cap API are required before implementing that
-observer. No ELF, guest run, proof, verifier key, qualified spec, genesis
-identity, or production VM policy is established by this source.
+The embedded chain-4 spec and sparse witness are synthetic #273 fixtures,
+not v3 genesis or an approved deployment profile. The source derives the full
+verifier configuration from that compiled spec, compares it to production
+configuration derived from the same synthetic state's features and gas feature
+version with the spec's function cap, constructs an environment, and checks
+its full effective bytes. A lower-cap control is an in-memory mutation, not a
+second pinned profile. The source expects finalization to reject and emits no
+public values. It does not execute a transaction through the environment.
+No ELF, guest run, proof, verifier key, qualified spec, genesis identity, or
+production VM policy is established by this source.
 
 The Cargo manifest and lock are derived from the historical guest graph and
 select the local draft environment overlay. They have not been checked by Cargo
