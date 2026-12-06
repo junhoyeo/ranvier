@@ -4,6 +4,12 @@ This work is in progress. It is a local diagnostic, not a proof or a production
 admission path. It builds on the scoped publishing experiment in #224 and must
 not change the existing chain-83 or settlement profile guards.
 
+For the feature-36-off diagnostic in this branch, use the independently
+recorded `bc3f709` #235 oracle artifacts and their reviewed external pins. The
+older exporter included in this branch predates that fixture and must not be
+rebuilt to generate the feature-36-off inputs. Do not reuse the prior witness.
+The oracle and pins are local laboratory evidence, not consensus authority.
+
 The planned corpus uses separately key-derived publisher and caller accounts,
 funded by signed framework transfers and materialized by their own signed transactions, and compiles the AMM
 and its dependencies for the publisher address. The ordered transaction batch
