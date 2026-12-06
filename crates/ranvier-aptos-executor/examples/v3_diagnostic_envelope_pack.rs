@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Pack a local publish+call diagnostic. No context is authenticated here.
+use anyhow::{ensure, Context, Result};
+use aptos_crypto::HashValue;
+use aptos_types::transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus};
+use ranvier_aptos_executor::{execution_spec::CompiledExecutionSpecV1,
+    state_commitment, v3_replay_envelope::{DecodedReplay, ENVELOPE_DOMAIN, Limits, ReplayEnvelope, ReplayEnvelopeV1},
+    StateSnapshot};
+use std::{fs::{self, OpenOptions}, io::Write, path::Path};
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Parent { tag: [u8; 8], version: u64, values: StateSnapshot }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextInput {
+    chain_id: String, vault: String, queue: String, instance: String,
+    predecessor: String, height: u64, epoch: u64, mode: u8,
+    forced_from: String, forced_acc_from: String, anchor_block: String,
+}
+#[derive(serde::Serialize)]
+struct Expected { outputs_sha3: [u8; 32], post_root: [u8; 32], da_commitment: [u8; 32] }
+
+fn fixed<const N: usize>(text: &str) -> Result<[u8; N]> {
+    ensure!(text.len() == N * 2 && text.bytes().all(|b| b.is_ascii_hexdigit()), "bad fixed hex");
+    let mut result = [0u8; N];
+    for (index, pair) in text.as_bytes().chunks_exact(2).enumerate() {
+        result[index] = u8::from_str_radix(std::str::from_utf8(pair)?, 16)?;
+    }
+    Ok(result)
+}
+fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    OpenOptions::new().write(true).create_new(true).open(dir.join(name))?.write_all(bytes)?;
+    Ok(())
+}
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let [parent_path, signed_path, outputs_path, post_root_path, context_path, out_dir] = args.as_slice() else {
+        anyhow::bail!("usage: v3_diagnostic_envelope_pack PARENT SIGNED OUTPUTS POST_ROOT CONTEXT_JSON EMPTY_OUTPUT_DIR");
+    };
+    let compiled = CompiledExecutionSpecV1::from_embedded(
+        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v5-spec.bcs"),
+        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v5-spec-digest.bin"),
+    )?;
+    let commitment = compiled.spec().v3_spec_commitment()?;
+    ensure!(&commitment == include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v5-spec-commitment.bin"),
+        "compiled spec commitment mismatch");
+    let parent_bytes = fs::read(parent_path)?;
+    let parent: Parent = bcs::from_bytes(&parent_bytes)?;
+    ensure!(parent.tag == *b"RVAPAR01" && bcs::to_bytes(&parent)? == parent_bytes,
+        "noncanonical parent");
+    let root = state_commitment(&parent.values)?;
+    let signed_bytes = fs::read(signed_path)?;
+    let signed: Vec<SignedTransaction> = bcs::from_bytes(&signed_bytes)?;
+    ensure!(signed.len() == 2 && bcs::to_bytes(&signed)? == signed_bytes,
+        "expected canonical two-transaction vector");
+    for tx in &signed { tx.verify_signature().context("invalid signature")?; }
+    let output_bytes = fs::read(outputs_path)?;
+    let outputs: Vec<TransactionOutput> = bcs::from_bytes(&output_bytes)?;
+    ensure!(outputs.len() == 2 && bcs::to_bytes(&outputs)? == output_bytes &&
+        outputs.iter().all(|o| matches!(o.status(), TransactionStatus::Keep(ExecutionStatus::Success))),
+        "expected canonical successful output vector");
+    let post_root: [u8; 32] = fs::read(post_root_path)?.try_into().map_err(|_| anyhow::anyhow!("post root length"))?;
+    let context: ContextInput = serde_json::from_slice(&fs::read(context_path)?)?;
+    ensure!(context.mode == 0, "diagnostic requires normal mode");
+    let body = ReplayEnvelopeV1 {
+        domain: ENVELOPE_DOMAIN, chain_id: fixed(&context.chain_id)?, vault: fixed(&context.vault)?,
+        queue: fixed(&context.queue)?, instance: fixed(&context.instance)?, spec_commitment: commitment,
+        predecessor: fixed(&context.predecessor)?, height: context.height, epoch: context.epoch, mode: context.mode,
+        parent_root: *root.as_ref(), parent_version: parent.version,
+        forced_from: fixed(&context.forced_from)?, forced_acc_from: fixed(&context.forced_acc_from)?,
+        anchor_block: fixed(&context.anchor_block)?, issuance: vec![], forced: vec![],
+        ordinary: signed.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()?,
+    };
+    let envelope_bytes = bcs::to_bytes(&ReplayEnvelope::V1(body))?;
+    let limits = Limits { max_envelope_bytes: 1024 * 1024, max_deposit_items: 0,
+        max_forced_items: 0, max_ordinary_items: 2, max_forced_signed_bytes: 0,
+        max_ordinary_signed_bytes: 1024 * 1024 };
+    let replay = DecodedReplay::decode(&envelope_bytes, &limits)?;
+    let expected = Expected { outputs_sha3: *HashValue::sha3_256_of(&output_bytes).as_ref(),
+        post_root, da_commitment: replay.da_commitment()? };
+    let expected_bytes = bcs::to_bytes(&expected)?;
+    ensure!(expected_bytes.len() == 96, "unexpected expected-value encoding");
+    let report = serde_json::json!({"diagnostic_only":true,"context_authenticated":false,
+        "parent_root":format!("{root:x}"),"parent_version":parent.version,
+        "spec_digest":format!("{:x}",HashValue::new(*compiled.digest())),
+        "spec_commitment":format!("{:x}",HashValue::new(commitment)),
+        "envelope_sha3":format!("{:x}",HashValue::sha3_256_of(&envelope_bytes)),
+        "da_commitment":format!("{:x}",HashValue::new(expected.da_commitment)),
+        "outputs_sha3":format!("{:x}",HashValue::new(expected.outputs_sha3)),
+        "post_root":format!("{:x}",HashValue::new(post_root))});
+    let out = Path::new(out_dir);
+    ensure!(out.is_dir() && fs::read_dir(out)?.next().is_none(), "output directory must be empty");
+    write_new(out, "envelope.bcs", &envelope_bytes)?;
+    write_new(out, "expected.bcs", &expected_bytes)?;
+    write_new(out, "packer-observation.json", &serde_json::to_vec_pretty(&report)?)?;
+    Ok(())
+}

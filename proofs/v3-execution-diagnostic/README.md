@@ -40,6 +40,18 @@ reviewed and committed into the guest build before they can be embedded; never
 pass them as execution inputs. Its Python test compares output against the
 independently assembled chain-4 fixture. This generator is not spec qualification.
 
+The source-only native example `v3_diagnostic_envelope_pack` uses the shared
+replay codec rather than duplicating its encoding. It takes a canonical parent,
+signed/output vectors, a raw 32-byte post root, a context JSON and an empty
+output directory. Context JSON must contain exact-width unprefixed hexadecimal
+strings `chain_id` (32 bytes), `vault`/`queue` (20 bytes), `instance`,
+`predecessor`, `forced_from`, `forced_acc_from`, `anchor_block` (32 bytes each),
+and integer `height`, `epoch`, `mode`. For this diagnostic mode must be 0.
+The example derives the spec commitment from the same statically embedded spec
+as the guest; it emits `envelope.bcs`, `expected.bcs` and a local report. The
+packer does not prove the native output came from the inputs, authenticate the
+context or reconstruct the issuance lineage. Supply those checks separately.
+
 The spec cannot finalize. Do not register the ELF, use it as a proof program,
 or interpret a successful diagnostic execution as an accepted transition.
 No build or execution is claimed. To prepare the isolated graph, use
