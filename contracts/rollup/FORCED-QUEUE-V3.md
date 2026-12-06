@@ -44,7 +44,15 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   domain-bound prefix commitment before calling `consume`; authorization by
   address alone is not proof verification. Deadline enforcement and liveness
   must be implemented and tested; storing a deadline does not enforce it.
-- Forced entries use ordinary Aptos execution semantics. Kept success, Move
+- Only a single-signer Ed25519 transaction without a fee payer may be a forced
+  Keep. Any other authenticator, including a sponsored transaction, is a
+  separate proof-bound forced Discard: charge `D_discard + B * signed_bytes`,
+  consume the cursor and leave the state root unchanged. Sponsored Ed25519 is
+  ordinary-only and has exactly two signatures, charged `2A` under the pinned
+  model. The guest must enforce these rules; this queue treats bytes as opaque
+  and does not implement authentication or outcome classification. `D_discard`
+  remains a calibration placeholder.
+- For allowed forced Keeps, ordinary Aptos execution semantics apply. Kept success, Move
   abort, and `OUT_OF_GAS` run the normal L2 epilogue, including gas payment,
   sequence advancement, and applicable state-root writes. A forced `Discard`
   (such as an invalid signature, expired transaction, invalid sequence, or

@@ -179,6 +179,14 @@ contract ForcedQueueAcceptanceV3Test {
             revert("unreachable expiry accepted");
         } catch {}
     }
+    function testOpaqueEntryIsCreditedOnProofBoundConsumption() public {
+        // This byte string has no asserted authentication or guest outcome.
+        // Authentication and forced Discard classification belong to the guest.
+        vm.roll(100);
+        q.enqueue{value: 16}(hex"ff010203");
+        vm.roll(101); accept(0, 1, 100);
+        require(q.credits(address(0x1234)) == 16 && q.cursor() == 1, "consumption fee");
+    }
     function testFeesCreditedToSubmitterAndRefundedAfterEscape() public {
         vm.roll(100); add(); add();
         vm.roll(101); accept(0, 1, 100);
