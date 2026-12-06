@@ -1,0 +1,10 @@
+--- a/src/executor_utilities.rs
++++ b/src/executor_utilities.rs
+@@ -256,6 +256,7 @@
+     events
+         .map(|(event, layout)| {
+             if let Some(layout) = layout {
++                panic!("CONTROL REJECT event exchange");
+                 let event_data = event.get_event_data();
+                 latest_view
+                     .replace_identifiers_with_values(&Bytes::from(event_data.to_vec()), &layout)

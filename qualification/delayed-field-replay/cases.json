@@ -1,0 +1,30 @@
+{
+  "payment-artifacts": {
+    "parent_root": "9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917",
+    "parent.bcs": "4b756a0f717425fc3c8b1b0ac52f4cf6d6a10830f06da4a73bea462d24ff9c4f",
+    "transactions.bcs": "6991b647291b5f9ea6718eb83dc2c71ba6ab9a761d4cb544afead8cfa82fb872",
+    "outputs.bcs": "573c8c364df82dbff2f873b0aab50c36cfd2e12928e9039dac9f1f804db13a35",
+    "poststate.bcs": "8b24395a6053205cdcd22a3d4a9f23fcf9a1ddaa2856d99144542679292fd445"
+  },
+  "control-artifacts": {
+    "parent_root": "cf3d3d1de0e3f212aa89161397aadc8aee33cb26cab93855a855a965fafc9052",
+    "parent.bcs": "83b1a52c3685f434b6a3096c3cf8b40f6eba291e9a51979b9050b7526ed740e1",
+    "transactions.bcs": "25f862d05cf78fdd809eae13a28fed44e31b42da7ca023198aeb16580b2a4231",
+    "outputs.bcs": "53feac56b03da24cfb7bb02fef1ccc8265829bb604305a5f564cba04ee50c113",
+    "poststate.bcs": "8ff7bb0bfb8fa2d12adf0393f569d099306d331fbe6d2baf77ca96191176019e"
+  },
+  "snapshot-artifacts": {
+    "parent_root": "f13b2a53efb2e28be4bc449c5f7c5fa332392bf625a8f323c22e2fe5dfbdac7a",
+    "parent.bcs": "e5e5595c22f8f8d9f7fd77a6b528be70932b907f866a9b9694e19452dd454a7d",
+    "transactions.bcs": "f2ae77b09433d85b4170e54a59f7b35fd70a2d6174d43a4bd813a5395e1156d4",
+    "outputs.bcs": "164ca55b304ef623817d42867da3e8aad1858d1fb457fb6725731c319a7e1320",
+    "poststate.bcs": "bee7efc32e88e14ae0eedfa47966944f66b3bed0ab70cdb9c1256c72c72b5538"
+  },
+  "chain83-payment": {
+    "parent_root": "8e8c7a4f42c3aaeb36bf2a13677845422836a2d075e57802d48d43da30fad57c",
+    "parent.bcs": "8006f2c12dd61b953819a29ba17fd2daf54204af426f75a639459ec189a60402",
+    "transactions.bcs": "d6bfc435d6d4748cc989dcef6d6111aa6023c5ba7d272e1aacf27f9ce384abc7",
+    "outputs.bcs": "573c8c364df82dbff2f873b0aab50c36cfd2e12928e9039dac9f1f804db13a35",
+    "poststate.bcs": "5bd0ca74603fc0a90875cad32febe4b873e66b63a9f63e45d861f44a77a3dabe"
+  }
+}
