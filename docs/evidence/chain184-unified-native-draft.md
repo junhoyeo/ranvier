@@ -34,8 +34,35 @@ three TAO account/store groups, the owner's account resource, and the TAO
 withdrawal request resource. It found no Alpha-key changes in this fixture;
 this observation is not a general code-authority proof.
 
-Durable local artifacts and logs are in
-`~/ranvier-worktrees/ranvier-prepared-batch-3170028/`; source fixture and
-replay tools are the `chain184_prepared_*` examples. Actual finalized inbox
-records, a finalized chain history, a unified RV64 guest and vkey, negative
-controls through that guest and vault, and a paid claim all remain open.
+## RV64 execute-only evidence
+
+The canonical-stage build at frozen `bb93b22d1b519a0d940dca9ed4625b332b611f95`
+produced ELF SHA-256
+`43989f4c072149ee9bc26b06c301f1a838f39a3ac7555161b63f05e6163eb43c`.
+Offline SP1 LightProver setup derived vkey
+`0x0049217850c384bce9fde89786b6f1aec356118f5c641f3a05b7191cb89f4f17`.
+That key is for this exact ELF only, not an arbitrary later build.
+
+Both three-record executions used the same ELF in a network-denied sandbox.
+The public values matched the separately calculated native outputs byte for
+byte, with 873 bytes each:
+
+| Branch | Instructions | Execute-only PGU | Public SHA-256 |
+| --- | ---: | ---: | --- |
+| A issuance | 109,979,287 | 114,660,034 | `d04a8ff89e1f01da48bc9aaeddf310aba9c2b11ab47c5a1a527a1d18caacb750` |
+| B signed payment + withdrawal | 128,195,173 | 128,569,589 | `8f9a623514d5b3b4560dda2e1ae910b41231c95ff8b47405ffe56f1d92fe676d` |
+
+The execute-only PGU estimates are not proof cost or time. Both guest runs
+logged `WARNING: Using insecure random number generator`; do not treat this
+as a production-security qualification. The synthetic contexts use a
+placeholder program key and vault account, not deployed values. ELF, input,
+context, output and logs are retained under
+`~/ranvier-worktrees/ranvier-prepared-batch-5d74518/` (`guest-bb93b22.elf`,
+`unified-export-bb93b22/`, and `interpreter-bb93b22/`). Native fixture artifacts
+and logs are in `~/ranvier-worktrees/ranvier-prepared-batch-3170028/`.
+
+The old test signer defaulted to absolute expiry 4,000,000 seconds, which is
+before real current L1 timestamps. The later host fixture requires an explicit
+absolute expiry; tests against actual publication time are pending. Actual
+finalized inbox records, real program-key context, finalized chain history,
+negative controls through the vault, proofs and a paid claim remain open.
