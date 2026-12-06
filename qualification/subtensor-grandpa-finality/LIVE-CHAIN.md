@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Live private-chain capture (draft)
 
-This is a raw evidence collector, not a completed settlement run. It does not deploy contracts, submit transactions, or verify captures. The only validator uses the public `//One` Aura and GRANDPA development keys. The pinned genesis is unchanged. No real key, funds, remote endpoint, or network is needed. The chain database lives in a 1 GiB container tmpfs; it is lost if the container stops. Docker logs are limited to two 10 MiB files. Archive state is retained only while that capped database remains available. Monitor disk and database usage during long proof runs.
+This is a raw evidence collector, not a completed settlement run. It does not deploy contracts, submit transactions, or verify captures. The only validator uses the public `//One` Aura and GRANDPA development keys. The pinned genesis is unchanged. No real key, funds, remote endpoint, or network is needed. The chain database lives in a container tmpfs; it is lost if the container stops. Archive state remains available only while the container is running.
 
 Run the node with the pinned fixture Wasm, using an otherwise nonexistent absolute output directory:
 

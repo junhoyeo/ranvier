@@ -70,8 +70,8 @@ def start(directory, wasm):
         c.run(docker + ["-v", f"{specfile}:/qual.json:ro", "-v", f"{keys}:/ks", c.IMAGE, "key", "insert", "--chain", "/qual.json", "--keystore-path", "/ks", "--scheme", scheme, "--suri", "//One", "--key-type", kind])
     c.check(len(list(keys.iterdir())) == 2, "incomplete keystore")
     name = "ranvier-205-" + secrets.token_hex(6)
-    container = c.run([*c.DOCKER, "run", "-d", "--name", name, "--pull=never", "--network", "none", "--no-healthcheck", "--read-only", "--tmpfs", "/tmp:size=256m", "--tmpfs", "/db:size=1024m", "--memory=3g", "--cpus=2", "--pids-limit=256", "--log-opt", "max-size=10m", "--log-opt", "max-file=2", "-v", f"{specfile}:/qual.json:ro", "-v", f"{keys}:/ks", "--entrypoint", c.BINARY, c.IMAGE, "--chain", "/qual.json", "--validator", "--base-path", "/db", "--keystore-path", "/ks", "--unsafe-force-node-key-generation", "--rpc-methods", "unsafe", "--state-pruning", "archive", "--no-mdns", "--no-telemetry", "--no-prometheus"])
-    write_json(directory / "chain.json", {"container_id": container, "name": name, "runtime_sha256": c.SHA256, "authority": "//One", "network": "none", "db_tmpfs_mb": 1024})
+    container = c.run([*c.DOCKER, "run", "-d", "--name", name, "--pull=never", "--network", "none", "--no-healthcheck", "--read-only", "--tmpfs", "/tmp", "--tmpfs", "/db", "--memory=3g", "--cpus=2", "--pids-limit=256", "-v", f"{specfile}:/qual.json:ro", "-v", f"{keys}:/ks", "--entrypoint", c.BINARY, c.IMAGE, "--chain", "/qual.json", "--validator", "--base-path", "/db", "--keystore-path", "/ks", "--unsafe-force-node-key-generation", "--rpc-methods", "unsafe", "--state-pruning", "archive", "--no-mdns", "--no-telemetry", "--no-prometheus"])
+    write_json(directory / "chain.json", {"container_id": container, "name": name, "runtime_sha256": c.SHA256, "authority": "//One", "network": "none"})
     node = node_for(directory)
     for _ in range(90):
         try:
