@@ -35,6 +35,12 @@ supply:u128 || issued_withdrawals:u128 || issued_deposit_refunds:u128 ||
 fee_account_transferred:u128 || escrow_deposited:u128 || escrow_refunded:u128`.
 The cumulative fee and escrow totals are old/new boundary values; derive the
 checked per-batch fee inflow/refund deltas from these, not caller estimates.
+For v3 escrow accounting, `fee_account_transferred` advances by the attributed
+physical inbound net `max(G - R, 0)`, while `escrow_deposited` advances by the
+full deposit D and `escrow_refunded` by the full refund R. When R exceeds G,
+validate the physical outgoing net `R - G` separately. Donations are not
+committed as these fee totals. The v2 codec and its historical semantics remain
+unchanged.
 `input_count` counts canonical VM transaction inputs, including system inputs;
 `kept_count` counts Keep outputs that advance the version. A separately proven
 forced Discard is not a member of that VM input/output vector, but is included
