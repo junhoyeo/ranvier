@@ -45,7 +45,7 @@ contract AmmGroth16EvmTest {
         (bool ok, bytes memory result) = address(9).staticcall(abi.encode(uint256(1), uint256(2), uint256(0), uint256(0)));
         require(ok && keccak256(result) == keccak256(abi.encode(uint256(1), uint256(2))), "ECADD identity");
         // Invalid point must fail, not silently return an empty-account success.
-        (ok,) = address(9).staticcall(abi.encode(uint256(1), uint256(3), uint256(0), uint256(0)));
+        (ok,) = address(9).staticcall{gas: 100000}(abi.encode(uint256(1), uint256(3), uint256(0), uint256(0)));
         require(!ok, "ECADD invalid point accepted");
         checkProof(address(new Adapted()));
     }
@@ -55,11 +55,16 @@ contract AmmGroth16EvmTest {
         (bool ok,) = verifier.staticcall(callData);
         require(ok, "valid proof rejected");
         publicValues[0] ^= 0x01;
-        (ok,) = verifier.staticcall(abi.encodeWithSignature("verifyProof(bytes32,bytes,bytes)", VK, publicValues, proof));
-        require(!ok, "altered public accepted");
+        bytes memory reason;
+        (ok, reason) = verifier.staticcall{gas: 3000000}(
+            abi.encodeWithSignature("verifyProof(bytes32,bytes,bytes)", VK, publicValues, proof)
+        );
+        require(!ok && keccak256(reason) == keccak256(abi.encodeWithSignature("ProofInvalid()")), "public mutation did not return ProofInvalid");
         publicValues[0] ^= 0x01;
         proof[proof.length - 1] ^= 0x01;
-        (ok,) = verifier.staticcall(abi.encodeWithSignature("verifyProof(bytes32,bytes,bytes)", VK, publicValues, proof));
-        require(!ok, "altered proof accepted");
+        (ok, reason) = verifier.staticcall{gas: 3000000}(
+            abi.encodeWithSignature("verifyProof(bytes32,bytes,bytes)", VK, publicValues, proof)
+        );
+        require(!ok && keccak256(reason) == keccak256(abi.encodeWithSignature("ProofInvalid()")), "proof mutation did not return ProofInvalid");
     }
 }
