@@ -59,6 +59,48 @@
     "stored_as": "inbox-code-rpc.bin",
     "stored_sha256": "b082c86b69640b3d75ee968e9f97d971b0a1850288ed749ecb7a3e1aa137468a"
   },
+  "initial-finality/alias-vault-block1.json": {
+    "bytes": 1694,
+    "sha256": "1daf8a77c35913d65917b7fe388d64e2e9624bac9a42ca0816b98ec7db013265",
+    "stored_as": "initial-finality/alias-vault-block1.json",
+    "stored_sha256": "1daf8a77c35913d65917b7fe388d64e2e9624bac9a42ca0816b98ec7db013265"
+  },
+  "initial-finality/capture.json": {
+    "bytes": 387,
+    "sha256": "7c6145ed63a3deea0efdc748f3b60367c9e609b40a6b936c53b3f4106fe335da",
+    "stored_as": "initial-finality/capture.json",
+    "stored_sha256": "7c6145ed63a3deea0efdc748f3b60367c9e609b40a6b936c53b3f4106fe335da"
+  },
+  "initial-finality/export.bin": {
+    "bytes": 1621,
+    "sha256": "83fdab33efe217ab3ed6bfeb17893e8008309db78e30d80efb1fe682c484c898",
+    "stored_as": "initial-finality/export.bin",
+    "stored_sha256": "83fdab33efe217ab3ed6bfeb17893e8008309db78e30d80efb1fe682c484c898"
+  },
+  "initial-finality/headers.json": {
+    "bytes": 1235,
+    "sha256": "b01853cd79fc707d4ff21163d66ca5815a4d3def2573da7dcdd02cbed8fc8c94",
+    "stored_as": "initial-finality/headers.json",
+    "stored_sha256": "b01853cd79fc707d4ff21163d66ca5815a4d3def2573da7dcdd02cbed8fc8c94"
+  },
+  "initial-finality/preflight-driver-test.json": {
+    "bytes": 911,
+    "sha256": "2de5eed8203cd04a669de4620ecf483b61207a867f0b392da330570c6cde3b7c",
+    "stored_as": "initial-finality/preflight-driver-test.json",
+    "stored_sha256": "2de5eed8203cd04a669de4620ecf483b61207a867f0b392da330570c6cde3b7c"
+  },
+  "initial-finality/proof-0.json": {
+    "bytes": 5946372,
+    "sha256": "749eff794e6c67e6e7f97bd9ee87dcf1d1aaed4bcbf2b99cf1f95aeeef8e9b25",
+    "stored_as": "initial-finality/proof-0.json.gz",
+    "stored_sha256": "9e1c3cb31c8afcf944333891559f824564c256feab9a18e2ea8236541dc9edb1"
+  },
+  "initial-finality/sha256.json": {
+    "bytes": 345,
+    "sha256": "a91a5fd52495e44de2e05d6c7edbe1c7aa2ccb34e07c36115503125314c19a32",
+    "stored_as": "initial-finality/sha256.json",
+    "stored_sha256": "a91a5fd52495e44de2e05d6c7edbe1c7aa2ccb34e07c36115503125314c19a32"
+  },
   "plan.json": {
     "bytes": 1026,
     "sha256": "8dffb263b6b1dffd0d3491c6f34ad7c9a6a2ea5321c0873de78530009ffe54cc",

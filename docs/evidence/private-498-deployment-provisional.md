@@ -48,6 +48,16 @@ observed the same native free balance before deployment; no private transfer
 was used. Genesis `eth_getBalance` returned 1,999,999,999,500 rao spendable,
 a 500-rao ED difference; that RPC result is only a cross-check.
 
+The initial justified block was #1,
+`0x346382519fdc7dd9a5f77fe39a7414a5e2ca6ce7694c6badc2e08babcd1a6fc2`,
+with authenticated state root
+`0x2e42331ca213e1f1b724ea9aa1028db5bea5cc1ac6cdd4b3ab4773dcaa78f981`.
+The committed `initial-finality/` evidence includes the signed-block export,
+header, block-1 alias absence proof, and compressed `:code` proof. The offline
+GRANDPA, alias and trie verifiers accepted this historical preflight; their
+hashes and raw artifact hashes are in the manifest. This does not authenticate
+the later deployment block or an execution-time prestate.
+
 The committed `qualification/evidence/private-498-settlement/sha256.json`
 lists every raw artifact hash and stored representation. Two large `:code`
 proofs are gzip-compressed without loss; hash the decompressed bytes against
