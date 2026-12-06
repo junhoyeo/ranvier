@@ -21,6 +21,7 @@ pub mod verifier_spec;
 mod snapshot;
 pub mod storage_principal;
 pub mod strict_fee_statement;
+pub mod v3_cost_facts;
 pub mod tao_system_dispatch;
 pub mod fee_allocation;
 mod vm;
