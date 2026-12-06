@@ -612,3 +612,28 @@ fn scoped_index_rejects_duplicate_and_conflicting_rows() {
         .require_matching_config().reject_unqualified_modules();
     assert!(!env.install_assumed_verified_parent(missing_metadata));
 }
+
+#[test]
+fn scoped_parent_only_storage_cannot_share_committed_overlay() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    let empty_value = aptos_types::state_store::state_value::StateValue::new_legacy(Bytes::new());
+    let metadata = bcs::to_bytes(&empty_value.metadata().clone().into_persistable()).unwrap();
+
+    clear();
+    let env = fresh_environment(true);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    assert!(env.record_assumed_verified_publish_with_metadata(0, &[(id.clone(), hash, metadata.clone())]));
+    // The standalone cache lacks an overlay version even when its bytes match.
+    assert!(load(&env, &id, &bytes).is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let env = fresh_environment(true);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    assert!(load(&env, &id, &bytes).unwrap().is_some());
+    // Attaching the parent-only storage before commit also prohibits later overlay updates.
+    assert!(!env.record_assumed_verified_publish_with_metadata(0, &[(id, hash, metadata)]));
+    assert!(env.has_scoped_provenance_violation());
+}

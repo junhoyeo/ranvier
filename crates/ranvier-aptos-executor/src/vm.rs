@@ -52,6 +52,37 @@ fn reject_module_and_verifier_config_writes(outputs: &[TransactionOutput]) -> Re
     Ok(())
 }
 
+/// A lab parent whose state rows and inventory are derived together.
+/// The expected root/version must come from an independent trusted lab pin;
+/// this wrapper alone does not prove accepted-chain or genesis provenance.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub(crate) struct AuthenticatedParent<'a, S: StateView + Sync> {
+    state: &'a S,
+    root: [u8; 32],
+    present_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
+    absent_modules: Vec<move_core_types::language_storage::ModuleId>,
+    module_metadata: Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>,
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+impl<'a> AuthenticatedParent<'a, WitnessState> {
+    pub(crate) fn from_witness(
+        state: &'a WitnessState,
+        expected_root: [u8; 32],
+        expected_version: u64,
+    ) -> Result<Self> {
+        ensure!(state.root().as_ref() == &expected_root && state.version() == expected_version,
+            "authenticated parent does not match the independent pin");
+        Ok(Self {
+            state,
+            root: expected_root,
+            present_modules: state.authenticated_module_rows(),
+            absent_modules: state.authenticated_absent_module_rows(),
+            module_metadata: state.authenticated_module_metadata()?,
+        })
+    }
+}
+
 /// A transaction checked by Ranvier at the qualification boundary.
 /// Unlike the upstream checked type, this cannot be constructed from a signing
 /// helper that accepts an unrelated public key.
@@ -194,20 +225,15 @@ impl AptosExecutor {
         self.execute_verified(state, verified, count, mode, ParentExecution::Cold)
     }
 
-    /// Diagnostic integration seam. The caller must authenticate the parent
-    /// state and module inventory; the inventory alone conveys no authority.
-    /// Parent verification is assumed, not proven. Until strict provenance and
-    /// protected-output policy are implemented, module writes remain rejected.
+    /// Diagnostic integration seam. The parent wrapper ties the view and its
+    /// module rows together, but accepted-chain provenance remains an explicit
+    /// lab assumption. Module writes remain rejected until full qualification.
     #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-    pub(crate) fn execute_checked_assuming_verified_publishes(
+    pub(crate) fn execute_checked_assuming_verified_publishes<S: StateView + Sync>(
         &self,
-        state: &(impl StateView + Sync),
+        parent: &AuthenticatedParent<'_, S>,
         transactions: Vec<CheckedForExecution>,
         verifier_identity: VerifierIdentity,
-        parent_root: [u8; 32],
-        assumed_parent_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
-        authenticated_absent_modules: Vec<move_core_types::language_storage::ModuleId>,
-        authenticated_module_metadata: Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>,
         override_pins: move_vm_runtime::StrictOverridePins,
     ) -> Result<Vec<TransactionOutput>> {
         ensure!(
@@ -218,11 +244,11 @@ impl AptosExecutor {
         let verified = transactions.into_iter()
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
             .collect();
-        let assumption = AssumedVerifiedParentModules::new(verifier_identity, assumed_parent_modules)
-            .with_authenticated_parent(parent_root, authenticated_absent_modules, authenticated_module_metadata, override_pins)
+        let assumption = AssumedVerifiedParentModules::new(verifier_identity, parent.present_modules.clone())
+            .with_authenticated_parent(parent.root, parent.absent_modules.clone(), parent.module_metadata.clone(), override_pins)
             .require_matching_config()
             .reject_unqualified_modules();
-        let outputs = self.execute_verified(state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
+        let outputs = self.execute_verified(parent.state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
         reject_module_and_verifier_config_writes(&outputs)?;
         Ok(outputs)
     }
@@ -331,6 +357,15 @@ mod assumed_parent_output_tests {
             WriteSetMut::new(vec![(key, WriteOp::legacy_modification(vec![value].into()))])
                 .freeze().unwrap(),
         )
+    }
+
+    #[test]
+    fn authenticated_parent_requires_independent_root_and_version_pin() {
+        let root = aptos_crypto::HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc").unwrap();
+        let witness = WitnessState::new(root, 7, include_bytes!("../fixtures/chain184-batch-warm/witness.bcs")).unwrap();
+        assert!(AuthenticatedParent::from_witness(&witness, *root.as_ref(), 7).is_ok());
+        assert!(AuthenticatedParent::from_witness(&witness, [0; 32], 7).is_err());
+        assert!(AuthenticatedParent::from_witness(&witness, *root.as_ref(), 8).is_err());
     }
 
     #[test]

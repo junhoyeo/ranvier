@@ -228,6 +228,8 @@ struct ScopedVerifiedParent {
     qualification: AssumedVerifiedParentModules,
     generation: Option<u64>,
     provenance_violation: bool,
+    parent_only_view: bool,
+    has_committed_overlay: bool,
     checked_bytes: BTreeMap<ModuleId, BTreeMap<(usize, usize), ScopedBytesBinding>>,
     #[cfg(any(test, feature = "testing"))]
     checked_byte_hashes: u64,
@@ -438,6 +440,8 @@ impl RuntimeEnvironment {
             qualification,
             generation: if eligible { generation } else { None },
             provenance_violation: false,
+            parent_only_view: false,
+            has_committed_overlay: false,
             checked_bytes: BTreeMap::new(),
             #[cfg(any(test, feature = "testing"))]
             checked_byte_hashes: 0,
@@ -473,12 +477,18 @@ impl RuntimeEnvironment {
             return false;
         }
         let mut seen = std::collections::BTreeSet::new();
-        if entries.iter().any(|(id, _, metadata)| {
-            !seen.insert(id.clone()) || (scope.qualification.reject_unqualified_modules
-                && (!scope.qualification.modules.contains_key(id) || metadata.is_none() || overlay_version.is_none()))
-        }) {
+        if scope.provenance_violation
+            || (scope.qualification.reject_unqualified_modules && scope.parent_only_view && !entries.is_empty())
+            || entries.iter().any(|(id, _, metadata)| {
+                !seen.insert(id.clone()) || (scope.qualification.reject_unqualified_modules
+                    && (!scope.qualification.modules.contains_key(id) || metadata.is_none() || overlay_version.is_none()))
+            })
+        {
             scope.provenance_violation = true;
             return false;
+        }
+        if !entries.is_empty() && overlay_version.is_some() {
+            scope.has_committed_overlay = true;
         }
         for (id, hash, metadata) in entries {
             scope.checked_bytes.remove(&id);
@@ -527,6 +537,21 @@ impl RuntimeEnvironment {
         false
     }
 
+    /// Standalone code storage has no committed-overlay version information.
+    /// Once attached, strict execution cannot commit an in-block module write;
+    /// attaching it after one has already committed invalidates the scope.
+    pub fn mark_strict_parent_only_view(&self) {
+        let mut scope = self.assumed_verified_parent.lock();
+        if let Some(scope) = scope.as_mut() {
+            if scope.qualification.reject_unqualified_modules {
+                scope.parent_only_view = true;
+                if scope.has_committed_overlay {
+                    scope.provenance_violation = true;
+                }
+            }
+        }
+    }
+
     /// Whether this diagnostic execution requires strict parent provenance.
     pub fn strict_parent_scope_active(&self) -> bool {
         self.assumed_verified_parent.lock().as_ref()
@@ -541,7 +566,7 @@ impl RuntimeEnvironment {
         }
         let generation = VERIFIED_MODULES_CACHE.generation();
         let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
-            generation.is_some() && scope.generation == generation
+            !scope.provenance_violation && generation.is_some() && scope.generation == generation
                 && scope.qualification.matches_config(&self.vm_config)
                 && matches!(scope.qualification.modules.get(id), Some(None))
         });
@@ -557,7 +582,7 @@ impl RuntimeEnvironment {
         if !self.strict_parent_scope_active() { return Ok(()); }
         let generation = VERIFIED_MODULES_CACHE.generation();
         let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
-            if generation.is_none() || scope.generation != generation
+            if scope.provenance_violation || generation.is_none() || scope.generation != generation
                 || !scope.qualification.matches_config(&self.vm_config)
             {
                 return false;
@@ -581,7 +606,7 @@ impl RuntimeEnvironment {
         if !self.strict_parent_scope_active() { return Ok(()); }
         let generation = VERIFIED_MODULES_CACHE.generation();
         let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
-            if generation.is_none() || scope.generation != generation
+            if scope.provenance_violation || generation.is_none() || scope.generation != generation
                 || !scope.qualification.matches_config(&self.vm_config)
             {
                 return false;
@@ -636,7 +661,7 @@ impl RuntimeEnvironment {
         let expected = {
             let scope = self.assumed_verified_parent.lock();
             let scope = scope.as_ref()?;
-            if scope.generation != Some(generation)
+            if scope.provenance_violation || scope.generation != Some(generation)
                 || !scope.qualification.matches_config(&self.vm_config)
                 || checked_module_id(module).as_ref() != Some(id)
             {
@@ -679,7 +704,8 @@ impl RuntimeEnvironment {
                     if let Some(scope) = scope.as_mut() {
                         let current = scope.qualification.modules.get(id).and_then(Option::as_ref)
                             .map(|entry| if raw { entry.raw_hash } else { entry.effective_hash });
-                        if scope.generation == generation && scope.qualification.matches_config(&self.vm_config)
+                        if !scope.provenance_violation && scope.generation == generation
+                            && scope.qualification.matches_config(&self.vm_config)
                             && current == Some(expected)
                         {
                             // Keep this immutable allocation alive so pointer
@@ -721,7 +747,7 @@ impl RuntimeEnvironment {
         let qualified = {
             let scope = self.assumed_verified_parent.lock();
             let Some(scope) = scope.as_ref() else { return ParentDecision::NoScope; };
-            if scope.generation != Some(generation)
+            if scope.provenance_violation || scope.generation != Some(generation)
                 || !scope.qualification.matches_config(&self.vm_config)
             {
                 return ParentDecision::Cold;
@@ -1070,6 +1096,9 @@ impl Clone for RuntimeEnvironment {
 #[delegatable_trait]
 pub trait WithRuntimeEnvironment {
     fn runtime_environment(&self) -> &RuntimeEnvironment;
+
+    /// Whether this view lacks committed in-block module versions.
+    fn strict_parent_only_module_view(&self) -> bool { false }
 }
 
 impl WithRuntimeEnvironment for RuntimeEnvironment {

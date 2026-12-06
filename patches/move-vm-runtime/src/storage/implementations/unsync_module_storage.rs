@@ -122,6 +122,8 @@ where
     fn runtime_environment(&self) -> &RuntimeEnvironment {
         self.ctx.runtime_environment()
     }
+
+    fn strict_parent_only_module_view(&self) -> bool { true }
 }
 
 impl<Ctx> ModuleCodeBuilder for UnsyncModuleStorageImpl<'_, Ctx>

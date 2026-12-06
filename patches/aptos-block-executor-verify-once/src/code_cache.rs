@@ -55,8 +55,20 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> ModuleCodeBuilder for LatestVi
     ) -> VMResult<Option<ModuleCode<Self::Deserialized, Self::Verified, Self::Extension>>> {
         let constructed_key = T::Key::from_address_and_module_name(key.address(), key.name());
         self.get_raw_base_value(&constructed_key)
-            .map_err(|err| err.finish(Location::Undefined))?
+            .map_err(|err| {
+                self.runtime_environment().reject_and_record_unqualified_module();
+                err.finish(Location::Undefined)
+            })?
             .map(|mut state_value| {
+                let runtime = self.runtime_environment();
+                if runtime.strict_parent_scope_active() {
+                    let bytes = state_value.bytes();
+                    let raw_module = runtime.deserialize_into_compiled_module(bytes).map_err(|err| {
+                        runtime.reject_and_record_unqualified_module();
+                        err
+                    })?;
+                    runtime.check_strict_raw_module(&raw_module, key, bytes)?;
+                }
                 // TODO: remove this once framework on mainnet is using the new option module
                 if let Some(bytes) = self
                     .runtime_environment()
@@ -196,9 +208,25 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> ModuleCache for LatestView<'_,
             self.runtime_environment().reject_and_record_unqualified_module();
             err
         })?;
-        self.runtime_environment().check_strict_module_version(
+        let runtime = self.runtime_environment();
+        runtime.check_strict_module_version(
             key, result.is_some(), result.as_ref().and_then(|(_, version)| *version),
         )?;
+        if runtime.strict_parent_scope_active() {
+            if let Some((module, _)) = &result {
+                runtime.check_strict_cached_module(
+                    module.code().deserialized(), key, module.extension().bytes(), module.extension().hash(),
+                )?;
+            }
+            let metadata = result.as_ref().map(|(module, _)| module.extension().state_value_metadata());
+            let encoded = metadata.map(|value| bcs::to_bytes(&value.clone().into_persistable())).transpose().map_err(|err| {
+                runtime.reject_and_record_unqualified_module();
+                PartialVMError::new(move_core_types::vm_status::StatusCode::STORAGE_ERROR)
+                    .with_message(format!("module metadata encoding failed: {err}"))
+                    .finish(Location::Undefined)
+            })?;
+            runtime.check_strict_module_metadata(key, encoded.as_deref())?;
+        }
         Ok(result)
     }
 
@@ -221,22 +249,6 @@ impl<T: Transaction, S: TStateView<Key = T::Key>> AptosModuleStorage for LatestV
                 runtime.reject_and_record_unqualified_module();
                 err.to_partial()
             })?;
-        if let Some((module, _)) = &result {
-            runtime.check_strict_cached_module(
-                module.code().deserialized(), &id, module.extension().bytes(), module.extension().hash(),
-            ).map_err(|err| err.to_partial())?;
-        } else {
-            runtime.check_strict_module_absence(&id).map_err(|err| err.to_partial())?;
-        }
-        if runtime.strict_parent_scope_active() {
-            let metadata = result.as_ref().map(|(module, _)| module.extension().state_value_metadata());
-            let encoded = metadata.map(|value| bcs::to_bytes(&value.clone().into_persistable())).transpose().map_err(|err| {
-                runtime.reject_and_record_unqualified_module();
-                PartialVMError::new(move_core_types::vm_status::StatusCode::STORAGE_ERROR)
-                    .with_message(format!("module metadata encoding failed: {err}"))
-            })?;
-            runtime.check_strict_module_metadata(&id, encoded.as_deref()).map_err(|err| err.to_partial())?;
-        }
 
         // In order to test the module cache with combinatorial tests, we embed the version
         // information into the state value metadata (execute_transaction has access via

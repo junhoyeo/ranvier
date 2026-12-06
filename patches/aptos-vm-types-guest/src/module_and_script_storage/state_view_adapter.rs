@@ -10,12 +10,12 @@ use crate::{
 use ambassador::{delegate_to_methods, Delegate};
 use aptos_types::{
     error::PanicError,
-    state_store::{state_key::StateKey, state_value::StateValueMetadata, StateView, TStateView},
+    state_store::{state_key::StateKey, state_value::{StateValue, StateValueMetadata}, StateView, TStateView},
     vm::modules::AptosModuleExtension,
 };
 use bytes::Bytes;
 use move_binary_format::{
-    errors::{PartialVMError, PartialVMResult, VMResult},
+    errors::{Location, PartialVMError, PartialVMResult, VMResult},
     file_format::CompiledScript,
     CompiledModule,
 };
@@ -49,6 +49,49 @@ where
     }
 }
 
+impl<S, E> StateViewAdapter<'_, S, E>
+where
+    S: StateView,
+    E: WithRuntimeEnvironment,
+{
+    fn read_scoped_module_value(
+        &self,
+        address: &AccountAddress,
+        module_name: &IdentStr,
+    ) -> VMResult<Option<StateValue>> {
+        let state_key = StateKey::module(address, module_name);
+        let runtime = self.runtime_environment();
+        runtime.mark_strict_parent_only_view();
+        let value = self.state_view.get_state_value(&state_key).map_err(|err| {
+            runtime.reject_and_record_unqualified_module();
+            module_storage_error!(address, module_name, err)
+        })?;
+        if runtime.strict_parent_scope_active() {
+            let id = ModuleId::new(*address, module_name.to_owned());
+            runtime.check_strict_module_version(&id, value.is_some(), None)?;
+            if let Some(state_value) = &value {
+                let bytes = state_value.bytes();
+                let module = runtime.deserialize_into_compiled_module(bytes).map_err(|err| {
+                    runtime.reject_and_record_unqualified_module();
+                    err
+                })?;
+                runtime.check_strict_raw_module(&module, &id, bytes)?;
+            } else {
+                runtime.check_strict_module_absence(&id)?;
+            }
+            let metadata = value.as_ref().map(|state_value| state_value.metadata());
+            let encoded = metadata.map(|value| bcs::to_bytes(&value.clone().into_persistable())).transpose().map_err(|err| {
+                runtime.reject_and_record_unqualified_module();
+                PartialVMError::new(StatusCode::STORAGE_ERROR)
+                    .with_message(format!("module metadata encoding failed: {err}"))
+                    .finish(Location::Undefined)
+            })?;
+            runtime.check_strict_module_metadata(&id, encoded.as_deref())?;
+        }
+        Ok(value)
+    }
+}
+
 impl<S, E> ModuleBytesStorage for StateViewAdapter<'_, S, E>
 where
     S: StateView,
@@ -59,6 +102,9 @@ where
         address: &AccountAddress,
         module_name: &IdentStr,
     ) -> VMResult<Option<Bytes>> {
+        if self.runtime_environment().strict_parent_scope_active() {
+            return Ok(self.read_scoped_module_value(address, module_name)?.map(StateValue::into_bytes));
+        }
         let state_key = StateKey::module(address, module_name);
         self.state_view
             .get_state_value_bytes(&state_key)
@@ -167,41 +213,9 @@ impl<S: StateView, E: WithRuntimeEnvironment> AptosModuleStorage
         address: &AccountAddress,
         module_name: &IdentStr,
     ) -> PartialVMResult<Option<StateValueMetadata>> {
-        let state_key = StateKey::module(address, module_name);
-        let runtime = self.runtime_environment();
-        let value = self
-            .storage
-            .module_storage()
-            .byte_storage()
-            .state_view
-            .get_state_value(&state_key)
-            .map_err(|err| {
-                runtime.reject_and_record_unqualified_module();
-                module_storage_error!(address, module_name, err).to_partial()
-            })?;
-        if runtime.strict_parent_scope_active() {
-            let id = ModuleId::new(*address, module_name.to_owned());
-            runtime.check_strict_module_version(&id, value.is_some(), None)
-                .map_err(|err| err.to_partial())?;
-            if let Some(state_value) = &value {
-                let bytes = state_value.bytes();
-                let module = runtime.deserialize_into_compiled_module(bytes).map_err(|err| {
-                    runtime.reject_and_record_unqualified_module();
-                    err.to_partial()
-                })?;
-                runtime.check_strict_raw_module(&module, &id, bytes)
-                    .map_err(|err| err.to_partial())?;
-            } else {
-                runtime.check_strict_module_absence(&id).map_err(|err| err.to_partial())?;
-            }
-            let metadata = value.as_ref().map(|state_value| state_value.metadata());
-            let encoded = metadata.map(|value| bcs::to_bytes(&value.clone().into_persistable())).transpose().map_err(|err| {
-                runtime.reject_and_record_unqualified_module();
-                PartialVMError::new(StatusCode::STORAGE_ERROR)
-                    .with_message(format!("module metadata encoding failed: {err}"))
-            })?;
-            runtime.check_strict_module_metadata(&id, encoded.as_deref()).map_err(|err| err.to_partial())?;
-        }
+        let value = self.storage.module_storage().byte_storage()
+            .read_scoped_module_value(address, module_name)
+            .map_err(|err| err.to_partial())?;
         Ok(value.map(|state_value| state_value.into_metadata()))
     }
 }
@@ -233,6 +247,7 @@ where
         &'ctx self,
         environment: &'ctx E,
     ) -> AptosCodeStorageAdapter<'ctx, S, E> {
+        environment.runtime_environment().mark_strict_parent_only_view();
         let adapter = StateViewAdapter {
             environment,
             state_view: self,
