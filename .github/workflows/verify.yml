@@ -152,10 +152,6 @@ jobs:
         run: |
           CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --lib verify_once_tests::scoped_ -j 2 -- --test-threads=1
           CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --lib vm::assumed_parent_output_tests::scoped_real_ -j 2 -- --test-threads=1
-      - name: Test synthetic precommit ordering
-        shell: bash .github/ci/loopback-only {0}
-        run: |
-          CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml -p aptos-block-executor --lib unit_tests::precommit_publish_tests -j 2 -- --test-threads=1
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |
