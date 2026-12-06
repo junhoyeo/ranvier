@@ -19,7 +19,7 @@ use aptos_types::{
 use move_core_types::{
     account_address::AccountAddress,
     identifier::Identifier,
-    language_storage::{ModuleId, TypeTag},
+    language_storage::{ModuleId, StructTag, TypeTag},
     move_resource::MoveStructType,
     vm_status::AbortLocation,
 };
@@ -148,8 +148,11 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         "wrong diagnostic chain"
     );
     let module: ModuleId = env::var("RANVIER_ESCROW_FIXTURE_MODULE")?.parse()?;
+    let reserved_publisher: AccountAddress = "0xa11ce".parse()?;
     ensure!(
-        module.name().as_str() == "refund_slot" && !module.address().is_special(),
+        module.name().as_str() == "refund_slot"
+            && !module.address().is_special()
+            && *module.address() != reserved_publisher,
         "invalid fixture publisher"
     );
     let module_key = StateKey::module_id(&module);
@@ -269,7 +272,15 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             "unexpected fixture call"
         );
     }
-    let slot = StateKey::resource(&sender, &format!("{module}::Slot").parse()?)?;
+    let slot = StateKey::resource(
+        &sender,
+        &StructTag {
+            address: *module.address(),
+            module: module.name().to_owned(),
+            name: Identifier::new("Slot")?,
+            type_args: vec![],
+        },
+    )?;
     ensure!(
         !state.values.contains_key(&slot),
         "fixture slot already exists"
