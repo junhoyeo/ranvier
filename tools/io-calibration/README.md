@@ -25,3 +25,8 @@ only when Δio_gas is nonzero. The coefficients are supplied calibration
 assumptions; this residual is not an isolated causal estimate of I/O cost.
 Native and guest captures, typed fee validation, comparison and the frozen
 snapshot run remain to be implemented and independently reviewed.
+
+`python3 tools/io-calibration/residual.py LOW.json HIGH.json` computes the
+exact rational residual from recorded integer fields `pgu`, `witness_bytes`,
+`execution_gas`, and `io_gas`. It does not validate their provenance; only
+feed it values from the independently reviewed, parity-checked captures.
