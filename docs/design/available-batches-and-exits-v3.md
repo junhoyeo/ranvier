@@ -54,10 +54,10 @@ so they cannot permanently poison the FIFO. A discarded forced entry is consumed
 without state changes. A kept forced entry follows ordinary Aptos semantics:
 success, Move abort, and out-of-gas all apply their legitimate epilogue writes,
 including L2 fees and sequence increments. Retry is invalid. The L1 reservation
-fee is separate and never substitutes for L2 gas. Proving-work exhaustion can
-be a kept out-of-gas outcome only after authentication and prologue succeed and
-the deterministic guest meter reaches its limit. Decode, authentication,
-recording, and epilogue work need separately bounded headroom. An ordinary
+fee is separate and never substitutes for L2 gas. The batch proving bound is a
+validity check; it must not rewrite an outcome into a synthetic out-of-gas.
+Decode, authentication, recording, and epilogue work need bounded coverage.
+An ordinary
 sequencer transaction that would be discarded never enters the sealed
 transaction list. A forced discard is instead a separate proof-bound
 consumed-item outcome: the guest re-verifies the discard reason, the cursor
@@ -69,15 +69,14 @@ forced coverage rule is `F + W * max_batch_witness_bytes + K * (B *
 max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <=
 batch_budget`, where `K` is the pinned required forced-item coverage count,
 including forced discards. The independently pinned forced gas limit and
-`D_discard` must cover their respective branches, including malformed items. The guest proves the successor
-cursor; only the vault advances the L1 cursor after proof acceptance. `W` covers
+`D_discard` must cover their respective branches, including malformed items.
+The guest proves the successor cursor; only the vault advances the L1 cursor after proof acceptance. `W` covers
 authenticated parent-witness staged bytes. The spec must still show that
 in-batch-generated overlay code and mandatory system work fit the bound without
 double counting; a size cap alone is not a work charge. A host prover failure or timeout is not a transaction
-outcome and cannot charge
-the sender. Such a discard does not promise successful execution. Each entry pays an L1 fee, and per-block admitted
-bytes and proving work are
-capped in the pinned spec. In addition, all outstanding forced entries together
+outcome and cannot charge the sender. Such a discard does not promise successful
+execution. Each entry pays an L1 fee, and per-block admitted bytes and proving
+work are capped in the pinned spec. In addition, all outstanding forced entries together
 are capped at a fixed fraction of one batch's proving-work and byte limits;
 the initial proposed fraction is one half. Admission fails at the cap. This
 bounds backlog even across skipped proofs, so every mature entry can fit in a
