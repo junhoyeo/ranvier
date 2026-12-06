@@ -1,0 +1,957 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Draft execution specification. Not yet wired into settlement or finalization.
+
+use crate::{proving_cost_policy::ProvingCostPolicy, proving_work_spec::Calibrated};
+use aptos_crypto::HashValue;
+#[cfg(test)]
+use serde::Deserialize;
+use serde::Serialize;
+
+/// Separate from all legacy profile identity domains.
+pub const EXECUTION_SPEC_V1_DOMAIN: &[u8] = b"ranvier/canonical-execution-spec/v1\0";
+
+/// Draft wire representation. This type does not authorize finalization.
+/// No deployment address is included: those are pinned by the instance domain.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+pub struct ExecutionSpecV1 {
+    pub version: u32,
+    pub chain_id: Calibrated<u8>,
+    pub genesis_profile_id: Calibrated<[u8; 32]>,
+    pub genesis_state_root: Calibrated<[u8; 32]>,
+    pub genesis_version: Calibrated<u64>,
+    /// Identity of the exact VM and verifier implementation artifacts.
+    pub vm_implementation_hash: Calibrated<[u8; 32]>,
+    pub verifier_implementation_hash: Calibrated<[u8; 32]>,
+    pub deserializer_implementation_hash: Calibrated<[u8; 32]>,
+    pub native_struct_implementation_hash: Calibrated<[u8; 32]>,
+    /// Exact canonical encoding of the effective verifier configuration.
+    pub verifier_config_bcs: Calibrated<Vec<u8>>,
+    /// Exact canonical BCS of the full effective upstream Features value.
+    pub features_bcs: Calibrated<Vec<u8>>,
+    pub delayed_field_optimization: Calibrated<DelayedFieldOptimizationV1>,
+    pub builtins: BuiltinOverridesV1,
+    pub gas_schedule_hash: Calibrated<[u8; 32]>,
+    pub fee_policy: Calibrated<FeePolicyV1>,
+    pub reserved_addresses: Vec<[u8; 32]>,
+    pub witness: WitnessLimitsV1,
+    pub proving_work: ProvingCostPolicy,
+    pub data_availability: DataAvailabilitySpecV1,
+}
+
+/// Owner-selected diagnostic policy, not qualified for finalization. The
+/// sponsored variant requires an Ed25519 sender and Ed25519 fee payer, with no secondary signers.
+/// All other authenticator forms are outside this inventory.
+pub fn provisional_proving_cost_policy() -> ProvingCostPolicy {
+    use crate::proving_cost_policy::{AuthAllowance, AuthKind, PROVISIONAL_COST_ESTIMATES as e};
+    let v = Calibrated::Value;
+    ProvingCostPolicy {
+        schema_version: 5,
+        batch_fixed: v(e.batch_fixed),
+        issuance_batch_cost: v(e.issuance_item),
+        max_issuance_items: v(e.max_issuance_items),
+        witness_byte: v(e.witness_byte),
+        authenticators: vec![
+            AuthAllowance {
+                kind: AuthKind::SingleEd25519,
+                max_signers: v(1),
+                forced_keep_allowed: Calibrated::Value(true),
+                cost: v(e.auth_per_kept_transaction),
+            },
+            AuthAllowance {
+                kind: AuthKind::FeePayerEd25519,
+                max_signers: v(2),
+                forced_keep_allowed: Calibrated::Value(false),
+                cost: v(e.fee_payer_auth_per_kept_transaction),
+            },
+        ],
+        signed_byte: v(e.signed_byte),
+        execution_gas: v(e.execution_gas),
+        io_gas: v(e.io_gas),
+        discard: v(e.forced_discard),
+        forced_count: v(e.max_forced_items),
+        batch_budget: v(e.batch_budget),
+        max_tx_bytes: v(e.max_user_tx_bytes),
+        max_forced_tx_bytes: v(e.max_forced_tx_bytes),
+        max_user_execution_gas: v(e.max_user_execution_gas),
+        max_user_io_gas: v(e.max_user_io_gas),
+        max_batch_witness_bytes: v(e.max_witness_bytes),
+        max_forced_execution_gas: v(e.max_forced_execution_gas),
+        max_forced_io_gas: v(e.max_forced_io_gas),
+    }
+}
+
+/// Declared policy must eventually be checked against the pinned Features and
+/// the native and guest implementations. This draft performs no such check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+pub enum DelayedFieldOptimizationV1 {
+    Disabled,
+    Enabled,
+}
+
+/// Effective builtin overrides and their upstream feature controls. Hashes bind
+/// the exact effective bytes, not bytes supplied by a runtime witness.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+pub struct BuiltinOverridesV1 {
+    pub enum_option: Calibrated<bool>,
+    pub framework_for_option: Calibrated<bool>,
+    pub option_effective_sha3: Calibrated<[u8; 32]>,
+    pub mem_effective_sha3: Calibrated<[u8; 32]>,
+}
+
+/// Features observed from one authenticated state opening, not an approved
+/// execution profile. The caller must independently authenticate the expected
+/// root/version and expected flag 41 before invoking this function.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftFeaturesObservation {
+    features_bcs: Vec<u8>,
+    resource_groups_split: bool,
+    enum_option: bool,
+    framework_for_option: bool,
+}
+
+impl DraftFeaturesObservation {
+    pub fn features_bcs(&self) -> &[u8] {
+        &self.features_bcs
+    }
+    pub fn resource_groups_split(&self) -> bool {
+        self.resource_groups_split
+    }
+    pub fn enum_option(&self) -> bool {
+        self.enum_option
+    }
+    pub fn framework_for_option(&self) -> bool {
+        self.framework_for_option
+    }
+
+    /// Check the additional v3 genesis feature requirements. This does not
+    /// authenticate the observation or approve a genesis profile.
+    pub fn check_v3_genesis_features(&self) -> anyhow::Result<()> {
+        use aptos_types::on_chain_config::{FeatureFlag, Features};
+        let features: Features = bcs::from_bytes(&self.features_bcs)?;
+        for flag in [
+            FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+            FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+        ] {
+            anyhow::ensure!(
+                !features.is_enabled(flag),
+                "v3 genesis requires feature {flag:?} disabled"
+            );
+        }
+        Ok(())
+    }
+
+    /// Compare one actual environment, not a caller-provided runtime summary.
+    /// Native and guest environments must each be checked by their callers.
+    /// Effective builtin module-byte hashes are not checked here.
+    pub fn check_runtime(
+        &self,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            bcs::to_bytes(environment.features())? == self.features_bcs,
+            "runtime Features mismatch"
+        );
+        let config = environment.vm_config();
+        anyhow::ensure!(
+            !config.delayed_field_optimization_enabled,
+            "runtime delayed optimization unsupported"
+        );
+        anyhow::ensure!(
+            config.enable_enum_option == self.enum_option,
+            "runtime enum option mismatch"
+        );
+        anyhow::ensure!(
+            config.enable_framework_for_option == self.framework_for_option,
+            "runtime framework option mismatch"
+        );
+        Ok(())
+    }
+}
+
+/// Extract the full canonical Features bytes. This does not establish the
+/// root's provenance, effective builtin bytes, runtime parity, or finality.
+/// A state root does not prove the state version: the trusted version must
+/// come from an independent authenticated source.
+pub fn observe_draft_features(
+    state: &crate::authenticated_state::WitnessState,
+    independently_pinned_root: aptos_crypto::HashValue,
+    independently_pinned_version: u64,
+    independently_pinned_resource_groups_split: bool,
+) -> anyhow::Result<DraftFeaturesObservation> {
+    use anyhow::{ensure, Context};
+    use aptos_types::{
+        on_chain_config::{FeatureFlag, Features},
+        state_store::{state_key::StateKey, TStateView},
+    };
+
+    ensure!(
+        state.root() == independently_pinned_root,
+        "Features state root mismatch"
+    );
+    ensure!(
+        state.version() == independently_pinned_version,
+        "Features state version mismatch"
+    );
+    let key = StateKey::on_chain_config::<Features>()?;
+    let raw = state.get_state_value(&key)?.context("Features absent")?;
+    let bytes = raw.bytes().as_ref();
+    let features: Features = bcs::from_bytes(bytes).context("invalid Features BCS")?;
+    ensure!(
+        bcs::to_bytes(&features)? == bytes,
+        "noncanonical Features BCS"
+    );
+    ensure!(
+        !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+        "delayed fields unsupported"
+    );
+    let resource_groups_split =
+        features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET);
+    ensure!(
+        resource_groups_split == independently_pinned_resource_groups_split,
+        "resource group feature differs from trusted profile"
+    );
+    Ok(DraftFeaturesObservation {
+        features_bcs: bytes.to_vec(),
+        resource_groups_split,
+        enum_option: features.is_enabled(FeatureFlag::ENABLE_ENUM_OPTION),
+        framework_for_option: features.is_enabled(FeatureFlag::ENABLE_FRAMEWORK_FOR_OPTION),
+    })
+}
+
+/// Fee semantics must be explicitly selected; unresolved semantics cannot be
+/// treated as a deployed fee policy.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+pub enum FeePolicyV1 {
+    Burn,
+    TransferToHolder,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+pub struct WitnessLimitsV1 {
+    pub max_bytes: Calibrated<u64>,
+    pub max_rows: Calibrated<u64>,
+    pub max_reads: Calibrated<u64>,
+    pub max_writes: Calibrated<u64>,
+    pub max_proof_nodes: Calibrated<u64>,
+}
+
+impl ExecutionSpecV1 {
+    /// Compare draft declarations with authenticated observations. This checks
+    /// only encoded feature controls; effective builtin bytes and runtime
+    /// optimization parity remain unverified and cannot authorize finalization.
+    pub fn check_declared_feature_bits(
+        &self,
+        observed: &DraftFeaturesObservation,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.features_bcs == Calibrated::Value(observed.features_bcs.clone()),
+            "Features bytes differ or are uncalibrated"
+        );
+        anyhow::ensure!(
+            self.delayed_field_optimization
+                == Calibrated::Value(DelayedFieldOptimizationV1::Disabled),
+            "delayed optimization policy unsupported"
+        );
+        anyhow::ensure!(
+            self.builtins.enum_option == Calibrated::Value(observed.enum_option),
+            "enum option declaration mismatch"
+        );
+        anyhow::ensure!(
+            self.builtins.framework_for_option == Calibrated::Value(observed.framework_for_option),
+            "framework option declaration mismatch"
+        );
+        Ok(())
+    }
+
+    /// Compare the actual runtime verifier with the pinned draft bytes and the
+    /// proposed v3 limit. This check does not alter the environment or establish
+    /// that execution uses it; callers must enforce that binding themselves.
+    pub fn check_v3_runtime_verifier(
+        &self,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        let verifier = &environment.vm_config().verifier_config;
+        anyhow::ensure!(
+            verifier.max_function_definitions
+                == Some(
+                    crate::proving_cost_policy::PROVISIONAL_COST_ESTIMATES
+                        .max_function_definitions_per_module
+                ),
+            "v3 verifier limit mismatch"
+        );
+        let bytes = bcs::to_bytes(verifier)?;
+        anyhow::ensure!(
+            &bytes == environment.verifier_config_bytes(),
+            "runtime verifier bytes mismatch"
+        );
+        anyhow::ensure!(
+            self.verifier_config_bcs == Calibrated::Value(bytes),
+            "spec verifier bytes mismatch or uncalibrated"
+        );
+        Ok(())
+    }
+
+    /// BCS field order follows the declarations above; the domain is not BCS.
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>, bcs::Error> {
+        bcs::to_bytes(self)
+    }
+
+    /// This digest is a draft commitment, not an authorization or a pin.
+    pub fn draft_hash(&self) -> Result<[u8; 32], bcs::Error> {
+        Ok(hash_canonical_bytes(&self.canonical_bytes()?))
+    }
+
+    /// Check the digest against an independently trusted pin. A match alone
+    /// does not qualify the spec or authorize finalization.
+    pub fn matches_trusted_pin(&self, trusted_pin: &[u8; 32]) -> Result<bool, bcs::Error> {
+        Ok(&self.draft_hash()? == trusted_pin)
+    }
+
+    /// This draft cannot authorize finalization. The pin must come from
+    /// trusted code/configuration, not a witness.
+    pub fn validate_for_finalization(&self, trusted_pin: &[u8; 32]) -> anyhow::Result<()> {
+        anyhow::ensure!(self.version == 1, "unsupported execution spec version");
+        anyhow::ensure!(
+            self.matches_trusted_pin(trusted_pin)?,
+            "execution spec pin mismatch"
+        );
+        self.proving_work
+            .validate_for_finalization()
+            .map_err(|e| anyhow::anyhow!("proving work is not finalizable: {e:?}"))?;
+        anyhow::bail!("execution spec finalization is not implemented")
+    }
+}
+
+fn hash_canonical_bytes(bytes: &[u8]) -> [u8; 32] {
+    let mut preimage = EXECUTION_SPEC_V1_DOMAIN.to_vec();
+    preimage.extend_from_slice(bytes);
+    let mut digest = [0; 32];
+    digest.copy_from_slice(HashValue::sha3_256_of(&preimage).as_ref());
+    digest
+}
+
+/// Data availability, forced inclusion and escape policy. All values are
+/// explicitly calibrated; proposals do not qualify as approved values.
+/// Fee units are L1 native smallest units per proving-work unit. The encoded
+/// transaction length is the exact signed transaction byte length.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+pub struct DataAvailabilitySpecV1 {
+    pub envelope_codec: Calibrated<u16>,
+    pub commitment_algorithm: Calibrated<u16>,
+    pub max_batch_data_bytes: Calibrated<u64>,
+    pub forced_window_blocks: Calibrated<u64>,
+    pub escape_inactivity_blocks: Calibrated<u64>,
+    pub max_forced_tx_bytes: Calibrated<u64>,
+    pub max_forced_entries_per_block: Calibrated<u64>,
+    pub max_forced_work_per_block: Calibrated<u64>,
+    pub max_forced_bytes_per_block: Calibrated<u64>,
+    pub max_forced_outstanding_work: Calibrated<u64>,
+    pub max_forced_outstanding_bytes: Calibrated<u64>,
+    pub forced_work_per_tx: Calibrated<u64>,
+    pub forced_work_per_byte: Calibrated<u64>,
+    pub forced_fixed_work_overhead: Calibrated<u64>,
+    pub forced_fixed_bytes_overhead: Calibrated<u64>,
+    pub forced_fee_per_work: Calibrated<u128>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft() -> ExecutionSpecV1 {
+        ExecutionSpecV1 {
+            version: 1,
+            chain_id: Calibrated::Placeholder,
+            genesis_profile_id: Calibrated::Placeholder,
+            genesis_state_root: Calibrated::Placeholder,
+            genesis_version: Calibrated::Placeholder,
+            vm_implementation_hash: Calibrated::Placeholder,
+            verifier_implementation_hash: Calibrated::Placeholder,
+            deserializer_implementation_hash: Calibrated::Placeholder,
+            native_struct_implementation_hash: Calibrated::Placeholder,
+            verifier_config_bcs: Calibrated::Placeholder,
+            features_bcs: Calibrated::Placeholder,
+            delayed_field_optimization: Calibrated::Placeholder,
+            builtins: BuiltinOverridesV1 {
+                enum_option: Calibrated::Placeholder,
+                framework_for_option: Calibrated::Placeholder,
+                option_effective_sha3: Calibrated::Placeholder,
+                mem_effective_sha3: Calibrated::Placeholder,
+            },
+            gas_schedule_hash: Calibrated::Placeholder,
+            fee_policy: Calibrated::Placeholder,
+            reserved_addresses: vec![],
+            witness: WitnessLimitsV1 {
+                max_bytes: Calibrated::Placeholder,
+                max_rows: Calibrated::Placeholder,
+                max_reads: Calibrated::Placeholder,
+                max_writes: Calibrated::Placeholder,
+                max_proof_nodes: Calibrated::Placeholder,
+            },
+            proving_work: ProvingCostPolicy {
+                schema_version: 5,
+                batch_fixed: Calibrated::Placeholder,
+                issuance_batch_cost: Calibrated::Placeholder,
+                max_issuance_items: Calibrated::Placeholder,
+                witness_byte: Calibrated::Placeholder,
+                authenticators: vec![],
+                signed_byte: Calibrated::Placeholder,
+                execution_gas: Calibrated::Placeholder,
+                io_gas: Calibrated::Placeholder,
+                discard: Calibrated::Placeholder,
+                forced_count: Calibrated::Placeholder,
+                batch_budget: Calibrated::Placeholder,
+                max_tx_bytes: Calibrated::Placeholder,
+                max_forced_tx_bytes: Calibrated::Placeholder,
+                max_user_execution_gas: Calibrated::Placeholder,
+                max_user_io_gas: Calibrated::Placeholder,
+                max_batch_witness_bytes: Calibrated::Placeholder,
+                max_forced_execution_gas: Calibrated::Placeholder,
+                max_forced_io_gas: Calibrated::Placeholder,
+            },
+            data_availability: DataAvailabilitySpecV1 {
+                envelope_codec: Calibrated::Placeholder,
+                commitment_algorithm: Calibrated::Placeholder,
+                max_batch_data_bytes: Calibrated::Placeholder,
+                forced_window_blocks: Calibrated::Placeholder,
+                escape_inactivity_blocks: Calibrated::Placeholder,
+                max_forced_tx_bytes: Calibrated::Placeholder,
+                max_forced_entries_per_block: Calibrated::Placeholder,
+                max_forced_work_per_block: Calibrated::Placeholder,
+                max_forced_bytes_per_block: Calibrated::Placeholder,
+                max_forced_outstanding_work: Calibrated::Placeholder,
+                max_forced_outstanding_bytes: Calibrated::Placeholder,
+                forced_work_per_tx: Calibrated::Placeholder,
+                forced_work_per_byte: Calibrated::Placeholder,
+                forced_fixed_work_overhead: Calibrated::Placeholder,
+                forced_fixed_bytes_overhead: Calibrated::Placeholder,
+                forced_fee_per_work: Calibrated::Placeholder,
+            },
+        }
+    }
+
+    #[test]
+    fn outer_roundtrip_binding_and_finality() {
+        let spec = draft();
+        let bytes = spec.canonical_bytes().unwrap();
+        assert_eq!(bcs::from_bytes::<ExecutionSpecV1>(&bytes).unwrap(), spec);
+        let pin = spec.draft_hash().unwrap();
+        assert!(spec.matches_trusted_pin(&pin).unwrap());
+        assert!(!spec.matches_trusted_pin(&[0; 32]).unwrap());
+        assert!(spec.validate_for_finalization(&pin).is_err());
+        macro_rules! changes_hash {
+            ($expr:expr) => {{
+                let mut modified = spec.clone();
+                $expr(&mut modified);
+                assert_ne!(modified.draft_hash().unwrap(), pin);
+            }};
+        }
+        changes_hash!(|s: &mut ExecutionSpecV1| s.version = 2);
+        changes_hash!(|s: &mut ExecutionSpecV1| s.chain_id = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_profile_id = Calibrated::Value([1; 32]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_state_root = Calibrated::Value([1; 32]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_version = Calibrated::Value(1));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.vm_implementation_hash = Calibrated::Value([1; 32])
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.verifier_implementation_hash = Calibrated::Value([1; 32])
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.deserializer_implementation_hash =
+                Calibrated::Value([1; 32])
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.native_struct_implementation_hash =
+                Calibrated::Value([1; 32])
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.verifier_config_bcs = Calibrated::Value(vec![1]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.features_bcs = Calibrated::Value(vec![1]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.delayed_field_optimization =
+            Calibrated::Value(DelayedFieldOptimizationV1::Disabled));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.builtins.enum_option = Calibrated::Value(true));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.builtins.framework_for_option = Calibrated::Value(true)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.builtins.option_effective_sha3 = Calibrated::Value([1; 32])
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.builtins.mem_effective_sha3 = Calibrated::Value([1; 32])
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.gas_schedule_hash = Calibrated::Value([1; 32]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.fee_policy = Calibrated::Value(FeePolicyV1::Burn));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.reserved_addresses = vec![[1; 32]]);
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_bytes = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_rows = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_reads = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_writes = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_proof_nodes = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.batch_fixed = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.witness_byte = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.signed_byte = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.execution_gas = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.io_gas = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.discard = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.forced_count = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.batch_budget = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.max_tx_bytes = Calibrated::Value(1));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.max_batch_witness_bytes = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.max_forced_execution_gas =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.authenticators.push(
+                crate::proving_cost_policy::AuthAllowance {
+                    kind: crate::proving_cost_policy::AuthKind::SingleEd25519,
+                    max_signers: Calibrated::Value(1),
+                    forced_keep_allowed: Calibrated::Value(true),
+                    cost: Calibrated::Value(1)
+                }
+            )
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.envelope_codec = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.commitment_algorithm =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_batch_data_bytes =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_window_blocks =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.escape_inactivity_blocks =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_tx_bytes =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_entries_per_block =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_work_per_block =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_bytes_per_block =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_outstanding_work =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.max_forced_outstanding_bytes =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_work_per_tx = Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_work_per_byte =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_fixed_work_overhead =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_fixed_bytes_overhead =
+                Calibrated::Value(1)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.data_availability.forced_fee_per_work =
+                Calibrated::Value(1)
+        );
+    }
+
+    #[test]
+    fn representative_wire_and_digest_vector() {
+        // Synthetic test values only; none qualify a production profile.
+        let mut spec = draft();
+        spec.chain_id = Calibrated::Value(7);
+        spec.genesis_profile_id = Calibrated::Value([0x11; 32]);
+        spec.genesis_state_root = Calibrated::Value([0x22; 32]);
+        spec.genesis_version = Calibrated::Value(0x0102030405060708);
+        spec.vm_implementation_hash = Calibrated::Value([0x41; 32]);
+        spec.verifier_implementation_hash = Calibrated::Value([0x42; 32]);
+        spec.deserializer_implementation_hash = Calibrated::Value([0x43; 32]);
+        spec.native_struct_implementation_hash = Calibrated::Value([0x44; 32]);
+        spec.verifier_config_bcs = Calibrated::Value(vec![0xaa, 0xbb]);
+        // Arbitrary bytes for wire testing only, not an upstream Features value.
+        spec.features_bcs = Calibrated::Value(vec![0x24, 0x29]);
+        spec.delayed_field_optimization = Calibrated::Value(DelayedFieldOptimizationV1::Disabled);
+        spec.builtins.enum_option = Calibrated::Value(true);
+        spec.builtins.framework_for_option = Calibrated::Value(false);
+        spec.builtins.option_effective_sha3 = Calibrated::Value([0x66; 32]);
+        spec.builtins.mem_effective_sha3 = Calibrated::Value([0x77; 32]);
+        spec.gas_schedule_hash = Calibrated::Value([0x33; 32]);
+        spec.fee_policy = Calibrated::Value(FeePolicyV1::TransferToHolder);
+        spec.reserved_addresses = vec![[0x55; 32]];
+        spec.witness.max_bytes = Calibrated::Value(21);
+        spec.witness.max_rows = Calibrated::Value(22);
+        spec.witness.max_reads = Calibrated::Value(23);
+        spec.witness.max_writes = Calibrated::Value(24);
+        spec.witness.max_proof_nodes = Calibrated::Value(25);
+        spec.proving_work.batch_fixed = Calibrated::Value(5);
+        spec.data_availability.envelope_codec = Calibrated::Value(31);
+        spec.data_availability.commitment_algorithm = Calibrated::Value(32);
+        spec.data_availability.max_batch_data_bytes = Calibrated::Value(33);
+        spec.data_availability.forced_window_blocks = Calibrated::Value(34);
+        spec.data_availability.escape_inactivity_blocks = Calibrated::Value(35);
+        spec.data_availability.max_forced_tx_bytes = Calibrated::Value(36);
+        spec.data_availability.max_forced_entries_per_block = Calibrated::Value(37);
+        spec.data_availability.max_forced_work_per_block = Calibrated::Value(38);
+        spec.data_availability.max_forced_bytes_per_block = Calibrated::Value(39);
+        spec.data_availability.max_forced_outstanding_work = Calibrated::Value(40);
+        spec.data_availability.max_forced_outstanding_bytes = Calibrated::Value(41);
+        spec.data_availability.forced_work_per_tx = Calibrated::Value(42);
+        spec.data_availability.forced_work_per_byte = Calibrated::Value(43);
+        spec.data_availability.forced_fixed_work_overhead = Calibrated::Value(44);
+        spec.data_availability.forced_fixed_bytes_overhead = Calibrated::Value(45);
+        spec.data_availability.forced_fee_per_work = Calibrated::Value(46);
+        // Independently assembled from BCS primitives in field order.
+        let expected: &[u8] = &[
+            1, 0, 0, 0, 1, 7, 1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+            17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 1, 34, 34, 34, 34, 34,
+            34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34,
+            34, 34, 34, 34, 34, 1, 8, 7, 6, 5, 4, 3, 2, 1, 1, 65, 65, 65, 65, 65, 65, 65, 65, 65,
+            65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65,
+            65, 1, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66,
+            66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67, 67,
+            67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67,
+            67, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
+            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 2, 36, 41, 1, 0, 1,
+            1, 1, 0, 1, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
+            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 1,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51,
+            51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
+            51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1,
+            21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24,
+            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0,
+            0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0,
+            0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0,
+            0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0,
+            0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0,
+            1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(spec.canonical_bytes().unwrap(), expected);
+        assert_eq!(
+            spec.draft_hash().unwrap(),
+            [
+                151, 241, 127, 248, 195, 246, 236, 33, 73, 154, 179, 103, 169, 57, 136, 223, 251,
+                9, 6, 96, 27, 51, 116, 231, 218, 220, 126, 112, 203, 188, 27, 190
+            ]
+        );
+        // Synthetic outer fields with the selected v5 policy. This is a test
+        // vector, not an approved spec pin.
+        spec.proving_work = provisional_proving_cost_policy();
+        assert_eq!(
+            spec.draft_hash().unwrap(),
+            [
+                39, 105, 251, 111, 122, 35, 139, 93, 75, 125, 112, 60, 251, 130, 1, 223, 131, 65,
+                62, 67, 167, 26, 67, 35, 139, 235, 186, 25, 106, 118, 159, 84
+            ]
+        );
+    }
+
+    struct LabState(
+        std::collections::HashMap<
+            aptos_types::state_store::state_key::StateKey,
+            aptos_types::state_store::state_value::StateValue,
+        >,
+    );
+
+    impl aptos_types::state_store::TStateView for LabState {
+        type Key = aptos_types::state_store::state_key::StateKey;
+        fn next_version(&self) -> u64 {
+            1
+        }
+        fn get_usage(
+            &self,
+        ) -> aptos_types::state_store::StateViewResult<
+            aptos_types::state_store::state_storage_usage::StateStorageUsage,
+        > {
+            Ok(aptos_types::state_store::state_storage_usage::StateStorageUsage::Untracked)
+        }
+        fn get_state_slot(
+            &self,
+            key: &Self::Key,
+        ) -> aptos_types::state_store::StateViewResult<
+            aptos_types::state_store::state_slot::StateSlot,
+        > {
+            Ok(
+                aptos_types::state_store::state_slot::StateSlot::from_db_get(
+                    self.0.get(key).cloned().map(|value| (0, value)),
+                ),
+            )
+        }
+    }
+
+    #[test]
+    fn authenticated_lab_features_are_unapproved_and_checked_against_runtime() -> anyhow::Result<()>
+    {
+        use crate::authenticated_state::{WitnessRow, WitnessState};
+        use aptos_crypto::hash::CryptoHash;
+        use aptos_types::{
+            on_chain_config::{FeatureFlag, Features},
+            proof::{SparseMerkleLeafNode, SparseMerkleProofExt},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::environment::AptosEnvironment;
+        use std::collections::HashMap;
+
+        // #235 local lab fixture, not an accepted genesis or production pin.
+        let bytes = vec![
+            0x0d, 0xbe, 0xff, 0xff, 0xff, 0xef, 0xdf, 0xfe, 0xdf, 0xef, 0xff, 0xff, 0xff, 0xff,
+        ];
+        let expected = HashValue::from_hex(
+            "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316",
+        )?;
+        assert_eq!(HashValue::sha3_256_of(&bytes), expected);
+        let key = StateKey::on_chain_config::<Features>()?;
+        let value = StateValue::new_legacy(bytes.clone().into());
+        let leaf = SparseMerkleLeafNode::new(key.hash(), value.hash());
+        let root = leaf.hash();
+        let row = WitnessRow {
+            key: key.clone(),
+            value: Some(value.clone()),
+            proof: SparseMerkleProofExt::new(Some(leaf), vec![]),
+            internal_children: vec![],
+        };
+        let state = WitnessState::new(root, 7, &bcs::to_bytes(&vec![row])?)?;
+        let observed = observe_draft_features(&state, root, 7, true)?;
+        assert_eq!(observed.features_bcs, bytes);
+        assert!(observed.resource_groups_split);
+        assert!(observe_draft_features(&state, HashValue::zero(), 7, true).is_err());
+        assert!(observe_draft_features(&state, root, 8, true).is_err());
+        assert!(observe_draft_features(&state, root, 7, false).is_err());
+        let mock = LabState(HashMap::from([(key.clone(), value)]));
+        let runtime = AptosEnvironment::new_with_delayed_field_optimization_enabled(&mock);
+        assert!(!runtime.vm_config().delayed_field_optimization_enabled);
+        observed.check_runtime(&runtime)?;
+        let mut spec = draft();
+        spec.verifier_config_bcs = Calibrated::Value(runtime.verifier_config_bytes().clone());
+        // The upstream runtime has no function-definition limit. Matching its
+        // bytes is insufficient: v3 must fail closed until its runtime is wired.
+        assert_eq!(
+            runtime.vm_config().verifier_config.max_function_definitions,
+            None
+        );
+        assert!(spec.check_v3_runtime_verifier(&runtime).is_err());
+        assert!(spec.check_declared_feature_bits(&observed).is_err());
+        spec.features_bcs = Calibrated::Value(observed.features_bcs.clone());
+        spec.delayed_field_optimization = Calibrated::Value(DelayedFieldOptimizationV1::Disabled);
+        spec.builtins.enum_option = Calibrated::Value(observed.enum_option);
+        spec.builtins.framework_for_option = Calibrated::Value(observed.framework_for_option);
+        spec.check_declared_feature_bits(&observed)?;
+        spec.builtins.enum_option = Calibrated::Value(!observed.enum_option);
+        assert!(spec.check_declared_feature_bits(&observed).is_err());
+        let mut changed: Features = bcs::from_bytes(&bytes)?;
+        changed.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+        let different = LabState(HashMap::from([(
+            key,
+            StateValue::new_legacy(bcs::to_bytes(&changed)?.into()),
+        )]));
+        let runtime = AptosEnvironment::new_with_delayed_field_optimization_enabled(&different);
+        assert!(runtime.vm_config().delayed_field_optimization_enabled);
+        assert!(observed.check_runtime(&runtime).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn authenticated_features_reject_invalid_or_unsupported_values() -> anyhow::Result<()> {
+        use crate::authenticated_state::{WitnessRow, WitnessState};
+        use aptos_crypto::hash::CryptoHash;
+        use aptos_types::{
+            on_chain_config::{FeatureFlag, Features},
+            proof::{SparseMerkleLeafNode, SparseMerkleProofExt},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        let key = StateKey::on_chain_config::<Features>()?;
+        let check = |bytes: Vec<u8>| -> anyhow::Result<()> {
+            let value = StateValue::new_legacy(bytes.into());
+            let leaf = SparseMerkleLeafNode::new(key.hash(), value.hash());
+            let root = leaf.hash();
+            let row = WitnessRow {
+                key: key.clone(),
+                value: Some(value),
+                proof: SparseMerkleProofExt::new(Some(leaf), vec![]),
+                internal_children: vec![],
+            };
+            let state = WitnessState::new(root, 0, &bcs::to_bytes(&vec![row])?)?;
+            observe_draft_features(&state, root, 0, true)?;
+            Ok(())
+        };
+        let bytes = vec![
+            0x0d, 0xbe, 0xff, 0xff, 0xff, 0xef, 0xdf, 0xfe, 0xdf, 0xef, 0xff, 0xff, 0xff, 0xff,
+        ];
+        let mut features: Features = bcs::from_bytes(&bytes)?;
+        features.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+        assert!(check(bcs::to_bytes(&features)?).is_err());
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(check(trailing).is_err());
+        assert!(check(vec![0x80, 0x00]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn provisional_cost_policy_binds_selected_values_without_qualification() {
+        use crate::proving_cost_policy::{AuthKind, PolicyError};
+        let policy = provisional_proving_cost_policy();
+        assert_eq!(policy.schema_version, 5);
+        assert_eq!(policy.authenticators[0].kind, AuthKind::SingleEd25519);
+        assert_eq!(
+            policy.authenticators[0].forced_keep_allowed,
+            Calibrated::Value(true)
+        );
+        assert_eq!(policy.authenticators[0].cost, Calibrated::Value(85_535_726));
+        assert_eq!(policy.authenticators[1].kind, AuthKind::FeePayerEd25519);
+        assert_eq!(
+            policy.authenticators[1].forced_keep_allowed,
+            Calibrated::Value(false)
+        );
+        assert_eq!(
+            policy.authenticators[1].cost,
+            Calibrated::Value(256_607_178)
+        );
+        assert_eq!(policy.validate_structure(), Ok(()));
+        assert_eq!(
+            policy.validate_for_finalization(),
+            Err(PolicyError::NotQualified)
+        );
+        let mut spec = draft();
+        let original = spec.draft_hash().unwrap();
+        spec.proving_work = policy;
+        let pin = spec.draft_hash().unwrap();
+        assert_ne!(pin, original);
+        for index in 0..2 {
+            let mut changed = spec.clone();
+            changed.proving_work.authenticators[index].forced_keep_allowed =
+                Calibrated::Placeholder;
+            assert_ne!(changed.draft_hash().unwrap(), pin);
+            let mut changed = spec.clone();
+            changed.proving_work.authenticators[index].cost = Calibrated::Placeholder;
+            assert_ne!(changed.draft_hash().unwrap(), pin);
+        }
+        assert!(spec.validate_for_finalization(&pin).is_err());
+    }
+
+    #[test]
+    fn v3_genesis_feature_requirements() -> anyhow::Result<()> {
+        use aptos_types::on_chain_config::{FeatureFlag, Features};
+        let flags = [
+            FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+            FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+        ];
+        let mut features = Features::default();
+        for flag in flags {
+            features.disable(flag);
+        }
+        let observation = |features: &Features| DraftFeaturesObservation {
+            features_bcs: bcs::to_bytes(features).unwrap(),
+            resource_groups_split: false,
+            enum_option: false,
+            framework_for_option: false,
+        };
+        observation(&features).check_v3_genesis_features()?;
+        for flag in flags {
+            let mut changed = features.clone();
+            changed.enable(flag);
+            assert!(observation(&changed).check_v3_genesis_features().is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn domain_hash_vector() {
+        assert_eq!(
+            hash_canonical_bytes(&[1, 2, 3]),
+            [
+                204, 176, 9, 40, 46, 186, 161, 254, 50, 111, 183, 178, 66, 166, 155, 229, 45, 98,
+                140, 251, 130, 171, 53, 176, 194, 247, 191, 88, 193, 67, 128, 219
+            ]
+        );
+    }
+
+    #[test]
+    fn every_da_field_changes_the_commitment() {
+        let baseline = DataAvailabilitySpecV1 {
+            envelope_codec: Calibrated::Placeholder,
+            commitment_algorithm: Calibrated::Placeholder,
+            max_batch_data_bytes: Calibrated::Placeholder,
+            forced_window_blocks: Calibrated::Placeholder,
+            escape_inactivity_blocks: Calibrated::Placeholder,
+            max_forced_tx_bytes: Calibrated::Placeholder,
+            max_forced_entries_per_block: Calibrated::Placeholder,
+            max_forced_work_per_block: Calibrated::Placeholder,
+            max_forced_bytes_per_block: Calibrated::Placeholder,
+            max_forced_outstanding_work: Calibrated::Placeholder,
+            max_forced_outstanding_bytes: Calibrated::Placeholder,
+            forced_work_per_tx: Calibrated::Placeholder,
+            forced_work_per_byte: Calibrated::Placeholder,
+            forced_fixed_work_overhead: Calibrated::Placeholder,
+            forced_fixed_bytes_overhead: Calibrated::Placeholder,
+            forced_fee_per_work: Calibrated::Placeholder,
+        };
+        let bytes = bcs::to_bytes(&baseline).unwrap();
+        assert_eq!(
+            bcs::from_bytes::<DataAvailabilitySpecV1>(&bytes).unwrap(),
+            baseline
+        );
+        let hash = hash_canonical_bytes(&bytes);
+        macro_rules! check {
+            ($field:ident) => {{
+                let mut changed = baseline.clone();
+                changed.$field = Calibrated::Value(1);
+                assert_ne!(
+                    hash_canonical_bytes(&bcs::to_bytes(&changed).unwrap()),
+                    hash,
+                    stringify!($field)
+                );
+            }};
+        }
+        check!(envelope_codec);
+        check!(commitment_algorithm);
+        check!(max_batch_data_bytes);
+        check!(forced_window_blocks);
+        check!(escape_inactivity_blocks);
+        check!(max_forced_tx_bytes);
+        check!(max_forced_entries_per_block);
+        check!(max_forced_work_per_block);
+        check!(max_forced_bytes_per_block);
+        check!(max_forced_outstanding_work);
+        check!(max_forced_outstanding_bytes);
+        check!(forced_work_per_tx);
+        check!(forced_work_per_byte);
+        check!(forced_fixed_work_overhead);
+        check!(forced_fixed_bytes_overhead);
+        check!(forced_fee_per_work);
+    }
+}
