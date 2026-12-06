@@ -48,8 +48,9 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   Keep. Any other authenticator, including a sponsored transaction, is a
   separate proof-bound forced Discard: charge `D_discard + B * signed_bytes`,
   consume the cursor and leave the state root unchanged. Sponsored Ed25519 is
-  ordinary-only and has exactly two signatures; its authentication allowance is
-  `2A`, in addition to the model's other applicable cost terms. The guest must enforce these rules; this queue treats bytes as opaque
+  ordinary-only with at most two signers. Its authentication allowance covers
+  multiple verification attempts and remains subject to the reviewed proving
+  specification, in addition to other applicable cost terms. The guest must enforce these rules; this queue treats bytes as opaque
   and does not implement authentication or outcome classification. `D_discard`
   remains a calibration placeholder.
 - For allowed forced Keeps, ordinary Aptos execution semantics apply. Kept success, Move
