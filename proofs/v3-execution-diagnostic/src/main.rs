@@ -12,7 +12,7 @@ use aptos_types::{block_executor::{config::BlockExecutorConfig, transaction_slic
     vm_status::VMStatus};
 use aptos_vm::block_executor::AptosVMBlockExecutorWrapper;
 use ranvier_aptos_executor::{authenticated_state::WitnessState, execution_spec::CompiledExecutionSpecV1,
-    proving_work_spec::Calibrated, v3_cost_facts, ExecutionSettings};
+    execution_spec::DelayedFieldOptimizationV1, proving_work_spec::Calibrated, v3_cost_facts, ExecutionSettings};
 use std::sync::Arc;
 
 sp1_zkvm::entrypoint!(main);
@@ -79,6 +79,16 @@ pub fn main() {
     config.local.module_cache_config.prefetch_framework_code = false;
     let manager = AptosModuleCacheManager::new_with_spec_verifier(
         spec.spec().v3_verifier_config().expect("spec verifier"));
+    {
+        let guard = manager.try_lock(&state, &config.local.module_cache_config,
+            TransactionSliceMetadata::unknown()).expect("manager environment");
+        let environment = guard.environment();
+        spec.spec().check_v3_runtime_verifier(environment).expect("manager verifier mismatch");
+        assert_eq!(spec.spec().delayed_field_optimization,
+            Calibrated::Value(DelayedFieldOptimizationV1::Disabled), "unsupported delayed policy");
+        assert!(!environment.vm_config().delayed_field_optimization_enabled,
+            "manager enabled delayed fields");
+    }
     let outputs = AptosVMBlockExecutorWrapper::execute_block_on_thread_pool::<
         _, NoOpTransactionCommitHook<VMStatus>, _>(Arc::new(pool), &block, &state, &manager,
             config, TransactionSliceMetadata::unknown(), None).expect("sequential execution")
