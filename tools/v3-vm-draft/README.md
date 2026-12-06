@@ -41,7 +41,9 @@ is accepted; candidate actor pairs and Ed25519 fee-payer authenticators are
 checked separately. A kept output stages a private successor without advancing
 current state; no commit API exists until a root-checking harness is wired.
 The draft also rejects table/raw writes, multisig, lazy-account abort hooks and
-writes outside a narrow diagnostic key allowlist, and checks escrow deltas.
+writes outside a narrow diagnostic key allowlist, and checks escrow deltas. It
+checks the fixture bytecode against the same-host CLI/Rust BuiltPackage match;
+this is diagnostic evidence, not independent compiler or production authority.
 These restrictions may block valid diagnostics. Successor-root validation,
 fixed issuance setup, locked graph and real failure-flow tests remain
 unimplemented. This patch has not been compiled or tested.

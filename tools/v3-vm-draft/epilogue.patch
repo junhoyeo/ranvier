@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,461 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1182,6 +1182,9 @@
 +const CREATOR: &str = "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718";
 +const CREATE_SPONSOR: &str = "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685";
 +const DELETE_SPONSOR: &str = "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60";
++
++// Same-host CLI and Rust BuiltPackage produced these exact fixture bytes.
++const FIXTURE_MODULE: &str = "f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50";
 +
 +const PARENT: &str = "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
 +const FEE: &str = "e88c4a5f186d0833ac39c1811f0f8d76878dbe2abc375ff413ede9fd8c5f347c";
@@ -1399,6 +1402,7 @@
 +            }
 +            _ => anyhow::bail!("unsupported or inconsistent diagnostic VM status/output"),
 +        }
++        let successful = matches!(&status, VMStatus::Executed);
 +        let protected = [
 +            StateKey::on_chain_config::<Features>()?,
 +            StateKey::on_chain_config::<GasScheduleV2>()?,
@@ -1428,15 +1432,16 @@
 +            &primary_apt_store(holding),
 +            &ObjectGroupResource::struct_tag(),
 +        ));
-+        allowed.insert(StateKey::module(&publisher, ident_str!("refund_slot")));
-+        allowed.insert(StateKey::resource(
-+            &publisher,
-+            &"0x1::code::PackageRegistry".parse()?,
-+        )?);
-+        allowed.insert(StateKey::resource(
++        let fixture_module = StateKey::module(&publisher, ident_str!("refund_slot"));
++        let package_registry =
++            StateKey::resource(&publisher, &"0x1::code::PackageRegistry".parse()?)?;
++        let fixture_slot = StateKey::resource(
 +            &creator,
 +            &format!("{}::refund_slot::Slot", publisher.to_hex_literal()).parse()?,
-+        )?);
++        )?;
++        allowed.insert(fixture_module.clone());
++        allowed.insert(package_registry.clone());
++        allowed.insert(fixture_slot.clone());
 +        let mut next = self.parent.values.clone();
 +        let mut added = 0u64;
 +        let mut removed = 0u64;
@@ -1445,6 +1450,11 @@
 +            ensure!(
 +                allowed.contains(key),
 +                "write outside diagnostic key allowlist"
++            );
++            ensure!(
++                successful
++                    || (key != &fixture_module && key != &package_registry && key != &fixture_slot),
++                "failed transaction retained fixture effects"
 +            );
 +            ensure!(
 +                key != &escrow_key || op.is_modification(),
@@ -1458,6 +1468,15 @@
 +            }
 +            let previous = self.parent.values.get(key);
 +            let successor = op.as_state_value();
++            if key == &fixture_module {
++                let value = successor
++                    .as_ref()
++                    .context("fixture module deletion unsupported")?;
++                ensure!(
++                    HashValue::sha3_256_of(value.bytes()) == HashValue::from_hex(FIXTURE_MODULE)?,
++                    "unapproved fixture bytecode"
++                );
++            }
 +            let deposits = |value: Option<&StateValue>| {
 +                value.map_or((0, 0), |v| {
 +                    (v.metadata().slot_deposit(), v.metadata().bytes_deposit())
@@ -1500,9 +1519,23 @@
 +        };
 +        let old_escrow = read_escrow(&self.parent.values)?;
 +        let new_escrow = read_escrow(&next)?;
-+        let fees = output
-+            .try_extract_fee_statement()?
-+            .context("missing fee statement")?;
++        ensure!(
++            successful || (added == 0 && removed == 0),
++            "failed transaction changed storage principal"
++        );
++        let mut fees = None;
++        for event in output.events() {
++            if event.type_tag() == &*aptos_types::contract_event::FEE_STATEMENT_EVENT_TYPE {
++                ensure!(
++                    event.is_v2() && fees.is_none(),
++                    "non-v2 or duplicate fee statement"
++                );
++                fees = Some(bcs::from_bytes::<aptos_types::fee_statement::FeeStatement>(
++                    event.event_data(),
++                )?);
++            }
++        }
++        let fees = fees.context("missing fee statement")?;
 +        ensure!(
 +            fees.gas_used() == output.gas_used() && fees.storage_fee_refund() == removed,
 +            "diagnostic fee mismatch"
@@ -1524,6 +1557,12 @@
 +            new_escrow.reserved == reserved && new_escrow.earned == earned,
 +            "diagnostic escrow allocation mismatch"
 +        );
++        if let Some(value) = next.get(&fixture_module) {
++            ensure!(
++                HashValue::sha3_256_of(value.bytes()) == HashValue::from_hex(FIXTURE_MODULE)?,
++                "fixture bytecode changed"
++            );
++        }
 +        let next_version = self
 +            .parent
 +            .version
