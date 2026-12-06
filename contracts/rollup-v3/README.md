@@ -60,7 +60,7 @@ not consume every due item. The vault evaluates the due count at acceptance;
 the prover does not need to predict a future L1 block. The proposed L1 enqueue
 rate cap per block and fee must be sized below `K` per qualified batch interval.
 If the oldest due item remains unconsumed beyond its deadline plus grace,
-objective escape is triggered. `N` must cover qualified proving latency. `N`,
+anyone may trigger objective escape. `N` must cover qualified proving latency. `N`,
 the grace period and rate limits are uncalibrated placeholders; liveness is not
 unconditional when a batch or prover is unavailable.
 
