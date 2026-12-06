@@ -29,7 +29,7 @@ contract TestVault is NativeAtomicVaultV3 {
     constructor(QueueConfig memory c, address verifier)
         payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
             bytes32(uint256(2)), verifier, verifier.codehash,
-            bytes32(uint256(4)), 1, 10, 2, 1) {}
+            bytes32(uint256(4)), 10, 2, 1) {}
     function _resolveExit(bytes32 root, uint64 version, bytes32 account, bytes calldata witness) internal pure override returns (bytes32, uint64) {
         require(root == bytes32(uint256(2)) && version == 1, "wrong root or version");
         require(keccak256(witness) == keccak256(abi.encode(account, uint64(4))), "invalid proof");
@@ -119,7 +119,7 @@ contract NativeAtomicVaultV3Test {
         vm.prank(driver);
         (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
         require(sent);
-        vm.roll(102);
+        vm.roll(103);
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         (bytes32 digest, uint128 amount) = vault.INBOX().prefix(1);
         t.newBoundary.depositsCount = 1; t.newBoundary.depositsDigest = digest;
@@ -280,7 +280,7 @@ contract NativeAtomicVaultV3Test {
         vm.deal(depositor, 10e9); vm.prank(depositor);
         (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
         require(sent);
-        vm.roll(102); bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        vm.roll(103); bytes memory e = hex"01"; V.Transition memory t = transition(e);
         t.newBoundary.depositsCount = 1;
         (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
         t.newBoundary.supply = 10;

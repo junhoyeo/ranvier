@@ -27,7 +27,7 @@ contract NativePublicationInboxV3 {
     }
 
     bytes32 public immutable instance;
-    uint256 public immutable maturity;
+    uint256 public constant maturity = 2;
     uint64 public immutable MIN_DEPOSIT_RAO;
     uint64 public immutable limit;
     address public immutable VAULT;
@@ -43,17 +43,15 @@ contract NativePublicationInboxV3 {
 
     constructor(
         bytes32 instance_,
-        uint256 maturity_,
         uint64 limit_,
         uint64 minDepositRao_,
         address vault_
     ) {
         if (
-            block.chainid != 42 || instance_ == bytes32(0) || maturity_ == 0 || limit_ == 0
+            block.chainid != 42 || instance_ == bytes32(0) || limit_ == 0
                 || minDepositRao_ == 0 || vault_ == address(0) || msg.sender != vault_
         ) revert Invalid();
         instance = instance_;
-        maturity = maturity_;
         MIN_DEPOSIT_RAO = minDepositRao_;
         limit = limit_;
         VAULT = vault_;
