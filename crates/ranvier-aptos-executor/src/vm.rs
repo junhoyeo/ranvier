@@ -793,6 +793,68 @@ mod assumed_parent_output_tests {
         assert_eq!(after[0].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
         // This asserts later usability, not that N+1 was never attempted in the
         // failed block. That requires an attempt-owned execution observer.
+
+        // Same signed package-publish shape, metadata and module bytecode as
+        // the reserved case, relocated only to the genuine sponsor address.
+        // The second signed transaction calls its public function via a Move
+        // script because the original function is public but not an entry.
+        use aptos_types::transaction::{Script, TransactionPayload};
+        use move_binary_format::file_format::{basic_test_script, Bytecode, FunctionHandleIndex};
+        let entry = match publish.payload() {
+            TransactionPayload::EntryFunction(entry) => entry,
+            _ => panic!("unexpected publish payload"),
+        };
+        let mut modules: Vec<Vec<u8>> = bcs::from_bytes(&entry.args()[1]).unwrap();
+        assert_eq!(modules.len(), 1);
+        let mut module = move_binary_format::CompiledModule::deserialize(&modules[0]).unwrap();
+        let self_handle = module.module_handles[module.self_module_handle_idx.0 as usize].clone();
+        module.address_identifiers[self_handle.address.0 as usize] = *sponsor.address();
+        let positive_id = module.self_id();
+        assert_eq!(*positive_id.address(), *sponsor.address());
+        let function_index = module.function_handles.iter().position(|handle| {
+            module.identifiers[handle.name.0 as usize].as_str() == "value"
+        }).expect("missing public value function");
+        let mut module_bytes = Vec::new();
+        module.serialize(&mut module_bytes).unwrap();
+        modules[0] = module_bytes;
+        let positive_publish = sponsor.transaction().sequence_number(1).chain_id(state.get_chain_id().unwrap())
+            .gas_unit_price(100).max_gas_amount(2_000_000)
+            .entry_function(EntryFunction::new("0x1::code".parse().unwrap(), Identifier::new("publish_package_txn").unwrap(),
+                vec![], vec![entry.args()[0].clone(), bcs::to_bytes(&modules).unwrap()])).sign();
+        let mut script = basic_test_script();
+        script.version = module.version;
+        script.module_handles = module.module_handles.clone();
+        script.function_handles = module.function_handles.clone();
+        script.signatures = module.signatures.clone();
+        script.identifiers = module.identifiers.clone();
+        script.address_identifiers = module.address_identifiers.clone();
+        script.parameters = module.function_handles[function_index].parameters;
+        script.code.locals = script.parameters;
+        script.code.code = vec![Bytecode::Call(FunctionHandleIndex(function_index as u16)), Bytecode::Pop, Bytecode::Ret];
+        let mut script_bytes = Vec::new();
+        script.serialize(&mut script_bytes).unwrap();
+        let call = sponsor.transaction().sequence_number(2).chain_id(state.get_chain_id().unwrap())
+            .gas_unit_price(100).max_gas_amount(2_000_000)
+            .script(Script::new(script_bytes, vec![], vec![])).sign();
+        positive_publish.verify_signature().unwrap();
+        call.verify_signature().unwrap();
+        let positive_cold = AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
+        let positive_raw = executor.execute(&positive_cold, vec![positive_publish.clone(), call.clone()], ranvier_core::Mode::SequentialOnly).unwrap();
+        assert_eq!(positive_raw.len(), 2);
+        assert!(positive_raw.iter().all(|out| out.status() == &TransactionStatus::Keep(ExecutionStatus::Success)));
+        let mut positive_keys = positive_cold.accessed_keys().unwrap();
+        for out in &positive_raw { positive_keys.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone())); }
+        let mut positive_absent = BTreeSet::new();
+        for key in positive_keys {
+            if !parent.values.contains_key(&key) {
+                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() { positive_absent.insert(id); }
+            }
+        }
+        let positive_view = AuthenticatedFullRecordingView::new(parent.values, 1, full_root).unwrap();
+        let positive_parent = AuthenticatedParent::from_full_recording(&positive_view, positive_absent.into_iter().collect()).unwrap();
+        let checked = vec![positive_publish, call].into_iter().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let positive = executor.execute_checked_full_assuming_verified_publishes(&positive_parent, checked, &pins).unwrap();
+        assert_eq!(positive.outputs, positive_raw);
     }
 
     #[test]
