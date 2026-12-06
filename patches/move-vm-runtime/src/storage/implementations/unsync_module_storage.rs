@@ -149,6 +149,14 @@ where
             Some(bytes) => bytes,
             None => return Ok(None),
         };
+        let runtime = self.ctx.runtime_environment();
+        if runtime.strict_parent_scope_active() {
+            let raw_module = runtime.deserialize_into_compiled_module(&bytes).map_err(|err| {
+                runtime.reject_and_record_unqualified_module();
+                err
+            })?;
+            runtime.check_strict_raw_module(&raw_module, key, &bytes)?;
+        }
         // TODO: remove this once framework on mainnet is using the new option module
         if let Some(replaced_bytes) = self
             .ctx
@@ -196,10 +204,18 @@ where
     /// Returns an iterator of all modules that have been cached and verified.
     pub fn unpack_into_verified_modules_iter(
         self,
-    ) -> (
+    ) -> VMResult<(
         BorrowedOrOwned<'ctx, Ctx>,
         impl Iterator<Item = (ModuleId, Arc<Module>)> + use<Ctx>,
-    ) {
+    )> {
+        let runtime = self.0.ctx.runtime_environment();
+        if runtime.strict_parent_scope_active() || self.0.strict_view_token.is_some() {
+            runtime.reject_and_record_unqualified_module();
+            return Err(move_binary_format::errors::PartialVMError::new(
+                move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+            ).with_message("strict parent-bound module cache cannot be drained".to_string())
+                .finish(move_binary_format::errors::Location::Undefined));
+        }
         let verified_modules_iter =
             self.0
                 .module_cache
@@ -211,7 +227,7 @@ where
                         (key, module.code().verified().clone())
                     })
                 });
-        (self.0.ctx, verified_modules_iter)
+        Ok((self.0.ctx, verified_modules_iter))
     }
 
     /// Test-only method that checks the state of the module cache.

@@ -170,7 +170,8 @@ where
         let (state_view, verified_modules_iter) = self
             .storage
             .into_module_storage()
-            .unpack_into_verified_modules_iter();
+            .unpack_into_verified_modules_iter()
+            .map_err(|err| PanicError::CodeInvariantError(format!("module cache drain rejected: {err:?}")))?;
 
         Ok(verified_modules_iter
             .map(|(key, verified_code)| {

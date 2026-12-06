@@ -663,3 +663,60 @@ fn scoped_parent_only_storage_cannot_share_committed_overlay() {
     assert!(before_scope.unmetered_get_lazily_verified_module(&id).is_err());
     assert!(env.has_scoped_provenance_violation());
 }
+
+#[test]
+fn scoped_parent_view_rejects_scope_downgrade_and_cache_drain() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    for replace_with_legacy in [false, true] {
+        clear();
+        let env = fresh_environment(true);
+        assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+        let state = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+        let cached = state.as_unsync_module_storage();
+        assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+        if replace_with_legacy {
+            assert!(env.install_assumed_verified_parent(AssumedVerifiedParentModules::new(identity(&env), [])));
+        } else {
+            env.clear_assumed_verified_parent();
+        }
+        assert!(cached.unmetered_get_lazily_verified_module(&id).is_err(), "replace_with_legacy={replace_with_legacy}");
+    }
+    clear();
+    let env = fresh_environment(true);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    let state = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+    let cached = state.as_unsync_module_storage();
+    assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+    assert!(cached.unpack_into_verified_modules_iter().is_err());
+    assert!(env.has_scoped_provenance_violation());
+}
+
+#[test]
+fn scoped_generic_storage_checks_raw_before_builtin_override() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let mut config = VMConfig::default();
+    config.enable_enum_option = true;
+    config.enable_framework_for_option = false;
+    let env = RuntimeEnvironment::new_with_config(Vec::new(), config);
+    let option: ModuleId = "0x1::option".parse().unwrap();
+    assert!(env.get_module_bytes_override(option.address(), option.name()).is_some());
+    let malformed: Bytes = vec![0xff, 0x00].into();
+    let malformed_hash = sha3_256(&malformed);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(option.clone(), malformed_hash)], vec![])));
+    assert!(load(&env, &option, &malformed).is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let mut wrong_module = move_binary_format::file_format::empty_module();
+    wrong_module.address_identifiers[0] = *option.address();
+    wrong_module.identifiers[0] = Identifier::new("other").unwrap();
+    let mut raw = Vec::new();
+    wrong_module.serialize(&mut raw).unwrap();
+    let hash = sha3_256(&raw);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(option.clone(), hash)], vec![])));
+    assert!(load(&env, &option, &raw.into()).is_err());
+    assert!(env.has_scoped_provenance_violation());
+}

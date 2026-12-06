@@ -564,13 +564,22 @@ impl RuntimeEnvironment {
     /// in-block module update, even if the cached bytes happen to match.
     pub fn validate_strict_parent_view(&self, token: Option<&StrictParentViewToken>) -> VMResult<()> {
         let mut scope = self.assumed_verified_parent.lock();
-        let Some(scope) = scope.as_mut() else { return Ok(()); };
-        if !scope.qualification.reject_unqualified_modules { return Ok(()); }
-        let valid = token.is_some_and(|token| Arc::ptr_eq(&token.marker, &scope.view_marker)
-            && token.overlay_epoch == scope.overlay_epoch)
-            && !scope.has_committed_overlay && !scope.provenance_violation;
-        if valid { return Ok(()); }
-        scope.provenance_violation = true;
+        match scope.as_mut() {
+            Some(scope) if scope.qualification.reject_unqualified_modules => {
+                let valid = token.is_some_and(|token| Arc::ptr_eq(&token.marker, &scope.view_marker)
+                    && token.overlay_epoch == scope.overlay_epoch)
+                    && !scope.has_committed_overlay && !scope.provenance_violation;
+                if valid { return Ok(()); }
+                scope.provenance_violation = true;
+            },
+            Some(scope) if token.is_some() => {
+                // A view previously bound to strict authority cannot become a
+                // non-strict cache merely because the scope was replaced.
+                scope.provenance_violation = true;
+            },
+            None if token.is_some() => {},
+            _ => return Ok(()),
+        }
         Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
             .with_message("stale parent-only module view in strict scope".to_string())
             .finish(Location::Undefined))
