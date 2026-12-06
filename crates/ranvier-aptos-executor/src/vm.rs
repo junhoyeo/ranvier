@@ -651,13 +651,18 @@ mod assumed_parent_output_tests {
         }
         let abort_parent = AuthenticatedParent::from_full_recording(&strict_abort_view, absences.into_iter().collect()).unwrap();
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
-        let strict_abort_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(aborted_id, aborted_hash));
+        let strict_abort_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(aborted_id.clone(), aborted_hash));
         let qualification = AssumedVerifiedParentModules::new(identity, abort_parent.present_modules.clone())
             .with_authenticated_parent(abort_parent.root, abort_parent.absent_modules.clone(), abort_parent.module_metadata.clone(), pins)
             .require_matching_config().reject_unqualified_modules().with_test_observer(Arc::clone(&strict_abort_observer));
         let verified = abort_txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
         let strict_abort = executor.execute_verified(&strict_abort_view, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(qualification)).unwrap();
         assert_eq!(strict_abort, expected_abort);
+        assert!(matches!(expected_abort[0].status(), TransactionStatus::Keep(ExecutionStatus::MoveAbort { location: move_core_types::vm_status::AbortLocation::Module(id), code: 73, .. }) if id == &aborted_id), "{:?}", expected_abort[0].status());
+        assert!(!expected_abort[0].write_set().write_op_iter().any(|(key, _)| matches!(key.inner(), aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some())));
+        assert_eq!(expected_abort[1].status(), &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(move_core_types::vm_status::StatusCode::LINKER_ERROR))));
+        assert_eq!(expected_abort[2].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        assert_eq!(expected_abort[3].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
         assert_eq!(strict_abort_observer.observations(), vec![(0, false), (1, false), (2, false), (3, false)]);
     }
 }
