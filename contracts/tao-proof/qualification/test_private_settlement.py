@@ -128,6 +128,11 @@ class PrivateSettlementTest(unittest.TestCase):
         prefix_type = layout["types"][records["type"]]["base"]
         self.assertEqual([(m["label"],m["slot"]) for m in layout["types"][prefix_type]["members"]],
             [("digest","0"),("total","1"),("height","2")])
+        publication_type = layout["types"][pubs["type"]]["value"]
+        self.assertEqual([(m["label"],m["slot"],m["offset"]) for m in layout["types"][publication_type]["members"]],
+            [("orderedInputs","0",0),("predecessor","1",0),("epoch","2",0),("inputCount","2",8),
+             ("mode","2",16),("visibleCount","2",17),("eligibleCount","3",0),("height","4",0),
+             ("timestamp","5",0),("cutoff","6",0)])
         address = "0x"+"11"*20
         keys = p.inbox_deposit_keys(address)
         self.assertEqual(len(keys),7)
@@ -149,6 +154,24 @@ class PrivateSettlementTest(unittest.TestCase):
         self.assertEqual(p.decode(types,call[4:]),values)
         self.assertEqual(values[1][6],1)  # statement height
         self.assertEqual(values[1][20][0],2)  # new deposit count
+
+    def test_expected_inbox_words_match_fixture_prefix(self):
+        fixture = p.run.ROOT.parents[1] / "fixtures/chain184-prepared-issuance/deposit-input.bcs"
+        data = fixture.read_bytes(); offset = 185; records = []
+        for height in (10,11):
+            records.append((data[offset:offset+32],data[offset+32:offset+64],
+                int.from_bytes(data[offset+64:offset+72],"little"),height)); offset += 72
+        words = p.deposit_words(records)
+        self.assertEqual(words["length"],(3).to_bytes(32,"big"))
+        self.assertEqual(words["prefix_2_digest"],data[136:168])
+        self.assertEqual(words["prefix_2_total"],(1_000_100_000).to_bytes(32,"big"))
+        pub = dict(ordered_inputs="01"*32, predecessor="02"*32, epoch=7, input_count=2, mode=0,
+            visible_count=2, eligible_count=2, height=20, timestamp=30, cutoff=18)
+        values = p.publication_words(pub)
+        self.assertEqual(len(values),7)
+        self.assertEqual(int.from_bytes(values[2],"big"),7+(2<<64)+(2<<136))
+        self.assertEqual(int.from_bytes(values[3],"big"),2)
+        with self.assertRaises(ValueError): p.publication_words({**pub,"input_count":2**64})
 
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.

@@ -102,6 +102,45 @@ def inbox_publication_keys(inbox, publication_id):
     return [evm_storage_key(inbox,(base+i) % 2**256) for i in range(7)]
 
 
+def evm_word(value):
+    if isinstance(value, int) and not isinstance(value,bool):
+        run.check(0 <= value < 2**256, "storage word out of range")
+        return value.to_bytes(32,"big")
+    if isinstance(value, str): return byte32(value)
+    run.check(isinstance(value,bytes) and len(value) == 32, "invalid storage word")
+    return value
+
+
+def publication_words(publication):
+    """Expected storage words from verified record fields, not a proof."""
+    p = publication
+    for key in ("epoch","input_count","visible_count","eligible_count"):
+        run.check(isinstance(p[key],int) and not isinstance(p[key],bool) and 0 <= p[key] < 2**64,
+            f"invalid {key}")
+    run.check(isinstance(p["mode"],int) and not isinstance(p["mode"],bool) and 0 <= p["mode"] < 256,
+        "invalid publication mode")
+    packed = p["epoch"] | (p["input_count"] << 64) | (p["mode"] << 128) | (p["visible_count"] << 136)
+    return [evm_word(p["ordered_inputs"]),evm_word(p["predecessor"]),evm_word(packed),
+        evm_word(p["eligible_count"]),evm_word(p["height"]),evm_word(p["timestamp"]),evm_word(p["cutoff"])]
+
+
+def deposit_words(records):
+    """Expected `records` array storage words; actual receipts still need proof."""
+    run.check(len(records) == 2, "closed profile requires two deposits")
+    prefix = bytes(32); total = 0
+    result = {"length":evm_word(3)}
+    for index,row in enumerate(records,1):
+        receiver,refund,amount,height = row
+        run.check(len(receiver) == len(refund) == 32 and receiver != bytes(32) and refund != bytes(32)
+            and 0 < amount < 2**64 and height >= 0, "invalid deposit record")
+        prefix = hashlib.sha256(b"ranvier/tao-deposit/v1\0" + INSTANCE + prefix
+            + (index-1).to_bytes(8,"big") + receiver + refund + amount.to_bytes(8,"big")).digest()
+        total += amount
+        result.update({f"prefix_{index}_digest":prefix,f"prefix_{index}_total":evm_word(total),
+            f"prefix_{index}_height":evm_word(height)})
+    return result
+
+
 def scale_vec(data):
     """Decode a canonical SCALE Vec<u8> as stored in EVM.AccountCodes."""
     run.check(data, "empty SCALE vector")
