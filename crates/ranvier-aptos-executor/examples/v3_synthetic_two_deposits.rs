@@ -3,7 +3,8 @@
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
-    on_chain_config::{FeatureFlag, Features},
+    chain_id::ChainId,
+    on_chain_config::{FeatureFlag, Features, OnChainConfig},
     state_store::{state_key::StateKey, state_slot::StateSlot,
         state_storage_usage::StateStorageUsage, StateViewResult, TStateView},
     transaction::{ExecutionStatus, TransactionStatus},
@@ -54,6 +55,8 @@ fn main() -> Result<()> {
     let root = state_commitment(&parent.values)?;
     ensure!(format!("{root:x}") == "a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5", "genesis root mismatch");
     ensure!(framework_digest(&parent.values)? == "558cf90cd194839b787f1cbc31c27b76783f76eaa8673a86c9c2fa4b23101000", "framework mismatch");
+    ensure!(ChainId::fetch_config(&View(&parent)).context("missing chain ID")?.id() == 184,
+        "wrong chain ID");
     let feature_key = StateKey::on_chain_config::<Features>()?;
     let feature_bytes = parent.values.get(&feature_key).context("missing features")?.bytes();
     ensure!(format!("{:x}", HashValue::sha3_256_of(feature_bytes)) ==
