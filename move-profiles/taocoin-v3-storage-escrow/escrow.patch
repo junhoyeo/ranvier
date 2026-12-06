@@ -17,7 +17,7 @@
  
      /// Stores burn capability to burn the gas fees.
      struct AptosCoinCapabilities has key {
-@@ -82,6 +92,109 @@
+@@ -82,6 +92,114 @@
          account::create_resource_address(&@aptos_framework, b"ranvier fee holding")
      }
  
@@ -101,9 +101,14 @@
 +        primary_fungible_store::deposit(
 +            payer_address, coin::coin_to_fungible_asset(coin::mint<TaoCoin>(10, &mint_cap))
 +        );
++        let metadata = coin::ensure_paired_metadata<TaoCoin>();
++        assert!(primary_fungible_store::balance(holding, metadata) == max - 5, 4);
++        assert!(primary_fungible_store::balance(payer_address, metadata) == 10, 5);
++        let supply = coin::supply<TaoCoin>();
++        assert!(supply == option::some((max as u128) + 5), 6);
 +        initialize_storage_escrow(core, 20, max - 25);
 +        settle_storage_fee(payer_address, 10, 0, 8);
-+        let metadata = coin::ensure_paired_metadata<TaoCoin>();
++        assert!(coin::supply<TaoCoin>() == supply, 7);
 +        assert!(primary_fungible_store::balance(holding, metadata) == max - 3, 1);
 +        assert!(primary_fungible_store::balance(payer_address, metadata) == 8, 2);
 +        let escrow = borrow_global<StorageEscrow>(@aptos_framework);
