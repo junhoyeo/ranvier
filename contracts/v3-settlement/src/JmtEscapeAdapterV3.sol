@@ -12,6 +12,7 @@ import {ExitPolicyV3} from "./ExitPolicyV3.sol";
 /// genesis and execution spec enforce the profile the resolver requires.
 /// No derived deployable vault is supplied. Never fund this draft.
 abstract contract JmtEscapeAdapterV3 is NativeAtomicVaultV3 {
+    bytes32 public immutable EXIT_POLICY_HASH;
     uint32 public immutable MAX_EXIT_CALLDATA;
     uint16 public immutable MAX_EXIT_ROWS;
     uint16 public immutable MAX_EXIT_SIBLINGS;
@@ -21,6 +22,7 @@ abstract contract JmtEscapeAdapterV3 is NativeAtomicVaultV3 {
     /// This adapter remains abstract until that binding is designed and verified.
     constructor(bytes memory policyBytes) {
         ExitPolicyV3.Limits memory p = ExitPolicyV3.parse(policyBytes);
+        EXIT_POLICY_HASH = ExitPolicyV3.policyHash(policyBytes);
         MAX_EXIT_CALLDATA = uint32(p.maxCalldata);
         MAX_EXIT_ROWS = uint16(p.maxRows);
         MAX_EXIT_SIBLINGS = uint16(p.maxSiblings);

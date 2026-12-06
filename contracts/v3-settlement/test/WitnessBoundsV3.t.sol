@@ -131,7 +131,8 @@ contract WitnessBoundsV3Test {
         } catch {}
         ActualAdapterHarness adapter = new ActualAdapterHarness{value: 1e9}(c, address(verifier), policy());
         require(adapter.MAX_EXIT_CALLDATA() == 81920 && adapter.MAX_EXIT_ROWS() == 8
-            && adapter.MAX_EXIT_VALUE_BYTES() == 4096 && adapter.MAX_EXIT_SIBLINGS() == 256);
+            && adapter.MAX_EXIT_VALUE_BYTES() == 4096 && adapter.MAX_EXIT_SIBLINGS() == 256
+            && adapter.EXIT_POLICY_HASH() == 0x3109339e6897e113a6f955df0862f332d9ca5ca1460b39165ce0dfd70c50185e);
     }
     function testCallLengthCapAndPlusOne() public {
         bytes memory b = witness(0,0);
