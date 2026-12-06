@@ -27,8 +27,17 @@ ADDRESS = "0x0000000000000000000000000000000000000400"
 
 
 def main():
-    wasm, output, *fixtures = map(lambda p: Path(p).resolve(), sys.argv[1:])
-    run.check(len(fixtures) == 3, "supply three batch fixtures")
+    wasm, output, manifest_path = map(lambda p: Path(p).resolve(), sys.argv[1:])
+    manifest = json.loads(manifest_path.read_text())
+    records = manifest["records"]
+    run.check(len(records) == 3, "expected three fixture records")
+    fixtures = []
+    for record in records:
+        run.check(Path(record["file"]).name == record["file"], "fixture must be next to manifest")
+        fixture = manifest_path.parent / record["file"]
+        content = fixture.read_bytes()
+        run.check(len(content) == record["actual_bytes"] and hashlib.sha256(content).hexdigest() == record["sha256"], "fixture mismatch")
+        fixtures.append(fixture)
     artifact = Path(__file__).resolve().parent / "out/CalldataPublication.sol/CalldataPublication.json"
     a = json.loads(artifact.read_text())
     source = Path(__file__).resolve().parent / "src/CalldataPublication.sol"
@@ -36,7 +45,8 @@ def main():
     run.check(not output.exists(), "report already exists")
     run.check(hashlib.sha256(wasm.read_bytes()).hexdigest() == run.SHA256, "wrong runtime Wasm")
     report = {"image": run.IMAGE, "release_sha256": run.SHA256,
-              "artifact_sha256": hashlib.sha256(artifact.read_bytes()).hexdigest()}
+              "artifact_sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+              "fixture_manifest": manifest, "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest()}
     node = run.Node("ranvier-sha3-" + secrets.token_hex(6))
     docker = [*run.DOCKER, "run", "--rm", "--pull=never", "--network", "none",
               "--no-healthcheck", "--read-only", "--tmpfs", "/tmp:size=512m",
@@ -78,8 +88,9 @@ def main():
             event_topic = "0x" + keccak(text="Published(bytes32,uint256)").hex()
             report["contract"] = contract
             report["deployment_receipt"] = deploy
-            for fixture in fixtures:
+            for fixture, record in zip(fixtures, records):
                 batch = fixture.read_bytes()
+                run.check(hashlib.sha256(batch).hexdigest() == record["sha256"], "fixture changed")
                 case = {"fixture": fixture.name, "batch_bytes": len(batch),
                         "batch_sha256": hashlib.sha256(batch).hexdigest(), "results": []}
                 for label, signature, digest in [
