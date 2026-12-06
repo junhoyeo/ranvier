@@ -12,11 +12,13 @@ spec that would create a deployment-address cycle.
 The owner-selected DA commitment is EVM Keccak-256 over
 `b"ranvier/da-envelope/v1\0" || u64_be(len) || exact_envelope_bytes`,
 not the SHA3-256 used for this draft execution-spec identity. The reviewed
-queue design uses a strictly past, monotonic anchor no older than the approved
-window. The guest commits the anchor, `(from, to]`, and `acc[to]`. The vault
-computes the due prefix at that anchor and requires
-`min(K, max(0, due - from)) <= to - from <= K`; early entries must have been
-enqueued by the anchor. The same submission must match the guest's DA
+queue design uses an anchor block strictly before acceptance, within `N`
+blocks, and monotonic relative to the previously accepted anchor. The guest
+commits `anchor_block`, `(from, to]`, and `acc[to]`. The vault computes
+`due_at_anchor` from the queue state, sets
+`m = min(K, max(0, due_at_anchor - from))`, and requires
+`m <= to - from <= K`. Any early included item must have been enqueued no
+later than `anchor_block`. The same submission must match the guest's DA
 commitment. The guest does not predict the future acceptance block or time.
 The vault applies the anchor rule at actual acceptance; an invalid or stale
 anchor requires a new proof against an acceptable anchor. This is a design
