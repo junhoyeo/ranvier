@@ -1,5 +1,10 @@
 # Draft: v3 candidate genesis JMT export
 
+**Obsolete profile:** The owner has since required features 36, 50, 67 and 68
+to be disabled. The genesis pins below predate that decision. Do not use this
+exporter or its output as evidence for the new profile until it is updated and
+verified against the independently reproduced new genesis.
+
 This is an unqualified exporter, not an exit proof or a funded-state fixture. It
 accepts only the canonical version-zero parent whose SHA3-256 is
 `de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de` and
