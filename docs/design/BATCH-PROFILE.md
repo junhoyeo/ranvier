@@ -1,6 +1,26 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Batched settlement guest: local profile and gas study
 
+> **Status: measurement record for a merged prototype (diagnostic; not a design decision or a production guest).** The batch-draft guest profiled here is on main in `proofs/chain184-batch-draft/` and `crates/ranvier-aptos-executor/src/wire/chain184_batch.rs` (PR #187, merged 2026-12-05). Its design is in [BATCHED-SETTLEMENT.md](BATCHED-SETTLEMENT.md). Last verified against commit `63def1e` (2026-12-06).
+
+**In short.** This study asks where the RV64 steps go for each extra payment in the batched settlement guest, and which optimizations deserve an A/B measurement. At base `79cb786` the endpoint slope is 5,360,900 steps per payment. The largest self-time contributors are `memcpy` (10.88%) and `memcmp` (8.57%), and the transaction prologue and epilogue are about 783,038 and 757,510 inclusive steps per payment. Reusing the already checked signature saved 20,845,291 cycles at N=100 in a later A/B run, a metadata-memoization candidate was measured and selected, and a type-layout cache was parked. Every number is a sampled local execution count from one fixture family, not a proof, a proving cost or a production change.
+
+**Reading notes.**
+
+- *Revision.* `e2773b4` exists as a commit on GitHub but is not an ancestor of main. The `file:line` references below were checked against that revision, where they match. On main at `63def1e` the same code has moved:
+
+  | Reference in this document (at `e2773b4`) | Location on main at `63def1e` |
+  | --- | --- |
+  | `wire/chain184_batch.rs:644` (`roots_after` call) | `crates/ranvier-aptos-executor/src/wire/chain184_batch.rs:738` |
+  | `authenticated_state.rs:162-200`, lines 198 and 199 | `crates/ranvier-aptos-executor/src/authenticated_state.rs:176-214`, lines 212 and 213 |
+  | `chain184_batch.rs:501-502` (batch decode) | `chain184_batch.rs:618-619` |
+  | `chain184_batch.rs` line 592 (`verify_signature`) | replaced by `CheckedForExecution::check` at `chain184_batch.rs:711`, the signature-reuse change measured below |
+  | `vm.rs:97-102` | `crates/ranvier-aptos-executor/src/vm.rs:143-147` |
+  | `examples/chain184_batch_fixture.rs:188-199,285-312` | starts at lines 189 and 286 |
+  | `patches/ed25519-verify/src/lib.rs:9-30` | `patches/ed25519-verify/src/lib.rs:10-32` |
+
+- *Local evidence.* Paths that start with `batch-settlement-evidence/` or `single-start-fresh/`, and the one absolute `/Users/...` path, are machine-local, unpublished evidence; not in this repository. `single-start-fresh/` is a local overlay of the pinned `aptos-core` sources; its line numbers were not checked against upstream. `vm/gas.rs` refers to SP1 6.10 sources, also not in this repository.
+
 **Diagnostic, local execution only; no proof or proving benchmark.** Revision
 `e2773b4`, base `79cb786`. The withdrawal-enabled historical measurements
 precede the singleton outbox-index correction; their outbox roots are not
@@ -36,7 +56,7 @@ per-payment denominator, **not** a per-payment share. Inclusive paths overlap;
 self-time and immediate-edge tables are different views, never additive.
 Sampling misses precompile-internal proving costs, and timing is not PGU.
 Complete function and immediate-caller counts, source traces and input logs:
-`/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/batch-settlement-evidence/batch-profile-study-79cb786/profile-aggregates.json` and adjacent `*.trace.json`. Function
+`/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/batch-settlement-evidence/batch-profile-study-79cb786/profile-aggregates.json` and adjacent `*.trace.json` (machine-local, unpublished evidence; not in this repository). Function
 names below are shortened to fit; the JSON retains full names.
 
 ## Top 15 per-payment self-time contributors
