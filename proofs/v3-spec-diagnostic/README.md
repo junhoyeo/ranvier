@@ -23,3 +23,15 @@ production VM policy is established by this source.
 The Cargo manifest and lock are derived from the historical guest graph and
 select the local draft environment overlay. They have not been checked by Cargo
 for this graph. The staged graph is local generated source, not proof evidence.
+
+For a coordinated build, use a clean detached checkout at the exact pushed tip,
+a fresh exclusive target directory, and the pinned SP1 rustc. After preparing
+the graph in that checkout, the following runs only an offline guest build:
+
+```sh
+CARGO_TARGET_DIR=EXCLUSIVE_TARGET CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
+  nice -n 10 sh proofs/v3-spec-diagnostic/build_guest_inner.sh SP1_RUSTC
+```
+
+This does not run the guest or generate a proof. Preserve logs and the ELF
+outside the target before deleting only the target created for this build.
