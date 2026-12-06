@@ -9,6 +9,17 @@ proving work, data availability, forced inclusion and exits. Instance-specific
 contract addresses belong in the separately bound instance domain, not in a
 spec that would create a deployment-address cycle.
 
+The owner-selected DA commitment is EVM Keccak-256 over
+`b"ranvier/da-envelope/v1\0" || u64_be(len) || exact_envelope_bytes`,
+not the SHA3-256 used for this draft execution-spec identity. The reviewed
+queue design uses a strictly past, monotonic anchor no older than the approved
+window. The guest commits the anchor, `(from, to]`, and `acc[to]`. The vault
+computes the due prefix at that anchor and requires
+`min(K, max(0, due - from)) <= to - from <= K`; early entries must have been
+enqueued by the anchor. The same submission must match the guest's DA
+commitment. This is a design requirement, not an implemented or qualified
+v3 path; `N`, `K`, envelope schema, and resource limits are not selected here.
+
 Parameters without measurement and explicit approval remain placeholders. A
 placeholder cannot authorize finalization. The draft is stacked on the shared
 proving-work types from #218. The finalization method always rejects, even if
