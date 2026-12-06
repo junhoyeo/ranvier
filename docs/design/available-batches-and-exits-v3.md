@@ -12,9 +12,13 @@ Each accepted batch must include the exact canonical replay data in calldata of
 the same L1 transaction that submits its proof. The guest commits the digest
 of the same bytes it consumes in its public values. The version 3 vault
 recomputes the digest from that submission's calldata, verifies equality and
-the proof, and advances the accepted head atomically. The decided commitment is
-`Keccak256("ranvier/da-envelope/v1" || 0x00 || u64be(byte_length) || envelope)`.
-This digest is separate from the existing SHA3-256 `orderedInputs`: EVM Keccak
+the proof, and advances the accepted head atomically. The submission entry
+point requires both `tx.origin == msg.sender` and `msg.sender.code.length == 0`,
+so supported direct EOA submissions carry the bytes in top-level calldata. It
+must reject contract callers and delegated-code senders; this relies on the
+pinned chain's transaction semantics and historical calldata availability.
+The decided commitment is `Keccak256("ranvier/da-envelope/v1" || 0x00 ||
+u64be(byte_length) || envelope)`. This digest is separate from the existing SHA3-256 `orderedInputs`: EVM Keccak
 is not SHA3-256.
 
 On identical legacy BCS hash-size controls of 989, 10,166, and 102,374 bytes,
