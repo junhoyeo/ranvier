@@ -49,13 +49,15 @@ def verify_snapshot(binary, evidence, export_bytes):
         private_export = scratch/"export.bin"
         private_export.write_bytes(export_bytes)
         snapshot = copy.deepcopy(evidence)
-        snapshot["export"] = str(private_export)
+        # The same relative path works in the private verification directory
+        # and beside the retained input/export, without rewriting proof bytes.
+        snapshot["export"] = "export.bin"
         input_bytes = (json.dumps(snapshot,indent=2,sort_keys=True)+"\n").encode()
         private_input = scratch/"receipt-input.json"
         private_input.write_bytes(input_bytes)
         result = json.loads(subprocess.check_output([
             "/usr/bin/sandbox-exec","-p","(version 1)(allow default)(deny network*)",
-            binary,str(private_input)],text=True))
+            binary,str(private_input)],text=True,cwd=scratch))
     return result,input_bytes
 
 
@@ -134,8 +136,8 @@ def run(capture, output):
         input_path = output / f"block{number}-receipt-input.json"
         result,input_bytes = verify_snapshot(binary,evidence,export_bytes)
         check_result(result,block_hash,parent_hash,txhash,transaction["receipt"]["blockHash"])
-        # Preserve the exact verifier input bytes. Its export path names the
-        # temporary snapshot; replay uses the retained export.bin instead.
+        # The verifier input and retained export use the same relative path;
+        # replay the retained input with its evidence directory as cwd.
         with input_path.open("xb") as f:
             f.write(input_bytes); f.flush()
             import os
