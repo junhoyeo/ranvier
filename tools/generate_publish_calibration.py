@@ -12,6 +12,7 @@ def main():
     parser.add_argument("--functions", type=int, required=True, help="positive function count")
     parser.add_argument("--padding-bytes", type=int, default=0, help="zero bytes retained in a vector constant")
     parser.add_argument("--linear-ops", type=int, default=0, help="add operations to the last function")
+    parser.add_argument("--void-first", action="store_true", help="make the first function a void return")
     args = parser.parse_args()
     if not args.address.startswith("0x") or not 1 <= len(args.address[2:]) <= 64:
         parser.error("address must be a 0x-prefixed hex account address")
@@ -36,13 +37,15 @@ def main():
             source.write(f'    const PADDING: vector<u8> = x"{"00" * args.padding_bytes}";\n')
         for i in range(args.functions):
             if i == args.functions - 1 and args.linear_ops:
-                source.write(f"    public fun f{i}(x: u64): u64 {{\n")
-                if i == 0 and args.padding_bytes:
-                    source.write("        let _padding = PADDING;\n")
+                has_padding = i == 0 and args.padding_bytes > 0
+                result = "(u64, vector<u8>)" if has_padding else "u64"
+                source.write(f"    public fun f{i}(x: u64): {result} {{\n")
                 source.write("        let y = x;\n")
                 for _ in range(args.linear_ops):
                     source.write("        y = y ^ 1;\n")
-                source.write("        y\n    }\n")
+                source.write("        (y, PADDING)\n    }\n" if has_padding else "        y\n    }\n")
+            elif i == 0 and args.void_first:
+                source.write("    public fun f0() {}\n")
             elif i == 0 and args.padding_bytes:
                 source.write("    public fun f0(): vector<u8> { PADDING }\n")
             else:
