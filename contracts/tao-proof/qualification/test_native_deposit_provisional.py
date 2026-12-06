@@ -29,7 +29,7 @@ class FakeNode:
 
     def batch(self, calls):
         self.calls.append(("batch", calls))
-        return [{"jsonrpc": "2.0", "id": i, "result": self.values[args[0]]}
+        return [{"jsonrpc": "2.0", "id": i, "result": self.rpc(method, *args)}
             for i, (method, args) in enumerate(calls)]
 
     def rpc(self, method, *args):
@@ -58,9 +58,12 @@ class ProvisionalTest(unittest.TestCase):
         self.assertIn("NOT authenticated", report["scope"])
         batches = [calls for method, calls in self.node.calls if method == "batch"]
         self.assertEqual(len(batches), 1)
-        self.assertEqual(len(batches[0]), len(gate.outcome.PROOF_SHA256))
-        self.assertTrue(all(method == "state_getStorage" and args[1] == BLOCK
-            for method, args in batches[0]))
+        reads = [args for method, args in batches[0] if method == "state_getStorage"]
+        self.assertEqual(len(reads), len(gate.outcome.PROOF_SHA256))
+        self.assertTrue(all(args[1] == BLOCK for args in reads))
+        self.assertEqual(batches[0][2], ("chain_getHeader", [BLOCK]))
+        self.assertEqual(batches[0][3], ("state_getRuntimeVersion", [BLOCK]))
+        self.assertEqual(batches[0][-1], ("chain_getBlockHash", []))
         self.assertNotIn("eth_call", [method for method, _ in self.node.calls])
 
     def test_tamper_rejected(self):
@@ -81,7 +84,7 @@ class ProvisionalTest(unittest.TestCase):
                     else: rows[0], rows[1] = rows[1], rows[0]
                     return rows
                 node.batch = bad
-                with self.assertRaisesRegex(ValueError, "storage batch response"): gate._snapshot(node)
+                with self.assertRaisesRegex(ValueError, "snapshot batch response"): gate._snapshot(node)
 
     def test_pending_nonce_rejected(self):
         self.node.pending = "0x3"
