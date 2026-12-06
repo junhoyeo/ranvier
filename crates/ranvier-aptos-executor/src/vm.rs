@@ -473,7 +473,10 @@ impl AptosExecutor {
         ensure!(count > 0, "empty lab batch");
         #[cfg(test)]
         if let Some(observer) = &self.txn_start_observer {
-            ensure!(observer.try_claim(), "transaction-start observer already used");
+            ensure!(
+                observer.try_claim(),
+                "transaction-start observer already used"
+            );
         }
         let verified = transactions.into_iter()
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
@@ -707,23 +710,52 @@ mod assumed_parent_output_tests {
     fn regenerate_reserved_profile_from_pinned_bundle() {
         use aptos_crypto::HashValue;
         use std::{fs, path::PathBuf};
-        let bundle = PathBuf::from(std::env::var_os("RANVIER_LOCAL_TEST_BUNDLE").expect("set test bundle path"));
-        let scratch = PathBuf::from(std::env::var_os("RANVIER_DIAGNOSTIC_SCRATCH").expect("set new scratch path"));
+        let bundle = PathBuf::from(
+            std::env::var_os("RANVIER_LOCAL_TEST_BUNDLE").expect("set test bundle path"),
+        );
+        let scratch = PathBuf::from(
+            std::env::var_os("RANVIER_DIAGNOSTIC_SCRATCH").expect("set new scratch path"),
+        );
         fs::create_dir(&scratch).expect("scratch must be new");
         let package = scratch.join("package");
         let output = scratch.join("output");
         crate::test_reserved_profile_generator::generate(&bundle, &package, &output).unwrap();
         for (name, expected) in [
-            ("genesis.bcs", "0f7beed923891a5617891e2dfc4a0d3bc829a98906da7e6b8adbeb720474c253"),
-            ("parent.bcs", "9e3c3b2c25830d42e69be28ae9319f667e80422a332e511c2bf2dea9f2512749"),
-            ("funding.bcs", "8a3e028853a30766f9cd3c32c66c74eb94303361b27320795c27abfd590e127d"),
-            ("control.bcs", "a3fd2115e2686421ec6961a1c86afc8bb5a209707b8f1743e8951698af6351ab"),
-            ("control-outputs.bcs", "7726a16bd2fc91ea4ec4fa753f0f85ae944635eb6a3849a26bafde8f4ddcc35d"),
-            ("publish.bcs", "92641817088787741b88b4294e188977070e9ce89d846e9fcc1a43d56bcc779b"),
-            ("raw-outputs.bcs", "541c22e578f48ab41bd442df64b81a297f58e8d5462b2dba92f92d66350e1682"),
+            (
+                "genesis.bcs",
+                "0f7beed923891a5617891e2dfc4a0d3bc829a98906da7e6b8adbeb720474c253",
+            ),
+            (
+                "parent.bcs",
+                "9e3c3b2c25830d42e69be28ae9319f667e80422a332e511c2bf2dea9f2512749",
+            ),
+            (
+                "funding.bcs",
+                "8a3e028853a30766f9cd3c32c66c74eb94303361b27320795c27abfd590e127d",
+            ),
+            (
+                "control.bcs",
+                "a3fd2115e2686421ec6961a1c86afc8bb5a209707b8f1743e8951698af6351ab",
+            ),
+            (
+                "control-outputs.bcs",
+                "7726a16bd2fc91ea4ec4fa753f0f85ae944635eb6a3849a26bafde8f4ddcc35d",
+            ),
+            (
+                "publish.bcs",
+                "92641817088787741b88b4294e188977070e9ce89d846e9fcc1a43d56bcc779b",
+            ),
+            (
+                "raw-outputs.bcs",
+                "541c22e578f48ab41bd442df64b81a297f58e8d5462b2dba92f92d66350e1682",
+            ),
         ] {
             let bytes = fs::read(output.join(name)).unwrap();
-            assert_eq!(format!("{:x}", HashValue::sha3_256_of(&bytes)), expected, "{name}");
+            assert_eq!(
+                format!("{:x}", HashValue::sha3_256_of(&bytes)),
+                expected,
+                "{name}"
+            );
         }
         reserved_profile_strict_gate_diagnostic(&output);
     }
@@ -732,20 +764,34 @@ mod assumed_parent_output_tests {
     fn reserved_profile_strict_gate_diagnostic(output: &std::path::Path) {
         use aptos_crypto::{ed25519::Ed25519PrivateKey, PrivateKey};
         use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
-        use aptos_types::{account_config::AccountResource, on_chain_config::FeatureFlag, state_store::TStateView,
-            transaction::{EntryFunction, ExecutionStatus, TransactionStatus}};
+        use aptos_types::{
+            account_config::AccountResource,
+            on_chain_config::FeatureFlag,
+            state_store::TStateView,
+            transaction::{EntryFunction, ExecutionStatus, TransactionStatus},
+        };
         use aptos_vm_environment::environment::AptosEnvironment;
         use move_core_types::vm_status::StatusCode;
         use move_vm_runtime::WithRuntimeEnvironment;
         use std::{collections::BTreeSet, fs};
         #[derive(serde::Deserialize)]
-        struct Parent { tag: [u8; 8], version: u64, values: crate::StateSnapshot }
+        struct Parent {
+            tag: [u8; 8],
+            version: u64,
+            values: crate::StateSnapshot,
+        }
         let bytes = fs::read(output.join("parent.bcs")).unwrap();
         let parent: Parent = bcs::from_bytes(&bytes).unwrap();
         assert_eq!(parent.tag, *b"RVAPAR01");
         assert_eq!(parent.version, 1);
-        assert_eq!(crate::wire::encode_parent(parent.version, parent.values.clone()).unwrap(), bytes);
-        let root = aptos_crypto::HashValue::from_hex("6b95c95fcdb75e0ec8e11b4d95992d4f4981ec32d5075dde098775a45a5c0994").unwrap();
+        assert_eq!(
+            crate::wire::encode_parent(parent.version, parent.values.clone()).unwrap(),
+            bytes
+        );
+        let root = aptos_crypto::HashValue::from_hex(
+            "6b95c95fcdb75e0ec8e11b4d95992d4f4981ec32d5075dde098775a45a5c0994",
+        )
+        .unwrap();
         assert_eq!(crate::state_commitment(&parent.values).unwrap(), root);
         let full_root = *root.as_ref();
         let state = InMemoryStateStore::new_with_state_values(parent.values.clone());
@@ -755,10 +801,19 @@ mod assumed_parent_output_tests {
         let gas2_key = StateKey::on_chain_config::<GasScheduleV2>().unwrap();
         let value = |key: &StateKey| parent.values.get(key).map(|v| v.bytes().to_vec());
         let feature_bytes = value(&feature_key).unwrap();
-        assert_eq!(format!("{:x}", aptos_crypto::HashValue::sha3_256_of(&feature_bytes)), "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316");
-        assert!(value(&gas1_key).is_none(), "gas v1 presence differs from independent pin");
+        assert_eq!(
+            format!("{:x}", aptos_crypto::HashValue::sha3_256_of(&feature_bytes)),
+            "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316"
+        );
+        assert!(
+            value(&gas1_key).is_none(),
+            "gas v1 presence differs from independent pin"
+        );
         let gas_v2 = value(&gas2_key).unwrap();
-        assert_eq!(format!("{:x}", aptos_crypto::HashValue::sha3_256_of(&gas_v2)), "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc");
+        assert_eq!(
+            format!("{:x}", aptos_crypto::HashValue::sha3_256_of(&gas_v2)),
+            "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc"
+        );
         let features: Features = bcs::from_bytes(&feature_bytes).unwrap();
         assert!(!features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS));
         assert!(features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET));
@@ -767,68 +822,166 @@ mod assumed_parent_output_tests {
         let overrides = move_vm_runtime::StrictOverridePins {
             enable_enum_option: env.vm_config().enable_enum_option,
             enable_framework_for_option: env.vm_config().enable_framework_for_option,
-            option_builtin_hash: move_vm_types::sha3_256(&env.runtime_environment().get_option_module_bytes()),
-            mem_builtin_hash: move_vm_types::sha3_256(&env.runtime_environment().get_mem_module_bytes()),
+            option_builtin_hash: move_vm_types::sha3_256(
+                &env.runtime_environment().get_option_module_bytes(),
+            ),
+            mem_builtin_hash: move_vm_types::sha3_256(
+                &env.runtime_environment().get_mem_module_bytes(),
+            ),
         };
         assert!(overrides.enable_enum_option && overrides.enable_framework_for_option);
-        assert_eq!(format!("{:x}", aptos_crypto::HashValue::new(overrides.option_builtin_hash)), "4ce5980ecbbb1c3e6e791609dac6d37f4cca1dbe2d9a1b00b517dcd095a12aae");
-        assert_eq!(format!("{:x}", aptos_crypto::HashValue::new(overrides.mem_builtin_hash)), "2bfb709b92928d7749b65e6f62e2203f51599bb51fdc97340907d9c3a18be2ea");
-        let pins = LabPinnedConfig::new(full_root, 1, 79, feature_bytes, None, gas_v2, overrides).unwrap();
-        let publish: SignedTransaction = bcs::from_bytes(&fs::read(output.join("publish.bcs")).unwrap()).unwrap();
-        let expected: Vec<TransactionOutput> = bcs::from_bytes(&fs::read(output.join("raw-outputs.bcs")).unwrap()).unwrap();
+        assert_eq!(
+            format!(
+                "{:x}",
+                aptos_crypto::HashValue::new(overrides.option_builtin_hash)
+            ),
+            "4ce5980ecbbb1c3e6e791609dac6d37f4cca1dbe2d9a1b00b517dcd095a12aae"
+        );
+        assert_eq!(
+            format!(
+                "{:x}",
+                aptos_crypto::HashValue::new(overrides.mem_builtin_hash)
+            ),
+            "2bfb709b92928d7749b65e6f62e2203f51599bb51fdc97340907d9c3a18be2ea"
+        );
+        let pins =
+            LabPinnedConfig::new(full_root, 1, 79, feature_bytes, None, gas_v2, overrides).unwrap();
+        let publish: SignedTransaction =
+            bcs::from_bytes(&fs::read(output.join("publish.bcs")).unwrap()).unwrap();
+        let expected: Vec<TransactionOutput> =
+            bcs::from_bytes(&fs::read(output.join("raw-outputs.bcs")).unwrap()).unwrap();
         let key = Ed25519PrivateKey::try_from(&[157u8; 32][..]).unwrap();
         let pubkey = key.public_key();
         let sponsor = Account::with_keypair(key, pubkey);
         assert_eq!(sponsor.auth_key(), sponsor.address().to_vec());
-        assert!(!sponsor.address().is_special() && *sponsor.address() != "0xa11ce".parse().unwrap());
-        let account = state.get_resource::<AccountResource>(*sponsor.address()).unwrap().unwrap();
+        assert!(
+            !sponsor.address().is_special() && *sponsor.address() != "0xa11ce".parse().unwrap()
+        );
+        let account = state
+            .get_resource::<AccountResource>(*sponsor.address())
+            .unwrap()
+            .unwrap();
         assert_eq!(account.authentication_key(), sponsor.auth_key());
         assert_eq!(account.sequence_number(), 1);
-        let sentinel = sponsor.transaction().sequence_number(1).chain_id(state.get_chain_id().unwrap())
-            .gas_unit_price(100).max_gas_amount(2_000_000)
-            .entry_function(EntryFunction::new("0x1::aptos_account".parse().unwrap(), Identifier::new("transfer_coins").unwrap(),
+        let sentinel = sponsor
+            .transaction()
+            .sequence_number(1)
+            .chain_id(state.get_chain_id().unwrap())
+            .gas_unit_price(100)
+            .max_gas_amount(2_000_000)
+            .entry_function(EntryFunction::new(
+                "0x1::aptos_account".parse().unwrap(),
+                Identifier::new("transfer_coins").unwrap(),
                 vec!["0x1::tao_coin::TaoCoin".parse().unwrap()],
-                vec![bcs::to_bytes(sponsor.address()).unwrap(), bcs::to_bytes(&1u64).unwrap()])).sign();
+                vec![
+                    bcs::to_bytes(sponsor.address()).unwrap(),
+                    bcs::to_bytes(&1u64).unwrap(),
+                ],
+            ))
+            .sign();
         sentinel.verify_signature().unwrap();
-        assert_eq!(format!("{:x}", aptos_crypto::HashValue::sha3_256_of(&bcs::to_bytes(&sentinel).unwrap())), "f56e9af0a24fb5477d8060ff1ea9f1137a83fb050d4315bfa821418d42dd9023");
-        let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings { concurrency_level: 1, max_gas_per_block: 8_000_000 }).unwrap();
-        let cold = AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
-        let raw = executor.execute(&cold, vec![publish.clone(), sentinel.clone()], ranvier_core::Mode::SequentialOnly).unwrap();
+        assert_eq!(
+            format!(
+                "{:x}",
+                aptos_crypto::HashValue::sha3_256_of(&bcs::to_bytes(&sentinel).unwrap())
+            ),
+            "f56e9af0a24fb5477d8060ff1ea9f1137a83fb050d4315bfa821418d42dd9023"
+        );
+        let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+            concurrency_level: 1,
+            max_gas_per_block: 8_000_000,
+        })
+        .unwrap();
+        let cold =
+            AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
+        let raw = executor
+            .execute(
+                &cold,
+                vec![publish.clone(), sentinel.clone()],
+                ranvier_core::Mode::SequentialOnly,
+            )
+            .unwrap();
         assert_eq!(raw[0], expected[0]);
-        assert_eq!(raw[1].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        assert_eq!(
+            raw[1].status(),
+            &TransactionStatus::Keep(ExecutionStatus::Success)
+        );
         let mut keys = cold.accessed_keys().unwrap();
-        for out in &raw { keys.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone())); }
+        for out in &raw {
+            keys.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone()));
+        }
         let mut absent = BTreeSet::new();
         for key in keys {
             if !parent.values.contains_key(&key) {
-                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() { absent.insert(id); }
+                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() {
+                    absent.insert(id);
+                }
             }
         }
-        let strict = AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
-        let authenticated = AuthenticatedParent::from_full_recording(&strict, absent.into_iter().collect()).unwrap();
-        let checked = vec![publish.clone(), sentinel.clone()].into_iter().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let strict =
+            AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
+        let authenticated =
+            AuthenticatedParent::from_full_recording(&strict, absent.into_iter().collect())
+                .unwrap();
+        let checked = vec![publish.clone(), sentinel.clone()]
+            .into_iter()
+            .map(CheckedForExecution::check)
+            .collect::<Result<Vec<_>>>()
+            .unwrap();
         let reserved_starts = Arc::new(move_vm_runtime::ScopedTxnStartObserver::new());
-        let reserved_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings { concurrency_level: 1, max_gas_per_block: 8_000_000 }).unwrap()
-            .with_test_txn_start_observer(Arc::clone(&reserved_starts));
-        let err = match reserved_executor.execute_checked_full_assuming_verified_publishes(&authenticated, checked, &pins) {
+        let reserved_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+            concurrency_level: 1,
+            max_gas_per_block: 8_000_000,
+        })
+        .unwrap()
+        .with_test_txn_start_observer(Arc::clone(&reserved_starts));
+        let err = match reserved_executor.execute_checked_full_assuming_verified_publishes(
+            &authenticated,
+            checked,
+            &pins,
+        ) {
             Err(err) => err,
             Ok(_) => panic!("reserved publish unexpectedly passed strict gate"),
         };
         match err.downcast_ref::<VMStatus>() {
-            Some(VMStatus::Error { status_code, sub_status: None, message: Some(message) }) => {
-                assert_eq!(*status_code, StatusCode::DELAYED_FIELD_OR_BLOCKSTM_CODE_INVARIANT_ERROR);
-                assert!(message.contains("module write targets a reserved address"), "{message}");
+            Some(VMStatus::Error {
+                status_code,
+                sub_status: None,
+                message: Some(message),
+            }) => {
+                assert_eq!(
+                    *status_code,
+                    StatusCode::DELAYED_FIELD_OR_BLOCKSTM_CODE_INVARIANT_ERROR
+                );
+                assert!(
+                    message.contains("module write targets a reserved address"),
+                    "{message}"
+                );
             }
             _ => panic!("unexpected strict gate error: {err:?}"),
         }
         // The observer covers scoped dispatch, not hypothetical work before
         // attachment. The high-level counter and source ordering are separate
         // checks; neither alone proves production scheduling behavior.
-        assert_eq!(reserved_executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), 1);
-        assert_eq!(reserved_starts.starts(), vec![0], "reserved failure must precede transaction N+1");
+        assert_eq!(
+            reserved_executor
+                .vm_executions
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+        assert_eq!(
+            reserved_starts.starts(),
+            vec![0],
+            "reserved failure must precede transaction N+1"
+        );
         assert_eq!(crate::state_commitment(strict.snapshot()).unwrap(), root);
-        let after = executor.execute(&strict, vec![sentinel], ranvier_core::Mode::SequentialOnly).unwrap();
-        assert_eq!(after[0].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        let after = executor
+            .execute(&strict, vec![sentinel], ranvier_core::Mode::SequentialOnly)
+            .unwrap();
+        assert_eq!(
+            after[0].status(),
+            &TransactionStatus::Keep(ExecutionStatus::Success)
+        );
         // Same signed package-publish shape, metadata and module bytecode as
         // the reserved case, relocated only to the genuine sponsor address.
         // The second signed transaction calls its public function via a Move
@@ -847,21 +1000,40 @@ mod assumed_parent_output_tests {
         let positive_id = module.self_id();
         assert_eq!(*positive_id.address(), *sponsor.address());
         let positive_key = StateKey::module_id(&positive_id);
-        assert!(!parent.values.contains_key(&positive_key), "positive module must be absent at the parent");
-        let function_index = module.function_handles.iter().position(|handle| {
-            module.identifiers[handle.name.0 as usize].as_str() == "value"
-        }).expect("missing public value function");
+        assert!(
+            !parent.values.contains_key(&positive_key),
+            "positive module must be absent at the parent"
+        );
+        let function_index = module
+            .function_handles
+            .iter()
+            .position(|handle| module.identifiers[handle.name.0 as usize].as_str() == "value")
+            .expect("missing public value function");
         let value_handle = &module.function_handles[function_index];
         assert_eq!(value_handle.module, module.self_module_handle_idx);
-        assert!(module.signatures[value_handle.parameters.0 as usize].0.is_empty());
-        assert_eq!(module.signatures[value_handle.return_.0 as usize].0, vec![move_binary_format::file_format::SignatureToken::U64]);
+        assert!(module.signatures[value_handle.parameters.0 as usize]
+            .0
+            .is_empty());
+        assert_eq!(
+            module.signatures[value_handle.return_.0 as usize].0,
+            vec![move_binary_format::file_format::SignatureToken::U64]
+        );
         let mut module_bytes = Vec::new();
         module.serialize(&mut module_bytes).unwrap();
         modules[0] = module_bytes;
-        let positive_publish = sponsor.transaction().sequence_number(1).chain_id(state.get_chain_id().unwrap())
-            .gas_unit_price(100).max_gas_amount(2_000_000)
-            .entry_function(EntryFunction::new("0x1::code".parse().unwrap(), Identifier::new("publish_package_txn").unwrap(),
-                vec![], vec![entry.args()[0].clone(), bcs::to_bytes(&modules).unwrap()])).sign();
+        let positive_publish = sponsor
+            .transaction()
+            .sequence_number(1)
+            .chain_id(state.get_chain_id().unwrap())
+            .gas_unit_price(100)
+            .max_gas_amount(2_000_000)
+            .entry_function(EntryFunction::new(
+                "0x1::code".parse().unwrap(),
+                Identifier::new("publish_package_txn").unwrap(),
+                vec![],
+                vec![entry.args()[0].clone(), bcs::to_bytes(&modules).unwrap()],
+            ))
+            .sign();
         let mut script = basic_test_script();
         script.version = module.version;
         script.module_handles = module.module_handles.clone();
@@ -871,29 +1043,66 @@ mod assumed_parent_output_tests {
         script.address_identifiers = module.address_identifiers.clone();
         script.parameters = module.function_handles[function_index].parameters;
         script.code.locals = script.parameters;
-        script.code.code = vec![Bytecode::Call(FunctionHandleIndex(function_index as u16)), Bytecode::Pop, Bytecode::Ret];
+        script.code.code = vec![
+            Bytecode::Call(FunctionHandleIndex(function_index as u16)),
+            Bytecode::Pop,
+            Bytecode::Ret,
+        ];
         let mut script_bytes = Vec::new();
         script.serialize(&mut script_bytes).unwrap();
-        let call = sponsor.transaction().sequence_number(2).chain_id(state.get_chain_id().unwrap())
-            .gas_unit_price(100).max_gas_amount(2_000_000)
-            .script(Script::new(script_bytes, vec![], vec![])).sign();
+        let call = sponsor
+            .transaction()
+            .sequence_number(2)
+            .chain_id(state.get_chain_id().unwrap())
+            .gas_unit_price(100)
+            .max_gas_amount(2_000_000)
+            .script(Script::new(script_bytes, vec![], vec![]))
+            .sign();
         positive_publish.verify_signature().unwrap();
         call.verify_signature().unwrap();
-        let positive_cold = AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
-        let positive_raw = executor.execute(&positive_cold, vec![positive_publish.clone(), call.clone()], ranvier_core::Mode::SequentialOnly).unwrap();
+        let positive_cold =
+            AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
+        let positive_raw = executor
+            .execute(
+                &positive_cold,
+                vec![positive_publish.clone(), call.clone()],
+                ranvier_core::Mode::SequentialOnly,
+            )
+            .unwrap();
         assert_eq!(positive_raw.len(), 2);
-        assert!(positive_raw.iter().all(|out| out.status() == &TransactionStatus::Keep(ExecutionStatus::Success)));
+        assert!(positive_raw
+            .iter()
+            .all(|out| out.status() == &TransactionStatus::Keep(ExecutionStatus::Success)));
         use aptos_types::write_set::TransactionWrite;
-        let writes: Vec<_> = positive_raw[0].write_set().write_op_iter().filter(|(key, _)| *key == &positive_key).collect();
-        assert_eq!(writes.len(), 1, "positive publish must write the exact module key");
-        assert!(writes[0].1.is_creation(), "positive module write must be a creation");
-        assert_eq!(writes[0].1.bytes().unwrap().as_ref(), modules[0].as_slice(), "positive module bytes differ");
+        let writes: Vec<_> = positive_raw[0]
+            .write_set()
+            .write_op_iter()
+            .filter(|(key, _)| *key == &positive_key)
+            .collect();
+        assert_eq!(
+            writes.len(),
+            1,
+            "positive publish must write the exact module key"
+        );
+        assert!(
+            writes[0].1.is_creation(),
+            "positive module write must be a creation"
+        );
+        assert_eq!(
+            writes[0].1.bytes().unwrap().as_ref(),
+            modules[0].as_slice(),
+            "positive module bytes differ"
+        );
         let mut positive_keys = positive_cold.accessed_keys().unwrap();
-        for out in &positive_raw { positive_keys.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone())); }
+        for out in &positive_raw {
+            positive_keys.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone()));
+        }
         let mut positive_absent = BTreeSet::new();
         for key in positive_keys {
             if !parent.values.contains_key(&key) {
-                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() { positive_absent.insert(id); }
+                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() {
+                    positive_absent.insert(id);
+                }
             }
         }
         let mut cold_state = parent.values.clone();
@@ -902,14 +1111,34 @@ mod assumed_parent_output_tests {
             crate::apply_outputs(&mut cold_state, std::slice::from_ref(out));
             cold_roots.push(crate::state_commitment(&cold_state).unwrap());
         }
-        let positive_view = AuthenticatedFullRecordingView::new(parent.values, 1, full_root).unwrap();
-        let positive_parent = AuthenticatedParent::from_full_recording(&positive_view, positive_absent.into_iter().collect()).unwrap();
-        let checked = vec![positive_publish, call].into_iter().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let positive_view =
+            AuthenticatedFullRecordingView::new(parent.values, 1, full_root).unwrap();
+        let positive_parent = AuthenticatedParent::from_full_recording(
+            &positive_view,
+            positive_absent.into_iter().collect(),
+        )
+        .unwrap();
+        let checked = vec![positive_publish, call]
+            .into_iter()
+            .map(CheckedForExecution::check)
+            .collect::<Result<Vec<_>>>()
+            .unwrap();
         let positive_starts = Arc::new(move_vm_runtime::ScopedTxnStartObserver::new());
-        let positive_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings { concurrency_level: 1, max_gas_per_block: 8_000_000 }).unwrap()
-            .with_test_txn_start_observer(Arc::clone(&positive_starts));
-        let positive = positive_executor.execute_checked_full_assuming_verified_publishes(&positive_parent, checked, &pins).unwrap();
-        assert_eq!(positive_executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), 1);
+        let positive_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+            concurrency_level: 1,
+            max_gas_per_block: 8_000_000,
+        })
+        .unwrap()
+        .with_test_txn_start_observer(Arc::clone(&positive_starts));
+        let positive = positive_executor
+            .execute_checked_full_assuming_verified_publishes(&positive_parent, checked, &pins)
+            .unwrap();
+        assert_eq!(
+            positive_executor
+                .vm_executions
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
         assert_eq!(positive_starts.starts(), vec![0, 1]);
         assert_eq!(positive.outputs, positive_raw);
         assert_eq!(positive.roots, cold_roots);
@@ -1122,8 +1351,12 @@ mod assumed_parent_output_tests {
         let observed_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
             concurrency_level: 1,
             max_gas_per_block: 8_000_000,
-        }).unwrap().with_test_txn_start_observer(Arc::clone(&starts));
-        let vm_calls = observed_executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed);
+        })
+        .unwrap()
+        .with_test_txn_start_observer(Arc::clone(&starts));
+        let vm_calls = observed_executor
+            .vm_executions
+            .load(std::sync::atomic::Ordering::Relaxed);
         for bad in &invalid_pins {
             let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
             assert!(observed_executor.execute_checked_full_assuming_verified_publishes(&failure_parent, checked, bad).is_err());
@@ -1139,10 +1372,15 @@ mod assumed_parent_output_tests {
             &lab_full_parent, checked, &lab_pins,
         ).unwrap();
         assert_eq!(starts.starts(), vec![0, 1, 2, 3]);
-        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
-        assert!(observed_executor.execute_checked_full_assuming_verified_publishes(
-            &lab_full_parent, checked, &lab_pins,
-        ).is_err());
+        let checked = txns
+            .iter()
+            .cloned()
+            .map(CheckedForExecution::check)
+            .collect::<Result<Vec<_>>>()
+            .unwrap();
+        assert!(observed_executor
+            .execute_checked_full_assuming_verified_publishes(&lab_full_parent, checked, &lab_pins,)
+            .is_err());
         assert_eq!(starts.starts(), vec![0, 1, 2, 3]);
         assert_eq!(full_lab.outputs, strict);
         assert_eq!(full_lab.post_version, 4);

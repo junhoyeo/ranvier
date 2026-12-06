@@ -91,18 +91,25 @@ pub struct ScopedTxnStartObserver {
 
 #[cfg(any(test, feature = "testing"))]
 impl ScopedTxnStartObserver {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     /// An observer belongs to one VM attempt. Failed preflight does not claim it.
     pub fn try_claim(&self) -> bool {
-        self.claimed.compare_exchange(
-            false, true,
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-        ).is_ok()
+        self.claimed
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+            )
+            .is_ok()
     }
 
-    pub fn starts(&self) -> Vec<u32> { self.starts.lock().clone() }
+    pub fn starts(&self) -> Vec<u32> {
+        self.starts.lock().clone()
+    }
 }
 
 /// Independently pinned override behavior and built-in module hashes.
@@ -553,7 +560,10 @@ impl RuntimeEnvironment {
     #[cfg(any(test, feature = "testing"))]
     pub fn observe_test_txn_start(&self, txn_index: u32) {
         let scope = self.assumed_verified_parent.lock();
-        if let Some(observer) = scope.as_ref().and_then(|scope| scope.qualification.txn_start_observer.as_ref()) {
+        if let Some(observer) = scope
+            .as_ref()
+            .and_then(|scope| scope.qualification.txn_start_observer.as_ref())
+        {
             observer.starts.lock().push(txn_index);
         }
     }
