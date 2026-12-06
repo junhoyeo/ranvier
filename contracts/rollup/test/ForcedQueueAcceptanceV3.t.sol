@@ -44,7 +44,8 @@ contract ForcedQueueAcceptanceV3Test {
         require(!attempt(0, 0, 101, da, proofFor(0, 0, 101, da)), "future anchor");
         require(!attempt(0, 0, 89, da, proofFor(0, 0, 89, da)), "N plus one");
         accept(0, 0, 90); // age exactly N
-        require(!attempt(0, 0, 89, da, proofFor(0, 0, 89, da)), "regression");
+        accept(0, 0, 95);
+        require(!attempt(0, 0, 94, da, proofFor(0, 0, 94, da)), "regression within age");
         (bool ok,) = address(v).call(abi.encodeCall(v.triggerEscape, ()));
         require(!ok, "no pending");
     }
@@ -70,6 +71,18 @@ contract ForcedQueueAcceptanceV3Test {
         accept(0, 1, 100); // early
         accept(1, 1, 100); // from ahead of due prefix
         require(q.cursor() == 1, "clamp");
+    }
+    function testSameBlockCutoffAndIndexOrder() public {
+        vm.roll(100); add(); add();
+        vm.roll(101); add();
+        require(q.enqueueBlock(0) == 100 && q.enqueueBlock(1) == 100 && q.enqueueBlock(2) == 101,
+            "enqueue blocks");
+        vm.roll(102);
+        accept(0, 2, 100); // both entries in the anchor block, in FIFO order
+        require(q.cursor() == 2, "same block cutoff");
+        bytes memory da = hex"01";
+        require(!attempt(2, 3, 100, da, proofFor(2, 3, 100, da)), "next block admitted");
+        accept(2, 3, 101);
     }
     function testProofAndDaMismatchRollback() public {
         vm.roll(100); add(); vm.roll(101);

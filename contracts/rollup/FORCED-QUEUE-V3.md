@@ -1,9 +1,11 @@
 # Forced queue v3: prototype, not deployable
 
 This is an independent L1 component, not an integrated forced-inclusion path.
-The paired proof-verifying vault, guest integration, deadline enforcement and
-calibrated parameter values do not yet exist. Do not deploy or merge as a
-complete escape path. The 7200-block deadline is a proposal, not a liveness proof.
+An abstract acceptance component exercises anchor, FIFO, DA and escape-trigger
+checks, but has no concrete production verifier, settlement transition, escape
+redemption or guest integration. Parameter values are not calibrated. Do not
+deploy or merge as a complete escape path. The 7200-block deadline is a proposal,
+not a liveness proof.
 
 ## Reservation
 
@@ -82,17 +84,18 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   queue-index order. `acc[j]` is the accumulator after `j` enqueues: the
   guest commits `acc[to]`, and the vault compares it to the stored value. The
   submitted DA must match the same proof. The guest proves the successor cursor;
-  only the paired vault advances the L1 cursor after proof admission. These
-  anchor and prefix checks are not implemented here.
+  only the paired vault advances the L1 cursor after proof admission. The
+  abstract component implements these checks against a provisional public-values
+  encoding; no concrete guest schema or verifier is supplied.
 - While the anchored due backlog is at least `K`, qualified accepted batches
   consume at least `K` items each. L1 has a per-block admission cap and a
   per-item fee; the arrival rate must be sized below `K` per qualified batch
   interval. This does not guarantee batches will be available. If the oldest
   entry remains unconsumed and the current block is strictly greater than
   `enqueue block + delay + N + grace`, escape must be triggered. `N` must be at least the qualified proving latency. `N`,
-  grace, rates and qualified interval are uncalibrated placeholders. Anchor
-  checks, escape and rate/liveness claims are not implemented or tested here.
-  Integration tests must cover due exactly at the anchor and one block before
+  grace, rates and qualified interval are uncalibrated placeholders. The abstract
+  component tests the escape trigger but implements no redemption, and cannot
+  establish rate or liveness claims. Full integration tests must cover due exactly at the anchor and one block before
   due, early consumption, post-anchor enqueue rejection, `n > K`, `n < m`,
   cursor-ahead clamping, current-block-equal, future, stale and regressing
   anchors, same-block index order and cutoff, more than `K` due entries, and the exact
