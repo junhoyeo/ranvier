@@ -1,0 +1,35 @@
+# Independent SP1 Groth16 verifier: #205 A adaptation
+
+This is a narrow parameterization of `f9e18d1`'s SP1 6.10 independent
+`Groth16Verifier`, not a new cryptographic implementation. The `amm` mode
+retains the original #261 AMM key, exact public/proof SHA-256 pins, lengths,
+and modified-public/proof rejection checks. `a` mode fixes the bb93 guest
+vkey, requires a 356-byte Solidity proof and 873-byte public values, and takes
+reviewed SHA-256 pins for both exact files. It verifies the two mutations.
+Caller-provided hashes are not evidence that the public bytes or proof belong
+to the actual A publication; those must be independently authenticated and
+pinned. This tool only verifies Solidity proof bytes against public bytes and
+vkey. It does **not** load the serialized SP1 proof, prove that its extracted
+bytes match the Solidity file, authenticate a publication, or access a node.
+That separate SDK verification and extraction-equality gate remains required.
+
+```text
+ranvier-sp1-groth16-independent amm <proof.solidity> <amm-public>
+ranvier-sp1-groth16-independent a <vkey> <proof.solidity> <public-873> <proof-sha256> <public-sha256>
+```
+
+For A the vkey must exactly be
+`0x0049217850c384bce9fde89786b6f1aec356118f5c641f3a05b7191cb89f4f17`;
+SHA-256 parameters must be 64 lowercase hex characters. Files are opened
+without following a final symlink, checked regular and exact-length, then read
+bounded once. The verifier uses the SDK's embedded Groth16 verifier key pinned
+to `4388a21c687fdd5f218d7e3d13190cac4c5355818d3605fd5fb811df468ee696`.
+Source, build output, snapshots, and the actual A pins need independent review
+before use. Same-user writers can still mutate inputs; use independently
+reviewed private snapshots and exclude other writers. Output contains hashes,
+not public/proof bytes; keep all artifacts private.
+
+The retained AMM regression was run offline with no sandbox writes against
+the originally pinned AMM fixtures. No #205 proof was read or verified during
+preparation. Obtain explicit approval before using this tool with real A data;
+no result here is a settlement or finality claim.
