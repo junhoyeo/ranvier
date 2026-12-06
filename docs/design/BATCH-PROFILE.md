@@ -667,6 +667,91 @@ Or (b) pursue an upstream fix binding cached
 layouts to module versions with captured-version validation and safe concurrent
 insertion/invalidation. Neither path is implemented or approved here.
 
+### Guest-only enablement (path a), measured at 67ad617
+
+Branch `perf/batch-layout-cache-guest` implements path (a) for the draft batch
+guest only. `chain184_batch::GUEST_LAYOUT_CACHES` is a `cfg`-derived constant:
+true for the RV64 zkVM target, false elsewhere. `execute_batch_inner` fixes the
+process-wide setting to it before the VM environment exists and fails closed
+if it was already fixed to another value. There is no environment variable or
+runtime switch; the setting is part of the guest program. The converter keeps
+`check_option_type=true` calls out of the cache (no lookup, no insert). Native
+execution is unchanged and stays cache-off. This is still a measurement guest,
+not proof eligible; the owner decision above is not overridden by this branch.
+
+Cache-off is the guest built at 67ad617 (ELF SHA-256 `8ec7184e…5eefdf50`),
+cache-on is the same tree plus the two commits (`450879d2…646e12c1`). Same
+toolchain, flags, witnesses, transactions and pins; executor-only runs, no
+proofs.
+
+| Fixture | Cache off cycles / PGU | Cache on cycles / PGU | Cycle change | PGU change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 payment | 33,692,666 / 40,336,108 | 33,450,817 / 40,107,547 | -0.72% | -0.57% |
+| 10 payments + withdrawal | 83,005,441 / 87,401,758 | 77,453,830 / 82,066,853 | -6.69% | -6.10% |
+| 100 payments | 534,241,837 / 519,416,540 | 478,261,623 / 465,572,239 | -10.48% | -10.37% |
+| 1 payment + withdrawal | 39,215,119 / 45,680,532 | 38,511,327 / 45,013,441 | -1.79% | -1.46% |
+
+At N=100 the difference is 55,980,214 cycles and 53,844,301 PGU, about
+538,443 PGU per payment. All eight runs exit zero with 256 public bytes.
+Public values are byte-identical between off and on for every fixture and
+equal the retained `outbox-fix-e47e36e` values. The committed outputs digest
+equals SHA3-256 of each retained full-state `outputs.bcs`, and the post root
+and final version equal the full-state readback. The two withdrawal fixtures
+differ from `final-batch-1d71844` only in the outbox root, in both variants:
+that is the e47e36e outbox-index change, not the cache.
+
+**Per-transaction comparison (blocker 1).** Two further guests carry identical
+print-only instrumentation and differ only in the constant. For batch-1,
+batch-10, batch-100 and batch-w1, cache-off and cache-on agree on every
+transaction's status, `gas_used`, fee statement, write keys and write-op
+hashes, event types and data hashes, and full output hash, including the kept
+abort (code 204) at index 5 of 10 and index 50 of 100. The sequence of
+witness reads (`WitnessState::get_state_slot`, in order, with repeats) is
+identical in every per-transaction segment and before and after execution:
+137, 456, 3,299 and 175 reads over 59, 71, 157 and 63 rows. The cache-on guest
+reads exactly the rows the cache-off guest reads, in the same order, so the
+existing minimal witnesses need no change and no witness rule is relaxed.
+
+The block executor's own per-transaction read summary **does** differ. With
+the cache on, every transaction after the first no longer records module
+reads of `0x1::guid` (99 of 100 transactions at N=100), `0x1::aggregator`,
+`0x1::optional_aggregator`, `0x1::string` (98 each), `0x1::function_info`
+(98) and `0x1::coin` (1). Cache-off never records a read that cache-on lacks.
+Cause: a layout miss loads each defining module through the module cache,
+which records a module read; a hit replays `charge_module`, which skips
+special addresses. These modules are already in the per-block module cache,
+so no state row is skipped. In sequential mode the summary only feeds the
+conflict-penalty block gas limit, which this executor does not configure
+(`BlockGasLimitType::Limit`). Under Block-STM the same omission is the missing
+captured module read of blocker 2.
+
+**Negative cases.** The batch-100 payments were re-signed with per-transaction
+`max_gas_amount` values against the unchanged parent and witness. One batch
+scans 94 distinct limits from 3 to 429 gas units (a normal payment uses 434):
+94 `Keep(OutOfGas)` with `gas_used` equal to each limit, the kept abort and 5
+successes. A second mixes 29 out-of-gas transactions with 2
+`Discard(MAX_GAS_UNITS_BELOW_MIN_TRANSACTION_GAS_UNITS)` and 67
+`Discard(UNEXPECTED_ERROR_FROM_KNOWN_MOVE_FUNCTION)`; each of those 67 reads
+the `0x1::error` module row, which this witness does not contain (67 missing
+reads of one row). In both, cache-off and cache-on agree on every status,
+gas, write and event hash and on every witness read including the misses, and
+both guests reject the batch with the same error
+(`non-kept status in batch: Keep(OutOfGas)`, exit 1, no public values).
+
+**Not covered.** No fixture reaches a checked-option layout call
+(`option_bypass=0` everywhere); the bypass is exercised only by the native
+mock-loader control, rerun against the committed converter. No closure,
+resource-group-member, two-module same-name or missing-module layout case was
+run. No batch contains a module publish (rejected after execution; the
+in-block flush path is unexercised). Invalid signatures and wrong sequence
+numbers are rejected before the VM runs and were not compared. A layout
+error after admission was not constructed. Guest/native equality is the
+digest check against retained native full-state outputs for the four positive
+fixtures only. Blocker 2 is out of scope: native stays cache-off and parallel
+safety is not claimed. No proof was generated; PGU is the SP1 6.10 executor
+estimate. Evidence, both ELFs, the instrumentation patches and the comparison
+script are in `batch-settlement-evidence/layout-cache-guest-67ad617/`.
+
 ## Ranked follow-ups (no savings or PGU asserted without an A/B run)
 
 1. Profile and reduce repeated module metadata cache-key work and `memcmp`:

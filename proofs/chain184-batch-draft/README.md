@@ -8,7 +8,10 @@ input, derives the effective verifier identity from authenticated config rows,
 and executes via `chain184_batch::execute_batch_assuming_verified_parent`
 (one VM/module cache for the whole range). This is an explicit measurement
 assumption: the caller-supplied root does not prove previous verification.
-The ordinary `execute_batch` entrypoint is cold by default. The draft guest
+The ordinary `execute_batch` entrypoint is cold by default. The guest runs
+with the Move VM struct layout cache on: a compile-time property of the RV64
+build (`chain184_batch::GUEST_LAYOUT_CACHES`), not a switch. Native execution
+keeps it off; see `docs/design/BATCH-PROFILE.md` for the A/B run and limits. The draft guest
 checks witness closure and commits batch public
 values (domain, parent root, post root, final version, count, kept count, fee
 totals, outputs SHA3). A failing transaction is recorded with its fee; the
