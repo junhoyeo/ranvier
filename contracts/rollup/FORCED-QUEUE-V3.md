@@ -50,12 +50,13 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   proof-bound forced Discard: charge `D_discard + B * signed_bytes`, consume the
   cursor and leave the state root unchanged. Ordinary-only sponsored Ed25519 is
   `FeePayer` with an Ed25519 sender and payer and exactly zero secondary
-  signers. Its authentication allowance covers up to three verification
-  attempts and remains subject to the reviewed proving specification, in
-  addition to other applicable cost terms. Other authenticators are rejected
-  as ordinary transactions. The guest must enforce these rules; this queue treats bytes as opaque
-  and does not implement authentication or outcome classification. `D_discard`
-  remains a calibration placeholder.
+  signers. In schema v5, `AuthKind` assigns `SingleEd25519 = 0` and
+  `FeePayerEd25519 = 1`, with provisional authentication allowances `A` and
+  `3A`, respectively, in addition to the other cost terms. Other authenticators
+  are rejected as ordinary transactions. A shape classifier does not verify a
+  signature or authenticate queue provenance. The guest must enforce these
+  rules; this queue treats bytes as opaque and does not implement authentication
+  or outcome classification. `D_discard` remains a calibration placeholder.
 - For allowed forced Keeps, ordinary Aptos execution semantics apply. Kept success, Move
   abort, and `OUT_OF_GAS` run the normal L2 epilogue, including gas payment,
   sequence advancement, and applicable state-root writes. A forced `Discard`
@@ -68,7 +69,7 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   never replaces it; there is no zero-fee execution path. These semantics are
   required but not implemented by this component.
 - The owner-selected, uncalibrated model in
-  [`docs/design/PROVING-COST-BOUND.md` at #218 commit `41e4251`](https://github.com/junhoyeo/ranvier/blob/41e4251/docs/design/PROVING-COST-BOUND.md)
+  [`docs/design/PROVING-COST-BOUND.md` at #218 commit `fec8a3e`](https://github.com/junhoyeo/ranvier/blob/fec8a3e/docs/design/PROVING-COST-BOUND.md)
   charges one consumed-item sum: `F + W * total_batch_witness_bytes` plus
   `A[auth_kind] + B * signed_bytes + C * gas_used` for each Keep and
   `D_discard + B * signed_bytes` for each forced Discard. The proposed forced
