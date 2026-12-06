@@ -943,7 +943,6 @@ mod assumed_parent_output_tests {
         // A caller pre-read cannot satisfy another attempt's closure. The
         // independent postcheck below intentionally reads a distinct proven
         // absent account resource; this is not a supply or settlement check.
-        use aptos_types::state_store::TStateView;
         let audit_owner: AccountAddress = "0xd00d".parse().unwrap();
         let audit_key = StateKey::resource(&audit_owner, &"0x1::account::Account".parse().unwrap()).unwrap();
         assert!(!needed.contains(&audit_key) && !lab_full_view.snapshot().contains_key(&audit_key));
