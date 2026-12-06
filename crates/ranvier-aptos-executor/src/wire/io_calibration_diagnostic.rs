@@ -118,7 +118,7 @@ fn full_and_sparse_io() -> Result<()> {
         "unexpected sender, sequence, or parent version"
     );
     ensure!(
-        AuthenticationKey::ed25519(public_key) == io_fixture_publisher().auth_key(),
+        AuthenticationKey::ed25519(public_key).to_vec() == io_fixture_publisher().auth_key(),
         "unexpected signing public key"
     );
     let public_key_bcs = bcs::to_bytes(public_key)?;
