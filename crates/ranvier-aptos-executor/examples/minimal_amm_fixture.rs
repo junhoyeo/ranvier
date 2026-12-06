@@ -287,11 +287,18 @@ fn main() -> Result<()> {
         return Ok(());
     }
     ensure!(
-        args.len() == 2,
-        "usage: minimal_amm_fixture addresses | <generated-source-root> <new-export-dir>"
+        args.len() == 2 || args.len() == 3,
+        "usage: minimal_amm_fixture addresses | <generated-source-root> <new-export-dir> [blob-bytes]"
     );
     let source = PathBuf::from(&args[0]);
     let dir = PathBuf::from(&args[1]);
+    // Supplying a size selects the separate witness-size research corpus.
+    // It requires sources from generate_witness_size_sources.py.
+    let blob_bytes = args.get(2).map(|value| -> Result<u64> {
+        let size: u64 = value.to_str().context("non-UTF8 blob size")?.parse()?;
+        ensure!(size > 0, "blob size must be positive");
+        Ok(size)
+    }).transpose()?;
     let (packages, source_info, compiler_info) =
         verify_build_provenance(&source, publisher.address())?;
     fs::create_dir(&dir)?;
@@ -444,6 +451,14 @@ fn main() -> Result<()> {
         &mut prefix_outputs,
         &mut prefix_roots,
     )?;
+    if let Some(size) = blob_bytes {
+        let probe = ModuleId::new(*publisher.address(), Identifier::new("read_probe")?);
+        call(
+            &vm, &state, &publisher, &mut pseq, probe, "seed",
+            vec![bcs::to_bytes(&size)?],
+            &mut prefix_txns, &mut prefix_outputs, &mut prefix_roots,
+        )?;
+    }
     publish(
         &vm,
         &state,
@@ -596,6 +611,17 @@ fn main() -> Result<()> {
         .into_iter()
         .map(|(k, v)| Ok((bcs::from_bytes(&k)?, bcs::from_bytes(&v)?)))
         .collect::<Result<_>>()?;
+    let blob_key = if let Some(size) = blob_bytes {
+        let tag = format!("{}::read_probe::Blob", publisher.address().to_hex_literal()).parse()?;
+        let key = StateKey::resource(publisher.address(), &tag)?;
+        let value = verified_rows.get(&key).context("seeded blob resource missing")?;
+        let data: Vec<u8> = bcs::from_bytes(value.bytes())?;
+        ensure!(data.len() == usize::try_from(size)? && data.iter().all(|byte| *byte == 7),
+            "seeded blob content mismatch");
+        Some(key)
+    } else {
+        None
+    };
     fs::write(dir.join("parent.bcs"), &parent_bytes)?;
     let mut txns = vec![];
     let mut outputs = vec![];
@@ -703,6 +729,9 @@ fn main() -> Result<()> {
             .map_err(|_| anyhow::anyhow!("capture lock poisoned"))?,
     );
     ensure!(reads.len() == txns.len(), "trace length mismatch");
+    if let Some(key) = &blob_key {
+        ensure!(reads[1].contains(key), "caller did not read the seeded blob");
+    }
     fs::write(dir.join("transactions.bcs"), bcs::to_bytes(&txns)?)?;
     fs::write(dir.join("outputs.bcs"), bcs::to_bytes(&outputs)?)?;
     fs::write(dir.join("reads.bcs"), bcs::to_bytes(&reads)?)?;
@@ -729,7 +758,7 @@ fn main() -> Result<()> {
             config_hashes.insert(name.into(), serde_json::json!({"present":false}));
         }
     }
-    let info = serde_json::json!({"scope":"minimal-initial-clmm-no-delayed-fields-lab", "aptos_pin":APTOS_PIN,
+    let mut info = serde_json::json!({"scope":"minimal-initial-clmm-no-delayed-fields-lab", "aptos_pin":APTOS_PIN,
         "publisher":publisher.address().to_hex_literal(), "caller":caller.address().to_hex_literal(),
         "chain_id":parent.get_chain_id()?.id(), "lab_features_disabled":[36], "feature_41_enabled":true,
         "delayed_field_optimization_enabled":false, "parent_version":parent_version, "parent_root":format!("{parent_root:x}"),
@@ -741,6 +770,21 @@ fn main() -> Result<()> {
         "final_version":parent_version+2, "result_struct":format!("{}::pool::TickDiagnostic", publisher.address().to_hex_literal()),
         "result_key_bcs_hex":ranvier_core::sha256::hex(&bcs::to_bytes(&result_key)?), "result_bcs_hex":ranvier_core::sha256::hex(&expected_bytes),
         "block_gas_cap":BLOCK_GAS, "transaction_max_gas":TX_GAS, "parent_config":config_hashes});
+    if let (Some(size), Some(key)) = (blob_bytes, &blob_key) {
+        let value = verified_rows.get(key).context("seeded blob vanished")?;
+        info["scope"] = serde_json::json!("witness-size-calibration-no-delayed-fields-lab");
+        info["blob"] = serde_json::json!({
+            "requested_bytes": size,
+            "state_key_bcs_hex": ranvier_core::sha256::hex(&bcs::to_bytes(key)?),
+            "value_bytes": value.bytes().len(),
+            "value_sha3": format!("{:x}", aptos_crypto::HashValue::sha3_256_of(value.bytes())),
+            "caller_read": true,
+        });
+        info["gas_used"] = serde_json::json!(outputs.iter().map(|out| out.gas_used()).collect::<Vec<_>>());
+        info["read_key_counts"] = serde_json::json!(reads.iter().map(Vec::len).collect::<Vec<_>>());
+        info["write_key_counts"] = serde_json::json!(outputs.iter().map(|out|
+            out.write_set().write_op_iter().count()).collect::<Vec<_>>());
+    }
     fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&info)?)?;
     Ok(())
 }

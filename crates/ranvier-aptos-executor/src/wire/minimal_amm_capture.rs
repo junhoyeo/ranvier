@@ -29,6 +29,8 @@ use std::{collections::BTreeSet, env, fs, path::Path};
 enum Run {
     Candidate,
     Pinned,
+    BlobCandidate,
+    BlobPinned,
 }
 
 fn read_pinned(dir: &Path, name: &str, pin: &str) -> Result<Vec<u8>> {
@@ -85,6 +87,8 @@ fn check_prerequisite_shape(
     assets_metadata: HashValue,
     staging_metadata: HashValue,
     clmm_metadata: HashValue,
+    blob_size: Option<u64>,
+    blob_module_hash: Option<HashValue>,
 ) -> Result<()> {
     use aptos_types::transaction::EntryFunction;
     use move_binary_format::CompiledModule;
@@ -97,8 +101,9 @@ fn check_prerequisite_shape(
         }
     }
     let faucet = AccountAddress::from_hex_literal("0xa11ce")?;
+    let shift = usize::from(blob_size.is_some());
     ensure!(
-        setup.len() == 2 && prereq.len() == 7 && !inventory.is_empty(),
+        setup.len() == 2 && prereq.len() == 7 + shift && !inventory.is_empty(),
         "wrong prerequisite shape"
     );
     for (index, (tx, recipient)) in setup.iter().zip([publisher, caller]).enumerate() {
@@ -121,7 +126,7 @@ fn check_prerequisite_shape(
     }
     for (index, expected_name, metadata_pin) in [
         (0, "assets", assets_metadata),
-        (1, "large_packages", staging_metadata),
+        (1 + shift, "large_packages", staging_metadata),
     ] {
         let tx = &prereq[index];
         let e = entry(tx)?;
@@ -145,17 +150,36 @@ fn check_prerequisite_shape(
             .iter()
             .map(|bytes| Ok(CompiledModule::deserialize(bytes)?.self_id()))
             .collect::<Result<Vec<_>>>()?;
+        if index == 0 {
+            if let Some(expected) = blob_module_hash {
+                let matches = ids.iter().zip(&modules).filter(|(id, bytes)| {
+                    id.name().as_str() == "read_probe" && HashValue::sha3_256_of(bytes) == expected
+                }).count();
+                ensure!(matches == 1, "read probe module differs from independent pin");
+            }
+        }
         ensure!(
             ids.iter().all(|id| *id.address() == publisher)
-                && ids.iter().any(|id| id.name().as_str() == expected_name),
+                && ids.iter().any(|id| id.name().as_str() == expected_name)
+                && (blob_size.is_none() || index != 0
+                    || ids.iter().any(|id| id.name().as_str() == "read_probe")),
             "wrong prerequisite package modules"
         );
     }
-    let metadata_tx = &prereq[2];
+    if let Some(size) = blob_size {
+        let tx = &prereq[1];
+        let e = entry(tx)?;
+        ensure!(tx.sender() == publisher && tx.sequence_number() == 1
+            && *e.module().address() == publisher && e.module().name().as_str() == "read_probe"
+            && e.function().as_str() == "seed" && e.ty_args().is_empty() && e.args().len() == 1
+            && size > 0 && bcs::from_bytes::<u64>(&e.args()[0])? == size,
+            "wrong signed blob seed");
+    }
+    let metadata_tx = &prereq[2 + shift];
     let e = entry(metadata_tx)?;
     ensure!(
         metadata_tx.sender() == publisher
-            && metadata_tx.sequence_number() == 2
+            && metadata_tx.sequence_number() == (2 + shift) as u64
             && *e.module().address() == publisher
             && e.module().name().as_str() == "large_packages"
             && e.function().as_str() == "stage_code_chunk"
@@ -176,11 +200,11 @@ fn check_prerequisite_shape(
     for (index, tx) in prereq
         .iter()
         .enumerate()
-        .skip(3)
-        .chain(std::iter::once((7, final_publish)))
+        .skip(3 + shift)
+        .chain(std::iter::once((7 + shift, final_publish)))
     {
         let e = entry(tx)?;
-        let function = if index == 7 {
+        let function = if index == 7 + shift {
             "stage_code_chunk_and_publish_to_account"
         } else {
             "stage_code_chunk"
@@ -285,7 +309,31 @@ fn minimal_amm_pinned_capture() -> Result<()> {
     run(Run::Pinned)
 }
 
+#[test]
+#[ignore = "requires separately pinned witness-size research fixture"]
+fn witness_size_observation_candidate() -> Result<()> {
+    run(Run::BlobCandidate)
+}
+
+#[test]
+#[ignore = "requires independently pinned witness-size research fixture"]
+fn witness_size_pinned_capture() -> Result<()> {
+    run(Run::BlobPinned)
+}
+
 fn run(run: Run) -> Result<()> {
+    let blob_size: Option<u64> = if matches!(&run, Run::BlobCandidate | Run::BlobPinned) {
+        let size = env::var("RANVIER_MIN_BLOB_BYTES")?.parse()?;
+        ensure!(size > 0, "blob size must be positive");
+        Some(size)
+    } else {
+        None
+    };
+    let blob_module_hash = if blob_size.is_some() {
+        Some(HashValue::from_hex(&env::var("RANVIER_MIN_BLOB_MODULE_SHA3")?)?)
+    } else {
+        None
+    };
     let dir = std::path::PathBuf::from(env::var("RANVIER_MIN_FIXTURE")?);
     let root = HashValue::from_hex(&env::var("RANVIER_MIN_PARENT_ROOT")?)?;
     let setup_root = HashValue::from_hex(&env::var("RANVIER_MIN_SETUP_ROOT")?)?;
@@ -337,13 +385,19 @@ fn run(run: Run) -> Result<()> {
     let setup_roots: Vec<String> = serde_json::from_value(meta["setup_roots"].clone())?;
     let prereq_roots: Vec<String> = serde_json::from_slice(&prereq_roots_bytes)?;
     let oracle_roots: Vec<String> = serde_json::from_value(meta["roots_after"].clone())?;
+    let prereq_count = if blob_size.is_some() { 8 } else { 7 };
     ensure!(
         setup_roots.len() == 2
-            && prereq_roots.len() == 7
+            && prereq_roots.len() == prereq_count
             && oracle_roots.len() == 2
-            && version == 9,
+            && version == 2 + prereq_count as u64,
         "wrong pinned local corpus shape"
     );
+    if let Some(size) = blob_size {
+        ensure!(meta["scope"] == "witness-size-calibration-no-delayed-fields-lab"
+            && meta["blob"]["requested_bytes"].as_u64() == Some(size),
+            "wrong independently pinned blob profile");
+    }
     // The inventory comes from a separately reviewed artifact, not the
     // witness, transaction bytes or fixture manifest.
     let inventory_bytes = fs::read(env::var("RANVIER_MIN_MODULE_INVENTORY_PATH")?)?;
@@ -371,7 +425,7 @@ fn run(run: Run) -> Result<()> {
         "pool inventory pin mismatch"
     );
     let setup_txs = transactions(&setup_tx_bytes, chain, 2)?;
-    let prereq_txs = transactions(&prereq_tx_bytes, chain, 7)?;
+    let prereq_txs = transactions(&prereq_tx_bytes, chain, prereq_count)?;
     let txs = transactions(&signed, chain, 2)?;
     check_prerequisite_shape(
         &setup_txs,
@@ -383,6 +437,8 @@ fn run(run: Run) -> Result<()> {
         HashValue::from_hex(&env::var("RANVIER_MIN_ASSETS_METADATA_SHA3")?)?,
         HashValue::from_hex(&env::var("RANVIER_MIN_STAGING_METADATA_SHA3")?)?,
         HashValue::from_hex(&env::var("RANVIER_MIN_CLMM_METADATA_SHA3")?)?,
+        blob_size,
+        blob_module_hash,
     )?;
     let recomputed_funded = cold_prefix(
         &setup_parent,
@@ -412,7 +468,7 @@ fn run(run: Run) -> Result<()> {
         "candidate parent mismatch"
     );
     ensure!(
-        txs[0].sequence_number() == 7 && txs[1].sequence_number() == 0,
+        txs[0].sequence_number() == prereq_count as u64 && txs[1].sequence_number() == 0,
         "wrong signed account sequences"
     );
     check_entry(
@@ -494,6 +550,18 @@ fn run(run: Run) -> Result<()> {
         "published modules differ from pinned inventory"
     );
     let mut hints = cold.accessed_keys()?;
+    let blob_key = if let Some(size) = blob_size {
+        let tag: StructTag = format!("{}::read_probe::Blob", publisher.to_hex_literal()).parse()?;
+        let key = StateKey::resource(&publisher, &tag)?;
+        let value = cold.snapshot().get(&key).context("pinned parent lacks blob")?;
+        let data: Vec<u8> = bcs::from_bytes(value.bytes())?;
+        ensure!(data.len() == usize::try_from(size)? && data.iter().all(|byte| *byte == 7),
+            "pinned parent blob differs from setup");
+        ensure!(hints.contains(&key), "full execution did not read blob");
+        Some(key)
+    } else {
+        None
+    };
     for output in &cold_outputs {
         hints.extend(
             output
@@ -581,6 +649,10 @@ fn run(run: Run) -> Result<()> {
             && bcs::to_bytes(&replay.outputs)? == expected_outputs,
         "sparse replay differs"
     );
+    if let Some(key) = &blob_key {
+        ensure!(replay.witness.accessed_keys()?.contains(key),
+            "sparse execution did not read blob");
+    }
     let mut overlay = CumulativeOverlay::new(&replay.witness);
     let sparse_observation = observe(
         &mut overlay,
@@ -601,7 +673,7 @@ fn run(run: Run) -> Result<()> {
     replay.witness.ensure_no_extra()?;
     let observation_bytes = bcs::to_bytes(&sparse_observation)?;
     match run {
-        Run::Candidate => {
+        Run::Candidate | Run::BlobCandidate => {
             let path = std::path::PathBuf::from(env::var("RANVIER_MIN_OBSERVATION_CANDIDATE_OUT")?);
             write_new(&path, &observation_bytes)?;
             eprintln!(
@@ -609,7 +681,7 @@ fn run(run: Run) -> Result<()> {
                 HashValue::sha3_256_of(&observation_bytes)
             );
         }
-        Run::Pinned => {
+        Run::Pinned | Run::BlobPinned => {
             let expected = HashValue::from_hex(&env::var("RANVIER_MIN_OBSERVATIONS_SHA3")?)?;
             let path = std::path::PathBuf::from(env::var("RANVIER_MIN_BUNDLE_OUT")?);
             publish_bundle(

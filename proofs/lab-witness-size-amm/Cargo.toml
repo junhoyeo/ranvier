@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[workspace]
+[package]
+name = "ranvier-lab-witness-size-amm"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+[dependencies]
+sp1-zkvm = { version = "=6.10.0", features = ["bump"] }
+serde = { version = "1", features = ["derive"] }
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
+ranvier-aptos-executor = { path = "../../crates/ranvier-aptos-executor" }
+ranvier-core = { path = "../../crates/ranvier-core" }
+aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+[patch."crates-io"]
+"jsonwebtoken" = { path = "../../.chain184-guest/jsonwebtoken-rs256" }
+"keccak" = { path = "../../patches/keccak" }
+"tiny-keccak" = { path = "../../patches/tiny-keccak" }
+"ed25519-dalek" = { path = "../../patches/ed25519-dalek" }
+"ring_016_port" = { package = "ring", path = "../../.chain184-guest/ring-0.16.20" }
+"merlin" = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+"rand" = { path = "../../.chain184-guest/rand-0.7.3" }
+"rand_core" = { path = "../../.chain184-guest/rand_core-0.5.1" }
+[patch."https://github.com/aptos-labs/bcs.git"]
+bcs = { path = "../../patches/bcs" }
+
+[patch."https://github.com/aptos-labs/aptos-core"]
+"aptos-vm" = { path = "../../.chain184-guest/aptos-vm" }
+"aptos-block-executor" = { path = "../../.chain184-guest/aptos-block-executor" }
+"aptos-crypto" = { path = "../../.chain184-guest/aptos-crypto" }
+"aptos-storage-interface" = { path = "../../.chain184-guest/aptos-storage-interface" }
+"aptos-logger" = { path = "../../.chain184-guest/aptos-logger" }
+"aptos-runtimes" = { path = "../../.chain184-guest/aptos-runtimes" }
+"aptos-dkg" = { path = "../../.chain184-guest/aptos-dkg" }
+"aptos-framework" = { path = "../../.chain184-guest/aptos-framework" }
+"aptos-types" = { path = "../../.chain184-guest/aptos-types" }
+"aptos-vm-types" = { path = "../../patches/aptos-vm-types-guest" }
+"move-command-line-common" = { path = "../../.chain184-guest/move-command-line-common" }
+"aptos-scratchpad" = { path = "../../.chain184-guest/aptos-scratchpad" }
+"aptos-experimental-layered-map" = { path = "../../.chain184-guest/aptos-experimental-layered-map" }
+"move-vm-metrics" = { path = "../../.chain184-guest/move-vm-metrics" }
+"move-vm-types" = { path = "../../.chain184-guest/move-vm-types" }
+"move-vm-runtime" = { path = "../../patches/move-vm-runtime" }
