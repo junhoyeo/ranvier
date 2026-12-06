@@ -12,20 +12,18 @@ use aptos_types::{block_executor::{config::BlockExecutorConfig, transaction_slic
     vm_status::VMStatus};
 use aptos_vm::block_executor::AptosVMBlockExecutorWrapper;
 use ranvier_aptos_executor::{authenticated_state::WitnessState, execution_spec::CompiledExecutionSpecV1,
-    execution_spec::DelayedFieldOptimizationV1, proving_work_spec::Calibrated, v3_cost_facts, ExecutionSettings};
+    execution_spec::DelayedFieldOptimizationV1, proving_work_spec::Calibrated, v3_cost_facts,
+    v3_replay_envelope::{DecodedReplay, Limits, ReplayEnvelope}, ExecutionSettings};
 use std::sync::Arc;
 
 sp1_zkvm::entrypoint!(main);
 
-/// Local input shape, not the v3 DA envelope. The root is caller-supplied and
-/// only authenticates openings relative to that root, not genesis or L1 state.
+/// Comparison inputs only; these are not authority or public values.
 #[derive(serde::Serialize, serde::Deserialize)]
-struct DiagnosticInput {
-    parent_root: [u8; 32],
-    parent_version: u64,
-    signed_transactions: Vec<Vec<u8>>,
-    expected_outputs_sha3: [u8; 32],
-    expected_post_root: [u8; 32],
+struct DiagnosticExpected {
+    outputs_sha3: [u8; 32],
+    post_root: [u8; 32],
+    da_commitment: [u8; 32],
 }
 
 pub fn main() {
@@ -38,14 +36,24 @@ pub fn main() {
     let spec_commitment = spec.spec().v3_spec_commitment().expect("spec component commitment");
     assert_eq!(&spec_commitment,
         include_bytes!("../fixtures/synthetic-spec-commitment.bin"), "diagnostic spec commitment mismatch");
-    let input_bytes = sp1_zkvm::io::read_vec();
+    // Diagnostic only: read_vec allocates before these limits can be checked.
+    let envelope_bytes = sp1_zkvm::io::read_vec();
     let witness_bytes = sp1_zkvm::io::read_vec();
-    assert!(input_bytes.len() <= 1024 * 1024 && witness_bytes.len() <= 8 * 1024 * 1024,
+    let expected_bytes = sp1_zkvm::io::read_vec();
+    assert!(witness_bytes.len() <= 8 * 1024 * 1024 && expected_bytes.len() == 96,
         "diagnostic input too large");
-    let input: DiagnosticInput = bcs::from_bytes(&input_bytes).expect("diagnostic input");
-    assert_eq!(bcs::to_bytes(&input).expect("input encoding"), input_bytes);
+    let limits = Limits { max_envelope_bytes: 1024 * 1024, max_deposit_items: 0,
+        max_forced_items: 0, max_ordinary_items: 2, max_forced_signed_bytes: 0,
+        max_ordinary_signed_bytes: 1024 * 1024 };
+    let replay = DecodedReplay::decode(&envelope_bytes, &limits).expect("replay envelope");
+    let ReplayEnvelope::V1(input) = replay.envelope();
+    let expected: DiagnosticExpected = bcs::from_bytes(&expected_bytes).expect("diagnostic expected values");
+    assert_eq!(bcs::to_bytes(&expected).expect("expected encoding"), expected_bytes);
+    assert_eq!(replay.da_commitment().expect("DA hash"), expected.da_commitment);
+    assert_eq!(input.spec_commitment, spec_commitment, "envelope spec commitment mismatch");
+    assert_eq!(input.mode, 0, "diagnostic requires normal mode");
+    assert_eq!(input.ordinary.len(), 2);
     let post_version = input.parent_version.checked_add(2).expect("version overflow");
-    assert_eq!(input.signed_transactions.len(), 2);
     let state = WitnessState::new(HashValue::new(input.parent_root), input.parent_version, &witness_bytes)
         .expect("sparse witness");
     let feature_key = StateKey::on_chain_config::<Features>().expect("features key");
@@ -66,8 +74,10 @@ pub fn main() {
         Calibrated::Value(*HashValue::sha3_256_of(gas_value.bytes()).as_ref()), "gas hash mismatch");
     let chain_id = ChainId::fetch_config(&state).expect("chain id");
     assert_eq!(spec.spec().chain_id, Calibrated::Value(chain_id.id()), "chain id mismatch");
+    assert!(input.chain_id[..31].iter().all(|byte| *byte == 0) && input.chain_id[31] == chain_id.id(),
+        "envelope chain id mismatch");
     let mut transactions = Vec::new();
-    for bytes in &input.signed_transactions {
+    for bytes in &input.ordinary {
         let transaction: SignedTransaction = bcs::from_bytes(bytes).expect("signed transaction");
         assert_eq!(&bcs::to_bytes(&transaction).expect("signed encoding"), bytes);
         transactions.push(SignatureVerifiedTransaction::from(Transaction::UserTransaction(transaction)));
@@ -89,17 +99,17 @@ pub fn main() {
         _, NoOpTransactionCommitHook<VMStatus>, _>(Arc::new(pool), &block, &state, &manager,
             config, TransactionSliceMetadata::unknown(), None).expect("sequential execution")
         .into_transaction_outputs_forced();
-    assert_eq!(outputs.len(), input.signed_transactions.len());
-    for (bytes, output) in input.signed_transactions.iter().zip(&outputs) {
+    assert_eq!(outputs.len(), input.ordinary.len());
+    for (bytes, output) in input.ordinary.iter().zip(&outputs) {
         assert!(matches!(output.status(), TransactionStatus::Keep(ExecutionStatus::Success)),
             "fixture transaction did not succeed");
         v3_cost_facts::kept_item(bytes, output, false).expect("cost facts");
     }
     let roots = state.roots_after(&outputs).expect("post roots");
     assert_eq!(roots.len(), outputs.len());
-    assert_eq!(roots.last().expect("missing post root").as_ref(), &input.expected_post_root);
+    assert_eq!(roots.last().expect("missing post root").as_ref(), &expected.post_root);
     let output_bytes = bcs::to_bytes(&outputs).expect("output encoding");
-    assert_eq!(HashValue::sha3_256_of(&output_bytes).as_ref(), &input.expected_outputs_sha3);
+    assert_eq!(HashValue::sha3_256_of(&output_bytes).as_ref(), &expected.outputs_sha3);
     assert_eq!(post_version, input.parent_version + outputs.len() as u64);
     state.ensure_no_extra().expect("witness closure");
     assert!(spec.spec().validate_for_finalization(spec.digest()).is_err());

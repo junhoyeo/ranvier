@@ -9,20 +9,25 @@ thin adapter duplicates the block-executor setup because the shared executor's
 v3 constructor is native-only and legacy guest overlays do not contain that
 manager API. Parity with the shared native executor is not established.
 
-The embedded chain-4 spec is synthetic and unqualified. A caller supplies a
-local BCS `DiagnosticInput` (parent root/version and two ordered canonical signed
-transactions, expected output SHA3 and expected post root) and one sparse
-witness. Expected values are diagnostic host comparisons, not authority. The
-root authenticates openings only relative to the caller's root; it does not
-establish any genesis, queue, or L1 history. This is **not** the final DA
-envelope. The code compares the witness's chain ID, full Features bytes and
-gas-schedule hash to the compiled spec, requires two successful kept outputs,
-derives fee/authenticator cost inputs from each actual output and signed
+The embedded chain-4 spec is synthetic and unqualified. Input is three SP1
+records: (1) provisional canonical BCS ReplayEnvelope::V1, (2) sparse witness,
+and (3) exactly 96 bytes of BCS `(outputs_sha3: [u8;32], post_root: [u8;32],
+da_commitment: [u8;32])`. Expected values are host comparisons, not authority.
+For this narrow diagnostic, issuance and forced vectors must be empty and the
+ordinary vector must contain exactly two transactions; mode must be 0. It checks
+the envelope commitment against the same compiled spec, hashes the exact decoded
+envelope bytes, and executes the ordered ordinary bytes from that envelope.
+
+The caller-supplied root authenticates openings only relative to itself; it does
+not establish genesis, queue, or L1 history. The guest does not authenticate
+vault/head context. The code compares the witness's chain ID, full Features
+bytes and gas-schedule hash to the compiled spec, requires two successful kept
+outputs, derives fee/authenticator cost inputs from each actual output and signed
 transaction, compares output BCS hash and sparse post root, and emits no public
-values. Output BCS omits Aptos TransactionAuxiliaryData. It
-does not yet enforce a work policy, distinguish publish from call, bind a queue,
-check a full boundary or establish parent ancestry. Its fixed input bounds are
-uncalibrated diagnostic limits, not deployed policy.
+values. Output BCS omits Aptos TransactionAuxiliaryData. It does not yet enforce
+a work policy, distinguish publish from call, bind a queue, check a full
+boundary or establish parent ancestry. Its input limits are uncalibrated and
+`read_vec` allocates before checking them; they are not an I/O resource bound.
 
 `generate_spec.py` assembles an unqualified diagnostic spec from explicitly
 hash-checked local verifier, Features and gas bytes. The assembler does not
