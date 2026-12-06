@@ -33,15 +33,19 @@ Exact existing #205 boundary bytes, not a new codec:
 `deposits_count:u64 || deposits_digest:bytes32 || deposits_cumulative:u128 ||
 supply:u128 || issued_withdrawals:u128 || issued_deposit_refunds:u128 ||
 fee_account_transferred:u128 || escrow_deposited:u128 || escrow_refunded:u128`.
-The cumulative fee and escrow totals are old/new boundary values; derive the
-checked per-batch fee inflow/refund deltas from these, not caller estimates.
-For the v3 frozen-holder escrow policy, `fee_account_transferred` advances by
-gross G, `escrow_deposited` by D, and `escrow_refunded` by R. At each batch the
-frozen holder balance H must equal cumulative `fee_account_transferred` minus
-cumulative `escrow_refunded`. The guest derives and checks these flows; the
-vault must not infer them from the informational gas total. The v2 codec and
-its historical R=0 behavior remain unchanged. This policy and its freeze and
-capability assumptions require independent audit and a newly pinned spec.
+The cumulative fee and escrow totals are old/new boundary values. For each
+kept user transaction, G is its VM-derived gross monetary fee in rao, and D
+and R are committed storage-principal deposits and refunds in rao. The v3
+policy advances `fee_account_transferred` by checked sum G,
+`escrow_deposited` by checked sum D, and `escrow_refunded` by checked sum R.
+The physical per-item payer-to-holder flow is net G minus R, and R may exceed
+G. The intended frozen holder balance H equals cumulative G minus cumulative
+R at each accepted boundary. The guest must authenticate and check these
+attributable flows and H, not infer them from informational gas totals or net
+balance alone. The v2 codec and historical R=0 behavior remain unchanged.
+The current frozen-holder design has an unclosed public-transfer bypass; it is
+not qualified to establish this invariant. Freeze, capability and transfer-path
+assumptions need a fix, independent audit and a newly pinned spec.
 `input_count` counts canonical VM transaction inputs, including system inputs;
 `kept_count` counts Keep outputs that advance the version. A separately proven
 forced Discard is not a member of that VM input/output vector, but is included
