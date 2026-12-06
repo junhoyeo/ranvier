@@ -27,6 +27,8 @@ move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33
 bcs = { path = "../../patches/bcs" }
 
 [patch."https://github.com/aptos-labs/aptos-core"]
+"move-bytecode-verifier" = { path = "../../patches/move-bytecode-verifier" }
+
 "aptos-vm" = { path = "../../.chain184-guest/aptos-vm" }
 "aptos-block-executor" = { path = "../../.chain184-guest/aptos-block-executor" }
 "aptos-crypto" = { path = "../../.chain184-guest/aptos-crypto" }

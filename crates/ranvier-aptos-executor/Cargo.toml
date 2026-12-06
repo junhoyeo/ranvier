@@ -81,6 +81,8 @@ merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c
 # guest-only module-aware resolver call. The latter requires the paired guest
 # move-vm-types patch; native use retains the upstream resolver path.
 [patch."https://github.com/aptos-labs/aptos-core"]
+"move-bytecode-verifier" = { path = "../../patches/move-bytecode-verifier" }
+
 "aptos-vm" = { path = "../../.chain184-guest/aptos-vm" }
 "aptos-vm-types" = { path = "../../patches/aptos-vm-types-guest" }
 "aptos-block-executor" = { path = "../../patches/aptos-block-executor-verify-once" }
