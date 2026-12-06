@@ -77,6 +77,29 @@ fn main() -> Result<()> {
     );
     let parent = state.to_btree_map();
     let parent_root = state_commitment(&parent)?;
+    // A separate signed control checks the test account and gas policy on the
+    // same parent. Its output is deliberately not applied before publication.
+    let control = publisher
+        .transaction()
+        .sequence_number(0)
+        .chain_id(state.get_chain_id()?)
+        .gas_unit_price(100)
+        .max_gas_amount(2_000_000)
+        .entry_function(EntryFunction::new(
+            "0x1::aptos_account".parse()?,
+            Identifier::new("transfer_coins")?,
+            vec!["0x1::tao_coin::TaoCoin".parse()?],
+            vec![bcs::to_bytes(publisher.address())?, bcs::to_bytes(&1u64)?],
+        ))
+        .sign();
+    control.verify_signature()?;
+    let control_outputs = vm.execute(&state, vec![control.clone()], Mode::SequentialOnly)?;
+    ensure!(
+        control_outputs.len() == 1
+            && control_outputs[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+        "signed account control failed: {:?}",
+        control_outputs.first().map(|o| o.status())
+    );
     let built = aptos_framework::BuiltPackage::build(
         package.clone(),
         aptos_framework::BuildOptions {
@@ -126,6 +149,11 @@ fn main() -> Result<()> {
     fs::write(output.join("genesis.bcs"), encode_parent(0, genesis)?)?;
     fs::write(output.join("parent.bcs"), encode_parent(1, parent)?)?;
     fs::write(output.join("funding.bcs"), bcs::to_bytes(&funding)?)?;
+    fs::write(output.join("control.bcs"), bcs::to_bytes(&control)?)?;
+    fs::write(
+        output.join("control-outputs.bcs"),
+        bcs::to_bytes(&control_outputs)?,
+    )?;
     fs::write(output.join("publish.bcs"), bcs::to_bytes(&tx)?)?;
     fs::write(output.join("raw-outputs.bcs"), bcs::to_bytes(&outputs)?)?;
     Ok(())
