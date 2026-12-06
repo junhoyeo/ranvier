@@ -1,0 +1,31 @@
+{
+  "format": "legacy RVLBAT01 outer BCS, NOT v3",
+  "source_sha3_256": "11aed0c66e10160caee6a143cfe17a976c94026d3147718376e9da3d6907b8a6",
+  "validity": "outer framing roundtripped only; reused signed fixture transaction bytes; larger vectors repeat sequence numbers and are not valid executable batches; signatures not reverified",
+  "records": [
+    {
+      "file": "legacy-batch-1024.bcs",
+      "nominal_bytes": 1024,
+      "actual_bytes": 989,
+      "transaction_count": 2,
+      "sha256": "7d7fdf321cb1a088c26a1aa3b61b5e9359bd8986ca3777cfa11c0b1b4f371f33",
+      "sha3_256": "11aed0c66e10160caee6a143cfe17a976c94026d3147718376e9da3d6907b8a6"
+    },
+    {
+      "file": "legacy-batch-10240.bcs",
+      "nominal_bytes": 10240,
+      "actual_bytes": 10166,
+      "transaction_count": 23,
+      "sha256": "1247309a6e3359575088215588d54bafc92461987bf05eb0493f0cd600e254c1",
+      "sha3_256": "42adb2e3f82ec40162635c5792e6e412437cbb3e07722ac93bfe4ddd9de3d9d9"
+    },
+    {
+      "file": "legacy-batch-102400.bcs",
+      "nominal_bytes": 102400,
+      "actual_bytes": 102374,
+      "transaction_count": 234,
+      "sha256": "672d969cf26cc924f60036f3355f4a25f405cf0d29d9a1793d54aede3fb193dd",
+      "sha3_256": "8f10d9953fa7fc0bccc79daa4df6092eccd9d1505ed1c2999b9ef9a8664b3c2d"
+    }
+  ]
+}
