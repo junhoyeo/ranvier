@@ -60,6 +60,27 @@ def proof_env(root):
     return env
 
 
+def process_rows():
+    rows = []
+    output = subprocess.check_output(["/bin/ps", "-axo", "pid=,ppid=,rss="], text=True)
+    for line in output.splitlines():
+        fields = line.split()
+        require(len(fields) == 3, "unexpected ps output")
+        pid, ppid, rss = map(int, fields)
+        try:
+            session = os.getsid(pid)
+        except ProcessLookupError:
+            continue
+        except OSError:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            raise RuntimeError(f"cannot read live PID {pid} session")
+        rows.append((pid, ppid, session, rss))
+    return rows
+
+
 def process_tree(rows, root):
     ids = {root} | {pid for pid, _, session, _ in rows if session == root}
     while True:
@@ -144,7 +165,7 @@ def main():
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
             print(f"supervisor started PID {p.pid}", flush=True)
             while p.poll() is None:
-                rows = [list(map(int, line.split())) for line in subprocess.check_output(["/bin/ps", "-axo", "pid=,ppid=,sess=,rss="], text=True).splitlines() if len(line.split()) == 4]
+                rows = process_rows()
                 ids = process_tree(rows, p.pid)
                 rss = sum(rss for pid, _, _, rss in rows if pid in ids) * 1024
                 footprint = 0
