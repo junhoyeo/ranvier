@@ -373,9 +373,9 @@ mod tests {
             used_gas: 21_000u64.into(),
             logs_bloom: Default::default(),
             logs: vec![ethereum::Log {
-                address: Default::default(),
-                topics: vec![],
-                data: vec![1, 2, 3],
+                address: [0x11; 20].into(),
+                topics: vec![[0x22; 32].into(), [0x33; 32].into()],
+                data: vec![0x44, 0x00, 0x55, 0xff],
             }],
         });
         let other_receipt = ReceiptV4::Legacy(ethereum::EIP658ReceiptData {
@@ -597,7 +597,13 @@ mod tests {
             panic!("wrong receipt type")
         };
         assert_eq!(r.status_code, 1);
-        assert_eq!(r.logs[0].data, [1, 2, 3]);
+        assert_eq!(r.used_gas.to_string(), "21000");
+        assert_eq!(r.logs.len(), 1);
+        assert_eq!(r.logs[0].address.as_bytes(), &[0x11; 20]);
+        assert_eq!(r.logs[0].topics.len(), 2);
+        assert_eq!(r.logs[0].topics[0].as_bytes(), &[0x22; 32]);
+        assert_eq!(r.logs[0].topics[1].as_bytes(), &[0x33; 32]);
+        assert_eq!(r.logs[0].data, [0x44, 0x00, 0x55, 0xff]);
         assert!(verify_it(&export, &header, &xt, proof.clone(), [0; 32], 3).is_err());
         assert!(verify_it(&export, &header, &xt, proof.clone(), hash, 0).is_err());
         let mut bad_header = header.clone();
