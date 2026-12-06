@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Proposed policy data and arithmetic only; not an authenticated or enforced spec.
+//! Values must be qualified before use. Validation does not establish a proving
+//! bound, queue progress, or the feasibility of witness and structural caps.
+
+use crate::proving_work_spec::Calibrated;
+use serde::{Deserialize, Serialize};
+
+/// Each kind denotes one allowed authenticator configuration, with a maximum
+/// signer count covered by its fixed allowance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthAllowance {
+    pub kind: u32,
+    pub max_signers: Calibrated<u64>,
+    pub cost: Calibrated<u64>,
+}
+
+/// All coefficients and limits are placeholders until independently qualified.
+/// No values here are defaults or production recommendations.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProvingCostPolicy {
+    pub batch_fixed: Calibrated<u64>,
+    pub witness_byte: Calibrated<u64>,
+    pub authenticators: Vec<AuthAllowance>,
+    pub signed_byte: Calibrated<u64>,
+    pub gas: Calibrated<u64>,
+    pub discard: Calibrated<u64>,
+    pub forced_count: Calibrated<u64>,
+    pub batch_budget: Calibrated<u64>,
+    pub max_tx_bytes: Calibrated<u64>,
+    pub max_batch_witness_bytes: Calibrated<u64>,
+    pub max_forced_gas: Calibrated<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicyError {
+    Placeholder,
+    InvalidAuthenticators,
+    InvalidLimits,
+    Overflow,
+    BudgetExceeded,
+    NotQualified,
+}
+
+fn value(v: &Calibrated<u64>) -> Result<u64, PolicyError> {
+    match v {
+        Calibrated::Placeholder => Err(PolicyError::Placeholder),
+        Calibrated::Value(n) => Ok(*n),
+    }
+}
+
+impl ProvingCostPolicy {
+    /// Checks only the proposed fixed-width reservation inequality and basic
+    /// structure. Authenticator IDs must be strictly increasing and nonempty.
+    /// Callers must separately verify the complete allowed inventory, the total
+    /// item cap, queue semantics, coefficient coverage, and all other caps.
+    pub fn validate_structure(&self) -> Result<(), PolicyError> {
+        if self.authenticators.is_empty()
+            || self
+                .authenticators
+                .windows(2)
+                .any(|w| w[0].kind >= w[1].kind)
+        {
+            return Err(PolicyError::InvalidAuthenticators);
+        }
+        let mut a_max = 0;
+        for auth in &self.authenticators {
+            if value(&auth.max_signers)? == 0 {
+                return Err(PolicyError::InvalidAuthenticators);
+            }
+            a_max = a_max.max(value(&auth.cost)?);
+        }
+        let f = value(&self.batch_fixed)?;
+        let w = value(&self.witness_byte)?;
+        let b = value(&self.signed_byte)?;
+        let c = value(&self.gas)?;
+        let d = value(&self.discard)?;
+        let k = value(&self.forced_count)?;
+        let budget = value(&self.batch_budget)?;
+        let tx_bytes = value(&self.max_tx_bytes)?;
+        let witness_bytes = value(&self.max_batch_witness_bytes)?;
+        let forced_gas = value(&self.max_forced_gas)?;
+        if k == 0 || tx_bytes == 0 || witness_bytes == 0 || forced_gas == 0 {
+            return Err(PolicyError::InvalidLimits);
+        }
+        let witness = w.checked_mul(witness_bytes).ok_or(PolicyError::Overflow)?;
+        let bytes = b.checked_mul(tx_bytes).ok_or(PolicyError::Overflow)?;
+        let keep = c
+            .checked_mul(forced_gas)
+            .and_then(|x| x.checked_add(a_max))
+            .ok_or(PolicyError::Overflow)?;
+        let item = bytes
+            .checked_add(d.max(keep))
+            .ok_or(PolicyError::Overflow)?;
+        let forced = k.checked_mul(item).ok_or(PolicyError::Overflow)?;
+        let total = f
+            .checked_add(witness)
+            .and_then(|x| x.checked_add(forced))
+            .ok_or(PolicyError::Overflow)?;
+        if total > budget {
+            return Err(PolicyError::BudgetExceeded);
+        }
+        Ok(())
+    }
+
+    /// No policy is finalized by arithmetic or by filling in synthetic values.
+    pub fn validate_for_finalization(&self) -> Result<(), PolicyError> {
+        self.validate_structure()?;
+        Err(PolicyError::NotQualified)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Calibrated::{Placeholder, Value};
+
+    fn sample() -> ProvingCostPolicy {
+        ProvingCostPolicy {
+            batch_fixed: Value(1),
+            witness_byte: Value(2),
+            authenticators: vec![AuthAllowance {
+                kind: 1,
+                max_signers: Value(1),
+                cost: Value(3),
+            }],
+            signed_byte: Value(4),
+            gas: Value(5),
+            discard: Value(6),
+            forced_count: Value(2),
+            batch_budget: Value(215),
+            max_tx_bytes: Value(10),
+            max_batch_witness_bytes: Value(7),
+            max_forced_gas: Value(9),
+        }
+    }
+
+    #[test]
+    fn exact_keep_boundary_and_finalization_fails_closed() {
+        let mut p = sample(); // 1 + 2*7 + 2*(4*10 + max(6, 3+5*9)) = 191
+        p.batch_budget = Value(191);
+        assert_eq!(p.validate_structure(), Ok(()));
+        assert_eq!(
+            p.validate_for_finalization(),
+            Err(PolicyError::NotQualified)
+        );
+        p.batch_budget = Value(190);
+        assert_eq!(p.validate_structure(), Err(PolicyError::BudgetExceeded));
+    }
+
+    #[test]
+    fn discard_still_reserves_signed_bytes() {
+        let mut p = sample();
+        p.discard = Value(100);
+        p.batch_budget = Value(295); // 1 + 14 + 2*(40+100)
+        assert_eq!(p.validate_structure(), Ok(()));
+        p.batch_budget = Value(294);
+        assert_eq!(p.validate_structure(), Err(PolicyError::BudgetExceeded));
+    }
+
+    #[test]
+    fn placeholders_and_invalid_auth_table_fail() {
+        let mut p = sample();
+        p.gas = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
+        p.authenticators[0].max_signers = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
+        p.authenticators.push(p.authenticators[0].clone());
+        assert_eq!(
+            p.validate_structure(),
+            Err(PolicyError::InvalidAuthenticators)
+        );
+        let mut p = sample();
+        p.forced_count = Value(0);
+        assert_eq!(p.validate_structure(), Err(PolicyError::InvalidLimits));
+    }
+
+    #[test]
+    fn arithmetic_overflow_fails_closed() {
+        let mut p = sample();
+        p.witness_byte = Value(u64::MAX);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
+        let mut p = sample();
+        p.signed_byte = Value(u64::MAX);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
+        let mut p = sample();
+        p.gas = Value(u64::MAX);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
+        let mut p = sample();
+        p.forced_count = Value(u64::MAX);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
+        let mut p = sample();
+        p.batch_fixed = Value(u64::MAX);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
+    }
+}
