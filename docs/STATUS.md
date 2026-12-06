@@ -1,6 +1,8 @@
 # Implementation and work-in-progress status
 
-Status as of December 6, 2026, at main `6af5a0a`. Measurements refer to the linked PRs and their pinned fixtures; later changes may supersede them. Every PR linked below has merged into main unless it is marked as an open draft. Merging did not qualify any of this work: the guest crates remain labelled source-only and not proof eligible, and nothing is deployed or funded.
+This is a historical snapshot as of December 6, 2026, at main `6af5a0a`. Measurements and PR states below refer to that snapshot and their pinned fixtures; later changes may supersede them. At that snapshot, every PR linked below had merged into main unless marked as an open draft. Merging did not qualify any of this work: the guest crates remain labelled source-only and not proof eligible, and nothing is deployed or funded.
+
+After that snapshot, main `0fdcb30` includes [#271](https://github.com/junhoyeo/ranvier/pull/271), a local verifier optimization, and [#270](https://github.com/junhoyeo/ranvier/pull/270), a v3 transition codec, not an integrated v3 settlement. Their inclusion does not qualify the guest or establish settlement.
 
 For what the system is and how the parts connect, see the [README](../README.md) and [architecture](ARCHITECTURE.md).
 

@@ -11,7 +11,7 @@ The repository started as a Bittensor subnet reference model: a coordinator, min
 | Track | State | Start here |
 | --- | --- | --- |
 | **Rollup path** (current work): sparse-witness SP1 guests, proof-binding and settlement contracts, L1 inbox | Local experiments. One local CPU Groth16 proof of a fixed two-transaction payment guest exists, with a synthetic publication and predecessor. The guest crates are labelled source-only and not proof eligible. | [Status](docs/STATUS.md), [architecture](docs/ARCHITECTURE.md), [`proofs/chain184-settlement-draft`](proofs/chain184-settlement-draft/README.md), [`contracts/tao-proof`](contracts/tao-proof/README.md) |
-| **Native payment service**: signed Move payments under scoped spending grants, with a durable SQLite ledger, a Block-STM miner and an independent serial validator on loopback | Runs locally with test assets. This is the off-chain execution the rollup path proves. | [Native process guide](crates/ranvier-node/NATIVE_HTTP.md), [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md), [standalone VM execution](crates/ranvier-node/NATIVE_EXECUTION.md) |
+| **Native payment service**: signed Move payments under scoped spending grants, with a durable SQLite ledger, a Block-STM miner and an independent serial validator on loopback | Runs locally with test assets. These service runs do not produce a witness or proof; rollup guest experiments are separate. | [Native process guide](crates/ranvier-node/NATIVE_HTTP.md), [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md), [standalone VM execution](crates/ranvier-node/NATIVE_EXECUTION.md) |
 | **Legacy reference subnet model**: Rust and Python reference executors, hinted replay, latency scoring, unsigned Subtensor call encoding | Kept for protocol and incentive experiments. It does not run the Aptos VM or Block-STM. | [Legacy reference subnet model](#legacy-reference-subnet-model) |
 
 The [documentation index](docs/README.md) lists the design notes, evidence files and operator guides.
@@ -277,14 +277,14 @@ The node crate is organized as follows.
 
 ### Run the native payment and restart check
 
-From the repository root, use Rust 1.90.0 and Aptos CLI 7.11.1, the versions the native guides and the checked-in benchmarks used. CI has pinned Rust 1.97.1 since [#188](https://github.com/junhoyeo/ranvier/pull/188) (commit `4866af0`), and the 1.90.0 commands below were not re-run against current main for this revision; substitute `+1.97.1` if they fail to build. This example publishes the actual vault on local test genesis, signs transactions, and runs three loopback processes with fresh keys. No public chain endpoint or funded wallet is required.
+From the repository root, use Rust 1.97.1, the version pinned by CI, and Aptos CLI 7.11.1. Earlier native guide and benchmark runs used Rust 1.90.0; these updated commands have not been re-run for this revision. This example publishes the actual vault on local test genesis, signs transactions, and runs three loopback processes with fresh keys. No public chain endpoint or funded wallet is required.
 
 ```sh
 RUN=$(mktemp -d)
 aptos move compile --package-dir move --save-metadata
-cargo +1.90.0 run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+cargo +1.97.1 run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
   --example vault_smoke -- move/build/Ranvier --export "$RUN/fixtures"
-cargo +1.90.0 build --locked --features aptos-backend -p ranvier-node --bins
+cargo +1.97.1 build --locked --features aptos-backend -p ranvier-node --bins
 python3 tools/native_http_acceptance.py "${CARGO_TARGET_DIR:-target}/debug/ranvier-native-http" "$RUN/fixtures"
 ```
 
