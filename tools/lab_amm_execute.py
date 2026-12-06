@@ -24,7 +24,9 @@ DOMAIN = b"ranvier/amm-diagnostic-bundle/v1"
 # Exact sizes measured from the independently identified lab build/oracle,
 # not production limits. A different ELF or host needs a new reviewed profile.
 ELF_SIZE = 28_521_896
+ELF_SHA256 = "6893ecc09d71e2f02ca5d17c0ce3c48f34ad638040332f4ae806c45fe370dd79"
 HOST_SIZE = 39_305_832
+HOST_SHA256 = "5fb25308ac47e73aa9ea88007606c127189e886a46f44759096835acff37d462"
 OBSERVATIONS_SIZE = 445
 OBSERVATIONS_SHA3 = "7cc313581ade87360755dfd37eab6bc5079cc1eed23409632c81d0546d630389"
 ORACLE_OUTPUT_SIZE = 849_819
@@ -88,6 +90,8 @@ def main():
                    help="independently pinned exact byte length")
     p.add_argument("--out", type=Path, required=True, help="new output directory")
     a = p.parse_args()
+    if a.elf_sha256 != ELF_SHA256 or a.gas_host_sha256 != HOST_SHA256:
+        raise ValueError("ELF or host pin does not match this lab profile")
     if a.observations_size != OBSERVATIONS_SIZE or a.observations_sha3 != OBSERVATIONS_SHA3:
         raise ValueError("observation does not match independently reviewed lab pin")
     # This is a single-user lab. The output parent must be private to the
@@ -145,18 +149,21 @@ def main():
     # The maximum covers the fixed-format report and bounded u64 decimal fields.
     stdout_max = 2 * public_size + 128
     report = bounded_read(stdout_path, stdout_max).decode("ascii")
+    # Reviewed SP1 6.10 host source SHA-256:
+    # 6bc43b3854e95ddfa4074bafe7cd3893b4651710dced11edb948db050702aeec.
+    # Its CLI accepts ELF followed by one or more raw stdin records.
     match = re.fullmatch(
-        r"gas=Some\(([0-9]{1,20})\) cycles=([0-9]{1,20}) exit=0 touched_report=[0-9]{1,20} public_hex=([0-9a-f]+)\n",
+        r"pgu=([0-9]{1,20}) instructions=([0-9]{1,20}) exit=0 public_hex=([0-9a-f]+)\n",
         report,
     )
     if match is None or len(match.group(3)) != 2 * public_size:
         raise RuntimeError("invalid or oversized gas report; see retained logs")
-    gas, cycles, public_hex = match.groups()
+    gas, instructions, public_hex = match.groups()
     public = bytes.fromhex(public_hex)
     write_new(a.out / "guest.public", public)
     # Completion marker is published last. Any directory without it is an
     # incomplete or failed attempt and must not be consumed as a success.
-    result = (f"exit=0 cycles={cycles} pgu={gas} public_bytes={len(public)} "
+    result = (f"exit=0 instructions={instructions} pgu={gas} public_bytes={len(public)} "
               f"public_sha256={hashlib.sha256(public).hexdigest()} "
               f"elf_sha256={a.elf_sha256} gas_host_sha256={a.gas_host_sha256}\n")
     write_new(a.out / "COMPLETE", result.encode("ascii"))
