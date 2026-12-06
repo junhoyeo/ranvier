@@ -216,7 +216,7 @@ contract NativeGenesisProofTest {
         x = recipient();
         h.proof(ROOT, hex"0000000000000000000000000000000000000000000000000000000000000a11ce3f0100000000000000000000000000000000000000000000000000000000000a11ce0e657869745f726563697069656e740d45786974526563697069656e7400", false, "", x.proof);
         (bool ok, bytes memory why) = address(h).staticcall(abi.encodeCall(h.recipient, (ROOT, bytes32(hex"00000000000000000000000000000000000000000000000000000000000a11ce"), x.proof)));
-        require(!ok && bytes4(why) == J.InvalidProof.selector);
+        require(!ok && bytes4(why) == J.InvalidValue.selector);
     }
     function testWrongRootFails() public view {
         (bool ok, bytes memory why) = address(b).staticcall(abi.encodeCall(b.resolve, (bytes32(uint256(1)), bytes32(hex"00000000000000000000000000000000000000000000000000000000000a11ce"), witness())));
