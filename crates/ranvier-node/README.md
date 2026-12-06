@@ -33,10 +33,10 @@ cargo test --workspace
 cargo build --release
 ```
 
-Native build, as in `NATIVE_HTTP.md` (Rust 1.90.0):
+Native build (Rust 1.97.1):
 
 ```sh
-cargo +1.90.0 build --locked -p ranvier-node --features aptos-backend --bins
+cargo +1.97.1 build --locked -p ranvier-node --features aptos-backend --bins
 ```
 
 `ranvier-node --help` prints the usage text, which lists every command and
