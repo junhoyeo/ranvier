@@ -68,28 +68,17 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   enters the sealed batch. The L1 reservation fee is separate from L2 gas and
   never replaces it; there is no zero-fee execution path. These semantics are
   required but not implemented by this component.
-- The owner-selected, uncalibrated model in
-  [`docs/design/PROVING-COST-BOUND.md` at #218 commit `fec8a3e`](https://github.com/junhoyeo/ranvier/blob/fec8a3e/docs/design/PROVING-COST-BOUND.md)
-  charges one consumed-item sum: `F + W * total_batch_witness_bytes` plus
-  `A[auth_kind] + B * signed_bytes + C * gas_used` for each Keep and
-  `D_discard + B * signed_bytes` for each forced Discard. The proposed forced
-  liveness inequality is `F + W * max_batch_witness_bytes + K *
-  (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <=
-  batch_budget`. `K` counts both forced Keeps and Discards. The pinned
-  `max_forced_gas_limit` bounds the Keep branch; it is neither decoded nor
-  charged for malformed Discard. Forced Keep queue membership, prefix, and
-  cursor work must be covered by the existing `F`/`W`/`B`/`A` terms, including
-  queue proof bytes where `W` applies. The mandatory first
-  `min(K, number_due)` authenticated queue items must be included in the full
-  contiguous proved prefix before ordinary transactions. Early consumption may
-  add items up to the total `K` cap, but only if they were enqueued by the
-  anchor. The guest verifies the full prefix. `W` covers the
-  entire canonical sealed witness, including forced Discard rows and staged
-  modules read from authenticated parent state; no per-item attribution or `S`
-  term applies. Overlay-generated code requires `B`/`C` coverage or a cap.
-  Integration must pin units, caps and checked overflow behavior and account
-  for mandatory deposits and system work. All bounds and coefficients need
-  calibration. This prototype's reservation is not established sound.
+- The authoritative owner-selected v5 cost and forced-liveness model is
+  [`docs/design/PROVING-COST-BOUND.md` at #218 commit `fec8a3e`](https://github.com/junhoyeo/ranvier/blob/fec8a3e/docs/design/PROVING-COST-BOUND.md).
+  It includes separate execution and IO gas coefficients, `D_issue`, and
+  forced caps. Follow its units, checked arithmetic and complete formula rather
+  than deriving a bound from this prototype's reservation. The model and all
+  coefficients remain uncalibrated and unenforced here. The mandatory due FIFO
+  items form part of the full prefix before ordinary transactions; early items
+  are allowed within the `K` cap only if enqueued by the anchor. The guest must
+  verify the full prefix. Integration must account for mandatory deposits,
+  system work and overlay-generated code. This prototype's reservation is not
+  established sound.
 - The guest must prove the DA digest, forced range `(from, to]`, accumulator at
   `to`, and the L1 snapshot/block anchor. The vault independently checks the
   anchor is no more than `N` L1 blocks old, that the accumulator equals its
