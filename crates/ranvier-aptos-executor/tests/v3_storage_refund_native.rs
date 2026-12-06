@@ -124,6 +124,12 @@ fn read_signed(dir: &Path, name: &str) -> Result<SignedTransaction> {
     Ok(tx)
 }
 
+const FIXTURE_SOURCE_SHA3: &str =
+    "f277259465ddc45d944acd8b8c4982b5531de11c84ab4882ced1ef4aad703790";
+const FIXTURE_MODULE_SHA3: &str =
+    "f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50";
+const FIXTURE_PUBLISHER: &str =
+    "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
 const DIAGNOSTIC_GENESIS_SHA3: &str =
     "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
 const DIAGNOSTIC_GENESIS_ROOT: &str =
@@ -175,6 +181,10 @@ fn replay_fixture_setup(
     ensure!(amount > 0, "zero synthetic mint");
     let mut keys = aptos_keygen::KeyGen::from_seed([71; 32]);
     let publisher = Account::new_from_seed(&mut keys);
+    ensure!(
+        publisher.address().to_hex_literal() == FIXTURE_PUBLISHER,
+        "publisher derivation mismatch"
+    );
     let creator = Account::new_from_seed(&mut keys);
     let create_sponsor = Account::new_from_seed(&mut keys);
     let delete_sponsor = Account::new_from_seed(&mut keys);
@@ -374,9 +384,18 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         .context("fixture module missing")?
         .bytes();
     ensure!(
-        format!("{:x}", HashValue::sha3_256_of(module_bytes))
-            == env::var("RANVIER_ESCROW_FIXTURE_MODULE_SHA3")?,
-        "fixture module digest mismatch"
+        format!(
+            "{:x}",
+            HashValue::sha3_256_of(include_bytes!(
+                "../../../fixtures/v3-storage-refund/sources/refund_slot.move"
+            ))
+        ) == FIXTURE_SOURCE_SHA3,
+        "fixture source differs from compared source"
+    );
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(module_bytes)) == FIXTURE_MODULE_SHA3
+            && module_bytes.as_ref() == fs::read(dir.join("refund_slot.mv"))?.as_slice(),
+        "installed fixture bytecode mismatch"
     );
     let txs = [
         "create.bcs",

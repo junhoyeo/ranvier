@@ -16,10 +16,12 @@ The ignored test replays setup from that fixed genesis, checks the committed
 outputs and compares incremental scratchpad roots against full-snapshot roots.
 These are two uses of the same hash implementation, not an independent JMT
 proof. The caller supplies `RANVIER_ESCROW_TEST_FIXTURE`,
-`RANVIER_ESCROW_PARENT_SHA3`, `RANVIER_ESCROW_PARENT_ROOT`,
-`RANVIER_ESCROW_FIXTURE_MODULE` and `RANVIER_ESCROW_FIXTURE_MODULE_SHA3`.
-These local pins are not a production trust anchor. Fixture-source to compiled
-bytecode binding still needs an independently produced pinned module digest.
+`RANVIER_ESCROW_PARENT_SHA3`, `RANVIER_ESCROW_PARENT_ROOT`, and
+`RANVIER_ESCROW_FIXTURE_MODULE`. These local pins are not a production trust
+anchor. The checked fixture source and bytecode digests are pinned in the
+builder and test: CLI and Rust BuiltPackage produced identical bytes from two
+clean source materializations on the same host. This is not an independent
+compiler or runtime verification.
 
 The test compares E against all live metadata and checks distinct creator and
 creation/deletion sponsors, separate Coin and FA supplies, signed rollback and

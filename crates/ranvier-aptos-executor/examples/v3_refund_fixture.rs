@@ -38,6 +38,12 @@ use std::{env, fs, path::PathBuf};
 
 const GENESIS_BYTES_SHA3: &str = "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
 const GENESIS_ROOT: &str = "e7109e1d13b1c71774d591e286f73c1488f5d33cbf960eabcdd26fccf24315da";
+const FIXTURE_SOURCE_SHA3: &str =
+    "f277259465ddc45d944acd8b8c4982b5531de11c84ab4882ced1ef4aad703790";
+const FIXTURE_MODULE_SHA3: &str =
+    "f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50";
+const FIXTURE_PUBLISHER: &str =
+    "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
 const FEE_MODULE_SHA3: &str = "e88c4a5f186d0833ac39c1811f0f8d76878dbe2abc375ff413ede9fd8c5f347c";
 const VALIDATION_MODULE_SHA3: &str =
     "2d93ff2ae2809c6dc3f3b9f4edcb36f2228d80d50572ffeb7e9fe8ffbd13141b";
@@ -248,6 +254,10 @@ fn main() -> Result<()> {
     );
     let mut keys = aptos_keygen::KeyGen::from_seed(TEST_KEY_SEED);
     let publisher = Account::new_from_seed(&mut keys);
+    ensure!(
+        publisher.address().to_hex_literal() == FIXTURE_PUBLISHER,
+        "publisher derivation mismatch"
+    );
     let creator = Account::new_from_seed(&mut keys);
     let create_sponsor = Account::new_from_seed(&mut keys);
     let delete_sponsor = Account::new_from_seed(&mut keys);
@@ -366,6 +376,19 @@ fn main() -> Result<()> {
         "unexpected compiled fixture modules"
     );
     let module_hash = format!("{:x}", HashValue::sha3_256_of(&compiled[0]));
+    ensure!(
+        format!(
+            "{:x}",
+            HashValue::sha3_256_of(include_bytes!(
+                "../../../fixtures/v3-storage-refund/sources/refund_slot.move"
+            ))
+        ) == FIXTURE_SOURCE_SHA3,
+        "fixture source differs from independently compiled source"
+    );
+    ensure!(
+        module_hash == FIXTURE_MODULE_SHA3,
+        "compiled fixture differs from independently compared bytecode"
+    );
     let publish = EntryFunction::new(
         "0x1::code".parse()?,
         Identifier::new("publish_package_txn")?,
