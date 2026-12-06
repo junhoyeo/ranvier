@@ -48,7 +48,10 @@ The run directory must not exist for `init`. Run `serve` in the foreground of a
 persistent supervised shell under `caffeinate -i`. Its one-shot marker forbids
 restart, including after failure. The node runs under `sandbox-exec` with a
 randomly chosen loopback RPC port, no bootnodes,
-reserved-only peers, a fresh `//One` authority keystore and archive state.
+reserved-only peers, a fresh `//One` authority keystore and archive state. The
+RPC server uses one explicit experimental IPv4 endpoint with unsafe methods;
+the default RPC flags otherwise also opened an IPv6 loopback listener in the
+first discarded pilot. Verify actual listeners again on the next isolated pilot.
 Startup and each status, RPC, proof or capture command check the pinned genesis,
 runtime and chain, peer count, binary/spec hashes, process identity, directory
 identities, TCP listeners, and bound UDP sockets. Only IPv4 `127.0.0.1` is

@@ -75,6 +75,12 @@ class NativeRunnerTests(unittest.TestCase):
             with patch.object(native.subprocess, 'Popen', return_value=proc), patch.object(native, 'process_identity', side_effect=proc_identity), patch.object(native.live, 'write_json', side_effect=write), patch.object(native.subprocess, 'check_output', side_effect=[str(native.os.getpid()), 'p42\nn*:9999\n', '']) as inspect, patch.object(native.live, 'check_identity') as rpc:
                 with self.assertRaisesRegex(OSError, 'marker write failed'):
                     native.serve(root)
+                args = native.subprocess.Popen.call_args.args[0]
+                self.assertEqual(args.count('--experimental-rpc-endpoint'), 1)
+                endpoint = args[args.index('--experimental-rpc-endpoint') + 1]
+                self.assertRegex(endpoint, r'^listen-addr=127\.0\.0\.1:[0-9]+,methods=unsafe$')
+                self.assertNotIn('--rpc-port', args)
+                self.assertNotIn('--rpc-methods', args)
                 proc.terminate.assert_called_once()
                 proc.wait.assert_called_once()
                 self.assertEqual(inspect.call_count, 3)

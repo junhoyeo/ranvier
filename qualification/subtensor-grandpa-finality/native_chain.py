@@ -217,7 +217,7 @@ def serve(directory):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
-    args = [SANDBOX, '-p', PROFILE, str(binary), '--chain', str(specfile), '--validator', '--base-path', str(db), '--keystore-path', str(keys), '--unsafe-force-node-key-generation', '--rpc-methods', 'unsafe', '--rpc-port', str(port), '--listen-addr', '/ip4/127.0.0.1/tcp/0', '--reserved-only', '--state-pruning', 'archive', '--no-mdns', '--no-telemetry', '--no-prometheus']
+    args = [SANDBOX, '-p', PROFILE, str(binary), '--chain', str(specfile), '--validator', '--base-path', str(db), '--keystore-path', str(keys), '--unsafe-force-node-key-generation', '--experimental-rpc-endpoint', f'listen-addr=127.0.0.1:{port},methods=unsafe', '--listen-addr', '/ip4/127.0.0.1/tcp/0', '--reserved-only', '--state-pruning', 'archive', '--no-mdns', '--no-telemetry', '--no-prometheus']
     log = (directory / 'node.log').open('ab')
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
     log.close()
