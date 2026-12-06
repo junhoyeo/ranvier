@@ -124,13 +124,25 @@ TAO only; the unified guest must prove that TESTALPHA cannot become an accepted
 TAO obligation. Required controls include payment-only zero outbox, TAO burn
 with unchanged Alpha, and type-swapped withdrawal rejection.
 
-The fixture owner and sponsor signing keys are local test keys read from
-`private-withdraw-probe-dec3/sender.key` and `sponsor.key`; provider and agent
-are deterministic public fixture keys in `examples/support/tao_genesis.rs`.
-This profile does not claim that nobody can sign or upgrade the package. Do
-not use these keys or this profile on a public or production network.
+The owner explicitly authorized the following **local private test keys** for
+this private TEST profile only. The file hashes are over the 32-byte local key
+files; no secret key material is included here. Each address below is
+SHA3-256(public key || `00`), the Ed25519 Aptos authentication-key scheme.
 
-**Open gates:** verify every exclusion and included key, module provenance,
-TESTALPHA/outbox isolation and module-write rejection in the actual guest.
-No guest vkey pins this candidate. Actual inbox records and GRANDPA finality
-remain separate work. Production v3 has separate, stricter requirements.
+| Role | Public key | Derived address | Key file SHA-256 |
+| --- | --- | --- | --- |
+| Owner | `e12294163995b05992746ff081a1eea6dd07f89f06db6e2c1c9ceee05eaaa4c7` | `76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554` | `9eea247d3ec8e900d3999f6fc8cfdf69083509620bdcda3b153654b997f072d4` |
+| Sponsor | `e837508a9bac45be7012d31720a6ff96316ac900292206d96f8567f11197590b` | `9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6` | `ea268f099b99be829e334e53405408cdf99b9cec609b4284b6496e3f1ffafae9` |
+
+The local files are `private-withdraw-probe-dec3/sender.key` and `sponsor.key`;
+provider and agent use deterministic public fixture keys in
+`examples/support/tao_genesis.rs`. The profile does not claim that nobody can
+sign or upgrade the package. Never use these keys or this profile on a public
+or production network.
+
+The separately built `bb93b22` guest binds this normalized candidate through
+its ExecutionSpec preimage; see `chain184-unified-native-draft.md` for its ELF
+and vkey. The isolated vault was provisionally deployed with those pins, but
+its later finality, transaction/receipt authentication, actual inbox records,
+proof acceptance and claim remain open. Production v3 has separate, stricter
+requirements.
