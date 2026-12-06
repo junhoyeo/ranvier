@@ -30,7 +30,11 @@ been compiled, so commands and feasibility are not yet validated.
    successful marker requires successful execution, exact resource values,
    full/sparse parity and sparse closure. The fee event fields are external
    gas units, not internal units; internal units are currently unavailable.
-4. For each successful case run `tools/proving_calibration.py prepare` with
+4. Before any guest execution, run `pin_native.py SETUP CAPTURE low|high
+   NEW_MANIFEST` for each case. Independently preserve each printed native
+   manifest SHA-256. This binds native facts, signed transaction, witness,
+   outputs, roots and parent together; it is not an attestation.
+5. For each successful case run `tools/proving_calibration.py prepare` with
    family `io`, the case's witness, signed, outputs, roots, features, gas-v2,
    parent-root, parent-version and chain-id from the captured facts, count 1,
    block-gas 100000000, both option pins set to 1, and the two builtin hashes
@@ -38,16 +42,17 @@ been compiled, so commands and feasibility are not yet validated.
    `--native-parent`; use separate new output directories. Record independently
    the exact manifest SHA-256, input hashes, patched generic ELF hash and its
    provenance before execution.
-5. Run `proofs/proving-gas-host` and `proofs/execute-host` separately on the
+6. Run `proofs/proving-gas-host` and `proofs/execute-host` separately on the
    **same** patched ELF with ordered inputs `profile.bcs`, `witness.bcs`,
    `transactions.bcs`. Save stdout/stderr separately and the execute-host
    public byte file. Neither invocation generates a proof. Run the generic
    `proving_calibration.py compare` for each execute-host public file with the
    independently recorded manifest SHA-256. Also compare the proving-gas host
    `public_hex` to those same expected bytes.
-6. Generate each operator receipt using `make_receipt.py --help`, giving the
-   actual host binaries, ELF, exact ordered inputs, public bytes and both logs.
-   This records operator-supplied hashes; it cannot attest which executable ran.
+7. Generate each operator receipt using `make_receipt.py --help`, giving the
+   actual host binaries, ELF, exact ordered inputs, public bytes, both logs,
+   commands and exit codes. This records operator-supplied evidence; it cannot
+   attest which executable ran or prove a clock log is fresh for the input.
    Use `check_pair.py --help` to pass both cases, the separately recorded
    manifest pins and receipts, and a new output path. It checks input hashes,
    same ELF/host identities, same parent and transaction skeleton, equal

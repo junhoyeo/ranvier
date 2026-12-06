@@ -109,6 +109,19 @@ fn full_and_sparse_io() -> Result<()> {
         "duplicate measured resources"
     );
     txns[0].verify_signature()?;
+    use aptos_types::transaction::authenticator::{AuthenticationKey, TransactionAuthenticator};
+    let TransactionAuthenticator::Ed25519 { public_key, .. } = txns[0].authenticator_ref() else {
+        anyhow::bail!("expected single Ed25519 authenticator");
+    };
+    ensure!(
+        txns[0].sender() == publisher && txns[0].sequence_number() == 2 && version == 2,
+        "unexpected sender, sequence, or parent version"
+    );
+    ensure!(
+        AuthenticationKey::ed25519(public_key) == io_fixture_publisher().auth_key(),
+        "unexpected signing public key"
+    );
+    let public_key_bcs = bcs::to_bytes(public_key)?;
     let tx_bytes = bcs::to_bytes(&txns[0])?;
     let chain = txns[0].chain_id().id();
     let skeleton = serde_json::json!({
@@ -117,7 +130,8 @@ fn full_and_sparse_io() -> Result<()> {
         "max_gas_amount": txns[0].max_gas_amount(),
         "gas_unit_price": txns[0].gas_unit_price(),
         "expiration": txns[0].expiration_timestamp_secs(),
-        "module": "io_probe", "function": "run",
+        "module": "io_probe", "function": "run", "auth_kind": "ed25519",
+        "public_key_bcs": public_key_bcs,
         "addresses": addresses.iter().map(|a| a.to_hex_literal()).collect::<Vec<_>>(),
     });
     let features = fs::read(dir.join("features.bcs"))?;

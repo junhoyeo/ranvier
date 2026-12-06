@@ -8,11 +8,12 @@ The receipts are not attestations and cannot prove which executable was run.
 import argparse
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
 
-def read_case(setup, capture, prepared, public_path, gas_log, clock_log, manifest_pin, receipt_path, side):
+def read_case(setup, capture, prepared, public_path, gas_log, clock_log, manifest_pin, receipt_path, native_manifest, native_pin, side):
     if (capture / "COMPLETE").read_bytes() != b"fixture-self-consistent diagnostic\n":
         raise ValueError("capture is incomplete")
     facts = json.loads((capture / "facts.json").read_text())
@@ -24,6 +25,21 @@ def read_case(setup, capture, prepared, public_path, gas_log, clock_log, manifes
         or facts["witness_bytes"] != len(witness)):
         raise ValueError("capture size mismatch")
     sha = lambda data: hashlib.sha256(data).hexdigest()
+    native_bytes = native_manifest.read_bytes()
+    if sha(native_bytes) != native_pin.lower():
+        raise ValueError("native manifest differs from independent pre-guest pin")
+    native = json.loads(native_bytes)
+    if native["side"] != side:
+        raise ValueError("wrong native manifest case")
+    native_paths = {"parent": setup / "parent.bcs", "signed": setup / "transactions.bcs",
+                    "features": setup / "features.bcs", "gas_v2": setup / "gas-v2.bcs",
+                    "outputs": capture / "outputs.bcs", "roots": capture / "roots.bcs",
+                    "witness": capture / "witness.bcs", "facts": capture / "facts.json"}
+    if set(native["sha256"]) != set(native_paths):
+        raise ValueError("unexpected native manifest inputs")
+    for name, path in native_paths.items():
+        if sha(path.read_bytes()) != native["sha256"][name]:
+            raise ValueError(f"native artifact changed: {name}")
     manifest_bytes = (prepared / "manifest.json").read_bytes()
     if sha(manifest_bytes) != manifest_pin.lower():
         raise ValueError("prepared manifest differs from independent pin")
@@ -50,7 +66,7 @@ def read_case(setup, capture, prepared, public_path, gas_log, clock_log, manifes
     profile = (prepared / "profile.bcs").read_bytes()
     expected_path = prepared / "expected-public.bcs"
     expected = expected_path.read_bytes()
-    if public_path.resolve() == expected_path.resolve():
+    if os.path.samefile(public_path, expected_path):
         raise ValueError("public output aliases expected output")
     if sha(profile) != manifest["profile"]["sha256"] or sha(expected) != manifest["expected_public"]["sha256"]:
         raise ValueError("prepared artifacts changed")
@@ -66,10 +82,14 @@ def read_case(setup, capture, prepared, public_path, gas_log, clock_log, manifes
     }.items():
         if receipt.get(name) != expected_hash:
             raise ValueError(f"host receipt mismatch: {name}")
+    if (receipt.get("gas_exit") != 0 or receipt.get("clock_exit") != 0
+        or not receipt.get("gas_command") or not receipt.get("clock_command")):
+        raise ValueError("missing successful host command/exit records")
     for name in ("elf_sha256", "gas_host_sha256", "execute_host_sha256"):
         if not re.fullmatch(r"[0-9a-f]{64}", receipt.get(name, "")):
             raise ValueError(f"invalid host receipt hash: {name}")
     hashes["receipt"] = sha(receipt_path.read_bytes())
+    hashes["native_manifest"] = sha(native_bytes)
     facts["artifact_sha256"] = hashes
     if public_path.read_bytes() != expected:
         raise ValueError("execute-host public values differ")
@@ -84,7 +104,9 @@ def read_case(setup, capture, prepared, public_path, gas_log, clock_log, manifes
     facts["pgu"] = int(gas_lines[0][0])
     facts["instructions"] = int(gas_lines[0][1])
     facts["global_clk"] = int(clocks[0][1])
-    return facts, parent, signed, receipt
+    context = {k: params[k] for k in ("parent_root", "parent_version", "chain_id", "count", "block_gas",
+               "enable_enum_option", "enable_framework_for_option", "option_builtin_hash", "mem_builtin_hash")}
+    return facts, parent, signed, receipt, context
 
 
 def main():
@@ -92,6 +114,9 @@ def main():
     for name in ("setup", "capture", "prepared", "public", "gas-log", "clock-log", "receipt"):
         for case in ("low", "high"):
             parser.add_argument(f"--{case}-{name}", type=Path, required=True)
+    for side in ("low", "high"):
+        parser.add_argument(f"--{side}-native-manifest", type=Path, required=True)
+        parser.add_argument(f"--{side}-native-pin", required=True)
     parser.add_argument("--low-manifest-pin", required=True)
     parser.add_argument("--high-manifest-pin", required=True)
     parser.add_argument("--out", type=Path, required=True, help="new pair completion JSON")
@@ -99,10 +124,15 @@ def main():
     rows = []
     for side in ("low", "high"):
         rows.append(read_case(*(getattr(a, f"{side}_{name}") for name in
-            ("setup", "capture", "prepared", "public", "gas_log", "clock_log", "manifest_pin", "receipt")), side))
+            ("setup", "capture", "prepared", "public", "gas_log", "clock_log", "manifest_pin", "receipt", "native_manifest", "native_pin")), side))
     low, high = rows
     if low[1] != high[1] or low[0]["parent_root"] != high[0]["parent_root"]:
         raise ValueError("parents differ")
+    if low[4] != high[4] or low[0]["parent_version"] != 2:
+        raise ValueError("execution contexts differ or unexpected parent version")
+    for name in ("features", "gas_v2", "native_parent"):
+        if low[0]["artifact_sha256"][name] != high[0]["artifact_sha256"][name]:
+            raise ValueError(f"different execution pin: {name}")
     for name in ("elf_sha256", "gas_host_sha256", "execute_host_sha256"):
         if low[3][name] != high[3][name]:
             raise ValueError(f"different host or ELF: {name}")
