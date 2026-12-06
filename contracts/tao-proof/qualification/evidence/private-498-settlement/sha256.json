@@ -1,0 +1,92 @@
+{
+  "accepted-root-proof.json": {
+    "bytes": 2316,
+    "sha256": "18732ae3b83a2883aae60370d88723981bd65e71a12749e2266a498987fd7bd2",
+    "stored_as": "accepted-root-proof.json",
+    "stored_sha256": "18732ae3b83a2883aae60370d88723981bd65e71a12749e2266a498987fd7bd2"
+  },
+  "accepted-version-proof.json": {
+    "bytes": 2316,
+    "sha256": "89e88463cf9b40f1990ca59ffe9797510f614aa9ae0279ee9aa71091662ec88d",
+    "stored_as": "accepted-version-proof.json",
+    "stored_sha256": "89e88463cf9b40f1990ca59ffe9797510f614aa9ae0279ee9aa71091662ec88d"
+  },
+  "deploy-alias-proof.json": {
+    "bytes": 1694,
+    "sha256": "2ded2d6203d28dc9240762b0eaf74e9668261b4c5546689eeb5d8aec2f3109a2",
+    "stored_as": "deploy-alias-proof.json",
+    "stored_sha256": "2ded2d6203d28dc9240762b0eaf74e9668261b4c5546689eeb5d8aec2f3109a2"
+  },
+  "deploy-code-proof.json": {
+    "bytes": 5946372,
+    "sha256": "3b965ffd06c1b3488a8580eaca7faac96e519009fa5f0bd5c3eef02598d9c9f5",
+    "stored_as": "deploy-code-proof.json.gz",
+    "stored_sha256": "8dd9aa3b1e960fd90b8d72b86ffb0fac5e348be723b992ca406b3a32ab9c9da1"
+  },
+  "deployment.json": {
+    "bytes": 67355,
+    "sha256": "46e2f1984da10c74a8faf04f33c390cc537b1c3fb2bc8df6f19481437618cc81",
+    "stored_as": "deployment.json",
+    "stored_sha256": "46e2f1984da10c74a8faf04f33c390cc537b1c3fb2bc8df6f19481437618cc81"
+  },
+  "immediate-predeploy-alias-proof.json": {
+    "bytes": 1694,
+    "sha256": "b6077b4323b2754126fbdf3a42bc26dbea9b4e4bd9553956176149597a7fe494",
+    "stored_as": "immediate-predeploy-alias-proof.json",
+    "stored_sha256": "b6077b4323b2754126fbdf3a42bc26dbea9b4e4bd9553956176149597a7fe494"
+  },
+  "immediate-predeploy-code-proof.json": {
+    "bytes": 5946372,
+    "sha256": "79caaeec032cbf0248f38ff9905f6b777b773909562693a63f943322b6aef952",
+    "stored_as": "immediate-predeploy-code-proof.json.gz",
+    "stored_sha256": "087654f1355f4e4b1034789c48baff687757669bafeb5caa6b5c66b8ed5b64c5"
+  },
+  "inbox-code-proof.json": {
+    "bytes": 11036,
+    "sha256": "d703e70f2a2b0a6d0e823fccb05a834b57357097883637212d4c7135ead2bef7",
+    "stored_as": "inbox-code-proof.json",
+    "stored_sha256": "d703e70f2a2b0a6d0e823fccb05a834b57357097883637212d4c7135ead2bef7"
+  },
+  "plan.json": {
+    "bytes": 1026,
+    "sha256": "8dffb263b6b1dffd0d3491c6f34ad7c9a6a2ea5321c0873de78530009ffe54cc",
+    "stored_as": "plan.json",
+    "stored_sha256": "8dffb263b6b1dffd0d3491c6f34ad7c9a6a2ea5321c0873de78530009ffe54cc"
+  },
+  "vault-code-proof.json": {
+    "bytes": 33290,
+    "sha256": "839a1b5f3c0661a25d50e4b6a30aadcd20a56652f427e20d60df623260890391",
+    "stored_as": "vault-code-proof.json",
+    "stored_sha256": "839a1b5f3c0661a25d50e4b6a30aadcd20a56652f427e20d60df623260890391"
+  },
+  "vault-intent.json": {
+    "bytes": 46972,
+    "sha256": "e747ea2115f096190c27da30f16e241045223116b15ba957edd98255fefb200f",
+    "stored_as": "vault-intent.json",
+    "stored_sha256": "e747ea2115f096190c27da30f16e241045223116b15ba957edd98255fefb200f"
+  },
+  "vault-tx.json": {
+    "bytes": 48361,
+    "sha256": "de5be39100fb2fffbd5496356db37b1d96092e09dca67831710a1189b00741b3",
+    "stored_as": "vault-tx.json",
+    "stored_sha256": "de5be39100fb2fffbd5496356db37b1d96092e09dca67831710a1189b00741b3"
+  },
+  "verifier-code-proof.json": {
+    "bytes": 13842,
+    "sha256": "41f88f2e583b443f49c2db520fdfc6da4bbda78ca3c8bd07f344897691c5d046",
+    "stored_as": "verifier-code-proof.json",
+    "stored_sha256": "41f88f2e583b443f49c2db520fdfc6da4bbda78ca3c8bd07f344897691c5d046"
+  },
+  "verifier-intent.json": {
+    "bytes": 12247,
+    "sha256": "7d4b1bcdbc130437a3583ccb51056901e64245c92838b203eca0e335471a55f3",
+    "stored_as": "verifier-intent.json",
+    "stored_sha256": "7d4b1bcdbc130437a3583ccb51056901e64245c92838b203eca0e335471a55f3"
+  },
+  "verifier-tx.json": {
+    "bytes": 13649,
+    "sha256": "614267dc010892c7e4008f0b97b636fa81561477fc2da8010ed8df1ddfd2dfdd",
+    "stored_as": "verifier-tx.json",
+    "stored_sha256": "614267dc010892c7e4008f0b97b636fa81561477fc2da8010ed8df1ddfd2dfdd"
+  }
+}
