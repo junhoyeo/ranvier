@@ -46,6 +46,8 @@ pub enum PolicyError {
     UnsupportedVersion,
     InvalidAuthenticators,
     InvalidLimits,
+    UnsupportedAuthenticator,
+    LimitExceeded,
     Overflow,
     BudgetExceeded,
     NotQualified,
@@ -140,6 +142,119 @@ impl ProvingCostPolicy {
     }
 }
 
+/// Facts derived by the guest from authenticated inputs and its own VM outputs.
+/// This type does not authenticate a queue item, transaction, fee statement,
+/// issuance item, or witness. A caller must do so before invoking the evaluator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CostItem {
+    Keep {
+        signed_bytes: u64,
+        authenticator_kind: u32,
+        signer_count: u64,
+        execution_gas: u64,
+        io_gas: u64,
+        forced: bool,
+    },
+    ForcedDiscard {
+        signed_bytes: u64,
+    },
+}
+
+/// Recompute the diagnostic sum with checked u64 arithmetic. This does not
+/// authenticate the policy or establish coverage, queue order, issuance shape,
+/// publication verification, output/event uniqueness, or finalization authority.
+/// The caller must derive the policy from the independently pinned spec, derive
+/// Keep gas components from exactly one valid VM FeeStatement, and enforce the
+/// two-deposit issuance shape and all limits not represented here. Ordinary
+/// Discards and Retry must be rejected by that caller, not converted to an item.
+/// The checked result can be zero-extended to the v3 public-value u128 field.
+pub fn evaluate_cost(
+    policy: &ProvingCostPolicy,
+    witness_bytes: u64,
+    issuance_items: u64,
+    items: &[CostItem],
+) -> Result<u64, PolicyError> {
+    policy.validate_structure()?;
+    if witness_bytes > value(&policy.max_batch_witness_bytes)?
+        || issuance_items > value(&policy.max_issuance_items)?
+    {
+        return Err(PolicyError::LimitExceeded);
+    }
+    let mut total = value(&policy.batch_fixed)?;
+    let witness = value(&policy.witness_byte)?
+        .checked_mul(witness_bytes)
+        .ok_or(PolicyError::Overflow)?;
+    let issuance = value(&policy.issuance_batch_cost)?
+        .checked_mul(issuance_items)
+        .ok_or(PolicyError::Overflow)?;
+    total = total
+        .checked_add(witness)
+        .and_then(|x| x.checked_add(issuance))
+        .ok_or(PolicyError::Overflow)?;
+    let mut forced_count = 0u64;
+    for item in items {
+        let (signed_bytes, item_cost, forced) = match *item {
+            CostItem::Keep {
+                signed_bytes,
+                authenticator_kind,
+                signer_count,
+                execution_gas,
+                io_gas,
+                forced,
+            } => {
+                if forced
+                    && (execution_gas > value(&policy.max_forced_execution_gas)?
+                        || io_gas > value(&policy.max_forced_io_gas)?)
+                {
+                    return Err(PolicyError::LimitExceeded);
+                }
+                let auth = policy
+                    .authenticators
+                    .iter()
+                    .find(|entry| entry.kind == authenticator_kind)
+                    .ok_or(PolicyError::UnsupportedAuthenticator)?;
+                if signer_count == 0 || signer_count > value(&auth.max_signers)? {
+                    return Err(PolicyError::UnsupportedAuthenticator);
+                }
+                let execution = value(&policy.execution_gas)?
+                    .checked_mul(execution_gas)
+                    .ok_or(PolicyError::Overflow)?;
+                let io = value(&policy.io_gas)?
+                    .checked_mul(io_gas)
+                    .ok_or(PolicyError::Overflow)?;
+                let cost = value(&auth.cost)?
+                    .checked_add(execution)
+                    .and_then(|x| x.checked_add(io))
+                    .ok_or(PolicyError::Overflow)?;
+                (signed_bytes, cost, forced)
+            }
+            CostItem::ForcedDiscard { signed_bytes } => {
+                (signed_bytes, value(&policy.discard)?, true)
+            }
+        };
+        if signed_bytes > value(&policy.max_tx_bytes)? {
+            return Err(PolicyError::LimitExceeded);
+        }
+        if forced {
+            forced_count = forced_count.checked_add(1).ok_or(PolicyError::Overflow)?;
+            if forced_count > value(&policy.forced_count)? {
+                return Err(PolicyError::LimitExceeded);
+            }
+        }
+        let bytes = value(&policy.signed_byte)?
+            .checked_mul(signed_bytes)
+            .ok_or(PolicyError::Overflow)?;
+        total = total
+            .checked_add(bytes)
+            .and_then(|x| x.checked_add(item_cost))
+            .ok_or(PolicyError::Overflow)?;
+    }
+    if total > value(&policy.batch_budget)? {
+        return Err(PolicyError::BudgetExceeded);
+    }
+    Ok(total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,6 +283,132 @@ mod tests {
             max_forced_execution_gas: Value(9),
             max_forced_io_gas: Value(2),
         }
+    }
+
+    fn keep(forced: bool) -> CostItem {
+        CostItem::Keep {
+            signed_bytes: 10,
+            authenticator_kind: 1,
+            signer_count: 1,
+            execution_gas: 9,
+            io_gas: 2,
+            forced,
+        }
+    }
+
+    #[test]
+    fn evaluator_budget_under_exact_and_over() {
+        let mut policy = sample();
+        policy.batch_budget = Value(219);
+        assert_eq!(evaluate_cost(&policy, 7, 0, &[keep(false)]), Ok(117));
+        assert_eq!(
+            evaluate_cost(&policy, 7, 0, &[keep(false), keep(false)]),
+            Ok(219)
+        );
+        assert_eq!(
+            evaluate_cost(&policy, 7, 0, &[keep(false), keep(false), keep(false)]),
+            Err(PolicyError::BudgetExceeded)
+        );
+    }
+
+    #[test]
+    fn evaluator_forced_discard_and_issuance_limits() {
+        let mut policy = sample();
+        policy.batch_budget = Value(400);
+        policy.issuance_batch_cost = Value(11);
+        policy.max_issuance_items = Value(1);
+        let discard = CostItem::ForcedDiscard { signed_bytes: 10 };
+        assert_eq!(
+            evaluate_cost(&policy, 7, 1, &[keep(true), discard]),
+            Ok(174)
+        );
+        assert_eq!(
+            evaluate_cost(&policy, 7, 2, &[]),
+            Err(PolicyError::LimitExceeded)
+        );
+        assert_eq!(
+            evaluate_cost(&policy, 7, 0, &[discard, discard, discard]),
+            Err(PolicyError::LimitExceeded)
+        );
+        assert_eq!(
+            evaluate_cost(&policy, 8, 0, &[]),
+            Err(PolicyError::LimitExceeded)
+        );
+        assert_eq!(
+            evaluate_cost(
+                &policy,
+                7,
+                0,
+                &[CostItem::ForcedDiscard { signed_bytes: 11 }]
+            ),
+            Err(PolicyError::LimitExceeded)
+        );
+        let mut over_gas = keep(true);
+        if let CostItem::Keep { ref mut io_gas, .. } = over_gas {
+            *io_gas = 3;
+        }
+        assert_eq!(
+            evaluate_cost(&policy, 7, 0, &[over_gas]),
+            Err(PolicyError::LimitExceeded)
+        );
+    }
+
+    #[test]
+    fn evaluator_rejects_unknown_authenticator_and_overflow() {
+        let mut policy = sample();
+        policy.batch_budget = Value(219);
+        let mut item = keep(false);
+        if let CostItem::Keep {
+            ref mut authenticator_kind,
+            ..
+        } = item
+        {
+            *authenticator_kind = 2;
+        }
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[item]),
+            Err(PolicyError::UnsupportedAuthenticator)
+        );
+        if let CostItem::Keep {
+            ref mut authenticator_kind,
+            ref mut signer_count,
+            ..
+        } = item
+        {
+            *authenticator_kind = 1;
+            *signer_count = 0;
+        }
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[item]),
+            Err(PolicyError::UnsupportedAuthenticator)
+        );
+        let mut policy = sample();
+        policy.batch_fixed = Value(0);
+        policy.witness_byte = Value(0);
+        policy.signed_byte = Value(0);
+        policy.authenticators[0].cost = Value(0);
+        policy.execution_gas = Value(u64::MAX / 2);
+        policy.io_gas = Value(0);
+        policy.max_forced_execution_gas = Value(1);
+        policy.forced_count = Value(1);
+        policy.batch_budget = Value(u64::MAX);
+        let item = CostItem::Keep {
+            signed_bytes: 1,
+            authenticator_kind: 1,
+            signer_count: 1,
+            execution_gas: 1,
+            io_gas: 0,
+            forced: false,
+        };
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[item, item, item]),
+            Err(PolicyError::Overflow)
+        );
+        policy.io_gas = Placeholder;
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[]),
+            Err(PolicyError::Placeholder)
+        );
     }
 
     #[test]
