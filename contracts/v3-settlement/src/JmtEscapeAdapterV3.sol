@@ -6,6 +6,7 @@ import {AptosSparseMerkle as JMT} from "aptos-jmt/src/AptosSparseMerkle.sol";
 import {TaoExitBalance} from "aptos-jmt/src/TaoExitBalance.sol";
 import {ExitRecipient} from "aptos-jmt/src/ExitRecipient.sol";
 import {WitnessBoundsV3} from "./WitnessBoundsV3.sol";
+import {ExitPolicyV3} from "./ExitPolicyV3.sol";
 
 /// Draft composition only. This abstract adapter cannot establish that its
 /// genesis and execution spec enforce the profile the resolver requires.
@@ -16,14 +17,14 @@ abstract contract JmtEscapeAdapterV3 is NativeAtomicVaultV3 {
     uint16 public immutable MAX_EXIT_SIBLINGS;
     uint16 public immutable MAX_EXIT_VALUE_BYTES;
 
-    /// Limits are deployment placeholders until authenticated against the spec.
-    constructor(uint32 maxCalldata, uint16 maxRows, uint16 maxSiblings, uint16 maxValueBytes) {
-        if (maxCalldata < 1988 || maxCalldata > 81_920 || maxRows < 6 || maxRows > 8
-            || maxSiblings == 0 || maxSiblings > 256 || maxValueBytes == 0 || maxValueBytes > 4096) revert Invalid();
-        MAX_EXIT_CALLDATA = maxCalldata;
-        MAX_EXIT_ROWS = maxRows;
-        MAX_EXIT_SIBLINGS = maxSiblings;
-        MAX_EXIT_VALUE_BYTES = maxValueBytes;
+    /// Parsing alone does not bind policy bytes to the authenticated spec.
+    /// This adapter remains abstract until that binding is designed and verified.
+    constructor(bytes memory policyBytes) {
+        ExitPolicyV3.Limits memory p = ExitPolicyV3.parse(policyBytes);
+        MAX_EXIT_CALLDATA = uint32(p.maxCalldata);
+        MAX_EXIT_ROWS = uint16(p.maxRows);
+        MAX_EXIT_SIBLINGS = uint16(p.maxSiblings);
+        MAX_EXIT_VALUE_BYTES = uint16(p.maxValue);
     }
 
     /// A final integration must authenticate actual genesis/spec/profile and

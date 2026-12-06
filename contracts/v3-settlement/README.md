@@ -19,8 +19,11 @@ the same frozen root and owner; it still requires profile authentication, and
 a hook alone does not establish it. Only the test subclass supplies a mock
 resolver. No deployable production implementation or qualified real JMT exit
 exists here. Before decoding, the adapter checks canonical outer and nested ABI
-layout and constructor-pinned provisional ceilings: 8 total rows, 256 siblings
-per proof, 4096 bytes per value and 81920 bytes of full call data. The current
+layout and parses the exact 39-byte #283 provisional policy: 8 total rows,
+256 siblings per proof, 4096 bytes per value and 81920 bytes of full call data.
+This parser does not authenticate policy inclusion in a finalized ExecutionSpec;
+no standalone exit-policy digest or domain is specified in #283. Numeric limits
+are not constructor arguments, and the adapter remains abstract and unfundable. The current
 schema has exactly six proofs. Solidity `abi.encodeCall` measures its six-row
 maximum at 75716 bytes. The row cap of eight is a ceiling, not a request to
 accept a different, dynamic witness format. Limits and parser require independent review, finalized spec binding,

@@ -10,10 +10,10 @@ interface TestVm { function chainId(uint256) external; function deal(address,uin
 contract BoundsVerifier { function verifyProof(bytes32,bytes calldata,bytes calldata) external pure {} }
 contract ActualAdapterHarness is JmtEscapeAdapterV3 {
     error ProfileReached();
-    constructor(QueueConfig memory c, address verifier, uint32 cap)
+    constructor(QueueConfig memory c, address verifier, bytes memory policy)
         payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
             bytes32(uint256(2)), verifier, verifier.codehash, bytes32(uint256(4)), 10, 2, 1)
-        JmtEscapeAdapterV3(cap, 8, 256, 4096) {}
+        JmtEscapeAdapterV3(policy) {}
     function freezeForTest() external { escaped = true; }
     function _assertPinnedEscapeProfile(bytes32, uint64) internal pure override { revert ProfileReached(); }
 }
@@ -34,6 +34,9 @@ contract WitnessBoundsV3Test {
     // Current wire format has five balance rows plus recipient, exactly six.
     event Size(uint256 sixRowsFullCall);
     function setUp() public { h = new BoundsHarness(81920); }
+    function policy() internal pure returns (bytes memory) {
+        return hex"000001020304050800000000000000004001000000000000100000000000000001000000000000";
+    }
     function row(uint256 n, uint256 valueLen) internal pure returns (B.Row memory r) {
         r.exists = true; r.value = new bytes(valueLen); r.proof.siblings = new bytes32[](n);
     }
@@ -83,11 +86,12 @@ contract WitnessBoundsV3Test {
         AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
         bytes memory b = witness(0,1);
         bytes memory full = abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b);
-        ActualAdapterHarness adapter = new ActualAdapterHarness{value: 1e9}(c, address(verifier), uint32(full.length));
+        ActualAdapterHarness adapter = new ActualAdapterHarness{value: 1e9}(c, address(verifier), policy());
         adapter.freezeForTest();
         (bool ok, bytes memory err) = address(adapter).call(full);
         require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
-        (ok,err) = address(adapter).call(bytes.concat(full,hex"00"));
+        bytes memory overCap = bytes.concat(full, new bytes(81921 - full.length));
+        (ok,err) = address(adapter).call(overCap);
         require(!ok && bytes4(err) == AtomicAdmissionV3.Invalid.selector);
         // A malformed boolean must not reach the profile or dynamic decoder.
         b = witness(0,1); assembly ("memory-safe") { mstore(add(b, 288), 2) }
@@ -101,16 +105,7 @@ contract WitnessBoundsV3Test {
         (ok,err) = address(adapter).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
         require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
         require(!adapter.escapedAccount(bytes32(uint256(9))) && adapter.paidEscapes() == 0);
-        ActualAdapterHarness fullCap = new ActualAdapterHarness{value: 1e9}(c, address(verifier), 81920);
-        fullCap.freezeForTest();
-        // This input is canonical in both calls; only the configured cap differs.
-        b = witness(0,33);
-        bytes memory canonicalOver = abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b);
-        require(full.length == 2180 && canonicalOver.length == 2372);
-        (ok,err) = address(adapter).call(canonicalOver);
-        require(!ok && bytes4(err) == AtomicAdmissionV3.Invalid.selector);
-        (ok,err) = address(fullCap).call(canonicalOver);
-        require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
+        ActualAdapterHarness fullCap = adapter;
         b = witness(256,4096);
         (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
         require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
@@ -126,19 +121,17 @@ contract WitnessBoundsV3Test {
         (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), truncated));
         require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
     }
-    function testConstructorMinimumCalldataLimit() public {
+    function testConstructorRejectsMutatedPolicy() public {
         vm.chainId(42); vm.deal(address(this), 2e9);
         BoundsVerifier verifier = new BoundsVerifier();
         AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
-        try new ActualAdapterHarness{value: 1e9}(c, address(verifier), 1987) returns (ActualAdapterHarness) {
-            revert("1987 accepted");
+        bytes memory bad = policy(); bad[7] = 0x07;
+        try new ActualAdapterHarness{value: 1e9}(c, address(verifier), bad) returns (ActualAdapterHarness) {
+            revert("mutated policy accepted");
         } catch {}
-        ActualAdapterHarness minAdapter = new ActualAdapterHarness{value: 1e9}(c, address(verifier), 1988);
-        minAdapter.freezeForTest();
-        bytes memory callData = abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), witness(0,0));
-        require(callData.length == 1988);
-        (bool ok, bytes memory err) = address(minAdapter).call(callData);
-        require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
+        ActualAdapterHarness adapter = new ActualAdapterHarness{value: 1e9}(c, address(verifier), policy());
+        require(adapter.MAX_EXIT_CALLDATA() == 81920 && adapter.MAX_EXIT_ROWS() == 8
+            && adapter.MAX_EXIT_VALUE_BYTES() == 4096 && adapter.MAX_EXIT_SIBLINGS() == 256);
     }
     function testCallLengthCapAndPlusOne() public {
         bytes memory b = witness(0,0);
