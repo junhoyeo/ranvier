@@ -16,3 +16,12 @@ workspace, run the narrow `unit_tests::precommit_publish_tests` filter with
 
 The mock module writes and candidates are synthetic. The separate real signed
 Ranvier-profile reserved-key fixture is needed to test transaction behavior.
+
+For the current laboratory control, the owner approved checking the mapped
+`VMStatus` and the reserved-gate message. This is diagnostic only: the upstream
+wrapper maps the gate failure to a general block-executor invariant status.
+
+Before production integration, carry a distinct Ranvier-level
+`ReservedAddressWrite` reason out of the gate alongside the VM status. Test the
+reason by type rather than matching an error string. This is a follow-up
+requirement, not an implemented error type or a claim that publication is ready.
