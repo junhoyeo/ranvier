@@ -69,7 +69,7 @@ period are uncalibrated placeholders; liveness is not unconditional when a batch
 or prover is unavailable.
 
 This primitive implements none of the anchor, queue, proof, age or accepted-head
-checks. The exact public-values encoding and queue snapshot authentication still
+checks. The exact public-values encoding and queue-prefix authentication still
 need to be specified with the guest and vault. Until then no record in this module
 is proof acceptance or authorization to advance a cursor.
 
