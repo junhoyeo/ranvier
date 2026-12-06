@@ -730,3 +730,21 @@ fn scoped_generic_storage_checks_raw_before_builtin_override() {
     assert!(load(&env, &option, &raw.into()).is_err());
     assert!(env.has_scoped_provenance_violation());
 }
+
+#[test]
+fn scoped_lab_rejects_delayed_feature_or_effective_optimization() {
+    use aptos_block_executor::code_cache_global_manager::validate_strict_no_delayed_fields;
+    use aptos_types::on_chain_config::{FeatureFlag, Features};
+    let mut features = Features::default();
+    features.disable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+    features.enable(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET);
+    let mut config = VMConfig::default();
+    config.delayed_field_optimization_enabled = false;
+    assert!(validate_strict_no_delayed_fields(&features, &config).is_ok());
+    assert!(features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET));
+    features.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+    assert!(validate_strict_no_delayed_fields(&features, &config).is_err());
+    features.disable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+    config.delayed_field_optimization_enabled = true;
+    assert!(validate_strict_no_delayed_fields(&features, &config).is_err());
+}
