@@ -265,6 +265,7 @@ dependencies = [
  "fail",
  "hashbrown 0.14.5",
  "move-binary-format",
+ "move-bytecode-verifier",
  "move-core-types",
  "move-vm-runtime",
  "move-vm-types",
