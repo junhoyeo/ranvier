@@ -104,7 +104,7 @@ library TaoProofStatement {
 
     error InvalidLeaf();
 
-    function boundary(TaoBoundary memory b) internal pure returns (bytes memory) {
+    function boundary(TaoBoundary memory b) private pure returns (bytes memory) {
         return abi.encodePacked(
             b.depositsCount,
             b.depositsDigest,

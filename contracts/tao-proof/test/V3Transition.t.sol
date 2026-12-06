@@ -60,6 +60,88 @@ contract V3TransitionTest {
         t.provingCostTotal = uint128(repeat(0x2e));
     }
 
+    function pattern(uint256 seed, uint256 length) private pure returns (uint256 value) {
+        for (uint256 i; i < length; ++i) {
+            value = (value << 8) | ((seed * 29 + i * 17) & 0xff);
+        }
+    }
+
+    function patternedBoundary(uint256 seed) private pure returns (S.TaoBoundary memory) {
+        return S.TaoBoundary(
+            uint64(pattern(seed, 8)),
+            bytes32(pattern(seed + 1, 32)),
+            uint128(pattern(seed + 2, 16)),
+            uint128(pattern(seed + 3, 16)),
+            uint128(pattern(seed + 4, 16)),
+            uint128(pattern(seed + 5, 16)),
+            uint128(pattern(seed + 6, 16)),
+            uint128(pattern(seed + 7, 16)),
+            uint128(pattern(seed + 8, 16))
+        );
+    }
+
+    function asymmetric() private pure returns (V.Transition memory t) {
+        t.chainId = pattern(0, 32);
+        t.vault = address(uint160(pattern(1, 20)));
+        t.queue = address(uint160(pattern(2, 20)));
+        t.instance = bytes32(pattern(3, 32));
+        t.executionSpecDigest = bytes32(pattern(4, 32));
+        t.predecessor = bytes32(pattern(5, 32));
+        t.height = uint64(pattern(6, 8));
+        t.epoch = uint64(pattern(7, 8));
+        t.mode = uint8(pattern(8, 1));
+        t.preRoot = bytes32(pattern(9, 32));
+        t.preVersion = uint64(pattern(10, 8));
+        t.postRoot = bytes32(pattern(11, 32));
+        t.postVersion = uint64(pattern(12, 8));
+        t.inputCount = uint64(pattern(13, 8));
+        t.keptCount = uint64(pattern(14, 8));
+        t.outputsSha3_256 = bytes32(pattern(15, 32));
+        t.daCommitment = bytes32(pattern(16, 32));
+        t.forcedFrom = pattern(17, 32);
+        t.forcedTo = pattern(18, 32);
+        t.anchorBlock = pattern(19, 32);
+        t.forcedAccTo = bytes32(pattern(20, 32));
+        t.oldBoundary = patternedBoundary(21);
+        t.newBoundary = patternedBoundary(30);
+        t.outboxCount = uint64(pattern(39, 8));
+        t.outboxRoot = bytes32(pattern(40, 32));
+        t.alphaEffects = bytes32(pattern(41, 32));
+        t.gasUsedTotal = uint128(pattern(42, 16));
+        t.provingCostTotal = uint128(pattern(43, 16));
+    }
+
+    function testAsymmetricPythonVector() public view {
+        V.Transition memory t = asymmetric();
+        bytes memory data = V.encode(t);
+        bytes memory expected = VM.readFileBinary("test/vectors/v3-transition-asymmetric.bin");
+        require(data.length == 906 && keccak256(data) == keccak256(expected), "asymmetric mismatch");
+        require(V.digest(t) == 0xfcc1f3b685d17306af455a142a820f525965ad86b26b419f29263d7273c11f62, "asymmetric digest");
+    }
+
+    event log_named_uint(string key, uint256 val);
+
+    function testLegacyBoundariesAndMeasureExtraction() public {
+        S.TaoBoundary memory a = patternedBoundary(21);
+        S.TaoBoundary memory b = patternedBoundary(30);
+        uint256 start = gasleft();
+        bytes memory actual = V.boundaries(a, b);
+        emit log_named_uint("legacy boundary extraction gas", start - gasleft());
+        S.Statement memory legacy;
+        legacy.oldState = a;
+        legacy.newState = b;
+        bytes memory legacyBytes = S.encode(legacy);
+        require(legacyBytes.length == 808 && actual.length == 304, "length");
+        for (uint256 i; i < 304; ++i) {
+            require(actual[i] == legacyBytes[464 + i], "boundary");
+        }
+        S.TaoBoundary memory zero;
+        bytes memory zeros = V.boundaries(zero, zero);
+        for (uint256 i; i < 304; ++i) {
+            require(zeros[i] == 0, "zero boundary");
+        }
+    }
+
     function testIndependentPythonVector() public view {
         V.Transition memory t = fixture();
         bytes memory data = V.encode(t);

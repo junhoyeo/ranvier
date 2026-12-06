@@ -38,6 +38,26 @@ library V3Transition {
         uint128 provingCostTotal;
     }
 
+    /// The frozen 808-byte #205 statement contains its two 152-byte boundaries
+    /// at byte offsets [464, 768). Reuse that encoder rather than altering v2.
+    /// This builds the legacy statement and copies 304 bytes, so it costs more
+    /// gas than an inlined boundary encoder.
+    function boundaries(S.TaoBoundary memory oldBoundary, S.TaoBoundary memory newBoundary)
+        internal
+        pure
+        returns (bytes memory out)
+    {
+        S.Statement memory legacy;
+        legacy.oldState = oldBoundary;
+        legacy.newState = newBoundary;
+        bytes memory encoded = S.encode(legacy);
+        assert(encoded.length == 808);
+        out = new bytes(304);
+        for (uint256 i; i < 304; ++i) {
+            out[i] = encoded[464 + i];
+        }
+    }
+
     function encode(Transition memory t) internal pure returns (bytes memory) {
         return bytes.concat(
             abi.encodePacked("ranvier/v3/transition/v1", bytes1(0)),
@@ -45,8 +65,7 @@ library V3Transition {
             abi.encodePacked(t.height, t.epoch, t.mode, t.preRoot, t.preVersion, t.postRoot, t.postVersion),
             abi.encodePacked(t.inputCount, t.keptCount, t.outputsSha3_256, t.daCommitment),
             abi.encodePacked(t.forcedFrom, t.forcedTo, t.anchorBlock, t.forcedAccTo),
-            S.boundary(t.oldBoundary),
-            S.boundary(t.newBoundary),
+            boundaries(t.oldBoundary, t.newBoundary),
             abi.encodePacked(t.outboxCount, t.outboxRoot, t.alphaEffects, t.gasUsedTotal, t.provingCostTotal)
         );
     }

@@ -136,6 +136,64 @@ mod tests {
         }
     }
 
+    fn pattern<const N: usize>(seed: usize) -> [u8; N] {
+        std::array::from_fn(|i| ((seed * 29 + i * 17) & 0xff) as u8)
+    }
+    fn patterned_boundary(seed: usize) -> TaoBoundary {
+        TaoBoundary {
+            deposits_count: u64::from_be_bytes(pattern(seed)),
+            deposits_digest: pattern(seed + 1),
+            deposits_cumulative: u128::from_be_bytes(pattern(seed + 2)),
+            supply: u128::from_be_bytes(pattern(seed + 3)),
+            issued_withdrawals: u128::from_be_bytes(pattern(seed + 4)),
+            issued_deposit_refunds: u128::from_be_bytes(pattern(seed + 5)),
+            fee_account_transferred: u128::from_be_bytes(pattern(seed + 6)),
+            escrow_deposited: u128::from_be_bytes(pattern(seed + 7)),
+            escrow_refunded: u128::from_be_bytes(pattern(seed + 8)),
+        }
+    }
+    #[test]
+    fn asymmetric_width_and_byte_order_vector() {
+        let t = Transition {
+            chain_id: pattern(0),
+            vault: pattern(1),
+            queue: pattern(2),
+            instance: pattern(3),
+            execution_spec_digest: pattern(4),
+            predecessor: pattern(5),
+            height: u64::from_be_bytes(pattern(6)),
+            epoch: u64::from_be_bytes(pattern(7)),
+            mode: pattern::<1>(8)[0],
+            pre_root: pattern(9),
+            pre_version: u64::from_be_bytes(pattern(10)),
+            post_root: pattern(11),
+            post_version: u64::from_be_bytes(pattern(12)),
+            input_count: u64::from_be_bytes(pattern(13)),
+            kept_count: u64::from_be_bytes(pattern(14)),
+            outputs_sha3_256: pattern(15),
+            da_commitment: pattern(16),
+            forced_from: pattern(17),
+            forced_to: pattern(18),
+            anchor_block: pattern(19),
+            forced_acc_to: pattern(20),
+            old_boundary: patterned_boundary(21),
+            new_boundary: patterned_boundary(30),
+            outbox_count: u64::from_be_bytes(pattern(39)),
+            outbox_root: pattern(40),
+            alpha_effects: pattern(41),
+            gas_used_total: u128::from_be_bytes(pattern(42)),
+            proving_cost_total: u128::from_be_bytes(pattern(43)),
+        };
+        let expected = include_bytes!(
+            "../../../contracts/tao-proof/test/vectors/v3-transition-asymmetric.bin"
+        );
+        assert_eq!(t.bytes().as_slice(), expected);
+        assert_eq!(
+            crate::sha256::hex(&t.digest()),
+            "fcc1f3b685d17306af455a142a820f525965ad86b26b419f29263d7273c11f62"
+        );
+    }
+
     #[test]
     fn python_vector_and_digest_match() {
         let t = fixture();

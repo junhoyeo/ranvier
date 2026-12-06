@@ -32,11 +32,27 @@ def vector() -> bytes:
     return encoded
 
 
+def asymmetric() -> bytes:
+    def pattern(seed: int, size: int) -> bytes:
+        return bytes((seed * 29 + i * 17) & 0xff for i in range(size))
+
+    sizes = (32, 20, 20, 32, 32, 32, 8, 8, 1, 32, 8, 32, 8, 8, 8,
+             32, 32, 32, 32, 32, 32, 8, 32, 16, 16, 16, 16, 16, 16, 16,
+             8, 32, 16, 16, 16, 16, 16, 16, 16, 8, 32, 32, 16, 16)
+    encoded = b"ranvier/v3/transition/v1\0" + b"".join(
+        pattern(seed, size) for seed, size in enumerate(sizes)
+    )
+    if len(encoded) != 906:
+        raise ValueError("incorrect encoded size")
+    return encoded
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--asymmetric", action="store_true")
     args = parser.parse_args()
-    encoded = vector()
+    encoded = asymmetric() if args.asymmetric else vector()
     with args.output.open("xb") as output:
         output.write(encoded)
     print(f"bytes={len(encoded)} sha256={hashlib.sha256(encoded).hexdigest()}")
