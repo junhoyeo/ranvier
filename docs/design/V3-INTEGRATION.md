@@ -59,6 +59,12 @@ by the vault. Guest commits only the independently pinned ExecutionSpec digest;
 its verifier-config digest is part of that spec, never the guest vkey or ELF
 hash. The vault looks up its immutable pins, and calls the actual verifier with
 the pinned vkey. None of those deployment identities is witness authority.
+The v3 vault deploys and pins its own inbox at construction. Unlike the
+private #205 fixture's driver-only inbox, its copy accepts deposits from any
+caller, derives the refund AccountId32 using the pinned runtime's 0x80c mapping
+of `msg.sender`, and preserves the #205 ordered prefix/digest encoding. A
+minimum deposit amount is an uncalibrated execution-spec placeholder and must
+block spec finalization until qualified. The v2 inbox remains unchanged.
 Use `sha256(public_values)` as the candidate accepted-head ID (same hash family
 as #205), subject to owner approval. The format above is a proposal, not the
 existing #236 guest ABI; freeze only after independent Rust/Solidity/Python
