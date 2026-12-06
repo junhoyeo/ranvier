@@ -65,10 +65,10 @@ impl AptosEnvironment {
         Self(TriompheArc::new(env))
     }
 
-    /// Construct an isolated environment with an explicit verifier limit.
+    /// Construct an isolated environment with an explicit verifier config.
     /// The caller must authenticate and compare the full effective config.
-    pub fn new_with_verifier_limit(state_view: &impl StateView, limit: usize) -> Self {
-        let env = Environment::new(state_view, false, None, Some(limit))
+    pub fn new_with_verifier_config(state_view: &impl StateView, config: move_bytecode_verifier::verifier::VerifierConfig) -> Self {
+        let env = Environment::new(state_view, false, None, Some(config))
             .try_enable_delayed_field_optimization();
         Self(TriompheArc::new(env))
     }
@@ -201,7 +201,7 @@ impl Environment {
         state_view: &impl StateView,
         inject_create_signer_for_gov_sim: bool,
         gas_hook: Option<Arc<dyn Fn(DynamicExpression) + Send + Sync>>,
-        max_function_definitions: Option<usize>,
+        verifier_config: Option<move_bytecode_verifier::verifier::VerifierConfig>,
     ) -> Self {
         // We compute and store a hash of configs in order to distinguish different environments.
         let mut sha3_256 = Sha3_256::new();
@@ -264,12 +264,13 @@ impl Environment {
         let natives = aptos_natives_with_builder(&mut builder, inject_create_signer_for_gov_sim);
         let mut vm_config =
             aptos_prod_vm_config(gas_feature_version, &features, &timed_features, ty_builder);
-        if let Some(limit) = max_function_definitions {
-            vm_config.verifier_config.max_function_definitions = Some(limit);
+        let custom_verifier = verifier_config.is_some();
+        if let Some(config) = verifier_config {
+            vm_config.verifier_config = config;
         }
         let verifier_bytes =
             bcs::to_bytes(&vm_config.verifier_config).expect("Verifier config is serializable");
-        if max_function_definitions.is_some() {
+        if custom_verifier {
             sha3_256.update(&verifier_bytes);
         }
         let runtime_environment = RuntimeEnvironment::new_with_config(natives, vm_config);

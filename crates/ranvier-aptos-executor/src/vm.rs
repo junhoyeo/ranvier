@@ -71,7 +71,7 @@ pub struct AptosExecutor {
     pool: Arc<rayon::ThreadPool>,
     config: BlockExecutorConfig,
     #[cfg(not(target_os = "zkvm"))]
-    draft_v3_verifier: Option<Vec<u8>>,
+    draft_v3_verifier: Option<move_bytecode_verifier::verifier::VerifierConfig>,
 }
 
 impl AptosExecutor {
@@ -138,14 +138,10 @@ impl AptosExecutor {
         spec: &crate::execution_spec::ExecutionSpecV1,
         trusted_pin: &[u8; 32],
     ) -> Result<Self> {
-        use crate::proving_work_spec::Calibrated;
         ensure!(spec.version == 1 && spec.matches_trusted_pin(trusted_pin)?, "untrusted execution spec");
-        let bytes = match &spec.verifier_config_bcs {
-            Calibrated::Value(bytes) => bytes.clone(),
-            Calibrated::Placeholder => anyhow::bail!("verifier configuration uncalibrated"),
-        };
+        let verifier = spec.v3_verifier_config()?;
         let mut executor = Self::new(settings)?;
-        executor.draft_v3_verifier = Some(bytes);
+        executor.draft_v3_verifier = Some(verifier);
         Ok(executor)
     }
 
@@ -297,11 +293,8 @@ impl AptosExecutor {
         let manager = match assumption {
             ParentExecution::Cold => {
                 #[cfg(not(target_os = "zkvm"))]
-                let manager = if let Some(bytes) = &self.draft_v3_verifier {
-                    AptosModuleCacheManager::new_with_spec_verifier(
-                        crate::proving_cost_policy::PROVISIONAL_COST_ESTIMATES.max_function_definitions_per_module,
-                        bytes.clone(),
-                    )
+                let manager = if let Some(config) = &self.draft_v3_verifier {
+                    AptosModuleCacheManager::new_with_spec_verifier(config.clone())
                 } else { AptosModuleCacheManager::new() };
                 #[cfg(target_os = "zkvm")]
                 let manager = AptosModuleCacheManager::new();
