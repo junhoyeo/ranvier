@@ -54,10 +54,15 @@ prefix domain and instance. At acceptance the vault must recompute the DA digest
 from calldata in that same proof submission, match `from` to the current
 accepted cursor, authenticate the anchor and require its age to be at most `N`
 blocks, and match the proven accumulator at `to` to its stored queue prefix.
-It must also reject if any queue item due at the current block has an index
-greater than `to`. The prover does not need to predict a future L1 block: the
-vault performs that final due-item check at acceptance. `N` is an uncalibrated
-placeholder, not a selected deployment constant.
+At acceptance it must require consumption of at least `min(K, due_at_acceptance)`
+items, oldest first; when more than `K` are due, consume exactly `K`. It need
+not consume every due item. The vault evaluates the due count at acceptance;
+the prover does not need to predict a future L1 block. The proposed L1 enqueue
+rate cap per block and fee must be sized below `K` per qualified batch interval.
+If the oldest due item remains unconsumed beyond its deadline plus grace,
+objective escape is triggered. `N` must cover qualified proving latency. `N`,
+the grace period and rate limits are uncalibrated placeholders; liveness is not
+unconditional when a batch or prover is unavailable.
 
 This primitive implements none of the anchor, queue, proof, age or accepted-head
 checks. The exact public-values encoding and queue snapshot authentication still
