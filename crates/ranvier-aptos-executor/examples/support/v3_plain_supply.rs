@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Plain-supply readback for the local v3 fixture; not an L1 assertion.
 use anyhow::{ensure, Context, Result};
-use aptos_types::{account_config::{CoinInfoResource, ConcurrentSupplyResource,
-    ObjectGroupResource, TypeInfoResource}, state_store::{state_key::StateKey, StateView}};
+use aptos_types::{account_address::create_derived_object_address,
+    account_config::{CoinInfoResource, CoinStoreResource, ConcurrentSupplyResource,
+    ConcurrentFungibleBalanceResource, FungibleStoreResource, ObjectGroupResource,
+    TypeInfoResource}, state_store::{state_key::StateKey, StateView}};
 use move_core_types::{account_address::AccountAddress, move_resource::MoveStructType};
 use ranvier_aptos_executor::profile::TaoCoinType;
 
@@ -61,4 +63,32 @@ pub fn supply(state: &impl StateView) -> Result<u128> {
     )?;
     ensure!(maximum.map_or(true, |max| current <= max), "invalid supply maximum");
     coin.checked_add(current).context("supply overflow")
+}
+pub fn balance(state: &impl StateView, receiver: AccountAddress) -> Result<u64> {
+    let key = StateKey::resource_typed::<CoinStoreResource<TaoCoinType>>(&receiver)?;
+    let coin = state
+        .get_state_value(&key)?
+        .map(|s| bcs::from_bytes::<CoinStoreResource<TaoCoinType>>(s.bytes()))
+        .transpose()?
+        .map_or(0, |c| c.coin());
+    let key = StateKey::resource_group(
+        &create_derived_object_address(receiver, AccountAddress::TEN),
+        &ObjectGroupResource::struct_tag(),
+    );
+    let Some(raw) = state.get_state_value(&key)? else {
+        return Ok(coin);
+    };
+    let group: ObjectGroupResource = bcs::from_bytes(raw.bytes())?;
+    ensure!(group.group.get(&ConcurrentFungibleBalanceResource::struct_tag()).is_none(),
+        "unexpected concurrent FA balance");
+    let Some(bytes) = group.group.get(&FungibleStoreResource::struct_tag()) else {
+        return Ok(coin);
+    };
+    let store: FungibleStoreResource = bcs::from_bytes(bytes)?;
+    ensure!(
+        store.metadata == AccountAddress::TEN,
+        "wrong receiver metadata"
+    );
+    let fa = store.balance;
+    coin.checked_add(fa).context("balance overflow")
 }
