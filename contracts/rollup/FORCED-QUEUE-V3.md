@@ -27,8 +27,14 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   domain-bound prefix commitment before calling `consume`; authorization by
   address alone is not proof verification. Deadline enforcement and liveness
   must be implemented and tested; storing a deadline does not enforce it.
-- Guest execution must record and consume forced `Discard` entries with an
-  unchanged state root. `Retry` is invalid. Ordinary sealed `Discard` is
-  invalid. These semantics are not implemented here.
+- Forced entries use ordinary Aptos execution semantics. Kept success, Move
+  abort, and `OUT_OF_GAS` run the normal L2 epilogue, including gas payment,
+  sequence advancement, and applicable state-root writes. A forced `Discard`
+  (such as an invalid signature, expired transaction, invalid sequence, or
+  inability to fund gas) is recorded and consumed without a state change; its
+  state root remains unchanged. `Retry` is invalid. Ordinary sealed `Discard`
+  is invalid. The L1 reservation fee is separate from L2 gas and never replaces
+  it; there is no zero-fee execution path. These semantics are required but not
+  implemented by this component.
 
 No guest, vault, or v2 behavior is modified by this component.
