@@ -30,7 +30,7 @@ contract NativePublicationInboxV3 {
     uint256 public constant maturity = 2;
     uint64 public immutable MIN_DEPOSIT_RAO;
     /// Provisional: unqualified until proving-work capacity is calibrated.
-    uint64 public constant limit = 16;
+    uint64 public constant MAX_DEPOSITS_PER_BATCH = 16;
     address public immutable VAULT;
 
     Prefix[] private records;
@@ -56,6 +56,8 @@ contract NativePublicationInboxV3 {
         VAULT = vault_;
         records.push(Prefix(bytes32(0), 0, 0));
     }
+
+    function limit() external pure returns (uint64) { return MAX_DEPOSITS_PER_BATCH; }
 
     function count() public view returns (uint64) {
         return uint64(records.length - 1);
