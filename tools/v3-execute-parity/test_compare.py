@@ -4,9 +4,17 @@ import unittest
 from pathlib import Path
 
 from compare import compare, sha3
+from unframe import unframe
 
 
 class CompareTests(unittest.TestCase):
+    def test_guest_frame(self):
+        frame = (3).to_bytes(8, "big") + b"abc" + b"r" * 32
+        self.assertEqual(unframe(frame), (b"abc", b"r" * 32))
+        for invalid in (frame[:-1], frame + b"x", b""):
+            with self.assertRaises(ValueError):
+                unframe(invalid)
+
     def test_equal_and_each_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = [Path(tmp) / str(i) for i in range(5)]
