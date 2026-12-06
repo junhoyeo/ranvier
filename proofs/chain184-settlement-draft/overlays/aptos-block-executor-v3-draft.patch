@@ -1,0 +1,37 @@
+diff --git a/src/code_cache_global_manager.rs b/src/code_cache_global_manager.rs
+index dc13495..fea70c9 100644
+--- a/src/code_cache_global_manager.rs
++++ b/src/code_cache_global_manager.rs
+@@ -197,0 +198 @@ pub struct AptosModuleCacheManager {
++    spec_verifier: Option<(usize, Vec<u8>)>,
+@@ -206,0 +208,10 @@ impl AptosModuleCacheManager {
++            spec_verifier: None,
++        }
++    }
++
++    /// Caller must authenticate these bytes against an independent spec pin.
++    pub fn new_with_spec_verifier(limit: usize, verifier_bytes: Vec<u8>) -> Self {
++        Self {
++            inner: Mutex::new(ModuleCacheManager::new()),
++            parent_qualification: Mutex::new(ParentQualification::Cold),
++            spec_verifier: Some((limit, verifier_bytes)),
+@@ -216,0 +228 @@ impl AptosModuleCacheManager {
++            spec_verifier: None,
+@@ -246,2 +258,15 @@ impl AptosModuleCacheManager {
+-        let storage_environment =
+-            AptosEnvironment::new_with_delayed_field_optimization_enabled(&state_view);
++        let storage_environment = match &self.spec_verifier {
++            Some((limit, expected)) => {
++                let environment = AptosEnvironment::new_with_verifier_limit(&state_view, *limit);
++                if environment.vm_config().verifier_config.max_function_definitions != Some(*limit)
++                    || environment.verifier_config_bytes() != expected
++                {
++                    return Err(VMStatus::error(
++                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                        Some("effective verifier configuration does not match execution spec".to_string()),
++                    ));
++                }
++                environment
++            },
++            None => AptosEnvironment::new_with_delayed_field_optimization_enabled(&state_view),
++        };
