@@ -56,7 +56,9 @@ def reconcile(index, result, block, parent, expected_nonce, expected_hash, obser
         and block["parentHash"].lower() == parent["hash"].lower()
         and int(parent["number"], 16) + 1 == int(block["number"], 16)
         and int(tx["nonce"], 16) == expected_nonce and int(tx["chainId"], 16) == 42
-        and int(receipt["transactionIndex"], 16) == int(tx["transactionIndex"], 16)
+        and int(receipt["transactionIndex"], 16) == int(tx["transactionIndex"], 16) == 0
+        and isinstance(block.get("transactions"), list)
+        and [item.lower() for item in block["transactions"]] == [expected_hash.lower()]
         and receipt["from"].lower() == tx["from"].lower() == core.run.ALITH.address.lower()
         and receipt["to"].lower() == tx["to"].lower() == native.DEPOSIT_INBOX.lower()
         and int(tx["value"], 16) == amount * core.WEI_PER_RAO
@@ -73,7 +75,7 @@ def reconcile(index, result, block, parent, expected_nonce, expected_hash, obser
         and log.get("removed") is False and log["transactionHash"].lower() == tx_hash.lower()
         and log["blockHash"].lower() == block["hash"].lower()
         and int(log["blockNumber"], 16) == int(block["number"], 16)
-        and int(log["transactionIndex"], 16) == int(tx["transactionIndex"], 16),
+        and int(log["transactionIndex"], 16) == int(tx["transactionIndex"], 16) == 0,
         "deposit event mismatch")
     core.run.check(type(count) is int and count == index + 1
         and prefix == (digest, prior_total + amount)

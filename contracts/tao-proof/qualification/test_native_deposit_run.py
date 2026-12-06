@@ -25,7 +25,7 @@ class NativeDepositRunTest(unittest.TestCase):
             + index.to_bytes(8,"big") + receiver + refund + amount.to_bytes(8,"big")).digest()
         txhash, blockhash, parenthash = ("0x" + x * 64 for x in ("1", "2", "3"))
         sender = d.core.run.ALITH.address
-        block = {"hash":blockhash, "number":"0x10", "parentHash":parenthash}
+        block = {"hash":blockhash, "number":"0x10", "parentHash":parenthash, "transactions":[txhash]}
         parent = {"hash":parenthash, "number":"0xf"}
         tx = {"hash":txhash, "blockHash":blockhash, "blockNumber":"0x10", "transactionIndex":"0x0",
             "nonce":hex(2+index), "chainId":"0x2a", "from":sender, "to":d.native.DEPOSIT_INBOX,
@@ -58,6 +58,8 @@ class NativeDepositRunTest(unittest.TestCase):
         def change_balance(f): f["after_balance"] += 1
         def change_prefix_height(f): f["prefix_height"] += 1
         def change_nonce(f): f["result"]["transaction"]["nonce"] = "0x3"
+        def change_index(f): f["result"]["transaction"]["transactionIndex"] = "0x1"
+        def extra_transaction(f): f["block"]["transactions"].append("0x"+"44"*32)
         def extra_event(f): f["result"]["receipt"]["logs"].append(copy.deepcopy(f["result"]["receipt"]["logs"][0]))
         def unrelated_event(f):
             log = copy.deepcopy(f["result"]["receipt"]["logs"][0])
@@ -66,6 +68,7 @@ class NativeDepositRunTest(unittest.TestCase):
         def bad_hash(f): f["expected_hash"] = "0x"+"ff"*32
         for mutate in (change_event, change_refund, change_amount, change_digest, change_parent,
                        change_block, change_count, change_balance, change_prefix_height, change_nonce,
+                       change_index, extra_transaction,
                        extra_event, unrelated_event, bad_hash):
             bad = copy.deepcopy(fixture); mutate(bad)
             with self.subTest(mutate=mutate.__name__), self.assertRaises(ValueError): d.reconcile(**bad)
