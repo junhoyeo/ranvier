@@ -179,8 +179,9 @@ pub enum CostItem {
 /// publication verification, output/event uniqueness, or finalization authority.
 /// Ok(total) does not authorize a public value or bypass NotQualified. The
 /// caller must enforce its independently pinned total item cap.
-/// The caller must derive the policy from the independently pinned spec, derive
-/// Keep gas components from exactly one valid VM FeeStatement, and enforce the
+/// The caller must authenticate the spec digest, exact signed and witness bytes,
+/// authenticators, FIFO queue membership and due prefix, derive Keep gas
+/// components from exactly one valid VM FeeStatement, and enforce the
 /// two-deposit issuance shape and all limits not represented here. Ordinary
 /// Discards and Retry must be rejected by that caller, not converted to an item.
 /// The checked result can be zero-extended to the v3 public-value u128 field.
@@ -254,8 +255,9 @@ pub fn evaluate_cost(
                 (signed_bytes, value(&policy.discard)?, true)
             }
         };
-        if signed_bytes > value(&policy.max_tx_bytes)?
-            || (forced && (signed_bytes == 0 || signed_bytes > value(&policy.max_forced_tx_bytes)?))
+        if signed_bytes == 0
+            || signed_bytes > value(&policy.max_tx_bytes)?
+            || (forced && signed_bytes > value(&policy.max_forced_tx_bytes)?)
         {
             return Err(PolicyError::LimitExceeded);
         }
@@ -477,6 +479,54 @@ mod tests {
         }
         assert_eq!(
             evaluate_cost(&policy, 0, 0, &[ordinary]),
+            Err(PolicyError::LimitExceeded)
+        );
+    }
+
+    #[test]
+    fn evaluator_checks_distinct_external_component_boundaries() {
+        let mut policy = sample();
+        policy.batch_budget = Value(100_000);
+        policy.max_user_execution_gas = Value(500);
+        policy.max_user_io_gas = Value(2_000);
+        policy.max_forced_execution_gas = Value(100);
+        policy.max_forced_io_gas = Value(200);
+        let make = |forced, execution_gas, io_gas| CostItem::Keep {
+            signed_bytes: 1,
+            authenticator_kind: 1,
+            signer_count: 1,
+            execution_gas,
+            io_gas,
+            forced,
+        };
+        assert!(evaluate_cost(&policy, 0, 0, &[make(true, 100, 200)]).is_ok());
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[make(true, 101, 200)]),
+            Err(PolicyError::LimitExceeded)
+        );
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[make(true, 100, 201)]),
+            Err(PolicyError::LimitExceeded)
+        );
+        assert!(evaluate_cost(&policy, 0, 0, &[make(false, 500, 2_000)]).is_ok());
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[make(false, 501, 2_000)]),
+            Err(PolicyError::LimitExceeded)
+        );
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[make(false, 500, 2_001)]),
+            Err(PolicyError::LimitExceeded)
+        );
+        let mut empty = make(false, 1, 1);
+        if let CostItem::Keep {
+            ref mut signed_bytes,
+            ..
+        } = empty
+        {
+            *signed_bytes = 0;
+        }
+        assert_eq!(
+            evaluate_cost(&policy, 0, 0, &[empty]),
             Err(PolicyError::LimitExceeded)
         );
     }
