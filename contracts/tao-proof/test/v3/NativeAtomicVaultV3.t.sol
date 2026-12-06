@@ -291,13 +291,13 @@ contract NativeAtomicVaultV3Test {
     }
     function testFrozenEscapeAccountingWithTestResolver() public {
         address depositor = address(0x111); address inbox = address(vault.INBOX());
-        vm.deal(depositor, 10e9); vm.prank(depositor);
-        (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        vm.deal(depositor, 14e9); vm.prank(depositor);
+        (bool sent,) = inbox.call{value: 14e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
         require(sent);
         vm.roll(103); bytes memory e = hex"01"; V.Transition memory t = transition(e);
         t.newBoundary.depositsCount = 1;
         (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
-        t.newBoundary.supply = 10;
+        t.newBoundary.supply = 10; t.newBoundary.issuedDepositRefunds = 4;
         t.inputCount = 1; t.keptCount = 1; t.postVersion = 1;
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
@@ -308,7 +308,7 @@ contract NativeAtomicVaultV3Test {
         vm.deal(address(vault), 10e9);
         (bool underbacked,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
         require(!underbacked && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
-        vm.deal(address(vault), 11e9);
+        vm.deal(address(vault), 15e9);
         vm.etch(address(0x800), address(new NoopTransferMock()).code);
         (bool noDelta,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
         require(!noDelta && !vault.escapedAccount(a) && vault.paidEscapes() == 0);
@@ -322,12 +322,13 @@ contract NativeAtomicVaultV3Test {
         (bool replay,) = address(vault).call(abi.encodeCall(vault.claimEscape,(a, abi.encode(a, uint64(4)))));
         require(!replay);
         vault.claimEscape(b, abi.encode(b, uint64(4)));
-        require(address(vault).balance == 3e9 && address(0x555).balance == 8e9);
-        // Surplus makes a third transfer payable absent the frozen-supply cap.
-        vm.deal(address(vault), 10e9);
-        (bool over,) = address(vault).call(abi.encodeCall(vault.claimEscape,(c, abi.encode(c, uint64(4)))));
-        require(!over && vault.paidEscapes() == 8 && !vault.escapedAccount(c));
-        require(address(vault).balance == 10e9 && address(0x555).balance == 8e9);
+        require(address(vault).balance == 7e9 && address(0x555).balance == 8e9);
+        // Four rao backs an unpaid refund, so reserve math permits this transfer;
+        // only the frozen-supply cap prevents stealing the refund reserve.
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vault.claimEscape(c, abi.encode(c, uint64(4)));
+        require(vault.paidEscapes() == 8 && !vault.escapedAccount(c));
+        require(address(vault).balance == 7e9 && address(0x555).balance == 8e9);
     }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
