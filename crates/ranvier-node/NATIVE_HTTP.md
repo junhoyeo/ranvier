@@ -6,7 +6,7 @@
 
 *Last verified against commit `63def1e`: subcommands, argument order, config fields, limits and status codes match [`src/bin/native_http.rs`](src/bin/native_http.rs); the acceptance-tool arguments match `tools/native_http_acceptance.py`. Nothing was built or run for this check.*
 
-**Needed but not in this repository:** the A/B fixtures are generated, not committed. Producing them needs Rust 1.90.0, Aptos CLI 7.11.1 and network access for the pinned `aptos-core` git dependencies (or a warm cargo cache).
+**Needed but not in this repository:** the A/B fixtures are generated, not committed. Producing them needs Rust 1.97.1 (the CI pin; earlier runs used 1.90.0), Aptos CLI 7.11.1 and network access for the pinned `aptos-core` git dependencies (or a warm cargo cache).
 
 | Process | Trust and state |
 |---|---|
@@ -25,7 +25,7 @@ The service keys and payment keys serve different purposes. A worker verifies th
 Build the native binaries and generate the real signed A/B vault fixtures with the standalone `vault_smoke` example; see [native execution](NATIVE_EXECUTION.md) for the compiler and Move artifact prerequisites. The acceptance tool reads these exported files: `parent.bcs`, `anchor.json`, `genesis-head.json`, `a.bcs`, `b.bcs`, `b-alt.bcs`, the post-batch heads `a-head.json` and `b-head.json`, the baseline outputs `a.out.bcs` and `b.out.bcs`, and `final.bcs`. It expects `ranvier-native-ledger` in the same directory as the `ranvier-native-http` binary you pass.
 
 ```sh
-cargo +1.90.0 build --locked -p ranvier-node --features aptos-backend --bins
+cargo +1.97.1 build --locked -p ranvier-node --features aptos-backend --bins
 python3 tools/native_http_acceptance.py target/debug/ranvier-native-http "$FIXTURES"
 ```
 
@@ -38,7 +38,7 @@ Use a release build that has passed the native gates, a non-mainnet test genesis
 ```sh
 set -eu
 umask 077
-cargo +1.90.0 build --release --locked -p ranvier-node --features aptos-backend --bins
+cargo +1.97.1 build --release --locked -p ranvier-node --features aptos-backend --bins
 BIN="$PWD/target/release"  # use the actual release path if CARGO_TARGET_DIR is set
 DEMO="$HOME/.local/share/ranvier/native-demo"
 : "${FIXTURES:?set the absolute path to the verified A/B export}"

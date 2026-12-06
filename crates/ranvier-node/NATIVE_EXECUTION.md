@@ -21,7 +21,7 @@ selection for those roles rather than running Reference.
 
 ## Reproduce the vault batch
 
-Use Rust 1.90.0, a native compiler and Aptos CLI 7.11.1. From the repository
+Use Rust 1.97.1 (the CI pin; earlier runs used 1.90.0), a native compiler and Aptos CLI 7.11.1. From the repository
 root, set `MOVE_DIR` to the Move package. On main that is the in-repo `move/`
 directory (`MOVE_DIR=move`), which already contains the compatible revision
 (`c7e2fe2`, merged in PR #10). The example uses its three-argument funding entry
@@ -38,9 +38,9 @@ and defaults to `--rounds 5 --warmup 1`. Both reject unknown flags.
 aptos move compile --package-dir "$MOVE_DIR" --save-metadata
 # Use a new directory. The exporter refuses to replace an existing one.
 FIXTURES=$(mktemp -d)/vault
-cargo +1.90.0 run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+cargo +1.97.1 run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
   --example vault_smoke -- "$MOVE_DIR/build/Ranvier" --export "$FIXTURES"
-cargo +1.90.0 build --release --locked -p ranvier-node --features aptos-backend
+cargo +1.97.1 build --release --locked -p ranvier-node --features aptos-backend
 ./target/release/ranvier-node execute --backend aptos --mode both_comparison \
   --state "$FIXTURES/parent.bcs" --input "$FIXTURES/mixed.bcs" --workers 2
 ./target/release/ranvier-node benchmark --backend aptos --rounds 5 --warmup 1 \
@@ -61,9 +61,10 @@ can call `encode_parent` and `encode_batch`; neither encoder signs a request.
   key/value pair, including storage metadata. It is a fully materialized cold
   snapshot, not a proof or a persistent Aptos DB. Its clock and chain ID come
   from on-chain resources in the supplied snapshot, not the host clock.
-- The batch contains `RVABAT01` (or `RVRBAT01` for the test TaoCoin profile,
-  which carries the execution-spec ID in place of the revision), the exact Aptos revision, chain ID, parent
-  version, expected Aptos sparse Merkle root, and ordered canonical bytes of
+- The batch contains a tag and one `build_identity`: `RVABAT01` carries the
+  exact Aptos revision, while `RVRBAT01` for the test TaoCoin profile carries
+  the execution-spec ID. It also contains the chain ID, parent version,
+  expected Aptos sparse Merkle root, and ordered canonical bytes of
   signed Aptos user transactions. Wrong tags, mismatched pin, parent, or chain,
   malformed signed bytes, and mainnet chain ID are errors. Transaction signature
   verification and the normal Aptos prologue determine VM acceptance; a valid
