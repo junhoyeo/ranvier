@@ -247,7 +247,10 @@ fn main() -> Result<()> {
         let found: Vec<_> = framework.code_and_compiled_modules().into_iter()
             .filter(|(_, module)| module.self_id() == id).collect();
         anyhow::ensure!(found.len() == 1, "missing or duplicate {id}");
-        println!("{name}_sha3={:x}", HashValue::sha3_256_of(found[0].0));
+        let key = StateKey::module_id(&id);
+        let installed = snapshot.get(&key).ok_or_else(|| anyhow::anyhow!("missing installed {id}"))?.bytes();
+        anyhow::ensure!(installed.as_ref() == found[0].0, "installed {id} differs from bundle");
+        println!("{name}_sha3={:x}", HashValue::sha3_256_of(installed));
     }
     let root = state_commitment(&snapshot)?;
     let features_key = StateKey::on_chain_config::<Features>()?;
