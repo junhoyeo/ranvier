@@ -73,6 +73,163 @@ fn check_entry(
     Ok(())
 }
 
+/// Validate independently pinned funding and package staging structure. The
+/// inventory is supplied by the operator from separately reviewed artifacts.
+fn check_prerequisite_shape(
+    setup: &[SignedTransaction],
+    prereq: &[SignedTransaction],
+    final_publish: &SignedTransaction,
+    publisher: AccountAddress,
+    caller: AccountAddress,
+    inventory: &[(move_core_types::language_storage::ModuleId, [u8; 32])],
+    assets_metadata: HashValue,
+    staging_metadata: HashValue,
+    clmm_metadata: HashValue,
+) -> Result<()> {
+    use aptos_types::transaction::EntryFunction;
+    use move_binary_format::CompiledModule;
+    use move_core_types::language_storage::ModuleId;
+    use std::collections::BTreeMap;
+    fn entry(tx: &SignedTransaction) -> Result<&EntryFunction> {
+        match tx.payload() {
+            TransactionPayload::EntryFunction(entry) => Ok(entry),
+            _ => anyhow::bail!("expected entry function"),
+        }
+    }
+    let faucet = AccountAddress::from_hex_literal("0xa11ce")?;
+    ensure!(
+        setup.len() == 2 && prereq.len() == 7 && !inventory.is_empty(),
+        "wrong prerequisite shape"
+    );
+    for (index, (tx, recipient)) in setup.iter().zip([publisher, caller]).enumerate() {
+        let e = entry(tx)?;
+        ensure!(
+            tx.sender() == faucet
+                && tx.sequence_number() == index as u64
+                && *e.module().address() == AccountAddress::ONE
+                && e.module().name().as_str() == "aptos_account"
+                && e.function().as_str() == "transfer"
+                && e.ty_args().is_empty()
+                && e.args().len() == 2,
+            "wrong signed funding shape"
+        );
+        ensure!(
+            bcs::from_bytes::<AccountAddress>(&e.args()[0])? == recipient
+                && bcs::from_bytes::<u64>(&e.args()[1])? == 1_000_000_000,
+            "wrong signed funding recipient or amount"
+        );
+    }
+    for (index, expected_name, metadata_pin) in [
+        (0, "assets", assets_metadata),
+        (1, "large_packages", staging_metadata),
+    ] {
+        let tx = &prereq[index];
+        let e = entry(tx)?;
+        ensure!(
+            tx.sender() == publisher
+                && tx.sequence_number() == index as u64
+                && *e.module().address() == AccountAddress::ONE
+                && e.module().name().as_str() == "code"
+                && e.function().as_str() == "publish_package_txn"
+                && e.ty_args().is_empty()
+                && e.args().len() == 2,
+            "wrong prerequisite package publish"
+        );
+        let metadata: Vec<u8> = bcs::from_bytes(&e.args()[0])?;
+        let modules: Vec<Vec<u8>> = bcs::from_bytes(&e.args()[1])?;
+        ensure!(
+            HashValue::sha3_256_of(&metadata) == metadata_pin && !modules.is_empty(),
+            "package metadata mismatch"
+        );
+        let ids = modules
+            .iter()
+            .map(|bytes| Ok(CompiledModule::deserialize(bytes)?.self_id()))
+            .collect::<Result<Vec<_>>>()?;
+        ensure!(
+            ids.iter().all(|id| *id.address() == publisher)
+                && ids.iter().any(|id| id.name().as_str() == expected_name),
+            "wrong prerequisite package modules"
+        );
+    }
+    let metadata_tx = &prereq[2];
+    let e = entry(metadata_tx)?;
+    ensure!(
+        metadata_tx.sender() == publisher
+            && metadata_tx.sequence_number() == 2
+            && *e.module().address() == publisher
+            && e.module().name().as_str() == "large_packages"
+            && e.function().as_str() == "stage_code_chunk"
+            && e.ty_args().is_empty()
+            && e.args().len() == 3,
+        "wrong metadata staging call"
+    );
+    let metadata: Vec<u8> = bcs::from_bytes(&e.args()[0])?;
+    let indices: Vec<u16> = bcs::from_bytes(&e.args()[1])?;
+    let chunks: Vec<Vec<u8>> = bcs::from_bytes(&e.args()[2])?;
+    ensure!(
+        HashValue::sha3_256_of(&metadata) == clmm_metadata
+            && indices.is_empty()
+            && chunks.is_empty(),
+        "wrong staged CLMM metadata"
+    );
+    let mut staged: BTreeMap<u16, (ModuleId, [u8; 32])> = BTreeMap::new();
+    for (index, tx) in prereq
+        .iter()
+        .enumerate()
+        .skip(3)
+        .chain(std::iter::once((7, final_publish)))
+    {
+        let e = entry(tx)?;
+        let function = if index == 7 {
+            "stage_code_chunk_and_publish_to_account"
+        } else {
+            "stage_code_chunk"
+        };
+        ensure!(
+            tx.sender() == publisher
+                && tx.sequence_number() == index as u64
+                && *e.module().address() == publisher
+                && e.module().name().as_str() == "large_packages"
+                && e.function().as_str() == function
+                && e.ty_args().is_empty()
+                && e.args().len() == 3,
+            "wrong staged CLMM chunk call"
+        );
+        let metadata: Vec<u8> = bcs::from_bytes(&e.args()[0])?;
+        let indices: Vec<u16> = bcs::from_bytes(&e.args()[1])?;
+        let chunks: Vec<Vec<u8>> = bcs::from_bytes(&e.args()[2])?;
+        ensure!(
+            metadata.is_empty() && !indices.is_empty() && indices.len() == chunks.len(),
+            "invalid chunk group"
+        );
+        for (index, bytes) in indices.into_iter().zip(chunks) {
+            let id = CompiledModule::deserialize(&bytes)?.self_id();
+            ensure!(
+                *id.address() == publisher
+                    && staged
+                        .insert(index, (id, *HashValue::sha3_256_of(&bytes).as_ref()))
+                        .is_none(),
+                "duplicate or wrong-address staged module"
+            );
+        }
+    }
+    ensure!(
+        staged
+            .keys()
+            .copied()
+            .enumerate()
+            .all(|(i, value)| usize::from(value) == i),
+        "noncontiguous staged indices"
+    );
+    let mut actual: Vec<_> = staged.into_values().collect();
+    actual.sort_by(|a, b| a.0.cmp(&b.0));
+    ensure!(
+        actual == inventory,
+        "staged CLMM differs from externally pinned module inventory"
+    );
+    Ok(())
+}
+
 /// Replay pinned setup/prerequisite outputs and compare complete cold VM results.
 /// The starting root is an external local-lab assumption, not accepted genesis.
 fn cold_prefix(
@@ -187,12 +344,51 @@ fn run(run: Run) -> Result<()> {
             && version == 9,
         "wrong pinned local corpus shape"
     );
+    // The inventory comes from a separately reviewed artifact, not the
+    // witness, transaction bytes or fixture manifest.
+    let inventory_bytes = fs::read(env::var("RANVIER_MIN_MODULE_INVENTORY_PATH")?)?;
+    ensure!(
+        HashValue::sha3_256_of(&inventory_bytes)
+            == HashValue::from_hex(&env::var("RANVIER_MIN_MODULE_INVENTORY_SHA3")?)?,
+        "module inventory pin mismatch"
+    );
+    let inventory: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])> =
+        bcs::from_bytes(&inventory_bytes)?;
+    ensure!(
+        !inventory.is_empty()
+            && inventory.len() <= 512
+            && bcs::to_bytes(&inventory)? == inventory_bytes
+            && inventory.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            && inventory.iter().all(|(id, _)| *id.address() == publisher),
+        "invalid canonical module inventory"
+    );
+    let pool_id =
+        move_core_types::language_storage::ModuleId::new(publisher, ident_str!("pool").to_owned());
+    ensure!(
+        inventory
+            .iter()
+            .any(|(id, hash)| id == &pool_id && hash == pool_sha.as_ref()),
+        "pool inventory pin mismatch"
+    );
     let setup_txs = transactions(&setup_tx_bytes, chain, 2)?;
+    let prereq_txs = transactions(&prereq_tx_bytes, chain, 7)?;
+    let txs = transactions(&signed, chain, 2)?;
+    check_prerequisite_shape(
+        &setup_txs,
+        &prereq_txs,
+        &txs[0],
+        publisher,
+        caller,
+        &inventory,
+        HashValue::from_hex(&env::var("RANVIER_MIN_ASSETS_METADATA_SHA3")?)?,
+        HashValue::from_hex(&env::var("RANVIER_MIN_STAGING_METADATA_SHA3")?)?,
+        HashValue::from_hex(&env::var("RANVIER_MIN_CLMM_METADATA_SHA3")?)?,
+    )?;
     let recomputed_funded = cold_prefix(
         &setup_parent,
         setup_root,
         0,
-        setup_txs,
+        setup_txs.clone(),
         &setup_out,
         &setup_roots,
         gas,
@@ -202,12 +398,11 @@ fn run(run: Run) -> Result<()> {
             && wire::decode_snapshot(&funded)?.root == format!("{funded_root:x}"),
         "funded parent mismatch"
     );
-    let prereq_txs = transactions(&prereq_tx_bytes, chain, 7)?;
     let recomputed_parent = cold_prefix(
         &funded,
         funded_root,
         2,
-        prereq_txs,
+        prereq_txs.clone(),
         &prereq_out,
         &prereq_roots,
         gas,
@@ -216,7 +411,6 @@ fn run(run: Run) -> Result<()> {
         recomputed_parent == parent && wire::decode_snapshot(&parent)?.root == format!("{root:x}"),
         "candidate parent mismatch"
     );
-    let txs = transactions(&signed, chain, 2)?;
     ensure!(
         txs[0].sequence_number() == 7 && txs[1].sequence_number() == 0,
         "wrong signed account sequences"
@@ -270,6 +464,34 @@ fn run(run: Run) -> Result<()> {
     ensure!(
         bcs::to_bytes(&cold_outputs)? == expected_outputs,
         "cold candidate differs from oracle"
+    );
+    // Every staged CLMM ID must be absent in the owned authenticated parent;
+    // the actual first output must create exactly the pinned module inventory.
+    use aptos_types::write_set::TransactionWrite;
+    for (id, _) in &inventory {
+        ensure!(
+            !cold.snapshot().contains_key(&StateKey::module_id(id)),
+            "CLMM module already present in parent"
+        );
+    }
+    let mut installed = std::collections::BTreeMap::new();
+    for (key, op) in cold_outputs[0].write_set().write_op_iter() {
+        if let Some(id) = strict_module_id(key)? {
+            let value = op
+                .as_state_value()
+                .context("published module has no value")?;
+            ensure!(
+                op.is_creation()
+                    && installed
+                        .insert(id, *HashValue::sha3_256_of(value.bytes()).as_ref())
+                        .is_none(),
+                "invalid module creation output"
+            );
+        }
+    }
+    ensure!(
+        installed.into_iter().collect::<Vec<_>>() == inventory,
+        "published modules differ from pinned inventory"
     );
     let mut hints = cold.accessed_keys()?;
     for output in &cold_outputs {
@@ -423,14 +645,14 @@ fn minimal_observer_requires_publication_and_caller_resource() -> Result<()> {
     let module = vec![7, 8, 9];
     let publish = TransactionOutput::new_success_with_write_set(
         WriteSetMut::new(vec![(
-            pool,
+            pool.clone(),
             WriteOp::legacy_creation(module.clone().into()),
         )])
         .freeze()?,
     );
     let call = TransactionOutput::new_success_with_write_set(
         WriteSetMut::new(vec![(
-            key,
+            key.clone(),
             WriteOp::legacy_creation(bcs::to_bytes(&(1u128 << 64))?.into()),
         )])
         .freeze()?,
@@ -465,6 +687,56 @@ fn minimal_observer_requires_publication_and_caller_resource() -> Result<()> {
         HashValue::zero(),
         |overlay, output| {
             overlay.apply(output);
+            Ok(())
+        }
+    )
+    .is_err());
+    let empty = TransactionOutput::new_success_with_write_set(WriteSetMut::new(vec![]).freeze()?);
+    let wrong_call = TransactionOutput::new_success_with_write_set(
+        WriteSetMut::new(vec![(
+            key.clone(),
+            WriteOp::legacy_creation(bcs::to_bytes(&1u128)?.into()),
+        )])
+        .freeze()?,
+    );
+    for candidate in [
+        vec![empty.clone(), outputs[1].clone()],
+        vec![outputs[0].clone(), empty],
+        vec![outputs[0].clone(), wrong_call],
+    ] {
+        let mut overlay = FullOverlay {
+            base: &full,
+            writes: Default::default(),
+        };
+        assert!(observe(
+            &mut overlay,
+            &candidate,
+            publisher,
+            caller,
+            HashValue::sha3_256_of(&module),
+            |overlay, out| {
+                overlay.apply(out);
+                Ok(())
+            }
+        )
+        .is_err());
+    }
+    let occupied: crate::StateSnapshot = [(key, expected)].into_iter().collect();
+    let occupied_root = state_commitment(&occupied)?;
+    let occupied_parent = wire::encode_parent(9, occupied)?;
+    let occupied_view = pinned_full(&occupied_parent, occupied_root, 9)?;
+    let mut occupied_overlay = FullOverlay {
+        base: &occupied_view,
+        writes: Default::default(),
+    };
+    assert!(observe(
+        &mut occupied_overlay,
+        &outputs,
+        publisher,
+        caller,
+        HashValue::sha3_256_of(&module),
+        |overlay, out| {
+            overlay.apply(out);
             Ok(())
         }
     )

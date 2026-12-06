@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Shared test/RV64 observations for the two-transaction local CLMM fixture.
 //! Not production admission or a proof of prior verification.
+//! Feature 41 is on in the externally pinned fixture; the shared gate does not
+//! make feature 41 a universal requirement.
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
