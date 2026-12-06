@@ -13,7 +13,7 @@ use aptos_types::transaction::{
 use move_core_types::account_address::AccountAddress;
 use ranvier_aptos_executor::{
     authenticated_state::{CumulativeOverlay, WitnessState},
-    lab_amm_observation::{check_swap, observe},
+    lab_amm_observation::{check_swap, observe, AMM_FIXTURE_VIEW_GAS},
     lab_publish_batch::{execute_on_assumed_witness, LabBatchContext},
 };
 
@@ -138,7 +138,7 @@ pub fn main() {
         [versions[0].0, versions[1].0],
         publisher,
         caller,
-        2_000_000,
+        AMM_FIXTURE_VIEW_GAS,
         |state, output| state.apply(output),
     )
     .expect("AMM observations");
