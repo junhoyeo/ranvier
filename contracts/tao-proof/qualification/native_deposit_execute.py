@@ -134,7 +134,6 @@ def _receipt_result(node, digest):
     core.run.check(tx is not None and receipt_value is not None
         and tx.get("blockHash") is not None and receipt_value.get("blockHash") is not None,
         "transaction unknown or pending; do not rebroadcast")
-    core.run.check(int(receipt_value["status"], 16) == 1, "transaction reverted")
     return {"hash":digest, "receipt":receipt_value, "transaction":tx}
 
 
@@ -144,10 +143,8 @@ def _wait_new_receipt(node, digest):
     while True:
         tx = node.rpc("eth_getTransactionByHash", digest)
         receipt_value = node.rpc("eth_getTransactionReceipt", digest)
-        if receipt_value is not None and receipt_value.get("status") is not None:
-            core.run.check(int(receipt_value["status"], 16) == 1, "transaction reverted")
-        if (tx is not None and receipt_value is not None and receipt_value.get("status") is not None
-                and tx.get("blockHash") is not None and receipt_value.get("blockHash") is not None):
+        if (tx is not None and receipt_value is not None and tx.get("blockHash") is not None
+                and receipt_value.get("blockHash") is not None):
             return {"hash":digest, "receipt":receipt_value, "transaction":tx}
         core.run.check(time.monotonic() < deadline, "receipt timed out; recover by fixed hash")
         time.sleep(1)
@@ -237,6 +234,7 @@ def execute():
                 _, digest = _validate_journal(index)
                 result = _receipt_result(checked, digest)
             core.write_same_or_new(EVIDENCE / f"deposit-{index}-tx.json", result)
+            core.run.check(int(result["receipt"]["status"], 16) == 1, "transaction reverted")
             observation = _observation(checked, index, result, 2+index, digest, prior, total)
             if index == 1:
                 core.run.check(int(observation["ethereum_block"]["number"], 16)

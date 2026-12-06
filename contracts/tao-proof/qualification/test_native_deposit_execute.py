@@ -107,6 +107,37 @@ class ExecuteTest(unittest.TestCase):
         self.assertEqual(len(self.chain.sends),1)
         self.assertFalse((self.evidence/"deposit-1-intent.json").exists())
 
+    def test_fresh_reverted_receipt_is_durable_before_halt_and_recovery(self):
+        send = FakeChain.batch
+        def reverted_batch(chain, calls):
+            rows = send(chain,calls)
+            chain.receipts[chain.sends[-1]]["status"] = "0x0"
+            return rows
+        with patch.object(FakeChain,"batch",reverted_batch):
+            for stage in ("new-send", "fixed-hash-recovery"):
+                with self.subTest(stage=stage), self.assertRaisesRegex(ValueError,"transaction reverted"):
+                    e.execute()
+                self.assertEqual(len(self.chain.sends),1)
+                result = json.loads((self.evidence/"deposit-0-tx.json").read_bytes())
+                self.assertEqual(result["hash"],self.chain.sends[0])
+                self.assertEqual(result["receipt"]["status"],"0x0")
+                self.assertEqual(result["transaction"],self.chain.transactions[self.chain.sends[0]])
+                self.assertFalse((self.evidence/"deposit-0-observation.json").exists())
+                self.assertFalse((self.evidence/"deposit-1-intent.json").exists())
+
+    def test_later_mined_reverted_receipt_is_durable_on_recovery(self):
+        self.chain.automine=False
+        with self.assertRaises(ValueError): e.execute()
+        digest=self.chain.sends[0]
+        self.chain.transactions[digest] = {"hash":digest,"blockHash":"block"}
+        self.chain.receipts[digest] = {"transactionHash":digest,"blockHash":"block","status":"0x0"}
+        with self.assertRaisesRegex(ValueError,"transaction reverted"): e.execute()
+        result = json.loads((self.evidence/"deposit-0-tx.json").read_bytes())
+        self.assertEqual(result["transaction"],self.chain.transactions[digest])
+        self.assertEqual(result["receipt"],self.chain.receipts[digest])
+        self.assertEqual(len(self.chain.sends),1)
+        self.assertFalse((self.evidence/"deposit-1-intent.json").exists())
+
     def test_pending_and_reverted_never_resume_or_resend(self):
         with patch.object(e,"_observation",side_effect=ValueError("stop")):
             with self.assertRaises(ValueError): e.execute()
