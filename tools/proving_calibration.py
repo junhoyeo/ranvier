@@ -193,7 +193,7 @@ def main():
     for name in ("witness", "signed", "outputs", "features", "gas-v2", "out",
                  "parent-root", "option-builtin-hash", "mem-builtin-hash", "case"):
         prep.add_argument("--" + name, required=True)
-    prep.add_argument("--family", choices=("260", "262", "263"), required=True)
+    prep.add_argument("--family", choices=("260", "262", "263", "io"), required=True)
     root_args = prep.add_mutually_exclusive_group(required=True)
     root_args.add_argument("--roots", help="native canonical BCS roots vector")
     root_args.add_argument("--roots-manifest", help="native JSON manifest with ordered roots_after")
