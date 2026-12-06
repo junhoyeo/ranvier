@@ -83,7 +83,7 @@ impl StorageFootprint {
 ///
 /// `resource_metadata` and `module_metadata` must read the same pre-transaction
 /// state. Resource group metadata is read once at the group key. Unmaterialized
-/// delayed fields and aggregator deltas are rejected, not treated as zero. This
+/// delayed fields, aggregator writes and deltas are rejected. This
 /// helper is not wired into execution and does not validate readers or authority.
 pub fn storage_footprint(
     change_set: &VMChangeSet,
@@ -98,6 +98,10 @@ pub fn storage_footprint(
     ensure!(
         change_set.aggregator_v1_delta_set().is_empty(),
         "unmaterialized aggregator delta unsupported"
+    );
+    ensure!(
+        change_set.aggregator_v1_write_set().is_empty(),
+        "aggregator v1 writes unsupported"
     );
     let mut seen = BTreeSet::new();
     let mut footprint = StorageFootprint::default();
@@ -141,9 +145,6 @@ pub fn storage_footprint(
             }
             _ => bail!("unmaterialized resource or delayed-field write unsupported"),
         };
-        record(key, op, resource_metadata(key)?)?;
-    }
-    for (key, op) in change_set.aggregator_v1_write_set() {
         record(key, op, resource_metadata(key)?)?;
     }
     for (key, write) in module_writes.writes() {
@@ -305,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn handles_group_aggregator_and_module_metadata() {
+    fn handles_group_and_module_metadata_and_rejects_aggregators() {
         use aptos_vm_types::{
             abstract_write_op::GroupWrite, module_write_set::ModuleWrite,
             resolver::ResourceGroupSize,
@@ -324,10 +325,7 @@ mod tests {
                 group_key.clone(),
                 AbstractResourceWriteOp::WriteResourceGroup(group),
             )]),
-            BTreeMap::from([(
-                agg_key.clone(),
-                WriteOp::creation(vec![].into(), metadata(2, 1)),
-            )]),
+            BTreeMap::new(),
         );
         let id = ModuleId::new(AccountAddress::ONE, Identifier::new("example").unwrap());
         let key = StateKey::module(id.address(), id.name());
@@ -344,8 +342,6 @@ mod tests {
             |key| {
                 if key == &group_key {
                     Ok(Some(metadata(3, 2)))
-                } else if key == &agg_key {
-                    Ok(None)
                 } else {
                     unreachable!()
                 }
@@ -357,8 +353,19 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!((found.added, found.removed), (5, 5));
-        assert_eq!(found.changes.len(), 3);
+        assert_eq!((found.added, found.removed), (2, 5));
+        assert_eq!(found.changes.len(), 2);
+        let aggregator = changes(
+            BTreeMap::new(),
+            BTreeMap::from([(agg_key, WriteOp::creation(vec![].into(), metadata(2, 1)))]),
+        );
+        assert!(storage_footprint(
+            &aggregator,
+            &ModuleWriteSet::empty(),
+            |_| unreachable!(),
+            |_, _| unreachable!()
+        )
+        .is_err());
         let wrong = ModuleWriteSet::new(BTreeMap::from([(
             StateKey::raw(b"wrong"),
             ModuleWrite::new(id, WriteOp::legacy_creation(vec![].into())),
