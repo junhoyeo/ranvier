@@ -1,0 +1,46 @@
+--- a/src/crypto/mod.rs
++++ b/src/crypto/mod.rs
+@@ -24,0 +25 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -67,0 +69 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -107,0 +110,17 @@
++
++/// Diagnostic guest supports only the upstream RSA SHA-256 verifier.
++#[cfg(target_os = "zkvm")]
++pub fn verify(signature: &str, message: &[u8], key: &DecodingKey, algorithm: Algorithm) -> Result<bool> {
++    assert!(algorithm == Algorithm::RS256, "unsupported JWT algorithm in diagnostic guest");
++    let alg = rsa::alg_to_rsa_parameters(algorithm);
++    match &key.kind {
++        DecodingKeyKind::SecretOrDer(bytes) => verify_ring(alg, signature, message, bytes),
++        DecodingKeyKind::RsaModulusExponent { n, e } => rsa::verify_from_components(alg, signature, message, (n, e)),
++    }
++}
++
++/// Signing is unavailable in the diagnostic guest.
++#[cfg(target_os = "zkvm")]
++pub fn sign(_message: &[u8], _key: &EncodingKey, _algorithm: Algorithm) -> Result<String> {
++    panic!("JWT signing unavailable in diagnostic guest")
++}
+--- a/src/decoding.rs
++++ b/src/decoding.rs
+@@ -205,0 +206,2 @@
++    #[cfg(target_os = "zkvm")]
++    assert!(validation.validate_signature && validation.algorithms.iter().all(|a| *a == crate::Algorithm::RS256), "unsupported JWT validation in diagnostic guest");
+@@ -220,0 +223,2 @@
++    #[cfg(target_os = "zkvm")]
++    assert!(header.alg == crate::Algorithm::RS256, "unsupported JWT algorithm in diagnostic guest");
+--- a/src/validation.rs
++++ b/src/validation.rs
+@@ -216 +216,4 @@
+-    let now = get_current_timestamp();
++    #[cfg(not(target_os = "zkvm"))]
++    let now = Some(get_current_timestamp());
++    #[cfg(target_os = "zkvm")]
++    let now = if options.validate_exp || options.validate_nbf { Some(get_current_timestamp()) } else { None };
+@@ -233 +236 @@
+-    if matches!(claims.exp, TryParse::Parsed(exp) if options.validate_exp && exp < now - options.leeway)
++    if matches!(claims.exp, TryParse::Parsed(exp) if options.validate_exp && exp < now.expect("time validation requires clock") - options.leeway)
+@@ -238 +241 @@
+-    if matches!(claims.nbf, TryParse::Parsed(nbf) if options.validate_nbf && nbf > now + options.leeway)
++    if matches!(claims.nbf, TryParse::Parsed(nbf) if options.validate_nbf && nbf > now.expect("time validation requires clock") + options.leeway)

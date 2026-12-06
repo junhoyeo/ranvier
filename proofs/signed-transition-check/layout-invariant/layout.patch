@@ -1,0 +1,18 @@
+--- a/src/change_set.rs
++++ b/src/change_set.rs
+@@ -37,0 +38 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -48,0 +50 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -72,0 +75,11 @@
++    Ok(())
++}
++
++/// Check all layout invariants in the restricted guest. A mismatch must abort
++/// the guest, not become a transaction status in a proven transition.
++#[cfg(target_os = "zkvm")]
++pub fn randomly_check_layout_matches(
++    layout_1: Option<&MoveTypeLayout>,
++    layout_2: Option<&MoveTypeLayout>,
++) -> Result<(), PanicError> {
++    assert!(layout_1 == layout_2, "Move layout invariant mismatch");
