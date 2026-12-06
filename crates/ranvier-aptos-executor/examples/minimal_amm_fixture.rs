@@ -68,15 +68,6 @@ struct Package {
     metadata: Vec<u8>,
     modules: Vec<(String, Vec<u8>)>,
 }
-impl Package {
-    fn module(&self, name: &str) -> Result<&[u8]> {
-        self.modules
-            .iter()
-            .find(|(file, _)| file == name)
-            .map(|(_, bytes)| bytes.as_slice())
-            .context("required compiled module missing")
-    }
-}
 fn verify_build_provenance(
     source: &Path,
     publisher: &AccountAddress,
@@ -573,9 +564,25 @@ fn main() -> Result<()> {
         "wrong staged publisher sequence or key"
     );
     ensure!(
-        state.get_apt_balance(*caller.address())? == FUND,
+        parent.get_apt_balance(*caller.address())? == FUND,
         "caller funding changed"
     );
+    let caller_resource = parent.get_resource::<AccountResource>(*caller.address())?;
+    if let Some(resource) = &caller_resource {
+        ensure!(
+            resource.sequence_number() == 0 && resource.authentication_key() == caller.auth_key(),
+            "caller parent authentication key or sequence mismatch"
+        );
+    } else {
+        ensure!(
+            parent
+                .get_features()?
+                .is_enabled(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE)
+                && caller.auth_key() == caller.address().to_vec(),
+            "caller default authentication mismatch"
+        );
+    }
+    let caller_resource_present_at_parent = caller_resource.is_some();
     let parent_bytes = encode_parent(parent_version, parent_values)?;
     let verified_parent = ranvier_aptos_executor::wire::decode_snapshot(&parent_bytes)?;
     ensure!(
@@ -729,7 +736,8 @@ fn main() -> Result<()> {
         "funded_parent_version":2, "funded_parent_root":format!("{funded_root:x}"),
         "setup_roots":setup_roots, "setup_account_resources_present":setup_account_resources,
         "prerequisite_count":prefix_txns.len(), "publisher_sequence_at_parent":txns[0].sequence_number(),
-        "caller_sequence_at_parent":txns[1].sequence_number(), "transaction_count":txns.len(), "roots_after":roots,
+        "caller_sequence_at_parent":txns[1].sequence_number(), "caller_resource_present_at_parent":caller_resource_present_at_parent,
+        "transaction_count":txns.len(), "roots_after":roots,
         "final_version":parent_version+2, "result_struct":format!("{}::pool::TickDiagnostic", publisher.address().to_hex_literal()),
         "result_key_bcs_hex":ranvier_core::sha256::hex(&bcs::to_bytes(&result_key)?), "result_bcs_hex":ranvier_core::sha256::hex(&expected_bytes),
         "block_gas_cap":BLOCK_GAS, "transaction_max_gas":TX_GAS, "parent_config":config_hashes});

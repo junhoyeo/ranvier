@@ -5,10 +5,10 @@ This is a separate, in-progress proof-cost fixture. It does not replace the
 accepted head, proof or L1 settlement.
 
 The candidate parent is reached by real signed funding,
-dependency publication and staged CLMM uploads. Its root must be pinned independently by the future verifier; the fixture does not authenticate its own parent as an accepted chain head. It retains the authenticated
-staging state and the publisher and caller sequences. Feature 36 is disabled
-before setup, feature 41 remains on, and delayed-field optimization is off for
-both native and guest. The measured ordered batch contains the publisher's
+dependency publication and staged CLMM uploads. Its root, configuration, staged artifacts, source and compiler must be pinned independently by the future verifier; a self-exported manifest does not authenticate its own parent as an accepted chain head or prove compilation. It retains the root-checked
+staging state and the publisher and caller sequences. The target profile disables feature 36
+before setup, keeps feature 41 on, and requires delayed-field optimization off for
+both native and guest. These requirements are not yet qualified. The planned batch contains the publisher's
 final staged initial CLMM publication followed by a distinct ordinary caller's
 entry in the published CLMM. That entry executes CLMM tick math and writes the
 computed value in a resource under the caller. Verify full output BCS, exact
