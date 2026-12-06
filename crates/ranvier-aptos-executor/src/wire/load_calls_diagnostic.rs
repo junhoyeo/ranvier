@@ -37,6 +37,10 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
 fn full_and_sparse_load_calls() -> Result<()> {
     let dir = std::path::PathBuf::from(env::var("RANVIER_LOAD_FIXTURE")?);
     let output_dir = std::path::PathBuf::from(env::var("RANVIER_LOAD_OUTPUT")?);
+    ensure!(
+        fs::read(dir.join("COMPLETE"))? == b"fixture-self-consistent setup\n",
+        "missing or incomplete fixture setup marker"
+    );
     let publisher: AccountAddress = env::var("RANVIER_LOAD_PUBLISHER")?.parse()?;
     ensure!(
         !publisher.is_special(),
@@ -176,5 +180,210 @@ fn full_and_sparse_load_calls() -> Result<()> {
     )?;
     println!("fixture-self-consistent: parent_root={root} version={version} full_read_user_modules={} gas_used={} witness_bytes={}",
         modules.len(), oracle[0].gas_used(), captured.witness.len());
+    Ok(())
+}
+
+/// Deterministic research key only. Never fund or use it outside local tests.
+fn fixture_publisher() -> aptos_transaction_simulation::Account {
+    let mut seed = aptos_keygen::KeyGen::from_seed([71; 32]);
+    aptos_transaction_simulation::Account::new_from_seed(&mut seed)
+}
+
+#[test]
+#[ignore = "prints the local fixture publisher for source generation"]
+fn load_fixture_publisher() {
+    println!(
+        "publisher={}",
+        fixture_publisher().address().to_hex_literal()
+    );
+}
+
+/// Prepare a local full-state parent after real publication. The supplied
+/// compiled package is trusted local input; its owner and bytecode are checked.
+/// Funding and feature/gas state edits are synthetic setup, not transactions.
+/// Build artifacts and the deterministic test private key are not authority.
+#[test]
+#[ignore = "requires a locally compiled fixture package"]
+fn prepare_load_fixture() -> Result<()> {
+    use aptos_transaction_simulation::{InMemoryStateStore, SimulationStateStore};
+    use aptos_types::{
+        account_config::AccountResource,
+        on_chain_config::{Features, GasSchedule, GasScheduleV2},
+        state_store::{state_key::StateKey, state_value::StateValue},
+        transaction::EntryFunction,
+        write_set::TransactionWrite,
+    };
+    use move_binary_format::CompiledModule;
+    use move_core_types::{identifier::Identifier, language_storage::ModuleId};
+
+    let build = std::path::PathBuf::from(env::var("RANVIER_LOAD_BUILD")?);
+    let dir = std::path::PathBuf::from(env::var("RANVIER_LOAD_PREPARE_OUTPUT")?);
+    let publisher = fixture_publisher();
+    ensure!(!publisher.address().is_special(), "special publisher");
+    let metadata = fs::read(build.join("package-metadata.bcs"))?;
+    let mut paths = fs::read_dir(build.join("bytecode_modules"))?
+        .map(|entry| entry.map(|e| e.path()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    paths.retain(|path| path.extension().is_some_and(|ext| ext == "mv"));
+    paths.sort();
+    ensure!(!paths.is_empty(), "no compiled modules");
+    let mut modules = Vec::with_capacity(paths.len());
+    let mut ids = BTreeSet::new();
+    let mut expected_modules = std::collections::BTreeMap::new();
+    for path in paths {
+        let bytes = fs::read(path)?;
+        let module = CompiledModule::deserialize(&bytes)?;
+        let id = module.self_id();
+        ensure!(
+            id.address() == publisher.address(),
+            "compiled publisher mismatch"
+        );
+        ensure!(ids.insert(id.clone()), "duplicate module identity");
+        expected_modules.insert(id, bytes.clone());
+        modules.push(bytes);
+    }
+    ensure!(
+        ids.iter().any(|id| id.name().as_str() == "entry")
+            && ids.iter().any(|id| id.name().as_str().starts_with("load_")),
+        "expected entry and load modules"
+    );
+    let genesis = InMemoryStateStore::from_head_genesis();
+    let mut snapshot = genesis.to_btree_map();
+    let features_key = StateKey::on_chain_config::<Features>()?;
+    let gas_key = StateKey::on_chain_config::<GasScheduleV2>()?;
+    let gas_v1_key = StateKey::on_chain_config::<GasSchedule>()?;
+    let feature_bytes = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/lab-open-user-publish/pins/features-no-delayed.bcs"
+    ));
+    let gas_bytes = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/lab-open-user-publish/pins/gas-v2.bcs"
+    ));
+    for (key, bytes) in [
+        (features_key, feature_bytes.as_slice()),
+        (gas_key, gas_bytes.as_slice()),
+    ] {
+        let metadata = snapshot
+            .get(&key)
+            .context("genesis config absent")?
+            .metadata()
+            .clone();
+        snapshot.insert(
+            key,
+            StateValue::new_with_metadata(bytes.to_vec().into(), metadata),
+        );
+    }
+    snapshot.remove(&gas_v1_key);
+    let state = InMemoryStateStore::new_with_state_values(snapshot);
+    // This funds only an isolated local genesis fixture, not a live account.
+    state.store_and_fund_account(publisher.clone(), 1_000_000_000, 0)?;
+    let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+        concurrency_level: 1,
+        max_gas_per_block: 100_000_000,
+    })?;
+    let publish = publisher
+        .transaction()
+        .sequence_number(0)
+        .gas_unit_price(100)
+        .max_gas_amount(2_000_000)
+        .entry_function(EntryFunction::new(
+            "0x1::code".parse()?,
+            Identifier::new("publish_package_txn")?,
+            vec![],
+            vec![bcs::to_bytes(&metadata)?, bcs::to_bytes(&modules)?],
+        ))
+        .sign();
+    let setup_snapshot = state.to_btree_map();
+    for id in &ids {
+        ensure!(
+            !setup_snapshot.contains_key(&StateKey::module(id.address(), id.name())),
+            "candidate module already exists in pre-parent"
+        );
+    }
+    let setup_root = state_commitment(&setup_snapshot)?;
+    let setup_parent = crate::wire::encode_parent(0, setup_snapshot)?;
+    let setup_view = pinned_full(&setup_parent, setup_root, 0)?;
+    let setup = executor.execute(&setup_view, vec![publish.clone()], Mode::SequentialOnly)?;
+    ensure!(
+        setup.len() == 1 && setup[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+        "fixture publication failed"
+    );
+    let mut created = BTreeSet::new();
+    for (key, op) in setup[0].write_set().write_op_iter() {
+        if let Some(id) = strict_module_id(key)? {
+            let expected = expected_modules
+                .get(&id)
+                .context("unexpected module write")?;
+            ensure!(
+                op.is_creation() && created.insert(id),
+                "module write is not a unique creation"
+            );
+            let value = op
+                .as_state_value()
+                .context("module creation has no value")?;
+            ensure!(
+                value.bytes().as_ref() == expected.as_slice(),
+                "module bytes differ"
+            );
+        }
+    }
+    ensure!(
+        created.len() == expected_modules.len(),
+        "missing module creation"
+    );
+    state.apply_write_set(setup[0].write_set())?;
+    let resource = state
+        .get_resource::<AccountResource>(*publisher.address())?
+        .context("publisher account resource missing after publish")?;
+    ensure!(
+        resource.sequence_number() == 1 && resource.authentication_key() == publisher.auth_key(),
+        "publisher account key or sequence mismatch"
+    );
+    let parent_snapshot = state.to_btree_map();
+    for (id, bytes) in &expected_modules {
+        let key = StateKey::module(id.address(), id.name());
+        let value = parent_snapshot
+            .get(&key)
+            .context("published module absent from poststate")?;
+        ensure!(
+            value.bytes().as_ref() == bytes.as_slice(),
+            "poststate module bytes differ"
+        );
+    }
+    let root = state_commitment(&parent_snapshot)?;
+    let parent = crate::wire::encode_parent(1, parent_snapshot)?;
+    let entry = publisher
+        .transaction()
+        .sequence_number(1)
+        .gas_unit_price(100)
+        .max_gas_amount(2_000_000)
+        .entry_function(EntryFunction::new(
+            ModuleId::new(*publisher.address(), Identifier::new("entry")?),
+            Identifier::new("run")?,
+            vec![],
+            vec![],
+        ))
+        .sign();
+    ensure!(
+        entry.chain_id() == state.get_chain_id()?,
+        "fixture chain ID mismatch"
+    );
+    fs::create_dir(&dir)?;
+    write_new(&dir.join("setup-parent.bcs"), &setup_parent)?;
+    write_new(&dir.join("setup-root.bcs"), &bcs::to_bytes(&setup_root)?)?;
+    write_new(&dir.join("parent.bcs"), &parent)?;
+    write_new(&dir.join("transactions.bcs"), &bcs::to_bytes(&vec![entry])?)?;
+    write_new(&dir.join("features.bcs"), feature_bytes)?;
+    write_new(&dir.join("gas-v2.bcs"), gas_bytes)?;
+    write_new(&dir.join("modules.bcs"), &bcs::to_bytes(&modules)?)?;
+    write_new(&dir.join("publish.bcs"), &bcs::to_bytes(&publish)?)?;
+    write_new(&dir.join("publish-output.bcs"), &bcs::to_bytes(&setup)?)?;
+    write_new(&dir.join("COMPLETE"), b"fixture-self-consistent setup\n")?;
+    println!(
+        "publisher={} parent_root={root} version=1 modules={}",
+        publisher.address().to_hex_literal(),
+        ids.len()
+    );
     Ok(())
 }

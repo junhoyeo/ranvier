@@ -12,7 +12,8 @@ import re
 from pathlib import Path
 
 # The checked-in lab gas-v2 pin allows 768 dependencies. Reserve one slot for
-# the entry module; framework dependencies can impose a lower effective limit.
+# the entry module; framework dependencies, transaction size, gas, and verifier
+# limits can make even smaller generated packages impossible to publish.
 LAB_MAX_GENERATED_MODULES = 767
 
 
