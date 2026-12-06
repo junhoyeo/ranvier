@@ -20,9 +20,12 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
 ## Required integration
 
 - The guest must verify the exact signed bytes and signature, enforce signed
-  `max_gas_amount` and the same pinned per-transaction proving maximum. Proving
-  budget exhaustion is `OUT_OF_GAS` (Keep). Test relaying, tampering, state
-  preservation, and the signed budget in the integrated guest.
+  `max_gas_amount` and the same pinned per-transaction proving maximum. After
+  valid authentication and prologue, exhaustion of the deterministic guest
+  proving meter is `OUT_OF_GAS` (Keep). Decode, authentication, outcome
+  recording, and epilogue work require separately bounded budgets. A host prover
+  failure or timeout must never become a charged Keep. Test relaying, tampering,
+  state preservation, and the signed budget in the integrated guest.
 - The paired vault must verify a proof binding the exact FIFO start, end and
   domain-bound prefix commitment before calling `consume`; authorization by
   address alone is not proof verification. Deadline enforcement and liveness
