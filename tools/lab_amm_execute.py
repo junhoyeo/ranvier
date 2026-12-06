@@ -33,6 +33,8 @@ ELF_SIZE = 28_521_896
 ELF_SHA256 = "6893ecc09d71e2f02ca5d17c0ce3c48f34ad638040332f4ae806c45fe370dd79"
 HOST_SIZE = 39_305_832
 HOST_SHA256 = "5fb25308ac47e73aa9ea88007606c127189e886a46f44759096835acff37d462"
+INTERPRETER_SIZE = 8_240_808
+INTERPRETER_SHA256 = "f9ebcb3492b9e243608afaaea8c1eae73c6daeb0e3e6d507a97578cc72e9e635"
 OBSERVATIONS_SIZE = 445
 OBSERVATIONS_SHA3 = "7cc313581ade87360755dfd37eab6bc5079cc1eed23409632c81d0546d630389"
 ORACLE_OUTPUT_SIZE = 849_819
@@ -82,30 +84,43 @@ def write_new(path, data, mode=0o600):
         os.fsync(f.fileno())
 
 
-def run_capped(args, out_dir, stdout_max):
-    """Stream both pipes without deadlock; kill the child group on overflow."""
-    stdout_fd = os.open(out_dir / "stdout.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    stderr_fd = os.open(out_dir / "stderr.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    out_r, out_w = os.pipe()
-    err_r, err_w = os.pipe()
-    actions = [(os.POSIX_SPAWN_DUP2, out_w, 1), (os.POSIX_SPAWN_DUP2, err_w, 2),
-               (os.POSIX_SPAWN_CLOSE, out_r), (os.POSIX_SPAWN_CLOSE, err_r),
-               (os.POSIX_SPAWN_CLOSE, out_w), (os.POSIX_SPAWN_CLOSE, err_w)]
-    try:
-        pid = os.posix_spawn(args[0], args, os.environ.copy(), file_actions=actions, setpgroup=0)
-    except BaseException:
-        for fd in (out_r, out_w, err_r, err_w, stdout_fd, stderr_fd):
+def run_capped(args, out_dir, stdout_max, prefix):
+    """Stream both pipes; kill and reap the child group on any failure."""
+    fds = set()
+    selector = None
+    pid = None
+    def remember(fd):
+        fds.add(fd)
+        return fd
+    def close_fd(fd):
+        if fd in fds:
+            fds.remove(fd)
             os.close(fd)
-        raise
-    os.close(out_w)
-    os.close(err_w)
-    selector = selectors.DefaultSelector()
-    limits = {out_r: (stdout_fd, stdout_max), err_r: (stderr_fd, STDERR_MAX)}
-    totals = {out_r: 0, err_r: 0}
-    for fd in limits:
-        os.set_blocking(fd, False)
-        selector.register(fd, selectors.EVENT_READ)
+    def reap(child):
+        while True:
+            try:
+                return os.waitpid(child, 0)[1]
+            except InterruptedError:
+                continue
     try:
+        stdout_fd = remember(os.open(out_dir / f"{prefix}.stdout.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        stderr_fd = remember(os.open(out_dir / f"{prefix}.stderr.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        out_r, out_w = os.pipe()
+        remember(out_r); remember(out_w)
+        err_r, err_w = os.pipe()
+        remember(err_r); remember(err_w)
+        actions = [(os.POSIX_SPAWN_DUP2, out_w, 1), (os.POSIX_SPAWN_DUP2, err_w, 2),
+                   (os.POSIX_SPAWN_CLOSE, out_r), (os.POSIX_SPAWN_CLOSE, err_r),
+                   (os.POSIX_SPAWN_CLOSE, out_w), (os.POSIX_SPAWN_CLOSE, err_w)]
+        pid = os.posix_spawn(args[0], args, os.environ.copy(), file_actions=actions, setpgroup=0)
+        close_fd(out_w)
+        close_fd(err_w)
+        selector = selectors.DefaultSelector()
+        limits = {out_r: (stdout_fd, stdout_max), err_r: (stderr_fd, STDERR_MAX)}
+        totals = {out_r: 0, err_r: 0}
+        for fd in limits:
+            os.set_blocking(fd, False)
+            selector.register(fd, selectors.EVENT_READ)
         while selector.get_map():
             for key, _ in selector.select():
                 fd = key.fd
@@ -115,7 +130,7 @@ def run_capped(args, out_dir, stdout_max):
                     continue
                 if not chunk:
                     selector.unregister(fd)
-                    os.close(fd)
+                    close_fd(fd)
                     continue
                 dest, limit = limits[fd]
                 if totals[fd] + len(chunk) > limit:
@@ -124,26 +139,35 @@ def run_capped(args, out_dir, stdout_max):
                 view = memoryview(chunk)
                 while view:
                     view = view[os.write(dest, view):]
-    except BaseException:
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        raise
+        status = reap(pid)
+        pid = None
+        os.fsync(stdout_fd)
+        os.fsync(stderr_fd)
+        if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+            raise RuntimeError("SP1 execute failed; see retained stdout/stderr logs")
     finally:
-        for key in list(selector.get_map().values()):
-            selector.unregister(key.fd)
-            os.close(key.fd)
-        selector.close()
-        _, status = os.waitpid(pid, 0)
-        try:
-            os.fsync(stdout_fd)
-            os.fsync(stderr_fd)
-        finally:
-            os.close(stdout_fd)
-            os.close(stderr_fd)
-    if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-        raise RuntimeError("SP1 execute failed; see retained stdout/stderr logs")
+        if pid is not None:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            reap(pid)
+        if selector is not None:
+            selector.close()
+        for fd in list(fds):
+            close_fd(fd)
+
+
+def publish_completion(out_dir, result):
+    """Atomically publish a no-replacement marker after durable artifacts."""
+    pending = out_dir / ".complete.pending"
+    write_new(pending, result)
+    os.link(pending, out_dir / "COMPLETE")
+    dir_fd = os.open(out_dir, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
 
 
 def main():
@@ -152,6 +176,8 @@ def main():
     p.add_argument("--elf-sha256", type=hex_pin, required=True)
     p.add_argument("--gas-host", type=Path, required=True)
     p.add_argument("--gas-host-sha256", type=hex_pin, required=True)
+    p.add_argument("--interpreter", type=Path, required=True)
+    p.add_argument("--interpreter-sha256", type=hex_pin, required=True)
     p.add_argument("--signed", type=Path, required=True)
     p.add_argument("--bundle", type=Path, required=True)
     p.add_argument("--witness-sha3", type=hex_pin, required=True)
@@ -160,8 +186,9 @@ def main():
                    help="independently pinned exact byte length")
     p.add_argument("--out", type=Path, required=True, help="new output directory")
     a = p.parse_args()
-    if a.elf_sha256 != ELF_SHA256 or a.gas_host_sha256 != HOST_SHA256:
-        raise ValueError("ELF or host pin does not match this lab profile")
+    if (a.elf_sha256 != ELF_SHA256 or a.gas_host_sha256 != HOST_SHA256
+            or a.interpreter_sha256 != INTERPRETER_SHA256):
+        raise ValueError("ELF or runner pin does not match this lab profile")
     if a.observations_size != OBSERVATIONS_SIZE or a.observations_sha3 != OBSERVATIONS_SHA3:
         raise ValueError("observation does not match independently reviewed lab pin")
     # This is a single-user lab. The output parent must be private to the
@@ -185,10 +212,14 @@ def main():
     # between hashing and execution. This does not establish ELF provenance.
     elf = bounded_read(a.elf, ELF_SIZE, ELF_SIZE)
     runner = bounded_read(a.gas_host, HOST_SIZE, HOST_SIZE)
-    if hashlib.sha256(elf).hexdigest() != a.elf_sha256 or hashlib.sha256(runner).hexdigest() != a.gas_host_sha256:
-        raise ValueError("ELF or gas-host binary pin mismatch")
+    interpreter = bounded_read(a.interpreter, INTERPRETER_SIZE, INTERPRETER_SIZE)
+    if (hashlib.sha256(elf).hexdigest() != a.elf_sha256
+            or hashlib.sha256(runner).hexdigest() != a.gas_host_sha256
+            or hashlib.sha256(interpreter).hexdigest() != a.interpreter_sha256):
+        raise ValueError("ELF or runner binary pin mismatch")
     a.out.mkdir(mode=0o700)
     for name, data, mode in [("guest.elf", elf, 0o600), ("gas-host", runner, 0o700),
+                             ("interpreter", interpreter, 0o700),
                              ("witness.bcs", witness, 0o600), ("signed.bcs", signed, 0o600),
                              ("observations.bcs", observations, 0o600), ("receipt.bcs", receipt, 0o600)]:
         write_new(a.out / name, data, mode)
@@ -199,13 +230,13 @@ def main():
                    + len(bcs_vec(bytes(ORACLE_OUTPUT_SIZE)))
                    + 1 + 24 * (len(bcs_vec(bytes(32))) + 8)
                    + OBSERVATIONS_SIZE)
-    stdout_path = a.out / "stdout.log"
+    stdout_path = a.out / "pgu.stdout.log"
     args = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
             str((a.out / "gas-host").resolve()), str((a.out / "guest.elf").resolve()),
             str((a.out / "witness.bcs").resolve()), str((a.out / "signed.bcs").resolve())]
     # Bound output while the child runs, not only after it exits.
     stdout_max = 2 * public_size + 128
-    run_capped(args, a.out, stdout_max)
+    run_capped(args, a.out, stdout_max, "pgu")
     # Parse exactly one bounded stdout line, never a substring of merged logs.
     report = bounded_read(stdout_path, stdout_max).decode("ascii")
     # Reviewed SP1 6.10 host source SHA-256:
@@ -220,19 +251,29 @@ def main():
     gas, instructions, public_hex = match.groups()
     public = bytes.fromhex(public_hex)
     write_new(a.out / "guest.public", public)
+    # Independently measure SP1 interpreter global_clk on the same copied ELF
+    # and exact same ordered input bytes; do not equate instructions with cycles.
+    interpreter_public = a.out / "interpreter.public"
+    interpreter_args = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
+                        str((a.out / "interpreter").resolve()), str((a.out / "guest.elf").resolve()),
+                        str(interpreter_public.resolve()), str((a.out / "witness.bcs").resolve()),
+                        str((a.out / "signed.bcs").resolve())]
+    run_capped(interpreter_args, a.out, STDERR_MAX, "interpreter")
+    interpreter_bytes = bounded_read(interpreter_public, public_size, public_size)
+    if interpreter_bytes != public:
+        raise RuntimeError("PGU host and interpreter public bytes differ")
+    interpreter_log = bounded_read(a.out / "interpreter.stderr.log", STDERR_MAX).decode("utf-8")
+    clocks = re.findall(r"^SP1 execution: exit=0, global_clk=([0-9]{1,20}), elapsed_ms=[0-9]{1,20}, public_bytes=([0-9]{1,20})$", interpreter_log, re.MULTILINE)
+    if len(clocks) != 1 or int(clocks[0][1]) != public_size:
+        raise RuntimeError("missing successful interpreter report; see retained logs")
+    global_clk = clocks[0][0]
     # Completion marker is published last. Any directory without it is an
     # incomplete or failed attempt and must not be consumed as a success.
-    result = (f"exit=0 instructions={instructions} pgu={gas} public_bytes={len(public)} "
-              f"public_sha256={hashlib.sha256(public).hexdigest()} "
-              f"elf_sha256={a.elf_sha256} gas_host_sha256={a.gas_host_sha256}\n")
-    pending = a.out / ".complete.pending"
-    write_new(pending, result.encode("ascii"))
-    os.link(pending, a.out / "COMPLETE")  # atomic, no replacement
-    dir_fd = os.open(a.out, os.O_RDONLY)
-    try:
-        os.fsync(dir_fd)
-    finally:
-        os.close(dir_fd)
+    result = (f"exit=0 global_clk={global_clk} instructions={instructions} pgu={gas} "
+              f"public_bytes={len(public)} public_sha256={hashlib.sha256(public).hexdigest()} "
+              f"elf_sha256={a.elf_sha256} gas_host_sha256={a.gas_host_sha256} "
+              f"interpreter_sha256={a.interpreter_sha256}\n")
+    publish_completion(a.out, result.encode("ascii"))
     print(result, end="")
     print("Local execution only; compare guest.public with independently pinned oracle before any parity claim.")
 
