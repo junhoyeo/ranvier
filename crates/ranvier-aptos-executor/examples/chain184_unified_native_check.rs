@@ -30,8 +30,8 @@ fn context(w: &DepositWitness, input: &[u8], old: bool, root:[u8;32], version:u6
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [deposit_path, issuance_witness_path, batch_dir, batch_witness_path, payment_witness_path, export_dir] = args.as_slice() else {
-        anyhow::bail!("usage: chain184_unified_native_check DEPOSIT_INPUT ISSUANCE_WITNESS BATCH_DIR BATCH_WITNESS PAYMENT_WITNESS NEW_EXPORT_DIR")
+    let [deposit_path, issuance_witness_path, batch_dir, batch_witness_path, payment_witness_path, export_dir, timestamp_arg] = args.as_slice() else {
+        anyhow::bail!("usage: chain184_unified_native_check DEPOSIT_INPUT ISSUANCE_WITNESS BATCH_DIR BATCH_WITNESS PAYMENT_WITNESS NEW_EXPORT_DIR PUBLICATION_TIMESTAMP_SECS")
     };
     let input = fs::read(deposit_path)?; let issuance_witness = fs::read(issuance_witness_path)?;
     let w = DepositWitness::decode(&input).map_err(|e| anyhow::anyhow!("invalid deposit witness: {e:?}"))?;
@@ -45,7 +45,9 @@ fn main() -> Result<()> {
     ensure!(root == issuance.post_state_root && parent.version == issuance.post_version, "lineage mismatch");
     let state = InMemoryStateStore::new_with_state_values(parent.values.clone());
     let clock = CurrentTimeMicroseconds::fetch_config(&state).context("no clock")?;
-    let timestamp = clock.microseconds.checked_add(999_999).context("clock overflow")? / 1_000_000;
+    let timestamp: u64 = timestamp_arg.to_str().context("timestamp not UTF-8")?.parse()?;
+    ensure!(u128::from(clock.microseconds) <= u128::from(timestamp) * 1_000_000,
+        "publication timestamp precedes Move clock");
     let a = chain184_unified::execute_issuance(&input,&issuance_witness,
         context(&w,&input,true,w.pre_state_root,0,[0;32],1,timestamp,2))?;
     let predecessor = sha256(&a);
@@ -70,6 +72,13 @@ fn main() -> Result<()> {
         && payment.statement.post_state_root == *state_commitment(&payment_post.values)?.as_ref()
         && payment.statement.outputs == *HashValue::sha3_256_of(&payment_outputs).as_ref(),
         "payment-only outbox or native parity mismatch");
+    let signed_txns: Vec<SignedTransaction> = bcs::from_bytes(&signed)?;
+    let expired_at = signed_txns.iter().map(|tx| tx.expiration_timestamp_secs()).min().context("empty signed vector")?;
+    let mut expired = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
+    expired.statement.publication.timestamp = fixed(expired_at);
+    let error = chain184_unified::execute_signed(&batch_witness,&signed,expired)
+        .err().context("expired transaction accepted")?;
+    ensure!(format!("{error:#}").contains("expired signed transaction"), "wrong expiry guard: {error:#}");
     let mut wrong = context(&w,&signed,false,root,parent.version,predecessor,2,timestamp,2);
     wrong.statement.publication.ordered_inputs[0] ^= 1;
     ensure!(chain184_unified::execute_signed(&batch_witness,&signed,wrong).is_err(), "wrong ordered input accepted");
