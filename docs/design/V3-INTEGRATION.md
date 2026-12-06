@@ -182,7 +182,12 @@ renaming the schema does not enforce those limits. Test the 2,048/2,049 module
 boundary and multiple modules. The guest executes and proves the entire selected authenticated FIFO forced
 prefix before ordinary items. Forced Discard is an independently verified
 consumed-item outcome with unchanged root, not an ordinary included Discard;
-ordinary Discards and Retry are invalid. Before spec finalization, establish
+ordinary Discards and Retry are invalid. Only a single-signer Ed25519 forced
+item without a fee payer can be kept. Any other authenticator, including a
+sponsored transaction, is a proof-bound forced Discard charged `D_discard + B *
+signed_bytes`, advancing the cursor without changing the root. Sponsored
+Ed25519 with exactly two signatures is ordinary-only and charged two A terms.
+Before spec finalization, establish
 that the checked worst-case K-prefix cost and shape fit the batch budget and
 pinned witness, signed-byte, gas and mandatory-system-work caps. A per-batch
 cost inequality alone does not establish reservation capacity or liveness. The guest does not claim host-provided roots,
