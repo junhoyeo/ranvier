@@ -32,7 +32,6 @@ enum Run {
     Pinned,
     BlobCandidate,
     BlobPinned,
-    BlobReplay,
 }
 
 fn read_pinned(dir: &Path, name: &str, pin: &str) -> Result<Vec<u8>> {
@@ -326,11 +325,180 @@ fn witness_size_pinned_capture() -> Result<()> {
 #[test]
 #[ignore = "requires independently pinned witness-size research fixture"]
 fn witness_size_replay_only_capture() -> Result<()> {
-    run(Run::BlobReplay)
+    replay_only_capture()
+}
+
+// Research calibration uses local fixture outputs for parity, not as a trust anchor.
+fn replay_only_capture() -> Result<()> {
+    let dir = std::path::PathBuf::from(env::var("RANVIER_MIN_FIXTURE")?);
+    let size: u64 = env::var("RANVIER_MIN_BLOB_BYTES")?.parse()?;
+    ensure!(size > 0, "blob size must be positive");
+    let parent = fs::read(dir.join("parent.bcs"))?;
+    let signed = fs::read(dir.join("transactions.bcs"))?;
+    let expected_outputs = fs::read(dir.join("outputs.bcs"))?;
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
+    ensure!(
+        manifest["scope"] == "witness-size-calibration-no-delayed-fields-lab"
+            && manifest["blob"]["requested_bytes"].as_u64() == Some(size),
+        "wrong blob fixture"
+    );
+    let snapshot = wire::decode_snapshot(&parent)?;
+    let root = HashValue::from_hex(&snapshot.root)?;
+    let version = snapshot.version;
+    ensure!(
+        version == 10 && snapshot.chain_id == 4,
+        "wrong local fixture profile"
+    );
+    let publisher: AccountAddress = manifest["publisher"]
+        .as_str()
+        .context("missing publisher")?
+        .parse()?;
+    let caller: AccountAddress = manifest["caller"]
+        .as_str()
+        .context("missing caller")?
+        .parse()?;
+    ensure!(
+        publisher != caller && publisher > AccountAddress::TEN,
+        "wrong accounts"
+    );
+    let txs = transactions(&signed, snapshot.chain_id, 2)?;
+    check_entry(
+        &txs[0],
+        publisher,
+        "large_packages",
+        "stage_code_chunk_and_publish_to_account",
+    )?;
+    check_entry(&txs[1], caller, "pool", "record_tick_zero")?;
+    let TransactionPayload::EntryFunction(entry) = txs[1].payload() else {
+        unreachable!()
+    };
+    ensure!(
+        *entry.module().address() == publisher && entry.args().is_empty(),
+        "wrong caller target"
+    );
+    let context = LabBatchContext {
+        expected_chain_id: snapshot.chain_id,
+        fixed_features_bcs: fs::read(dir.join("features.bcs"))?,
+        fixed_gas_v1_bcs: None,
+        fixed_gas_v2_bcs: fs::read(dir.join("gas-v2.bcs"))?,
+        override_pins: StrictOverridePins {
+            enable_enum_option: true,
+            enable_framework_for_option: true,
+            option_builtin_hash: *HashValue::from_hex(
+                "4ce5980ecbbb1c3e6e791609dac6d37f4cca1dbe2d9a1b00b517dcd095a12aae",
+            )?
+            .as_ref(),
+            mem_builtin_hash: *HashValue::from_hex(
+                "2bfb709b92928d7749b65e6f62e2203f51599bb51fdc97340907d9c3a18be2ea",
+            )?
+            .as_ref(),
+        },
+        max_transactions: 2,
+        max_signed_bytes: signed.len(),
+        max_gas_per_block: 100_000_000,
+    };
+    let cold = pinned_full(&parent, root, version)?;
+    let vm = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+        concurrency_level: 1,
+        max_gas_per_block: context.max_gas_per_block,
+    })?;
+    let cold_outputs = vm.execute(&cold, txs, Mode::SequentialOnly)?;
+    ensure!(
+        bcs::to_bytes(&cold_outputs)? == expected_outputs
+            && cold_outputs.iter().all(|out| matches!(
+                out.status(),
+                TransactionStatus::Keep(ExecutionStatus::Success)
+            )),
+        "cold output differs or aborts"
+    );
+    let tag: StructTag = format!("{}::read_probe::Blob", publisher.to_hex_literal()).parse()?;
+    let blob = StateKey::resource(&publisher, &tag)?;
+    let value = cold.snapshot().get(&blob).context("missing blob")?;
+    let bytes: Vec<u8> = bcs::from_bytes(value.bytes())?;
+    ensure!(
+        bytes.len() == usize::try_from(size)? && bytes.iter().all(|byte| *byte == 7),
+        "wrong blob value"
+    );
+    let mut hints = cold.accessed_keys()?;
+    ensure!(hints.contains(&blob), "full execution did not read blob");
+    for output in &cold_outputs {
+        hints.extend(
+            output
+                .write_set()
+                .write_op_iter()
+                .map(|(key, _)| key.clone()),
+        );
+    }
+    let mut absent = BTreeSet::new();
+    for key in hints {
+        if !cold.snapshot().contains_key(&key) {
+            if let Some(id) = strict_module_id(&key)? {
+                absent.insert(id);
+            }
+        }
+    }
+    let limits = CaptureLimits {
+        max_rows: crate::authenticated_state::MAX_WITNESS_ROWS,
+        max_bytes: crate::authenticated_state::MAX_WITNESS_BYTES,
+    };
+    let captured = capture(&parent, root, version, limits, |view| {
+        let full = execute_on_assumed_full(
+            &context,
+            root,
+            version,
+            view,
+            absent.into_iter().collect(),
+            &signed,
+        )?;
+        ensure!(full.post_version == version + 2, "wrong full post version");
+        Ok((full.outputs, full.roots))
+    })?;
+    let expected_roots: Vec<String> = serde_json::from_value(manifest["roots_after"].clone())?;
+    ensure!(
+        bcs::to_bytes(&captured.outputs)? == expected_outputs
+            && captured
+                .roots
+                .iter()
+                .map(|root| format!("{root:x}"))
+                .collect::<Vec<_>>()
+                == expected_roots,
+        "full output or roots differ from local fixture"
+    );
+    let witness = WitnessState::new(root, version, &captured.witness)?;
+    let sparse = execute_on_assumed_witness(&context, root, version, &witness, &signed)?;
+    ensure!(
+        sparse.post_version == version + 2
+            && sparse.roots == captured.roots
+            && bcs::to_bytes(&sparse.outputs)? == expected_outputs,
+        "sparse replay differs"
+    );
+    ensure!(
+        sparse.witness.accessed_keys()?.contains(&blob),
+        "sparse execution did not read blob"
+    );
+    sparse.witness.ensure_no_extra()?;
+    let out = std::path::PathBuf::from(env::var("RANVIER_MIN_BUNDLE_OUT")?);
+    let empty_hash = HashValue::sha3_256_of(&[]);
+    publish_replay_bundle(
+        &out,
+        root,
+        version,
+        &signed,
+        &captured.witness,
+        &[],
+        empty_hash,
+    )?;
+    verify_replay_bundle(&out, root, version, &signed, empty_hash)?;
+    eprintln!(
+        "local replay-only capture root={root:x} version={version} witness_sha3={:x}",
+        HashValue::sha3_256_of(&captured.witness)
+    );
+    Ok(())
 }
 
 fn run(run: Run) -> Result<()> {
-    let blob_size: Option<u64> = if matches!(&run, Run::BlobCandidate | Run::BlobPinned | Run::BlobReplay) {
+    let blob_size: Option<u64> = if matches!(&run, Run::BlobCandidate | Run::BlobPinned) {
         let size = env::var("RANVIER_MIN_BLOB_BYTES")?.parse()?;
         ensure!(size > 0, "blob size must be positive");
         Some(size)
@@ -593,7 +761,7 @@ fn run(run: Run) -> Result<()> {
     };
     let mut full_observation = None;
     let captured = capture(&parent, root, version, limits, |view| {
-        let gated = execute_on_assumed_full(&context, root, version, view, absent.clone(), &signed)?;
+        let gated = execute_on_assumed_full(&context, root, version, view, absent, &signed)?;
         ensure!(
             gated.post_version == version.checked_add(2).context("version overflow")?,
             "full post version mismatch"
@@ -680,43 +848,6 @@ fn run(run: Run) -> Result<()> {
     );
     replay.witness.ensure_no_extra()?;
     let observation_bytes = bcs::to_bytes(&sparse_observation)?;
-    // The replay-only witness is captured separately so observer reads do not
-    // become mandatory inputs to a generic replay guest. The observation is
-    // retained as a native diagnostic sidecar, not a guest public value.
-    let replay_only = if matches!(&run, Run::BlobReplay) {
-        let replay_capture = capture(&parent, root, version, limits, |view| {
-            let gated = execute_on_assumed_full(&context, root, version, view, absent, &signed)?;
-            ensure!(
-                gated.post_version == version.checked_add(2).context("version overflow")?,
-                "replay-only full post version mismatch"
-            );
-            Ok((gated.outputs, gated.roots))
-        })?;
-        ensure!(
-            replay_capture.roots == captured.roots
-                && bcs::to_bytes(&replay_capture.outputs)? == expected_outputs,
-            "replay-only full execution differs"
-        );
-        let input = WitnessState::new(root, version, &replay_capture.witness)?;
-        let replay = execute_on_assumed_witness(&context, root, version, &input, &signed)?;
-        ensure!(
-            replay.post_version == version.checked_add(2).context("version overflow")?
-                && replay.roots == captured.roots
-                && bcs::to_bytes(&replay.outputs)? == expected_outputs,
-            "replay-only sparse execution differs"
-        );
-        ensure!(
-            replay
-                .witness
-                .accessed_keys()?
-                .contains(blob_key.as_ref().context("missing blob key")?),
-            "replay-only sparse execution did not read blob"
-        );
-        replay.witness.ensure_no_extra()?;
-        Some(replay_capture.witness)
-    } else {
-        None
-    };
     match run {
         Run::Candidate | Run::BlobCandidate => {
             let path = std::path::PathBuf::from(env::var("RANVIER_MIN_OBSERVATION_CANDIDATE_OUT")?);
@@ -726,32 +857,11 @@ fn run(run: Run) -> Result<()> {
                 HashValue::sha3_256_of(&observation_bytes)
             );
         }
-        Run::Pinned | Run::BlobPinned | Run::BlobReplay => {
+        Run::Pinned | Run::BlobPinned => {
             let expected = HashValue::from_hex(&env::var("RANVIER_MIN_OBSERVATIONS_SHA3")?)?;
             let path = std::path::PathBuf::from(env::var("RANVIER_MIN_BUNDLE_OUT")?);
-            if let Some(witness) = replay_only.as_deref() {
-                publish_replay_bundle(
-                    &path,
-                    root,
-                    version,
-                    &signed,
-                    witness,
-                    &observation_bytes,
-                    expected,
-                )?;
-                verify_replay_bundle(&path, root, version, &signed, expected)?;
-            } else {
-                publish_bundle(
-                    &path,
-                    root,
-                    version,
-                    &signed,
-                    &captured.witness,
-                    &observation_bytes,
-                    expected,
-                )?;
-                verify_bundle(&path, root, version, &signed, expected)?;
-            }
+            publish_bundle(&path, root, version, &signed, &captured.witness, &observation_bytes, expected)?;
+            verify_bundle(&path, root, version, &signed, expected)?;
         }
     }
     Ok(())

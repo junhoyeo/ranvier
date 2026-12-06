@@ -38,14 +38,17 @@ Blob length prefix and first byte; it does not independently attribute the
 read to transaction 1 or compare every Blob byte. These are fixture data, not
 environment-variable product flags.
 
-The ignored `witness_size_replay_only_capture` test also preserves those
-native checks and full/sparse observation parity, then separately captures and
-closes an execution-only witness. It compares every output and post-root to the
-same pinned oracle. Its bundle's `observations.bcs` is a native diagnostic
-sidecar, not a value committed by a generic replay guest. Its receipt uses the
-`ranvier/amm-replay-only-bundle/v1` domain, distinct from the legacy observed
-bundle; consumers must verify the expected domain. The replay-only witness is
-not interchangeable with the observation-inclusive guest input.
+The ignored `witness_size_replay_only_capture` test uses the local fixture
+and Blob size from `RANVIER_MIN_FIXTURE` and `RANVIER_MIN_BLOB_BYTES`. It
+replays the exact signed batch on full and sparse state, compares complete
+outputs and every post-root, checks the Blob bytes and reads, and closes the
+execution-only witness. `RANVIER_MIN_BUNDLE_OUT` must name a new directory.
+The fixture generator also checks that the second measured transaction read
+the Blob. This local parity check is not an independently authenticated
+chain state. The bundle uses `ranvier/amm-replay-only-bundle/v1` and its empty
+`observations.bcs` is a receipt sidecar, not a guest public value. The generic
+guest's public bytes must separately match the native replay. No independent
+inventory or observation pin is required for this replay-only path.
 
 The new guest uses the same shared lab execution, tick observer and closure as
 `lab-minimal-amm`. It reads three raw records: fixed-size BCS `Case`, witness,
