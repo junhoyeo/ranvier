@@ -27,12 +27,24 @@ pub struct ExecutionSpecV1 {
     pub native_struct_implementation_hash: Calibrated<[u8; 32]>,
     /// Exact canonical encoding of the effective verifier configuration.
     pub verifier_config_bcs: Calibrated<Vec<u8>>,
+    pub builtins: BuiltinOverridesV1,
     pub gas_schedule_hash: Calibrated<[u8; 32]>,
     pub fee_policy: Calibrated<FeePolicyV1>,
     pub reserved_addresses: Vec<[u8; 32]>,
     pub witness: WitnessLimitsV1,
     pub proving_work: ProvingWorkSpecV1,
     pub data_availability: DataAvailabilitySpecV1,
+}
+
+/// Effective builtin overrides and their upstream feature controls. Hashes bind
+/// the exact effective bytes, not bytes supplied by a runtime witness.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+pub struct BuiltinOverridesV1 {
+    pub enum_option: Calibrated<bool>,
+    pub framework_for_option: Calibrated<bool>,
+    pub option_effective_sha3: Calibrated<[u8; 32]>,
+    pub mem_effective_sha3: Calibrated<[u8; 32]>,
 }
 
 /// Fee semantics must be explicitly selected; unresolved semantics cannot be
@@ -139,6 +151,12 @@ mod tests {
             deserializer_implementation_hash: Calibrated::Placeholder,
             native_struct_implementation_hash: Calibrated::Placeholder,
             verifier_config_bcs: Calibrated::Placeholder,
+            builtins: BuiltinOverridesV1 {
+                enum_option: Calibrated::Placeholder,
+                framework_for_option: Calibrated::Placeholder,
+                option_effective_sha3: Calibrated::Placeholder,
+                mem_effective_sha3: Calibrated::Placeholder,
+            },
             gas_schedule_hash: Calibrated::Placeholder,
             fee_policy: Calibrated::Placeholder,
             reserved_addresses: vec![],
@@ -240,6 +258,16 @@ mod tests {
                 Calibrated::Value([1; 32])
         );
         changes_hash!(|s: &mut ExecutionSpecV1| s.verifier_config_bcs = Calibrated::Value(vec![1]));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.builtins.enum_option = Calibrated::Value(true));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.builtins.framework_for_option = Calibrated::Value(true)
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.builtins.option_effective_sha3 = Calibrated::Value([1; 32])
+        );
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.builtins.mem_effective_sha3 = Calibrated::Value([1; 32])
+        );
         changes_hash!(|s: &mut ExecutionSpecV1| s.gas_schedule_hash = Calibrated::Value([1; 32]));
         changes_hash!(|s: &mut ExecutionSpecV1| s.fee_policy = Calibrated::Value(FeePolicyV1::Burn));
         changes_hash!(|s: &mut ExecutionSpecV1| s.reserved_addresses = vec![[1; 32]]);
@@ -399,6 +427,10 @@ mod tests {
         spec.deserializer_implementation_hash = Calibrated::Value([0x43; 32]);
         spec.native_struct_implementation_hash = Calibrated::Value([0x44; 32]);
         spec.verifier_config_bcs = Calibrated::Value(vec![0xaa, 0xbb]);
+        spec.builtins.enum_option = Calibrated::Value(true);
+        spec.builtins.framework_for_option = Calibrated::Value(false);
+        spec.builtins.option_effective_sha3 = Calibrated::Value([0x66; 32]);
+        spec.builtins.mem_effective_sha3 = Calibrated::Value([0x77; 32]);
         spec.gas_schedule_hash = Calibrated::Value([0x33; 32]);
         spec.fee_policy = Calibrated::Value(FeePolicyV1::TransferToHolder);
         spec.reserved_addresses = vec![[0x55; 32]];
@@ -435,25 +467,29 @@ mod tests {
             66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67, 67,
             67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67,
             67, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
-            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 51, 51, 51, 51, 51,
+            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 1, 1, 0, 1, 102,
+            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
+            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 1, 119, 119, 119,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51, 51, 51, 51, 51,
             51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
-            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0,
-            0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0,
-            0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32,
-            0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0,
-            1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1,
-            39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42,
-            0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0,
-            0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0,
+            0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0,
+            0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0,
+            1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1,
+            36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39,
+            0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0,
+            0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0,
+            0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                128, 140, 4, 76, 138, 49, 225, 200, 206, 194, 56, 229, 29, 93, 191, 123, 70, 102,
-                210, 65, 34, 208, 160, 156, 74, 144, 187, 235, 132, 136, 171, 41
+                97, 16, 214, 141, 210, 93, 212, 237, 195, 74, 136, 204, 245, 140, 39, 131, 44, 116,
+                253, 243, 210, 36, 31, 12, 184, 214, 147, 168, 159, 30, 58, 133
             ]
         );
     }

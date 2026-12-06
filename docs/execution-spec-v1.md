@@ -15,6 +15,10 @@ proving-work types from #218. The finalization method always rejects, even if
 those types later pass validation. No untrusted decoder is exposed: nested BCS
 sequences need independently enforced allocation bounds before decoding.
 Verifier validation, independent supported-kind inventories, queue semantics,
-and integration with the settlement pin remain incomplete. Encoding and fields
+upstream builtin-override selection and effective-byte hash verification, and
+integration with the settlement pin remain incomplete. Builtin feature controls
+and the SHA3 hashes of effective `0x1::option` and `0x1::mem` bytes are bound
+as explicit placeholders or values; neither a witness nor this draft authenticates
+the effective bytes. Encoding and fields
 are provisional, and this document does not authorize opening deployments or
 changing the current settlement protocol.
