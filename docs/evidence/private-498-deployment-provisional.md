@@ -67,6 +67,13 @@ corresponding exact block hashes. They remain unverified until finalized
 header ancestry and receipt decoding are independently established. The original raw evidence, including the complete
 prebroadcast snapshot, is retained under
 `~/ranvier-worktrees/205-private-settlement-chain-2678cb/settlement-evidence-128eda2/`.
+The committed `mev-pending-parent-163-readproof-frontier.json` and
+`mev-pending-parent-164-readproof-frontier.json` are raw proofs for the pinned
+runtime's `MevShield` pending counter at the respective parent blocks. They
+are not yet authenticated by finality or interpreted as a complete
+no-intervening-writers proof. Every deferred-execution queue, exact journaled
+transaction, and dispatch-precompile path also requires review.
+
 Do not confuse recorded RPC receipts or state reads with independently
 verified inclusion or finality.
 
