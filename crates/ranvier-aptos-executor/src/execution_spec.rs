@@ -1360,6 +1360,50 @@ mod tests {
     }
 
     #[test]
+    fn v3_manager_rejects_missing_invalid_or_unusable_gas_schedule() -> anyhow::Result<()> {
+        use aptos_block_executor::code_cache_global_manager::AptosModuleCacheManager;
+        use aptos_types::{
+            block_executor::{
+                config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata,
+            },
+            on_chain_config::{Features, GasScheduleV2},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::prod_configs::aptos_prod_verifier_config;
+        use std::collections::HashMap;
+        let features_bytes = include_bytes!("../fixtures/v3-diagnostic-spec/features.bcs");
+        let features: Features = bcs::from_bytes(features_bytes)?;
+        let mut expected = aptos_prod_verifier_config(0, &features);
+        expected.max_function_definitions = Some(17);
+        let features_key = StateKey::on_chain_config::<Features>()?;
+        let gas_key = StateKey::on_chain_config::<GasScheduleV2>()?;
+        let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None)
+            .local
+            .module_cache_config;
+        config.prefetch_framework_code = false;
+        let metadata = TransactionSliceMetadata::unknown();
+        let check = |gas: Option<Vec<u8>>| {
+            let mut rows = HashMap::from([(
+                features_key.clone(),
+                StateValue::new_legacy(features_bytes.to_vec().into()),
+            )]);
+            if let Some(bytes) = gas {
+                rows.insert(gas_key.clone(), StateValue::new_legacy(bytes.into()));
+            }
+            let state = LabState(rows);
+            let manager = AptosModuleCacheManager::new_with_spec_verifier(expected.clone());
+            manager.try_lock(&state, &config, metadata.clone()).is_err()
+        };
+        assert!(check(None));
+        assert!(check(Some(vec![0x80])));
+        assert!(check(Some(bcs::to_bytes(&GasScheduleV2 {
+            feature_version: 0,
+            entries: vec![]
+        })?)));
+        Ok(())
+    }
+
+    #[test]
     fn v3_genesis_feature_requirements() -> anyhow::Result<()> {
         use aptos_types::on_chain_config::{FeatureFlag, Features};
         let flags = [
