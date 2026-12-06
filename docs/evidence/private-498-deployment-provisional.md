@@ -87,7 +87,11 @@ It confirmed the fixed selectors and only constructor-created inbox under its
 compiler/runtime assumptions. It is not an authenticated execution trace or a
 complete deferred-hook audit, and it does not authorize deposits.
 
-## Current live-chain blocker
+## Historical Docker-chain blocker
+
+The owner subsequently authorized a separate fresh native private chain; this
+page describes only the earlier Docker chain. Its deployment, head and
+unverified proofs must not be relabelled as evidence from the native chain.
 
 After the recorded provisional CREATEs, the chain operator reported finalized
 height 517 and began capturing the next justification. Docker's local control
