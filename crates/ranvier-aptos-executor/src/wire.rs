@@ -1,4 +1,6 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
+#[cfg(test)]
+pub(crate) mod diagnostic_capture;
 pub mod chain83_local;
 pub mod deposit_transition;
 mod ledger;
