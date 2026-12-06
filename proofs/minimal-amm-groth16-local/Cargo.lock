@@ -2544,6 +2544,9 @@ name = "ranvier-unified-groth16-local"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bincode",
+ "libc",
+ "sha2",
  "sp1-sdk",
  "tracing-subscriber",
 ]
