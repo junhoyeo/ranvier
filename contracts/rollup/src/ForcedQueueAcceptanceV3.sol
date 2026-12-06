@@ -29,8 +29,7 @@ abstract contract ForcedQueueAcceptanceV3 {
     uint256 public lastAnchor;
     bool public escaped;
 
-    event Accepted(uint256 indexed from, uint256 indexed to, uint256 anchor, bytes32 accumulator, bytes32 daDigest,
-        bytes envelope);
+    event Accepted(uint256 indexed from, uint256 indexed to, uint256 anchor, bytes32 accumulator, bytes32 daDigest);
     event EscapeTriggered(uint256 indexed oldest);
 
     constructor(QueueConfig memory c, uint256 k, uint256 maxAnchorAge, uint256 grace, uint256 maxEnvelopeBytes) {
@@ -52,6 +51,7 @@ abstract contract ForcedQueueAcceptanceV3 {
 
     function accept(uint256 from, uint256 to, uint256 anchor, bytes calldata envelope, bytes calldata proof) external {
         require(!escaped, "escaped");
+        require(msg.sender == tx.origin && msg.sender.code.length == 0, "direct EOA only");
         require(!_overdue(), "escape required");
         require(envelope.length > 0 && envelope.length <= MAX_ENVELOPE_BYTES, "invalid envelope length");
         require(anchor < block.number && block.number - anchor <= MAX_ANCHOR_AGE && anchor >= lastAnchor,
@@ -71,7 +71,7 @@ abstract contract ForcedQueueAcceptanceV3 {
         require(_verifyAcceptance(values, proof), "invalid proof");
         lastAnchor = anchor;
         QUEUE.consume(from, to, accumulator);
-        emit Accepted(from, to, anchor, accumulator, digest, envelope);
+        emit Accepted(from, to, anchor, accumulator, digest);
     }
 
     function _overdue() internal view returns (bool) {

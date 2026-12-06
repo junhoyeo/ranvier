@@ -5,9 +5,7 @@ import {ForcedQueueAcceptanceV3} from "../src/ForcedQueueAcceptanceV3.sol";
 import {ForcedQueueV3} from "../src/ForcedQueueV3.sol";
 
 interface AcceptanceVm {
-    struct Log { bytes32[] topics; bytes data; address emitter; }
-    function recordLogs() external;
-    function getRecordedLogs() external returns (Log[] memory);
+    function prank(address msgSender, address txOrigin) external;
     function roll(uint256) external;
     function deal(address, uint256) external;
 }
@@ -47,11 +45,14 @@ contract ForcedQueueAcceptanceV3Test {
     }
     function attempt(uint256 from, uint256 to, uint256 anchor, bytes memory da, bytes memory proof)
         internal returns (bool ok) {
+        vm.prank(address(0x1234), address(0x1234));
         (ok,) = address(v).call(abi.encodeCall(v.accept, (from, to, anchor, da, proof)));
     }
     function accept(uint256 from, uint256 to, uint256 anchor) internal {
         bytes memory da = hex"abcd";
-        v.accept(from, to, anchor, da, proofFor(from, to, anchor, da));
+        bytes memory proof = proofFor(from, to, anchor, da);
+        vm.prank(address(0x1234), address(0x1234));
+        v.accept(from, to, anchor, da, proof);
     }
     function testNoPendingAndAnchorBoundaries() public {
         vm.roll(100);
@@ -100,28 +101,19 @@ contract ForcedQueueAcceptanceV3Test {
         require(!attempt(2, 3, 100, da, proofFor(2, 3, 100, da)), "next block admitted");
         accept(2, 3, 101);
     }
-    function testEnvelopeCapAndForwardedPublication() public {
+    function testEnvelopeCapAndContractCallerRejection() public {
         vm.roll(100); add(); vm.roll(101);
         require(!attempt(0, 1, 100, hex"", hex""), "empty envelope");
         require(!attempt(0, 1, 100, hex"0102030405", hex""), "oversize envelope");
         bytes memory data = hex"01020304";
         bytes memory proof = proofFor(0, 1, 100, data);
         AcceptanceForwarder forwarder = new AcceptanceForwarder();
-        vm.recordLogs();
-        forwarder.forward(v, 0, 1, 100, data, proof);
-        AcceptanceVm.Log[] memory logs = vm.getRecordedLogs();
-        bytes32 signature = keccak256("Accepted(uint256,uint256,uint256,bytes32,bytes32,bytes)");
-        bool found;
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(v) && logs[i].topics[0] == signature) {
-                (uint256 anchor, bytes32 accumulator, bytes32 digest, bytes memory published) =
-                    abi.decode(logs[i].data, (uint256, bytes32, bytes32, bytes));
-                require(anchor == 100 && accumulator != bytes32(0) && digest != bytes32(0), "event fields");
-                require(keccak256(published) == keccak256(data), "DA not published");
-                found = true;
-            }
-        }
-        require(found, "missing event");
+        vm.prank(address(0x1234), address(0x1234));
+        (bool ok,) = address(forwarder).call(abi.encodeCall(forwarder.forward, (v, 0, 1, 100, data, proof)));
+        require(!ok && q.cursor() == 0, "contract caller accepted");
+        vm.prank(address(0x1234), address(0x1234));
+        v.accept(0, 1, 100, data, proof);
+        require(q.cursor() == 1, "direct EOA rejected");
     }
     function testProofAndDaMismatchRollback() public {
         vm.roll(100); add(); vm.roll(101);
@@ -129,6 +121,7 @@ contract ForcedQueueAcceptanceV3Test {
         require(!attempt(0, 1, 100, hex"abce", proof), "DA mismatch");
         require(!attempt(0, 1, 100, hex"abcd", hex"00"), "invalid proof");
         require(q.cursor() == 0 && v.lastAnchor() == 0 && q.outstandingWork() == 13, "rollback");
+        vm.prank(address(0x1234), address(0x1234));
         v.accept(0, 1, 100, hex"abcd", proof);
         require(q.cursor() == 1 && v.lastAnchor() == 100, "accept");
     }
