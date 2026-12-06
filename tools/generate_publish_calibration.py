@@ -21,8 +21,6 @@ def main():
         parser.error("function count must be positive")
     if not 0 <= args.padding_bytes <= 65535 or args.linear_ops < 0:
         parser.error("padding must be 0..65535 bytes and operations nonnegative")
-    if args.functions == 1 and args.padding_bytes and args.linear_ops:
-        parser.error("one function cannot contain both padding and linear operations")
     args.output.mkdir()  # Do not overwrite an existing fixture.
     (args.output / "sources").mkdir()
     (args.output / "Move.toml").write_text(
@@ -37,14 +35,16 @@ def main():
         if args.padding_bytes:
             source.write(f'    const PADDING: vector<u8> = x"{"00" * args.padding_bytes}";\n')
         for i in range(args.functions):
-            if i == 0 and args.padding_bytes:
-                source.write("    public fun f0(): vector<u8> { PADDING }\n")
-            elif i == args.functions - 1 and args.linear_ops:
+            if i == args.functions - 1 and args.linear_ops:
                 source.write(f"    public fun f{i}(x: u64): u64 {{\n")
+                if i == 0 and args.padding_bytes:
+                    source.write("        let _padding = PADDING;\n")
                 source.write("        let y = x;\n")
                 for _ in range(args.linear_ops):
                     source.write("        y = y ^ 1;\n")
                 source.write("        y\n    }\n")
+            elif i == 0 and args.padding_bytes:
+                source.write("    public fun f0(): vector<u8> { PADDING }\n")
             else:
                 source.write(f"    public fun f{i}(x: u64): u64 {{ x }}\n")
         source.write("}\n")
