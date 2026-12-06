@@ -53,10 +53,17 @@ alternative DA method is claimed until measured on the target private chain.
 
 The proposed inclusion deadline is 7,200 L1 blocks from the original queue
 entry, not from a republished batch. This is a proposal, not a measured value.
-The immutable queue records the canonical transaction and its original L1
-height, and the guest binds the queue cursor and exact processed prefix to its
-proof. The vault checks both the prefix commitment and the deadline against
-current L1 state. An accepted successor cannot skip an overdue entry. Invalid,
+The immutable queue records each transaction and its original L1 height. The
+guest commits the consumed cursor range `(from, to]`, the queue accumulator at
+`to`, and an earlier L1 anchor (queue snapshot ID or block number) in its public
+values. At proof acceptance, the vault requires `from` to match the accepted
+cursor, checks the stored accumulator at `to`, and rejects an anchor older than
+N blocks. N is not calibrated or finalized. It also checks at the actual
+acceptance block that every due item has index at most `to`; otherwise it
+rejects the proof. The vault checks the DA commitment from the same submission
+calldata and advances head and cursor only after successful verification. The
+guest never needs to know a future acceptance block or timestamp. An accepted
+successor cannot skip an overdue entry. Invalid,
 expired, or already-consumed requests must have deterministic discard semantics
 so they cannot permanently poison the FIFO. A discarded forced entry is consumed
 without state changes. A kept forced entry follows ordinary Aptos semantics:
