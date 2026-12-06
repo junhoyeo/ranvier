@@ -62,9 +62,14 @@ sequencer transaction that would be discarded never enters the sealed
 transaction list. A forced discard is instead a separate proof-bound
 consumed-item outcome: the guest re-verifies the discard reason, the cursor
 advances, the root stays unchanged, and its proving work is charged against
-the forced reservation. Shared witness rows are attributed to the first
-transaction that opens them, using the same deterministic rule on both sides.
-A host prover failure or timeout is not a transaction outcome and cannot charge
+the forced reservation. There is no per-transaction witness attribution: the
+proving bound uses the sealed batch's total witness bytes. The proposed forced
+coverage rule is `F + W * max_batch_witness_bytes + K * (A_max + B *
+max_tx_bytes + C * gas_limit) <= batch_budget`, where `K` and the forced-item
+gas limit are pinned; malformed items and discarded outcomes must be covered.
+The final spec must also reconcile any separate staged-module and mandatory
+system-work bounds without double counting. A host prover failure or timeout
+is not a transaction outcome and cannot charge
 the sender. Such a discard does not promise successful execution. Each entry pays an L1 fee, and per-block admitted
 bytes and proving work are
 capped in the pinned spec. In addition, all outstanding forced entries together
