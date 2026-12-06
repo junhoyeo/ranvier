@@ -41,7 +41,8 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   enters the sealed batch. The L1 reservation fee is separate from L2 gas and
   never replaces it; there is no zero-fee execution path. These semantics are
   required but not implemented by this component.
-- The owner-selected, uncalibrated model in `docs/design/PROVING-COST-BOUND.md`
+- The owner-selected, uncalibrated model in
+  [`docs/design/PROVING-COST-BOUND.md` at #218 commit `60788f2`](https://github.com/junhoyeo/ranvier/blob/60788f2/docs/design/PROVING-COST-BOUND.md)
   charges one consumed-item sum: `F + W * total_batch_witness_bytes` plus
   `A[auth_kind] + B * signed_bytes + C * gas_used` for each Keep and
   `D_discard + B * signed_bytes` for each forced Discard. The proposed forced
