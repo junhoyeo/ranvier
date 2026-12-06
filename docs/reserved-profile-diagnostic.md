@@ -12,6 +12,6 @@ change the framework. It will report the exact VM status and check that no
 reserved module was written. If the upstream VM or Move framework rejects the
 transaction before the output guard, that does not test the guard.
 
-A source-only generator is present, but its output has not been observed or pinned.
+A source-only generator creates the checked-in, dependency-free fixture in a new package directory. It reports actual module write keys separately from submitted module IDs. Its output has not been observed or pinned.
 It does not yet test the precommit gate or establish sparse or guest parity.
 No build or validation result is claimed.

@@ -8,8 +8,10 @@ mod tao_genesis;
 use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::SimulationStateStore;
 use aptos_types::{
+    access_path::Path,
     account_config::AccountResource,
     on_chain_config::{FeatureFlag, Features},
+    state_store::state_key::inner::StateKeyInner,
     transaction::{EntryFunction, ExecutionStatus, TransactionStatus},
 };
 use move_core_types::{identifier::Identifier, language_storage::ModuleId};
@@ -100,6 +102,32 @@ fn main() -> Result<()> {
         "signed account control failed: {:?}",
         control_outputs.first().map(|o| o.status())
     );
+    // Never compile caller-supplied package contents. The empty destination is
+    // populated from the source-controlled, dependency-free diagnostic fixture.
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/reserved-profile/sha3.json"))?;
+    let files: [(&str, &[u8]); 2] = [
+        (
+            "Move.toml",
+            include_bytes!("../../../fixtures/reserved-profile/Move.toml"),
+        ),
+        (
+            "sources/reserved_probe.move",
+            include_bytes!("../../../fixtures/reserved-profile/sources/reserved_probe.move"),
+        ),
+    ];
+    for (name, bytes) in files {
+        ensure!(
+            manifest["files"][name].as_str()
+                == Some(format!("{:x}", aptos_crypto::HashValue::sha3_256_of(bytes)).as_str()),
+            "fixture checksum mismatch: {name}"
+        );
+    }
+    fs::create_dir(package)?;
+    fs::create_dir(package.join("sources"))?;
+    for (name, bytes) in files {
+        fs::write(package.join(name), bytes)?;
+    }
     let built = aptos_framework::BuiltPackage::build(
         package.clone(),
         aptos_framework::BuildOptions {
@@ -138,9 +166,21 @@ fn main() -> Result<()> {
     tx.verify_signature()?;
     let outputs = vm.execute(&state, vec![tx.clone()], Mode::SequentialOnly)?;
     ensure!(outputs.len() == 1, "unexpected output count");
+    let mut written_modules = Vec::new();
+    for (key, _) in outputs[0].write_set().write_op_iter() {
+        if let StateKeyInner::AccessPath(access) = key.inner() {
+            if let Path::Code(id) = bcs::from_bytes(&access.path)? {
+                ensure!(
+                    access.address == *id.address(),
+                    "inconsistent module write key"
+                );
+                written_modules.push(id);
+            }
+        }
+    }
     // Raw VM observations are not the #236 gated acceptance decision.
     println!(
-        "RAW VM status={:?} gas={} module_ids={ids:?}",
+        "RAW VM status={:?} gas={} submitted={ids:?} written={written_modules:?}",
         outputs[0].status(),
         outputs[0].gas_used()
     );
