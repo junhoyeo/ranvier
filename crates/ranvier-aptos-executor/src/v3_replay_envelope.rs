@@ -75,12 +75,38 @@ pub struct Limits {
     pub max_ordinary_signed_bytes: usize,
 }
 
+/// The parsed envelope remains tied to the exact bytes used for its DA digest.
+/// It is not an authenticated queue, state or deployment context.
+pub struct DecodedReplay<'a> {
+    encoded: &'a [u8],
+    envelope: ReplayEnvelope,
+}
+
+impl<'a> DecodedReplay<'a> {
+    pub fn decode(bytes: &'a [u8], limits: &Limits) -> Result<Self> {
+        let envelope = ReplayEnvelope::decode(bytes, limits)?;
+        Ok(Self { encoded: bytes, envelope })
+    }
+
+    /// Execution must derive all inputs from this parsed envelope.
+    pub fn envelope(&self) -> &ReplayEnvelope { &self.envelope }
+
+    pub fn da_commitment(&self) -> Result<[u8; 32]> {
+        ReplayEnvelope::da_commitment(self.encoded)
+    }
+
+    pub fn forced_checkpoint(&self) -> Result<([u8; 32], [u8; 32])> {
+        let ReplayEnvelope::V1(body) = &self.envelope;
+        forced_checkpoint(body)
+    }
+}
+
 impl ReplayEnvelope {
     /// Check canonical BCS and simple shape limits. This does not verify
     /// signatures, outputs, queue membership, maturity or state transitions.
     /// The byte cap must be enforced before allocating or reading input; this
     /// function alone does not bound allocation in the enclosing I/O layer.
-    pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Self> {
+    fn decode(bytes: &[u8], limits: &Limits) -> Result<Self> {
         ensure!(bytes.len() <= limits.max_envelope_bytes, "oversized envelope");
         preflight(bytes, limits)?;
         let envelope: Self = bcs::from_bytes(bytes).context("invalid replay envelope")?;
@@ -107,7 +133,7 @@ impl ReplayEnvelope {
         Ok(envelope)
     }
 
-    pub fn da_commitment(bytes: &[u8]) -> Result<[u8; 32]> {
+    fn da_commitment(bytes: &[u8]) -> Result<[u8; 32]> {
         let len = u64::try_from(bytes.len())?;
         let mut hasher = Keccak256::new();
         hasher.update(DA_DOMAIN);
@@ -240,6 +266,20 @@ mod tests {
         let queue: [u8; 20] = decode_hex(vector["queue_hex"].as_str().unwrap()).try_into().unwrap();
         assert_eq!(forced_genesis(chain, queue).as_slice(),
             decode_hex(vector["checkpoint_hex"].as_str().unwrap()));
+    }
+    #[test]
+    fn decoded_replay_binds_hash_and_checkpoint_to_same_bytes() {
+        let (_, bytes, vector) = fixture();
+        let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 4,
+            max_forced_items: 2, max_ordinary_items: 2,
+            max_forced_signed_bytes: 1024, max_ordinary_signed_bytes: 1024 };
+        let decoded = DecodedReplay::decode(&bytes, &limits).unwrap();
+        let ReplayEnvelope::V1(body) = decoded.envelope();
+        assert_eq!(body.ordinary[0], [0x45, 0x67]);
+        assert_eq!(decoded.da_commitment().unwrap().as_slice(),
+            decode_hex(vector["da_commitment_hex"].as_str().unwrap()));
+        assert_eq!(decoded.forced_checkpoint().unwrap().1.as_slice(),
+            decode_hex(vector["forced_acc_to_hex"].as_str().unwrap()));
     }
     #[test]
     fn matches_independent_bcs_and_keccak_vectors() {
