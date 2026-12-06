@@ -6,7 +6,8 @@ import {V3Transition as V} from "../../src/v3/V3Transition.sol";
 import {DAEnvelopeCommitment as DA} from "../../src/v3/DAEnvelopeCommitment.sol";
 interface Vm { function roll(uint256) external; function chainId(uint256) external; function prank(address,address) external; function prank(address) external; function expectRevert(bytes4) external; function etch(address,bytes calldata) external; function deal(address,uint256) external; }
 // Test controls do not establish target-runtime precompile behavior.
-contract MappingMock { function addressMapping(address a) external pure returns (bytes32) { return bytes32(uint256(uint160(a))); } }
+contract MappingMock { function addressMapping(address a) external pure returns (bytes32) { return a == address(0x333) ? bytes32(0) : bytes32((uint256(1) << 200) | uint256(uint160(a))); } }
+contract BrokenBalanceMock { function getFreeBalance(bytes32) external pure returns (uint256) { return 7; } }
 contract BalanceMock { function getFreeBalance(bytes32 a) external view returns (uint256) { return address(uint160(uint256(a))).balance / 1e9; } }
 contract TestVerifier {
     bytes32 expectedHash;
@@ -28,7 +29,7 @@ contract NativeAtomicVaultV3Test {
         AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
         vault = new NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
             bytes32(uint256(2)), bytes32(uint256(3)), address(verifier), address(verifier).codehash,
-            bytes32(uint256(4)), 0, 1, 100, 10, 2);
+            bytes32(uint256(4)), 1, 10, 2);
     }
     function transition(bytes memory envelope) private view returns (V.Transition memory t) {
         t.chainId = block.chainid; t.vault = address(vault); t.queue = address(vault.QUEUE());
@@ -89,14 +90,26 @@ contract NativeAtomicVaultV3Test {
         require(!tooSmall && vault.INBOX().count() == 0);
         vm.prank(a); (bool okA,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", receiver));
         require(okA);
-        bytes32 first = sha256(abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), vault.instance(), bytes32(0), uint64(0), receiver, bytes32(uint256(uint160(a))), uint64(2)));
+        bytes32 first = sha256(abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), vault.instance(), bytes32(0), uint64(0), receiver, bytes32((uint256(1) << 200) | uint256(uint160(a))), uint64(2)));
         (bytes32 digestA, uint128 totalA) = vault.INBOX().prefix(1);
         require(digestA == first && totalA == 2);
         vm.prank(b); (bool okB,) = inbox.call{value: 3e9}(abi.encodeWithSignature("append(bytes32)", receiver));
         require(okB);
-        bytes32 second = sha256(abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), vault.instance(), first, uint64(1), receiver, bytes32(uint256(uint160(b))), uint64(3)));
+        bytes32 second = sha256(abi.encodePacked("ranvier/tao-deposit/v1", bytes1(0), vault.instance(), first, uint64(1), receiver, bytes32((uint256(1) << 200) | uint256(uint160(b))), uint64(3)));
         (bytes32 digestB, uint128 totalB) = vault.INBOX().prefix(2);
         require(digestB == second && totalB == 5);
+    }
+    function testDepositInvalidMappingAndFailedDeltaRollBack() public {
+        address inbox = address(vault.INBOX());
+        address zeroMapped = address(0x333); address other = address(0x444);
+        vm.deal(zeroMapped, 3e9); vm.deal(other, 3e9);
+        vm.prank(zeroMapped);
+        (bool ok,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(!ok && vault.INBOX().count() == 0 && address(vault).balance == 0);
+        vm.etch(address(0x80e), address(new BrokenBalanceMock()).code);
+        vm.prank(other);
+        (ok,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(!ok && vault.INBOX().count() == 0 && address(vault).balance == 0 && other.balance == 3e9);
     }
     function testForcedDiscardAdvancesCursorAndOverdueFreezes() public {
         vm.deal(address(this), 10 ether);
@@ -108,16 +121,23 @@ contract NativeAtomicVaultV3Test {
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.QUEUE().cursor() == 1 && vault.acceptedRoot() == t.preRoot);
         vault.QUEUE().enqueue{value: 3}(hex"12");
+        address depositor = address(0x111); address inbox = address(vault.INBOX());
+        vm.deal(depositor, 2e9); vm.prank(depositor);
+        (bool sent,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(sent);
         vm.roll(block.number + vault.EXPIRY_WINDOW());
         (bool early,) = address(vault).call(abi.encodeCall(vault.triggerEscape,()));
         require(!early && !vault.escaped());
         vm.roll(block.number + 1);
-        t = transition(e); t.postRoot = bytes32(uint256(99)); t.forcedFrom = 1; t.forcedTo = 1;
-        (t.forcedAccTo,,,) = vault.QUEUE().checkpoints(1);
+        t = transition(e); t.postRoot = bytes32(uint256(99)); t.forcedFrom = 1; t.forcedTo = 2;
+        (t.forcedAccTo,,,) = vault.QUEUE().checkpoints(2);
+        t.newBoundary.depositsCount = 1;
+        (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
+        t.newBoundary.supply = t.newBoundary.depositsCumulative;
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         vault.triggerEscape();
-        require(vault.escaped() && vault.QUEUE().closed());
+        require(vault.escaped() && vault.QUEUE().closed() && vault.frozenInboxTail() == 1);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
     }

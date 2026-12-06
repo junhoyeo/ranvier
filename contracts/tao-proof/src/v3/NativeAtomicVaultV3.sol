@@ -17,11 +17,10 @@ contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
 
     constructor(QueueConfig memory c, uint256 k, uint256 maxAge, uint256 grace, uint256 maxEnvelope,
         bytes32 root, uint64 version, bytes32 spec, bytes32 instance_, address verifier_,
-        bytes32 verifierHash, bytes32 vkey_, uint64 inboxEpoch, uint256 maturity, uint256 window, uint64 limit, uint64 minDepositRao)
+        bytes32 verifierHash, bytes32 vkey_, uint256 maturity, uint64 limit, uint64 minDepositRao)
         AtomicAdmissionV3(c, k, maxAge, grace, maxEnvelope, root, version, spec, instance_, verifier_, verifierHash, vkey_)
     {
-        INBOX = new NativePublicationInboxV3(instance_, vkey_, verifier_, verifierHash, inboxEpoch,
-            maturity, window, limit, minDepositRao, address(this));
+        INBOX = new NativePublicationInboxV3(instance_, maturity, limit, minDepositRao, address(this));
     }
 
     receive() external payable { if (msg.sender != address(INBOX)) revert Invalid(); }
