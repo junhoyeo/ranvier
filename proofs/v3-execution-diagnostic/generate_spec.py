@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Assemble a build-owned unqualified diagnostic spec from captured bytes.
+
+Hashes are explicit provenance checks, not authentication of the source state.
+"""
+import argparse
+import hashlib
+from pathlib import Path
+
+DOMAIN = b"ranvier/canonical-execution-spec/v1\0"
+
+
+def uleb(number):
+    result = bytearray()
+    while number >= 128:
+        result.append((number & 127) | 128)
+        number >>= 7
+    return bytes(result + bytes([number]))
+
+
+def value(data):
+    return b"\x01" + data
+
+
+def build_spec(chain_id, verifier, features, gas):
+    if not 0 <= chain_id <= 255:
+        raise ValueError("chain id outside u8")
+    # ExecutionSpecV1 declaration order. VerifierConfigV1 was explicitly
+    # designed to serialize identically to the runtime verifier config.
+    # All unmeasured fields, policy limits and coefficients remain Placeholder.
+    return b"".join([
+        (1).to_bytes(4, "little"), value(b"\x00"), value(bytes([chain_id])), b"\x00",
+        b"\x00", b"\x00", b"\x00" * 4,
+        value(verifier), value(uleb(len(features)) + features), value(b"\x00"),
+        b"\x00" * 4, value(hashlib.sha3_256(gas).digest()), b"\x00" * 3,
+        b"\x00", b"\x00" * 5,
+        (5).to_bytes(4, "little"), b"\x00" * 18,
+        b"\x00" * 16,
+    ])
+
+
+def read_checked(path, expected):
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError(f"input SHA-256 mismatch: {path}")
+    return data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chain-id", type=int, required=True)
+    for name in ("verifier", "features", "gas"):
+        parser.add_argument(f"--{name}", type=Path, required=True)
+        parser.add_argument(f"--{name}-sha256", required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    args = parser.parse_args()
+    data = [read_checked(getattr(args, n), getattr(args, n + "_sha256"))
+            for n in ("verifier", "features", "gas")]
+    spec = build_spec(args.chain_id, *data)
+    digest = hashlib.sha3_256(DOMAIN + spec).digest()
+    args.output_dir.mkdir(mode=0o700)
+    for name, content in (("spec.bcs", spec), ("spec-digest.bin", digest)):
+        with (args.output_dir / name).open("xb") as output:
+            output.write(content)
+    print(f"diagnostic_only=true spec_bytes={len(spec)} digest={digest.hex()}")
+
+
+if __name__ == "__main__":
+    main()
