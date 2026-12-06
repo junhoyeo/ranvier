@@ -4,8 +4,9 @@
 This is an experimental alternative to `LIVE-CHAIN.md`, not an equivalent
 isolation boundary or verified deployment. It needs a separately obtained macOS
 node binary compatible with the pinned runtime and genesis. Record and review
-its provenance and SHA-256 independently; the runtime hash does not authenticate
-the node binary. Do not start the node until the code, binary, sandbox profile,
+its provenance and SHA-256 independently before `init`; do not derive the trusted
+hash solely from the binary being checked. The runtime hash does not authenticate
+the node binary. Do not run `init` or start the node until the code, binary, sandbox profile,
 and chain slot are reviewed. No public endpoints, real keys, or real funds.
 
 The sandbox profile was socket-preflighted for loopback connectivity and denial

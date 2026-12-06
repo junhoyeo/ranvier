@@ -42,6 +42,18 @@ class NativeRunnerTests(unittest.TestCase):
             binary.write_bytes(b'changed')
             with self.assertRaises(ValueError): native.checked_node(root)
 
+    def test_exit_requires_process_absence(self):
+        meta = {'pid': 42, 'process_start': 'start', 'binary': '/node'}
+        with patch.object(native, 'process_exists', return_value=False):
+            native.wait_for_exit(meta)
+        with patch.object(native, 'process_exists', side_effect=[True, True]), patch.object(native, 'process_identity', side_effect=ValueError('lookup failed')):
+            with self.assertRaisesRegex(RuntimeError, 'PID still exists'):
+                native.wait_for_exit(meta)
+        with patch.object(native, 'process_exists', side_effect=[True, False]), patch.object(native, 'process_identity', side_effect=ValueError('lookup failed')):
+            native.wait_for_exit(meta)
+        with patch.object(native.os, 'kill', side_effect=PermissionError('denied')):
+            with self.assertRaises(PermissionError): native.process_exists(42)
+
     def test_redirect_rejected(self):
         with self.assertRaises(ValueError):
             native.RejectRedirect().redirect_request(None, None, 302, '', {}, 'https://example.com')

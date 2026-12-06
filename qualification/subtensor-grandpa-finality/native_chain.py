@@ -47,6 +47,29 @@ def process_identity(pid):
     return started, str(Path(os.fsdecode(buf.value)).resolve())
 
 
+def process_exists(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def wait_for_exit(meta):
+    for _ in range(100):
+        if not process_exists(meta['pid']):
+            return
+        try:
+            current = process_identity(meta['pid'])
+        except (ValueError, subprocess.CalledProcessError):
+            if not process_exists(meta['pid']):
+                return
+            raise RuntimeError('process lookup failed while PID still exists') from None
+        c.check(current == (meta['process_start'], meta['binary']), 'PID reused while waiting')
+        time.sleep(0.1)
+    raise RuntimeError('node did not exit after SIGTERM; inspect manually')
+
+
 def checked_process(directory):
     meta = json.loads((directory / 'native-chain.json').read_text())
     binary = Path(meta['binary'])
@@ -202,14 +225,8 @@ def main():
         meta = checked_process(directory)
         c.check(process_identity(meta['pid']) == (meta['process_start'], meta['binary']), 'process changed before signal')
         os.kill(meta['pid'], signal.SIGTERM)
-        for _ in range(100):
-            try:
-                current = process_identity(meta['pid'])
-            except (ValueError, subprocess.CalledProcessError):
-                print(json.dumps({'stopped_pid': meta['pid']})); return
-            c.check(current == (meta['process_start'], meta['binary']), 'PID reused while waiting')
-            time.sleep(0.1)
-        raise RuntimeError('node did not exit after SIGTERM; inspect manually')
+        wait_for_exit(meta)
+        print(json.dumps({'stopped_pid': meta['pid']})); return
     node = checked_node(directory); live.check_identity(node)
     if args.cmd == 'status':
         print(json.dumps({'rpc_identity_checked': True, 'finality_verified': False}))
