@@ -187,8 +187,10 @@ item without a fee payer can be kept, using either legacy Ed25519 or
 SingleSender Ed25519. Any other authenticator, including a sponsored
 transaction, is a proof-bound forced Discard charged `D_discard + B *
 signed_bytes`, advancing the cursor without changing the root. Sponsored
-Ed25519 with at most two signers is ordinary-only and reserves three A terms
-for up to three verification attempts. Before spec finalization, establish
+Ed25519 with sender and fee payer and no secondary signers is ordinary-only
+and reserves three A terms for up to three verification attempts. Other
+unsupported authenticators are rejected for ordinary admission or become
+proof-bound forced Discards. Before spec finalization, establish
 that the checked worst-case K-prefix cost and shape fit the batch budget and
 pinned witness, signed-byte, gas and mandatory-system-work caps. A per-batch
 cost inequality alone does not establish reservation capacity or liveness. The guest does not claim host-provided roots,
