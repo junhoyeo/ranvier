@@ -1392,7 +1392,8 @@ mod tests {
             }
             let state = LabState(rows);
             let manager = AptosModuleCacheManager::new_with_spec_verifier(expected.clone());
-            manager.try_lock(&state, &config, metadata.clone()).is_err()
+            let rejected = manager.try_lock(&state, &config, metadata.clone()).is_err();
+            rejected
         };
         assert!(check(None));
         assert!(check(Some(vec![0x80])));
