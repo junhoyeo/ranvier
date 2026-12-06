@@ -18,11 +18,14 @@ abstract adapter composes draft #274 balance and #227 recipient proofs against
 the same frozen root and owner; it still requires profile authentication, and
 a hook alone does not establish it. Only the test subclass supplies a mock
 resolver. No deployable production implementation or qualified real JMT exit
-exists here. ABI decoding currently materializes nested dynamic witness fields
-before the 256-sibling checks; canonical offsets and resource/row size limits
-are not enforced. The final schema, safe pre-copy bounds, and native-fixture
-size margin must be specified and tested before funding or deployment. The
-proposed narrow resolver covers only the
+exists here. Before decoding, the adapter checks canonical outer and nested ABI
+layout and constructor-pinned provisional ceilings: 8 total rows, 256 siblings
+per proof, 4096 bytes per value and 131072 bytes of full call data. The current
+schema has exactly six proofs. Solidity `abi.encodeCall` measures its six-row
+maximum at 75716 bytes; an illustrative seven-balance-row plus recipient schema
+would occupy 100932 bytes. The latter is hypothetical, not supported by this
+codec. Limits and parser require independent review, finalized spec binding,
+and native fixture margin before funding. The proposed narrow resolver covers only the
 account's legacy CoinStore<TaoCoin> and inline primary FungibleStore, added
 with checked arithmetic under one account nullifier. It excludes secondary,
 contract-held, and escrow balances, which remain locked. The new v3 genesis
@@ -30,7 +33,7 @@ and ExecutionSpec must pin feature flags 36, 50, 67 and 68 off and TaoCoin
 non-dispatchable; the frozen-root proof must authenticate absence of both
 DispatchFunctionStore and ConcurrentFungibleBalance. These assumptions,
 creation-path analysis, bytecode/native fixtures, and payment/AMM parity under
-the new profile are unverified; no resolver is wired. The constructor's
+the new profile are unverified; no production resolver is qualified. The constructor's
 existential reserve amount is an unqualified parameter and must be tied to
 the finalized spec.
 
