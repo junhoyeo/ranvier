@@ -25,17 +25,21 @@ abstract contract ForcedQueueAcceptanceV3 {
     uint256 public immutable K;
     uint256 public immutable MAX_ANCHOR_AGE;
     uint256 public immutable GRACE;
+    uint256 public immutable MAX_ENVELOPE_BYTES;
     uint256 public lastAnchor;
     bool public escaped;
 
-    event Accepted(uint256 indexed from, uint256 indexed to, uint256 anchor, bytes32 accumulator, bytes32 daDigest);
+    event Accepted(uint256 indexed from, uint256 indexed to, uint256 anchor, bytes32 accumulator, bytes32 daDigest,
+        bytes envelope);
     event EscapeTriggered(uint256 indexed oldest);
 
-    constructor(QueueConfig memory c, uint256 k, uint256 maxAnchorAge, uint256 grace) {
-        require(k > 0 && maxAnchorAge > 0, "invalid policy");
+    constructor(QueueConfig memory c, uint256 k, uint256 maxAnchorAge, uint256 grace, uint256 maxEnvelopeBytes) {
+        require(k > 0 && maxAnchorAge > 0 && maxEnvelopeBytes > 0 && maxEnvelopeBytes <= type(uint64).max,
+            "invalid policy");
         K = k;
         MAX_ANCHOR_AGE = maxAnchorAge;
         GRACE = grace;
+        MAX_ENVELOPE_BYTES = maxEnvelopeBytes;
         QUEUE = new ForcedQueueV3(address(this), c.maxTxWork, c.workOverhead, c.byteOverhead, c.workPerByte,
             c.batchWork, c.batchBytes, c.blockEntryCap, c.blockWorkCap, c.blockByteCap, c.workPrice);
     }
@@ -46,6 +50,7 @@ abstract contract ForcedQueueAcceptanceV3 {
 
     function accept(uint256 from, uint256 to, uint256 anchor, bytes calldata envelope, bytes calldata proof) external {
         require(!escaped, "escaped");
+        require(envelope.length > 0 && envelope.length <= MAX_ENVELOPE_BYTES, "invalid envelope length");
         require(anchor < block.number && block.number - anchor <= MAX_ANCHOR_AGE && anchor >= lastAnchor,
             "invalid anchor");
         require(from == QUEUE.cursor() && to >= from && to <= QUEUE.tail(), "invalid range");
@@ -63,7 +68,7 @@ abstract contract ForcedQueueAcceptanceV3 {
         require(_verifyAcceptance(values, proof), "invalid proof");
         lastAnchor = anchor;
         QUEUE.consume(from, to, accumulator);
-        emit Accepted(from, to, anchor, accumulator, digest);
+        emit Accepted(from, to, anchor, accumulator, digest, envelope);
     }
 
     /// Trigger only when an unconsumed entry is strictly beyond the deadline,

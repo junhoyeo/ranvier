@@ -5,15 +5,25 @@ import {ForcedQueueAcceptanceV3} from "../src/ForcedQueueAcceptanceV3.sol";
 import {ForcedQueueV3} from "../src/ForcedQueueV3.sol";
 
 interface AcceptanceVm {
+    struct Log { bytes32[] topics; bytes data; address emitter; }
+    function recordLogs() external;
+    function getRecordedLogs() external returns (Log[] memory);
     function roll(uint256) external;
     function deal(address, uint256) external;
 }
 
 // Test-only verifier: binds exact derived values, but provides no proof security.
 contract TestAcceptance is ForcedQueueAcceptanceV3 {
-    constructor() ForcedQueueAcceptanceV3(QueueConfig(10, 2, 1, 1, 10000, 10000, 100, 10000, 10000, 1), 2, 10, 5) {}
+    constructor() ForcedQueueAcceptanceV3(QueueConfig(10, 2, 1, 1, 10000, 10000, 100, 10000, 10000, 1), 2, 10, 5, 4) {}
     function _verifyAcceptance(bytes memory values, bytes calldata proof) internal pure override returns (bool) {
         return proof.length == 32 && keccak256(values) == bytes32(proof);
+    }
+}
+
+contract AcceptanceForwarder {
+    function forward(TestAcceptance target, uint256 from, uint256 to, uint256 anchor,
+        bytes calldata data, bytes calldata proof) external {
+        target.accept(from, to, anchor, data, proof);
     }
 }
 
@@ -83,6 +93,29 @@ contract ForcedQueueAcceptanceV3Test {
         bytes memory da = hex"01";
         require(!attempt(2, 3, 100, da, proofFor(2, 3, 100, da)), "next block admitted");
         accept(2, 3, 101);
+    }
+    function testEnvelopeCapAndForwardedPublication() public {
+        vm.roll(100); add(); vm.roll(101);
+        require(!attempt(0, 1, 100, hex"", hex""), "empty envelope");
+        require(!attempt(0, 1, 100, hex"0102030405", hex""), "oversize envelope");
+        bytes memory data = hex"01020304";
+        bytes memory proof = proofFor(0, 1, 100, data);
+        AcceptanceForwarder forwarder = new AcceptanceForwarder();
+        vm.recordLogs();
+        forwarder.forward(v, 0, 1, 100, data, proof);
+        AcceptanceVm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 signature = keccak256("Accepted(uint256,uint256,uint256,bytes32,bytes32,bytes)");
+        bool found;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == address(v) && logs[i].topics[0] == signature) {
+                (uint256 anchor, bytes32 accumulator, bytes32 digest, bytes memory published) =
+                    abi.decode(logs[i].data, (uint256, bytes32, bytes32, bytes));
+                require(anchor == 100 && accumulator != bytes32(0) && digest != bytes32(0), "event fields");
+                require(keccak256(published) == keccak256(data), "DA not published");
+                found = true;
+            }
+        }
+        require(found, "missing event");
     }
     function testProofAndDaMismatchRollback() public {
         vm.roll(100); add(); vm.roll(101);
