@@ -1,0 +1,16 @@
+{
+  "note": "RPC runtime APIs are cross-checks, not trust anchors; finality verified offline against spec-derived genesis",
+  "block": "0xdeaa7a1fb6a956be415269346bbf6cc7080ffc0941d3b379d39feedb35e0ac94",
+  "authority_rpc": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "result": "0x0416f97016bbea8f7b45ae6757b49efc1080accc175d8f018f9ba719b60b0815e40100000000000000"
+  },
+  "set_id_rpc": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "result": "0x0000000000000000"
+  },
+  "runtime_code_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650"
+}

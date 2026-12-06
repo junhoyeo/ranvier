@@ -1,0 +1,13 @@
+{
+  "binary": "/Users/junhoyeo/ranvier-worktrees/subtensor-v498-native-target-24df82f/production/node-subtensor",
+  "binary_sha256": "7f6fa5ff77bd71d4479b87e2d0be6983c5227858515cd785d90fd02f91123b05",
+  "db_identity": [
+    16777234,
+    837760086
+  ],
+  "keystore_identity": [
+    16777234,
+    837760085
+  ],
+  "spec_sha256": "408c211359eb8db66de568dd092fb3b64cf77cdefa96f4506f4774f415ce7d16"
+}
