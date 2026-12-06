@@ -12,6 +12,9 @@ It reads Git objects, not the checkout worktree. The generated directory is not
 selected by any Cargo manifest. Do not use a caller-selected path or chain ID as
 a substitute for authenticated profile admission.
 
-The ABI helper is only a building block: all D/R derivation, failure cleanup,
-post-squash checks, native graph selection, and authenticated admission remain
-unimplemented. It has not been compiled or tested.
+The patch also copies the tested per-key metadata observer into the VM as an
+uncalled private module. Its readers still require authenticated prestate.
+Neither helper is connected to transaction execution. D/R derivation in the
+VM flow, failure cleanup, post-squash checks, native graph selection, and
+authenticated admission remain unimplemented. This patched VM has not been
+compiled or tested.
