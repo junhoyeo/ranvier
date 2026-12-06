@@ -141,10 +141,11 @@ aptos move test --package-dir /path/to/source-with-tests/aptos-move/framework/ap
     action BCS, raw transaction, Aptos AA digest, EIP-712 digest, signature.
   - The end-to-end transfer and the negative cases listed in
     `docs/design/ETHEREUM-TYPED-ACTIONS.md`.
-- Observed on this profile: the wallet account has no `Account` resource
-  before its first transaction and that transaction succeeds with a zero
-  storage refund, so lazy account creation does not hit the no-refund fee
-  path. Authentication stays inside `max_aa_gas`. The wallet transfer used
+- Observed on this profile: the wallet account's first transaction (funded
+  only by a system deposit, no account-creation transaction) is kept as
+  success with a zero storage refund, so it does not hit the no-refund fee
+  path, and authentication fits inside `max_aa_gas`. Whether an `Account`
+  resource exists before that transaction was not asserted. The wallet transfer used
   1070 gas units (107000 rao at price 100); the sponsored Ed25519 transfer in
   the same batch cost 103400 rao.
 
