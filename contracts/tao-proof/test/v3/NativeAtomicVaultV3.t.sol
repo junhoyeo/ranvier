@@ -260,6 +260,20 @@ contract NativeAtomicVaultV3Test {
         require(actual != keccak256(abi.encode(domain, block.chainid, address(0x1234), vault.vkey(), vault.genesisRoot())));
         require(actual != keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), bytes32(uint256(8)))));
     }
+    function testCrossInstanceSubmissionReverts() public {
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        bytes32 domain = keccak256("ranvier/v3-instance/v1");
+        t.instance = keccak256(abi.encode(domain, block.chainid + 1, address(vault), vault.vkey(), vault.genesisRoot()));
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        t.instance = keccak256(abi.encode(domain, block.chainid, address(0x1234), vault.vkey(), vault.genesisRoot()));
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        t.instance = keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), bytes32(uint256(8))));
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.acceptedHeight() == 0);
+    }
     function testAnchorAndDirectCallerGuards() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         t.anchorBlock = block.number;
