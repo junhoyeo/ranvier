@@ -58,6 +58,17 @@ contract WitnessBoundsV3Test {
         b = witness(0,0);
         assembly ("memory-safe") { mstore(add(b, 64), 96) }
         require(!callCheck(b));
+        // First row begins at payload offset 256: corrupt its bytes offset,
+        // then its proof offset, then the proof's sibling-array length.
+        b = witness(0,0);
+        assembly ("memory-safe") { mstore(add(b, 320), not(0)) }
+        require(!callCheck(b));
+        b = witness(0,0);
+        assembly ("memory-safe") { mstore(add(b, 352), 96) }
+        require(!callCheck(b));
+        b = witness(0,0);
+        assembly ("memory-safe") { mstore(add(b, 544), not(0)) }
+        require(!callCheck(b));
         b = bytes.concat(witness(0,0), hex"00");
         require(!callCheck(b));
     }
