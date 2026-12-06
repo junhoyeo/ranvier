@@ -49,7 +49,7 @@ These checks do not authenticate a production head or parent verification histor
 - Execute-only PGU host SHA-256 `5fb25308ac47e73aa9ea88007606c127189e886a46f44759096835acff37d462`; interpreter `f9ebcb3492b9e243608afaaea8c1eae73c6daeb0e3e6d507a97578cc72e9e635`.
 - Build concurrency: `CARGO_BUILD_JOBS=2`, `CARGO_INCREMENTAL=0`, nice 10, separate native and guest targets. The first guest attempt failed before compilation with a different RV32-only rustc; its log is retained. The successful build used the RV64 compiler above. SP1 printed `WARNING: Using insecure random number generator.` No cryptographic proof was generated.
 
-| Case | Signed bytes | Signed SHA3-256 | Module SHA3-256 | Witness bytes | Witness SHA3-256 |
+| Case | Signed vector bytes | Signed vector SHA3-256 | Module SHA3-256 | Witness bytes | Witness SHA3-256 |
 | --- | ---: | --- | --- | ---: | --- |
 | limit | 52,661 | `23c0fcfb6ede9d6587581dc1d605389fdfbae473926ae9e7660bbf40521bb0ef` | `a5bfa2b693ed01baa014f1a1daf78e402e67c69d39a6cc63299c1f7f7e1e9934` | 133,531 | `12909e9a5145cc09d396e1b82f776729f1d5d188d280cabc1f61e4f9d50c7849` |
 | over | 52,687 | `2045ee1ff31751cd45fc8d0173aa2abd8545eb0a9dc6617bab87e08d31684522` | `94dde775b462237665e9bae1b9768cf437cbc3a9081d014287c85f10bf851c9d` | 133,531 | `12909e9a5145cc09d396e1b82f776729f1d5d188d280cabc1f61e4f9d50c7849` |
@@ -62,6 +62,7 @@ These checks do not authenticate a production head or parent verification histor
 | over | `5cd87d4445c9922b04a15baf734a677d83377e6129aaf50768d3947b741ec538` | `fcf4ced950a81304e964b7df1c7be11c90e7832b2eedbcddecf08e44c201265e` |
 | upgrade | `fcfb2a9b7ec1a2c846544e8f9a9b2d72cead500cc9f36de56e753e75918228fb` | `2cfc63b7a6f3931f671ff7fc1033289a78f9cb04d3b74b2fd6e33b9616b2c171` |
 
+Each signed vector contains one transaction; its BCS vector prefix is one byte.
 The fresh-case witness bytes and SHA3 are identical. Signed transactions and
 module bytes differ. The upgrade has a different parent and witness.
 
