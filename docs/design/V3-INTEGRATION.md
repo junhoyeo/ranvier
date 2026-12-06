@@ -119,7 +119,10 @@ prior #225 requirement conflict in favor of this policy; #221's inactivity timer
 must be superseded. Triggering escape snapshots the last proof-admitted root,
 version, boundary and cursors atomically, permanently stops proof admission,
 new deposits and new forced items, and preserves pending accepted outbox claims
-with the same cross-freeze nullifiers. Freeze the independently recorded inbox
+with the same cross-freeze nullifiers. Freeze blocks new admissions and intake, not
+withdrawals of earned fee credits or refunds of unconsumed fees. Fee tests must
+reconcile pending fees plus unwithdrawn credits, rejected-proof rollback,
+failed withdrawals and duplicate claims. Freeze the independently recorded inbox
 tail as well as the consumed-deposit count. Refund each zero-based deposit index
 `i` with `frozenConsumedCount <= i < frozenInboxTail` exactly once to its
 recorded depositor; test both endpoints, including index zero. Escape claims must
