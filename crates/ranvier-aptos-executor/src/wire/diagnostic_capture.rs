@@ -12,13 +12,13 @@ use aptos_crypto::HashValue;
 use aptos_types::{
     state_store::{
         state_key::StateKey, state_slot::StateSlot, state_storage_usage::StateStorageUsage,
-        StateViewResult, TStateView,
+        state_value::StateValue, StateViewResult, TStateView,
     },
     transaction::{TransactionOutput, TransactionStatus},
 };
 
 /// Decode a canonical complete parent and independently pin its root/version.
-fn pinned_full(
+pub(crate) fn pinned_full(
     parent_bytes: &[u8],
     root: HashValue,
     version: u64,
@@ -80,6 +80,115 @@ where
     })
 }
 
+// Full-state observation overlay records every base read through the same
+// tracing view used by execution. Sparse postchecks use CumulativeOverlay.
+pub(crate) struct FullOverlay<'a, V> {
+    pub(crate) base: &'a V,
+    pub(crate) writes: std::collections::BTreeMap<StateKey, Option<StateValue>>,
+}
+impl<V: TStateView<Key = StateKey>> TStateView for FullOverlay<'_, V> {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 {
+        self.base.next_version()
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        self.base.get_usage()
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        match self.writes.get(key) {
+            Some(value) => Ok(StateSlot::from_db_get(
+                value.clone().map(|v| (self.base.next_version() - 1, v)),
+            )),
+            None => self.base.get_state_slot(key),
+        }
+    }
+}
+impl<V> FullOverlay<'_, V> {
+    pub(crate) fn apply(&mut self, out: &TransactionOutput) {
+        use aptos_types::write_set::TransactionWrite;
+        for (key, op) in out.write_set().write_op_iter() {
+            self.writes.insert(key.clone(), op.as_state_value());
+        }
+    }
+}
+
+// Completion receipts are local integrity metadata, never an attestation.
+// A consumer must check the root, signed input and observation pins from
+// independent sources and verify the witness against the expected root.
+pub(crate) fn bundle_receipt(
+    root: HashValue,
+    version: u64,
+    signed: &[u8],
+    witness: &[u8],
+    observations: &[u8],
+) -> Result<Vec<u8>> {
+    Ok(bcs::to_bytes(&(
+        b"ranvier/amm-diagnostic-bundle/v1".to_vec(),
+        root.as_ref().to_vec(),
+        version,
+        HashValue::sha3_256_of(signed).as_ref().to_vec(),
+        HashValue::sha3_256_of(witness).as_ref().to_vec(),
+        HashValue::sha3_256_of(observations).as_ref().to_vec(),
+    ))?)
+}
+pub(crate) fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+pub(crate) fn publish_bundle(
+    dir: &std::path::Path,
+    root: HashValue,
+    version: u64,
+    signed: &[u8],
+    witness: &[u8],
+    observations: &[u8],
+    expected_observations: HashValue,
+) -> Result<()> {
+    ensure!(
+        HashValue::sha3_256_of(observations) == expected_observations,
+        "observation pin mismatch"
+    );
+    // The directory is new and unique. Partial bundles have no receipt and
+    // must be discarded by readers; retries choose a new directory.
+    std::fs::create_dir(dir)?;
+    write_new(&dir.join("witness.bcs"), witness)?;
+    write_new(&dir.join("observations.bcs"), observations)?;
+    let receipt = bundle_receipt(root, version, signed, witness, observations)?;
+    write_new(&dir.join("receipt.pending"), &receipt)?;
+    // The target cannot preexist in this newly created private directory.
+    std::fs::rename(dir.join("receipt.pending"), dir.join("receipt.bcs"))?;
+    Ok(())
+}
+pub(crate) fn verify_bundle(
+    dir: &std::path::Path,
+    root: HashValue,
+    version: u64,
+    signed: &[u8],
+    expected_observations: HashValue,
+) -> Result<()> {
+    let witness = std::fs::read(dir.join("witness.bcs"))?;
+    // Reauthenticate openings against the externally pinned parent. This
+    // does not replace replay or witness-closure checks by the consumer.
+    crate::authenticated_state::WitnessState::new(root, version, &witness)?;
+    let observations = std::fs::read(dir.join("observations.bcs"))?;
+    ensure!(
+        HashValue::sha3_256_of(&observations) == expected_observations,
+        "observation pin mismatch"
+    );
+    let receipt = std::fs::read(dir.join("receipt.bcs"))?;
+    ensure!(
+        receipt == bundle_receipt(root, version, signed, &witness, &observations)?,
+        "missing or inconsistent diagnostic receipt"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,37 +204,6 @@ mod tests {
     };
     use move_core_types::{account_address::AccountAddress, ident_str};
 
-    // Full-state observation overlay records every base read through the same
-    // tracing view used by execution. Sparse postchecks use CumulativeOverlay.
-    struct FullOverlay<'a, V> {
-        base: &'a V,
-        writes: std::collections::BTreeMap<StateKey, Option<StateValue>>,
-    }
-    impl<V: TStateView<Key = StateKey>> TStateView for FullOverlay<'_, V> {
-        type Key = StateKey;
-        fn next_version(&self) -> u64 {
-            self.base.next_version()
-        }
-        fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
-            self.base.get_usage()
-        }
-        fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
-            match self.writes.get(key) {
-                Some(value) => Ok(StateSlot::from_db_get(
-                    value.clone().map(|v| (self.base.next_version() - 1, v)),
-                )),
-                None => self.base.get_state_slot(key),
-            }
-        }
-    }
-    impl<V> FullOverlay<'_, V> {
-        fn apply(&mut self, out: &TransactionOutput) {
-            use aptos_types::write_set::TransactionWrite;
-            for (key, op) in out.write_set().write_op_iter() {
-                self.writes.insert(key.clone(), op.as_state_value());
-            }
-        }
-    }
     fn check_amm_corpus(
         signed: &[u8],
         outputs: &[u8],
@@ -256,83 +334,6 @@ mod tests {
     enum DiagnosticRun {
         Candidate,
         Pinned,
-    }
-
-    // Completion receipts are local integrity metadata, never an attestation.
-    // A consumer must check the root, signed input and observation pins from
-    // independent sources and verify the witness against the expected root.
-    fn bundle_receipt(
-        root: HashValue,
-        version: u64,
-        signed: &[u8],
-        witness: &[u8],
-        observations: &[u8],
-    ) -> Result<Vec<u8>> {
-        Ok(bcs::to_bytes(&(
-            b"ranvier/amm-diagnostic-bundle/v1".to_vec(),
-            root.as_ref().to_vec(),
-            version,
-            HashValue::sha3_256_of(signed).as_ref().to_vec(),
-            HashValue::sha3_256_of(witness).as_ref().to_vec(),
-            HashValue::sha3_256_of(observations).as_ref().to_vec(),
-        ))?)
-    }
-    fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
-        use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        Ok(())
-    }
-    fn publish_bundle(
-        dir: &std::path::Path,
-        root: HashValue,
-        version: u64,
-        signed: &[u8],
-        witness: &[u8],
-        observations: &[u8],
-        expected_observations: HashValue,
-    ) -> Result<()> {
-        ensure!(
-            HashValue::sha3_256_of(observations) == expected_observations,
-            "observation pin mismatch"
-        );
-        // The directory is new and unique. Partial bundles have no receipt and
-        // must be discarded by readers; retries choose a new directory.
-        std::fs::create_dir(dir)?;
-        write_new(&dir.join("witness.bcs"), witness)?;
-        write_new(&dir.join("observations.bcs"), observations)?;
-        let receipt = bundle_receipt(root, version, signed, witness, observations)?;
-        write_new(&dir.join("receipt.pending"), &receipt)?;
-        // The target cannot preexist in this newly created private directory.
-        std::fs::rename(dir.join("receipt.pending"), dir.join("receipt.bcs"))?;
-        Ok(())
-    }
-    fn verify_bundle(
-        dir: &std::path::Path,
-        root: HashValue,
-        version: u64,
-        signed: &[u8],
-        expected_observations: HashValue,
-    ) -> Result<()> {
-        let witness = std::fs::read(dir.join("witness.bcs"))?;
-        // Reauthenticate openings against the externally pinned parent. This
-        // does not replace replay or witness-closure checks by the consumer.
-        WitnessState::new(root, version, &witness)?;
-        let observations = std::fs::read(dir.join("observations.bcs"))?;
-        ensure!(
-            HashValue::sha3_256_of(&observations) == expected_observations,
-            "observation pin mismatch"
-        );
-        let receipt = std::fs::read(dir.join("receipt.bcs"))?;
-        ensure!(
-            receipt == bundle_receipt(root, version, signed, &witness, &observations)?,
-            "missing or inconsistent diagnostic receipt"
-        );
-        Ok(())
     }
 
     #[test]
