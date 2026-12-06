@@ -219,7 +219,7 @@ index dc13495..10d8162 100644
      fn test_try_lock_inner_single_thread() {
          let manager = AptosModuleCacheManager::new();
 diff --git a/src/executor.rs b/src/executor.rs
-index 25fb792..463d2a6 100644
+index 25fb792..c78637c 100644
 --- a/src/executor.rs
 +++ b/src/executor.rs
 @@ -80,6 +80,97 @@ use std::{
@@ -328,8 +328,12 @@ index 25fb792..463d2a6 100644
          #[cfg(target_os = "zkvm")]
          assert!(!environment.features().is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS) && !environment.vm_config().delayed_field_optimization_enabled, "delayed-field optimization must be off");
          #[cfg(not(target_os = "zkvm"))]
-@@ -2246,6 +2338,11 @@ where
+@@ -2244,8 +2336,15 @@ where
+                 ViewState::Unsync(SequentialState::new(&unsync_map, start_counter, &counter)),
+                 idx as TxnIndex,
              );
++            #[cfg(feature = "testing")]
++            runtime_environment.observe_test_txn_start(idx as TxnIndex);
              let res =
                  executor.execute_transaction(&latest_view, txn, &auxiliary_info, idx as TxnIndex);
 +            if enforce_scoped_gate && (!runtime_environment.has_assumed_verified_parent()
@@ -340,7 +344,7 @@ index 25fb792..463d2a6 100644
              let must_skip = matches!(res, ExecutionStatus::SkipRest(_));
              match res {
                  ExecutionStatus::Abort(err) => {
-@@ -2281,6 +2378,38 @@ where
+@@ -2281,6 +2380,38 @@ where
                  },
                  ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
                      let output_before_guard = output.before_materialization()?;
@@ -379,7 +383,7 @@ index 25fb792..463d2a6 100644
                      #[cfg(target_os = "zkvm")]
                      assert!(output_before_guard.delayed_field_change_set().is_empty(),"unexpected delayed field effect");
                      // Calculating the accumulated gas costs of the committed txns.
-@@ -2506,6 +2635,28 @@ where
+@@ -2506,6 +2637,28 @@ where
                          );
                      }
  
@@ -408,7 +412,7 @@ index 25fb792..463d2a6 100644
                      if let Some(commit_hook) = &self.transaction_commit_hook {
                          commit_hook
                              .on_transaction_committed(idx as TxnIndex, output.committed_output());
-@@ -2573,6 +2724,12 @@ where
+@@ -2573,6 +2726,12 @@ where
  
          #[cfg(target_os = "zkvm")]
          assert!(self.config.local.concurrency_level == 1 && !self.config.local.allow_fallback && !self.config.local.discard_failed_blocks, "unsupported block execution mode");

@@ -311,6 +311,8 @@ pub struct AptosExecutor {
     config: BlockExecutorConfig,
     #[cfg(test)]
     vm_executions: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    txn_start_observer: Option<Arc<move_vm_runtime::ScopedTxnStartObserver>>,
 }
 
 impl AptosExecutor {
@@ -360,7 +362,19 @@ impl AptosExecutor {
             config,
             #[cfg(test)]
             vm_executions: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            txn_start_observer: None,
         })
+    }
+
+    /// Install an execution-owned test observer; it does not affect admission.
+    #[cfg(test)]
+    pub(crate) fn with_test_txn_start_observer(
+        mut self,
+        observer: Arc<move_vm_runtime::ScopedTxnStartObserver>,
+    ) -> Self {
+        self.txn_start_observer = Some(observer);
+        self
     }
 
     /// Local sparse qualification only: use the same upstream on-demand module
@@ -464,6 +478,11 @@ impl AptosExecutor {
             .with_authenticated_parent(parent.root, parent.absent_modules.clone(), parent.module_metadata.clone(), pins.override_pins)
             .require_matching_config()
             .reject_unqualified_modules();
+        #[cfg(test)]
+        let assumption = match &self.txn_start_observer {
+            Some(observer) => assumption.with_test_txn_start_observer(Arc::clone(observer)),
+            None => assumption,
+        };
         let outputs = self.execute_verified(parent.state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
         ensure!(outputs.len() == usize::try_from(count)?, "VM output count mismatch");
         Ok(outputs)
@@ -879,20 +898,27 @@ mod assumed_parent_output_tests {
         assert!(LabPinnedConfig::new(full_root, 0, lab_pins.chain_id, bcs::to_bytes(&delayed_features).unwrap(), lab_pins.gas_v1.clone(), lab_pins.gas_v2.clone(), pins).is_err());
         let failure_view = AuthenticatedFullRecordingView::new(lab_full_view.snapshot().clone(), 0, full_root).unwrap();
         let failure_parent = AuthenticatedParent::from_full_recording(&failure_view, full_parent.absent_modules.clone()).unwrap();
-        let vm_calls = executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed);
+        let starts = Arc::new(move_vm_runtime::ScopedTxnStartObserver::new());
+        let observed_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+            concurrency_level: 1,
+            max_gas_per_block: 8_000_000,
+        }).unwrap().with_test_txn_start_observer(Arc::clone(&starts));
+        let vm_calls = observed_executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed);
         for bad in &invalid_pins {
             let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
-            assert!(executor.execute_checked_full_assuming_verified_publishes(&failure_parent, checked, bad).is_err());
-            assert_eq!(executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), vm_calls);
+            assert!(observed_executor.execute_checked_full_assuming_verified_publishes(&failure_parent, checked, bad).is_err());
+            assert_eq!(observed_executor.vm_executions.load(std::sync::atomic::Ordering::Relaxed), vm_calls);
+            assert!(starts.starts().is_empty());
         }
         let code_id: ModuleId = "0x1::code".parse().unwrap();
         assert!(!failure_view.accessed_keys().unwrap().contains(&StateKey::module_id(&code_id)));
         assert!(lab_full_view.accessed_keys().unwrap().is_empty());
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
-        let full_lab = executor.execute_checked_full_assuming_verified_publishes(
+        let full_lab = observed_executor.execute_checked_full_assuming_verified_publishes(
             &lab_full_parent, checked, &lab_pins,
         ).unwrap();
+        assert_eq!(starts.starts(), vec![0, 1, 2, 3]);
         assert_eq!(full_lab.outputs, strict);
         assert_eq!(full_lab.post_version, 4);
         let mut needed = lab_full_view.accessed_keys().unwrap();

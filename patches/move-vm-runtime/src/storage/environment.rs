@@ -80,6 +80,21 @@ impl ScopedModuleObserver {
     }
 }
 
+/// Test-only, execution-owned observation of actual sequential task entry.
+/// It records no authorization and is absent from non-testing builds.
+#[cfg(any(test, feature = "testing"))]
+#[derive(Default)]
+pub struct ScopedTxnStartObserver {
+    starts: Mutex<Vec<u32>>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl ScopedTxnStartObserver {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn starts(&self) -> Vec<u32> { self.starts.lock().clone() }
+}
+
 /// Independently pinned override behavior and built-in module hashes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StrictOverridePins {
@@ -115,6 +130,8 @@ pub struct AssumedVerifiedParentModules {
     reject_unqualified_modules: bool,
     #[cfg(any(test, feature = "testing"))]
     observer: Option<Arc<ScopedModuleObserver>>,
+    #[cfg(any(test, feature = "testing"))]
+    txn_start_observer: Option<Arc<ScopedTxnStartObserver>>,
 }
 
 impl AssumedVerifiedParentModules {
@@ -142,7 +159,16 @@ impl AssumedVerifiedParentModules {
             reject_unqualified_modules: false,
             #[cfg(any(test, feature = "testing"))]
             observer: None,
+            #[cfg(any(test, feature = "testing"))]
+            txn_start_observer: None,
         }
+    }
+
+    /// Attach an execution-owned transaction-start observer for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn with_test_txn_start_observer(mut self, observer: Arc<ScopedTxnStartObserver>) -> Self {
+        self.txn_start_observer = Some(observer);
+        self
     }
 
     /// Attach an execution-owned test observer. It grants no verification authority.
@@ -511,6 +537,15 @@ impl RuntimeEnvironment {
             scope.qualification.modules.insert(id, Some(AssumedModuleIdentity { raw_hash: hash, effective_hash: hash, overlay_version, metadata }));
         }
         true
+    }
+
+    /// Record actual sequential task entry for this execution's test observer.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn observe_test_txn_start(&self, txn_index: u32) {
+        let scope = self.assumed_verified_parent.lock();
+        if let Some(observer) = scope.as_ref().and_then(|scope| scope.qualification.txn_start_observer.as_ref()) {
+            observer.starts.lock().push(txn_index);
+        }
     }
 
     /// Record one test-only observation after an ordered sequential output.
