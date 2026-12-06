@@ -25,6 +25,7 @@ contract ForcedQueueV3 {
         uint256 deadline;
     }
     mapping(uint256 => Checkpoint) public checkpoints;
+    mapping(uint256 => uint256) public enqueueBlock;
     uint256 public tail;
     uint256 public cursor;
     uint256 public outstandingWork;
@@ -90,6 +91,7 @@ contract ForcedQueueV3 {
         outstandingBytes += size;
         feeBalance += msg.value;
         uint256 index = tail;
+        enqueueBlock[index] = block.number;
         Checkpoint storage previous = checkpoints[index];
         uint256 deadline = block.number + DEADLINE_BLOCKS;
         bytes32 hash = keccak256(abi.encode(previous.hash, index, msg.sender, keccak256(signedTransaction), deadline));
@@ -98,11 +100,25 @@ contract ForcedQueueV3 {
         emit Enqueued(index, msg.sender, signedTransaction, work, deadline, hash);
     }
 
+    /// Number of entries due at the anchor. Enqueue blocks are nondecreasing.
+    function dueAt(uint256 anchor) external view returns (uint256) {
+        if (anchor < DEADLINE_BLOCKS) return 0;
+        uint256 cutoff = anchor - DEADLINE_BLOCKS;
+        uint256 lo;
+        uint256 hi = tail;
+        while (lo < hi) {
+            uint256 mid = lo + (hi - lo) / 2;
+            if (enqueueBlock[mid] <= cutoff) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
     /// `end` is exclusive. A verified proof must bind the queue's domain-bound
     /// prefix hash as well as both indices; the vault is responsible for this.
     function consume(uint256 start, uint256 end, bytes32 prefixHash) external {
         require(msg.sender == VAULT, "only vault");
-        require(start == cursor && end > start && end <= tail, "invalid range");
+        require(start == cursor && end >= start && end <= tail, "invalid range");
         Checkpoint storage finish = checkpoints[end];
         require(prefixHash == finish.hash, "prefix mismatch");
         Checkpoint storage begin = checkpoints[start];
