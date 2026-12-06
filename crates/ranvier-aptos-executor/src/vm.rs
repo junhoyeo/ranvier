@@ -151,32 +151,69 @@ pub(crate) struct LabPublishOutput {
     pub(crate) post_version: u64,
 }
 
-/// Validate every output against the previous overlay. This function is not
-/// publish authority: it must only be called after the sequential evidence gate.
+/// Output checks below are not publish authority. They must only be called
+/// after the sequential same-transaction evidence gate.
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-fn validate_lab_publish_outputs(state: &WitnessState, outputs: &[TransactionOutput]) -> Result<Vec<aptos_crypto::HashValue>> {
+fn lab_protected_keys() -> Result<[aptos_types::state_store::state_key::StateKey; 5]> {
     use aptos_types::{
         on_chain_config::{CurrentTimeMicroseconds, Features, GasSchedule, GasScheduleV2},
         state_store::state_key::StateKey,
     };
     use move_core_types::account_address::AccountAddress;
-    let protected = [
+    Ok([
         StateKey::on_chain_config::<Features>()?,
         StateKey::on_chain_config::<GasSchedule>()?,
         StateKey::on_chain_config::<GasScheduleV2>()?,
         StateKey::on_chain_config::<CurrentTimeMicroseconds>()?,
         StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?,
-    ];
+    ])
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+fn check_lab_output_policy(
+    before: &impl aptos_types::state_store::TStateView<Key = aptos_types::state_store::state_key::StateKey>,
+    output: &TransactionOutput,
+    protected: &[aptos_types::state_store::state_key::StateKey],
+) -> Result<()> {
+    for (key, _) in output.write_set().write_op_iter() {
+        ensure!(!protected.contains(key), "lab profile, clock or deposit cursor write");
+    }
+    crate::wire::general_user_output::check_user_output(before, output, &[])
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+fn validate_lab_publish_outputs(state: &WitnessState, outputs: &[TransactionOutput]) -> Result<Vec<aptos_crypto::HashValue>> {
+    let protected = lab_protected_keys()?;
     let mut overlay = crate::authenticated_state::CumulativeOverlay::new(state);
     for output in outputs {
-        for (key, _) in output.write_set().write_op_iter() {
-            ensure!(!protected.contains(key), "lab profile, clock or deposit cursor write");
-        }
-        crate::wire::general_user_output::check_user_output(&overlay, output, &[])?;
+        check_lab_output_policy(&overlay, output, &protected)?;
         overlay.apply(output)?;
     }
     let roots = state.roots_after(outputs)?;
     ensure!(state.missing_keys()?.is_empty(), "state witness read was missing");
+    Ok(roots)
+}
+
+/// Full parent version of the same per-output laboratory policy.
+#[cfg(test)]
+fn validate_full_lab_publish_outputs(state: &AuthenticatedFullRecordingView, outputs: &[TransactionOutput]) -> Result<Vec<aptos_crypto::HashValue>> {
+    use aptos_types::{transaction::TransactionStatus, write_set::TransactionWrite};
+    let protected = lab_protected_keys()?;
+    let mut overlay = AuthenticatedFullRecordingView::new(state.values.clone(), state.version, state.root)?;
+    let mut roots = Vec::with_capacity(outputs.len());
+    for output in outputs {
+        ensure!(matches!(output.status(), TransactionStatus::Keep(_)) && !output.has_new_epoch_event(), "unsupported output");
+        check_lab_output_policy(&overlay, output, &protected)?;
+        let mut seen = std::collections::BTreeSet::new();
+        for (key, op) in output.write_set().write_op_iter() {
+            ensure!(seen.insert(key.clone()), "duplicate write key");
+            let exists = overlay.values.contains_key(key);
+            ensure!((op.is_creation() && !exists) || ((op.is_modification() || op.is_deletion()) && exists),
+                "write operation disagrees with full parent state");
+        }
+        crate::apply_outputs(&mut overlay.values, std::slice::from_ref(output));
+        roots.push(crate::state_commitment(&overlay.values)?);
+    }
     Ok(roots)
 }
 
@@ -322,18 +359,16 @@ impl AptosExecutor {
         self.execute_verified(state, verified, count, mode, ParentExecution::Cold)
     }
 
-    /// Inactive laboratory seam for a root-pinned authenticated witness.
-    /// Parent verification, fixed G and accepted-chain provenance remain
-    /// independent assumptions. This does not establish supply/issuance rules,
-    /// proof eligibility or production admission.
+    /// Shared strict VM core. Its output is not yet an authorized lab result:
+    /// callers must run the same complete per-output and root validation.
     #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-    pub(crate) fn execute_checked_assuming_verified_publishes(
+    fn execute_lab_publish_core<S: StateView + Sync>(
         &self,
-        parent: &AuthenticatedParent<'_, WitnessState>,
+        parent: &AuthenticatedParent<'_, S>,
         transactions: Vec<CheckedForExecution>,
         verifier_identity: VerifierIdentity,
         override_pins: move_vm_runtime::StrictOverridePins,
-    ) -> Result<LabPublishOutput> {
+    ) -> Result<Vec<TransactionOutput>> {
         ensure!(
             !self.config.local.module_cache_config.prefetch_framework_code,
             "strict parent execution requires on-demand module loading"
@@ -349,8 +384,40 @@ impl AptosExecutor {
             .reject_unqualified_modules();
         let outputs = self.execute_verified(parent.state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
         ensure!(outputs.len() == usize::try_from(count)?, "VM output count mismatch");
+        Ok(outputs)
+    }
+
+    /// Inactive laboratory seam for a root-pinned authenticated witness.
+    /// Parent verification, fixed G and accepted-chain provenance remain
+    /// independent assumptions. This does not establish supply/issuance rules,
+    /// proof eligibility or production admission.
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+    pub(crate) fn execute_checked_assuming_verified_publishes(
+        &self,
+        parent: &AuthenticatedParent<'_, WitnessState>,
+        transactions: Vec<CheckedForExecution>,
+        verifier_identity: VerifierIdentity,
+        override_pins: move_vm_runtime::StrictOverridePins,
+    ) -> Result<LabPublishOutput> {
+        let outputs = self.execute_lab_publish_core(parent, transactions, verifier_identity, override_pins)?;
         let roots = validate_lab_publish_outputs(parent.state, &outputs)?;
-        let post_version = parent.state.version().checked_add(u64::from(count))
+        let post_version = parent.state.version().checked_add(u64::try_from(outputs.len())?)
+            .ok_or_else(|| anyhow::anyhow!("parent version overflow"))?;
+        Ok(LabPublishOutput { outputs, roots, post_version })
+    }
+
+    /// Test-only full-state driver using the same strict VM and output policy.
+    #[cfg(test)]
+    pub(crate) fn execute_checked_full_assuming_verified_publishes(
+        &self,
+        parent: &AuthenticatedParent<'_, AuthenticatedFullRecordingView>,
+        transactions: Vec<CheckedForExecution>,
+        verifier_identity: VerifierIdentity,
+        override_pins: move_vm_runtime::StrictOverridePins,
+    ) -> Result<LabPublishOutput> {
+        let outputs = self.execute_lab_publish_core(parent, transactions, verifier_identity, override_pins)?;
+        let roots = validate_full_lab_publish_outputs(parent.state, &outputs)?;
+        let post_version = parent.state.version.checked_add(u64::try_from(outputs.len())?)
             .ok_or_else(|| anyhow::anyhow!("parent version overflow"))?;
         Ok(LabPublishOutput { outputs, roots, post_version })
     }
@@ -663,6 +730,45 @@ mod assumed_parent_output_tests {
             crate::apply_outputs(&mut strict_state, std::slice::from_ref(actual));
             assert_eq!(crate::state_commitment(&expected_state).unwrap(), crate::state_commitment(&strict_state).unwrap());
         }
+        // Exercise the actual lab seams against the same full parent and an
+        // independently opened sparse witness. This remains local evidence,
+        // not a trusted genesis or settlement statement.
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let full_lab = executor.execute_checked_full_assuming_verified_publishes(
+            &full_parent, checked, identity.clone(), pins,
+        ).unwrap();
+        assert_eq!(full_lab.outputs, strict);
+        assert_eq!(full_lab.post_version, 4);
+        let mut needed = strict_full_view.accessed_keys().unwrap();
+        for output in &full_lab.outputs {
+            needed.extend(output.write_set().write_op_iter().map(|(key, _)| key.clone()));
+        }
+        let root = aptos_crypto::HashValue::new(full_root);
+        let leaves = crate::test_sparse_openings::leaves(strict_full_view.snapshot()).unwrap();
+        let rows = needed.into_iter().map(|key| {
+            crate::test_sparse_openings::opening(strict_full_view.snapshot(), &leaves, root, key).unwrap()
+        }).collect::<Vec<_>>();
+        let witness_bytes = bcs::to_bytes(&rows).unwrap();
+        let witness = WitnessState::new(root, 0, &witness_bytes).unwrap();
+        let sparse_parent = AuthenticatedParent::from_witness(&witness, full_root, 0).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let sparse_lab = executor.execute_checked_assuming_verified_publishes(
+            &sparse_parent, checked, identity.clone(), pins,
+        ).unwrap();
+        assert_eq!(sparse_lab.outputs, full_lab.outputs);
+        assert_eq!(sparse_lab.roots, full_lab.roots);
+        assert_eq!(sparse_lab.post_version, full_lab.post_version);
+        witness.ensure_no_extra().unwrap();
+        // A later forbidden output invalidates the whole lab result; applying
+        // the earlier real publish to the temporary overlay cannot mutate the
+        // authenticated parent. The denied output here is synthetic.
+        let clock = StateKey::on_chain_config::<aptos_types::on_chain_config::CurrentTimeMicroseconds>().unwrap();
+        let later_denied = vec![full_lab.outputs[0].clone(), write(clock, 1)];
+        assert!(validate_lab_publish_outputs(&witness, &later_denied).is_err());
+        assert_eq!(witness.root(), root);
+
         // Withhold a required parent module from the same signed batch: strict
         // execution must reject, even if a loader error could become a VM status.
         let required: ModuleId = "0x1::code".parse().unwrap();
