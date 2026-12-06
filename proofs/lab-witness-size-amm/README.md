@@ -42,8 +42,10 @@ The ignored `witness_size_replay_only_capture` test also preserves those
 native checks and full/sparse observation parity, then separately captures and
 closes an execution-only witness. It compares every output and post-root to the
 same pinned oracle. Its bundle's `observations.bcs` is a native diagnostic
-sidecar, not a value committed by a generic replay guest. The replay-only
-witness is not interchangeable with the observation-inclusive guest input.
+sidecar, not a value committed by a generic replay guest. Its receipt uses the
+`ranvier/amm-replay-only-bundle/v1` domain, distinct from the legacy observed
+bundle; consumers must verify the expected domain. The replay-only witness is
+not interchangeable with the observation-inclusive guest input.
 
 The new guest uses the same shared lab execution, tick observer and closure as
 `lab-minimal-amm`. It reads three raw records: fixed-size BCS `Case`, witness,

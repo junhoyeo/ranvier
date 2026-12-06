@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Test-only minimal CLMM fixture capture; local diagnostic, not proof admission.
 use super::diagnostic_capture::{
-    capture, pinned_full, publish_bundle, verify_bundle, write_new, FullOverlay,
+    capture, pinned_full, publish_bundle, publish_replay_bundle, verify_bundle,
+    verify_replay_bundle, write_new, FullOverlay,
 };
 use crate::{
     apply_outputs,
@@ -728,16 +729,29 @@ fn run(run: Run) -> Result<()> {
         Run::Pinned | Run::BlobPinned | Run::BlobReplay => {
             let expected = HashValue::from_hex(&env::var("RANVIER_MIN_OBSERVATIONS_SHA3")?)?;
             let path = std::path::PathBuf::from(env::var("RANVIER_MIN_BUNDLE_OUT")?);
-            publish_bundle(
-                &path,
-                root,
-                version,
-                &signed,
-                replay_only.as_deref().unwrap_or(&captured.witness),
-                &observation_bytes,
-                expected,
-            )?;
-            verify_bundle(&path, root, version, &signed, expected)?;
+            if let Some(witness) = replay_only.as_deref() {
+                publish_replay_bundle(
+                    &path,
+                    root,
+                    version,
+                    &signed,
+                    witness,
+                    &observation_bytes,
+                    expected,
+                )?;
+                verify_replay_bundle(&path, root, version, &signed, expected)?;
+            } else {
+                publish_bundle(
+                    &path,
+                    root,
+                    version,
+                    &signed,
+                    &captured.witness,
+                    &observation_bytes,
+                    expected,
+                )?;
+                verify_bundle(&path, root, version, &signed, expected)?;
+            }
         }
     }
     Ok(())

@@ -112,6 +112,9 @@ impl<V> FullOverlay<'_, V> {
     }
 }
 
+const OBSERVED_BUNDLE_DOMAIN: &[u8] = b"ranvier/amm-diagnostic-bundle/v1";
+const REPLAY_BUNDLE_DOMAIN: &[u8] = b"ranvier/amm-replay-only-bundle/v1";
+
 // Completion receipts are local integrity metadata, never an attestation.
 // A consumer must check the root, signed input and observation pins from
 // independent sources and verify the witness against the expected root.
@@ -122,8 +125,26 @@ pub(crate) fn bundle_receipt(
     witness: &[u8],
     observations: &[u8],
 ) -> Result<Vec<u8>> {
+    receipt_with_domain(
+        OBSERVED_BUNDLE_DOMAIN,
+        root,
+        version,
+        signed,
+        witness,
+        observations,
+    )
+}
+
+fn receipt_with_domain(
+    domain: &[u8],
+    root: HashValue,
+    version: u64,
+    signed: &[u8],
+    witness: &[u8],
+    observations: &[u8],
+) -> Result<Vec<u8>> {
     Ok(bcs::to_bytes(&(
-        b"ranvier/amm-diagnostic-bundle/v1".to_vec(),
+        domain.to_vec(),
         root.as_ref().to_vec(),
         version,
         HashValue::sha3_256_of(signed).as_ref().to_vec(),
@@ -150,6 +171,49 @@ pub(crate) fn publish_bundle(
     observations: &[u8],
     expected_observations: HashValue,
 ) -> Result<()> {
+    publish_bundle_with_domain(
+        dir,
+        root,
+        version,
+        signed,
+        witness,
+        observations,
+        expected_observations,
+        OBSERVED_BUNDLE_DOMAIN,
+    )
+}
+
+pub(crate) fn publish_replay_bundle(
+    dir: &std::path::Path,
+    root: HashValue,
+    version: u64,
+    signed: &[u8],
+    witness: &[u8],
+    observations: &[u8],
+    expected_observations: HashValue,
+) -> Result<()> {
+    publish_bundle_with_domain(
+        dir,
+        root,
+        version,
+        signed,
+        witness,
+        observations,
+        expected_observations,
+        REPLAY_BUNDLE_DOMAIN,
+    )
+}
+
+fn publish_bundle_with_domain(
+    dir: &std::path::Path,
+    root: HashValue,
+    version: u64,
+    signed: &[u8],
+    witness: &[u8],
+    observations: &[u8],
+    expected_observations: HashValue,
+    domain: &[u8],
+) -> Result<()> {
     ensure!(
         HashValue::sha3_256_of(observations) == expected_observations,
         "observation pin mismatch"
@@ -159,7 +223,7 @@ pub(crate) fn publish_bundle(
     std::fs::create_dir(dir)?;
     write_new(&dir.join("witness.bcs"), witness)?;
     write_new(&dir.join("observations.bcs"), observations)?;
-    let receipt = bundle_receipt(root, version, signed, witness, observations)?;
+    let receipt = receipt_with_domain(domain, root, version, signed, witness, observations)?;
     write_new(&dir.join("receipt.pending"), &receipt)?;
     // The target cannot preexist in this newly created private directory.
     std::fs::rename(dir.join("receipt.pending"), dir.join("receipt.bcs"))?;
@@ -172,6 +236,41 @@ pub(crate) fn verify_bundle(
     signed: &[u8],
     expected_observations: HashValue,
 ) -> Result<()> {
+    verify_bundle_with_domain(
+        dir,
+        root,
+        version,
+        signed,
+        expected_observations,
+        OBSERVED_BUNDLE_DOMAIN,
+    )
+}
+
+pub(crate) fn verify_replay_bundle(
+    dir: &std::path::Path,
+    root: HashValue,
+    version: u64,
+    signed: &[u8],
+    expected_observations: HashValue,
+) -> Result<()> {
+    verify_bundle_with_domain(
+        dir,
+        root,
+        version,
+        signed,
+        expected_observations,
+        REPLAY_BUNDLE_DOMAIN,
+    )
+}
+
+fn verify_bundle_with_domain(
+    dir: &std::path::Path,
+    root: HashValue,
+    version: u64,
+    signed: &[u8],
+    expected_observations: HashValue,
+    domain: &[u8],
+) -> Result<()> {
     let witness = std::fs::read(dir.join("witness.bcs"))?;
     // Reauthenticate openings against the externally pinned parent. This
     // does not replace replay or witness-closure checks by the consumer.
@@ -183,7 +282,7 @@ pub(crate) fn verify_bundle(
     );
     let receipt = std::fs::read(dir.join("receipt.bcs"))?;
     ensure!(
-        receipt == bundle_receipt(root, version, signed, &witness, &observations)?,
+        receipt == receipt_with_domain(domain, root, version, signed, &witness, &observations)?,
         "missing or inconsistent diagnostic receipt"
     );
     Ok(())
@@ -686,6 +785,11 @@ mod tests {
         assert!(!dir.exists());
         publish_bundle(&dir, root, 2, b"signed", &witness, obs, expected)?;
         verify_bundle(&dir, root, 2, b"signed", expected)?;
+        assert!(verify_replay_bundle(&dir, root, 2, b"signed", expected).is_err());
+        let replay_dir = dir.with_extension("replay-only");
+        publish_replay_bundle(&replay_dir, root, 2, b"signed", &witness, obs, expected)?;
+        verify_replay_bundle(&replay_dir, root, 2, b"signed", expected)?;
+        assert!(verify_bundle(&replay_dir, root, 2, b"signed", expected).is_err());
         assert!(publish_bundle(&dir, root, 2, b"signed", &witness, obs, expected).is_err());
         assert!(verify_bundle(&dir, HashValue::zero(), 2, b"signed", expected).is_err());
         assert!(verify_bundle(&dir, root, 3, b"signed", expected).is_err());
