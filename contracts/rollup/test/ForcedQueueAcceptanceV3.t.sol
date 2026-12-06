@@ -20,6 +20,11 @@ contract TestAcceptance is ForcedQueueAcceptanceV3 {
     function accept(uint256 from, uint256 to, uint256 anchor, bytes calldata envelope, bytes calldata proof) external {
         _accept(from, to, anchor, envelope, proof);
     }
+    function acceptThenFail(uint256 from, uint256 to, uint256 anchor, bytes calldata envelope, bytes calldata proof)
+        external {
+        _accept(from, to, anchor, envelope, proof);
+        revert("settlement failed");
+    }
 }
 
 contract ConfigurableAcceptance is ForcedQueueAcceptanceV3 {
@@ -123,6 +128,15 @@ contract ForcedQueueAcceptanceV3Test {
         vm.prank(address(0x1234), address(0x1234));
         v.accept(0, 1, 100, data, proof);
         require(q.cursor() == 1, "direct EOA rejected");
+    }
+    function testLaterSettlementFailureRollsBackQueue() public {
+        vm.roll(100); add(); vm.roll(101);
+        bytes memory data = hex"abcd";
+        bytes memory proof = proofFor(0, 1, 100, data);
+        vm.prank(address(0x1234), address(0x1234));
+        (bool ok,) = address(v).call(abi.encodeCall(v.acceptThenFail, (0, 1, 100, data, proof)));
+        require(!ok && q.cursor() == 0 && v.lastAnchor() == 0 && q.outstandingWork() == 13,
+            "partial settlement");
     }
     function testProofAndDaMismatchRollback() public {
         vm.roll(100); add(); vm.roll(101);

@@ -2,8 +2,11 @@
 
 This is an independent L1 component, not an integrated forced-inclusion path.
 An abstract acceptance component exercises anchor, FIFO, DA and escape-trigger
-checks, but has no concrete production verifier, settlement transition, escape
-redemption or guest integration. Parameter values are not calibrated.
+checks through an internal-only acceptance helper, but has no concrete
+production verifier, settlement transition, escape redemption or guest
+integration. The final vault must invoke it inside a single atomic settlement
+entrypoint and bind the canonical state/head transition and anti-replay context,
+including for an empty forced prefix. Parameter values are not calibrated.
 Acceptance requires a direct code-free sender (`msg.sender == tx.origin` and
 `msg.sender.code.length == 0`) and binds the digest of the submitted calldata.
 The target chain's EOA and delegated-code semantics and historical transaction
