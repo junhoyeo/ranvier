@@ -4,6 +4,7 @@
 Usage: python3 prepare_overlays.py APTOS_CHECKOUT REGISTRY_CACHE
 The generated .chain184-guest directory is local build output, not source.
 """
+import hashlib
 import importlib.util
 import shutil
 from pathlib import Path
@@ -53,6 +54,14 @@ def main():
         for crate in ("aptos-vm", "move-vm-types"):
             (stage / "metadata" / crate).rename(stage / crate)
         (stage / "metadata").rmdir()
+        # EXPERIMENT (experiment/native-prologue-epilogue): native Rust
+        # prologue/epilogue for the fee-payer payment shape. Not qualified.
+        native_patch = HERE / "overlays/aptos-vm-native-validation.patch"
+        if hashlib.sha256(native_patch.read_bytes()).hexdigest() != "ef814f686686b49b02c0be1ab1c4559ce0e8b20ac6bfe14f95c089949b47a3ad":
+            raise SystemExit("unexpected native validation patch digest")
+        run("patch", "-d", str(stage / "aptos-vm"), "-p1", "--batch", "--fuzz=0", "-i", str(native_patch))
+        if graph.tree_digest(stage / "aptos-vm") != "d86595437cb5403ed9ef967612dfc73c743d54eac8088e57f099f40f608f4577":
+            raise SystemExit("unexpected native validation aptos-vm output digest")
         metrics = HERE / "repro-move-vm-metrics/prepare.py"
         run(sys.executable, str(metrics), sys.argv[1], str(stage / "move-vm-metrics"))
         # The diagnostic preparer also stages its own guest and absolute
