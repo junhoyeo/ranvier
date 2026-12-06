@@ -25,8 +25,8 @@ use move_core_types::{
 };
 use move_vm_runtime::{
     ambassador_impl_ModuleStorage, ambassador_impl_WithRuntimeEnvironment, AsUnsyncCodeStorage,
-    Module, ModuleStorage, NoOpLayoutCache, RuntimeEnvironment, Script, UnsyncCodeStorage,
-    UnsyncModuleStorage, WithRuntimeEnvironment,
+    Module, ModuleStorage, NoOpLayoutCache, RuntimeEnvironment, Script, StrictParentViewToken,
+    UnsyncCodeStorage, UnsyncModuleStorage, WithRuntimeEnvironment,
 };
 use move_vm_types::{
     code::{ambassador_impl_ScriptCache, Code, ModuleBytesStorage, ModuleCode, ScriptCache},
@@ -37,6 +37,7 @@ use std::{ops::Deref, sync::Arc};
 struct StateViewAdapter<'ctx, S, E> {
     environment: &'ctx E,
     state_view: &'ctx S,
+    strict_view_token: Option<StrictParentViewToken>,
 }
 
 impl<S, E> WithRuntimeEnvironment for StateViewAdapter<'_, S, E>
@@ -61,7 +62,7 @@ where
     ) -> VMResult<Option<StateValue>> {
         let state_key = StateKey::module(address, module_name);
         let runtime = self.runtime_environment();
-        runtime.mark_strict_parent_only_view();
+        runtime.validate_strict_parent_view(self.strict_view_token.as_ref())?;
         let value = self.state_view.get_state_value(&state_key).map_err(|err| {
             runtime.reject_and_record_unqualified_module();
             module_storage_error!(address, module_name, err)
@@ -247,10 +248,10 @@ where
         &'ctx self,
         environment: &'ctx E,
     ) -> AptosCodeStorageAdapter<'ctx, S, E> {
-        environment.runtime_environment().mark_strict_parent_only_view();
         let adapter = StateViewAdapter {
             environment,
             state_view: self,
+            strict_view_token: environment.runtime_environment().strict_parent_view_token(),
         };
         let storage = adapter.into_unsync_code_storage();
         AptosCodeStorageAdapter { storage }

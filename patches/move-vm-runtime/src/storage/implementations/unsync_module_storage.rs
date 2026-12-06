@@ -7,7 +7,7 @@ use crate::{
     ambassador_impl_ModuleStorage, ambassador_impl_WithRuntimeEnvironment,
     loader::Module,
     storage::{
-        environment::{RuntimeEnvironment, WithRuntimeEnvironment},
+        environment::{RuntimeEnvironment, StrictParentViewToken, WithRuntimeEnvironment},
         layout_cache::NoOpLayoutCache,
     },
     ModuleStorage,
@@ -91,6 +91,7 @@ struct UnsyncModuleStorageImpl<'ctx, Ctx> {
     module_cache: UnsyncModuleCache<ModuleId, CompiledModule, Module, BytesWithHash, NoVersion>,
     /// External context with data and configs.
     ctx: BorrowedOrOwned<'ctx, Ctx>,
+    strict_view_token: Option<StrictParentViewToken>,
 }
 
 impl<'ctx, Ctx> UnsyncModuleStorageImpl<'ctx, Ctx>
@@ -101,14 +102,17 @@ where
     fn from_borrowed(ctx: &'ctx Ctx) -> Self {
         Self {
             module_cache: UnsyncModuleCache::empty(),
+            strict_view_token: ctx.runtime_environment().strict_parent_view_token(),
             ctx: BorrowedOrOwned::Borrowed(ctx),
         }
     }
 
     /// Private constructor that captures the context by value. Creates empty module cache.
     fn from_owned(ctx: Ctx) -> Self {
+        let strict_view_token = ctx.runtime_environment().strict_parent_view_token();
         Self {
             module_cache: UnsyncModuleCache::empty(),
+            strict_view_token,
             ctx: BorrowedOrOwned::Owned(ctx),
         }
     }
@@ -123,7 +127,9 @@ where
         self.ctx.runtime_environment()
     }
 
-    fn strict_parent_only_module_view(&self) -> bool { true }
+    fn validate_strict_module_view(&self) -> VMResult<()> {
+        self.runtime_environment().validate_strict_parent_view(self.strict_view_token.as_ref())
+    }
 }
 
 impl<Ctx> ModuleCodeBuilder for UnsyncModuleStorageImpl<'_, Ctx>

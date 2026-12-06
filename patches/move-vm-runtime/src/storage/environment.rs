@@ -224,11 +224,19 @@ struct ScopedBytesBinding {
     hash: [u8; 32],
 }
 
+/// Opaque identity for a parent-only view created under one strict scope.
+#[derive(Clone)]
+pub struct StrictParentViewToken {
+    marker: Arc<()>,
+    overlay_epoch: u64,
+}
+
 struct ScopedVerifiedParent {
     qualification: AssumedVerifiedParentModules,
     generation: Option<u64>,
     provenance_violation: bool,
-    parent_only_view: bool,
+    view_marker: Arc<()>,
+    overlay_epoch: u64,
     has_committed_overlay: bool,
     checked_bytes: BTreeMap<ModuleId, BTreeMap<(usize, usize), ScopedBytesBinding>>,
     #[cfg(any(test, feature = "testing"))]
@@ -440,7 +448,8 @@ impl RuntimeEnvironment {
             qualification,
             generation: if eligible { generation } else { None },
             provenance_violation: false,
-            parent_only_view: false,
+            view_marker: Arc::new(()),
+            overlay_epoch: 0,
             has_committed_overlay: false,
             checked_bytes: BTreeMap::new(),
             #[cfg(any(test, feature = "testing"))]
@@ -478,7 +487,6 @@ impl RuntimeEnvironment {
         }
         let mut seen = std::collections::BTreeSet::new();
         if scope.provenance_violation
-            || (scope.qualification.reject_unqualified_modules && scope.parent_only_view && !entries.is_empty())
             || entries.iter().any(|(id, _, metadata)| {
                 !seen.insert(id.clone()) || (scope.qualification.reject_unqualified_modules
                     && (!scope.qualification.modules.contains_key(id) || metadata.is_none() || overlay_version.is_none()))
@@ -488,6 +496,11 @@ impl RuntimeEnvironment {
             return false;
         }
         if !entries.is_empty() && overlay_version.is_some() {
+            let Some(next_epoch) = scope.overlay_epoch.checked_add(1) else {
+                scope.provenance_violation = true;
+                return false;
+            };
+            scope.overlay_epoch = next_epoch;
             scope.has_committed_overlay = true;
         }
         for (id, hash, metadata) in entries {
@@ -537,19 +550,30 @@ impl RuntimeEnvironment {
         false
     }
 
-    /// Standalone code storage has no committed-overlay version information.
-    /// Once attached, strict execution cannot commit an in-block module write;
-    /// attaching it after one has already committed invalidates the scope.
-    pub fn mark_strict_parent_only_view(&self) {
+    /// Capture a view-local token without changing the active scope.
+    pub fn strict_parent_view_token(&self) -> Option<StrictParentViewToken> {
+        self.assumed_verified_parent.lock().as_ref().and_then(|scope| {
+            scope.qualification.reject_unqualified_modules.then(|| StrictParentViewToken {
+                marker: Arc::clone(&scope.view_marker),
+                overlay_epoch: scope.overlay_epoch,
+            })
+        })
+    }
+
+    /// Parent-only storage must never serve a strict scope after a committed
+    /// in-block module update, even if the cached bytes happen to match.
+    pub fn validate_strict_parent_view(&self, token: Option<&StrictParentViewToken>) -> VMResult<()> {
         let mut scope = self.assumed_verified_parent.lock();
-        if let Some(scope) = scope.as_mut() {
-            if scope.qualification.reject_unqualified_modules {
-                scope.parent_only_view = true;
-                if scope.has_committed_overlay {
-                    scope.provenance_violation = true;
-                }
-            }
-        }
+        let Some(scope) = scope.as_mut() else { return Ok(()); };
+        if !scope.qualification.reject_unqualified_modules { return Ok(()); }
+        let valid = token.is_some_and(|token| Arc::ptr_eq(&token.marker, &scope.view_marker)
+            && token.overlay_epoch == scope.overlay_epoch)
+            && !scope.has_committed_overlay && !scope.provenance_violation;
+        if valid { return Ok(()); }
+        scope.provenance_violation = true;
+        Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+            .with_message("stale parent-only module view in strict scope".to_string())
+            .finish(Location::Undefined))
     }
 
     /// Whether this diagnostic execution requires strict parent provenance.
@@ -1097,8 +1121,8 @@ impl Clone for RuntimeEnvironment {
 pub trait WithRuntimeEnvironment {
     fn runtime_environment(&self) -> &RuntimeEnvironment;
 
-    /// Whether this view lacks committed in-block module versions.
-    fn strict_parent_only_module_view(&self) -> bool { false }
+    /// Check view-local validity when this view lacks in-block versions.
+    fn validate_strict_module_view(&self) -> VMResult<()> { Ok(()) }
 }
 
 impl WithRuntimeEnvironment for RuntimeEnvironment {
