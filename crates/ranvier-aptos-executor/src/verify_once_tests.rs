@@ -691,6 +691,16 @@ fn scoped_parent_view_rejects_scope_downgrade_and_cache_drain() {
     assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
     assert!(cached.unpack_into_verified_modules_iter().is_err());
     assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let env = fresh_environment(true);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    let state = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+    let cached = state.as_unsync_module_storage();
+    assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+    env.clear_assumed_verified_parent();
+    // A retained token is sufficient to forbid draining after scope removal.
+    assert!(cached.unpack_into_verified_modules_iter().is_err());
 }
 
 #[test]
