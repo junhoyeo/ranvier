@@ -23,8 +23,8 @@ module calibration::io_probe {
         assert!(count <= vector::length(&addresses), 1);
         let i = 0;
         while (i < count) {
-            let address = *vector::borrow(&addresses, i);
-            let cell = borrow_global_mut<Cell>(address);
+            let target = *vector::borrow(&addresses, i);
+            let cell = borrow_global_mut<Cell>(target);
             assert!(cell.value == 0, 2);
             cell.value = 1;
             i = i + 1;

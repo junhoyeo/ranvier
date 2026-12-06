@@ -23,8 +23,13 @@ For the pair, report the W-covarying residual
 `(ΔPGU - 119 * Δwitness_bytes - 1_237_514 * Δexecution_gas) / Δio_gas`
 only when Δio_gas is nonzero. The coefficients are supplied calibration
 assumptions; this residual is not an isolated causal estimate of I/O cost.
-Native and guest captures, typed fee validation, comparison and the frozen
-snapshot run remain to be implemented and independently reviewed.
+The native setup/capture code is a source-only draft: it prepares a shared
+parent, signs the pair, validates Cell contents and typed fee events, and
+compares full/sparse output and roots with witness closure. It is uncompiled
+and unreviewed. Guest orchestration, pairwise verification, and the frozen
+snapshot run remain to be implemented and independently reviewed. The native
+statement exposes external gas units; the draft does not collect raw internal
+units, and reports those as unavailable.
 
 `python3 tools/io-calibration/residual.py LOW.json HIGH.json` computes the
 exact rational residual from recorded integer fields `pgu`, `witness_bytes`,

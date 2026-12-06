@@ -85,6 +85,10 @@ where
 mod load_calls_diagnostic;
 
 #[cfg(test)]
+#[path = "io_calibration_diagnostic.rs"]
+mod io_calibration_diagnostic;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
