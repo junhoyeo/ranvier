@@ -56,17 +56,24 @@ to be no earlier than the last accepted anchor and no later than the current
 block, require its age to be at most `N` blocks, and match the proven accumulator
 at `to` to its stored queue prefix. The vault stores the last accepted anchor.
 
-The vault computes `due_at_anchor` from stored enqueue heights and the delay.
-Treat it as the count of the FIFO prefix due at the anchor. Early consumption is
-allowed; require consumption of at least `min(K, max(0, due_at_anchor - from))`
-items, oldest first. Compute the difference without underflow when `from` is
-greater than `due_at_anchor`.
+Queue entries use zero-based indices `i`. The vault computes `due_at_anchor` as
+the number of entries with `enqueue_block[i] + delay <= anchor`. Cursor counts
+use `(from, to]`; the corresponding entry indices are `from` through `to - 1`.
+Let `m = min(K, max(0, due_at_anchor - from))` and `n = to - from`. Require a
+contiguous FIFO prefix with `m <= n <= K`, using checked, underflow-safe
+arithmetic. Optional early entries with `i >= due_at_anchor` are permitted only
+when `enqueue_block[i] <= anchor`; no post-anchor entry may appear, and the
+guest sees only the anchored snapshot. `acc[j]` is the accumulator after `j`
+enqueues: the guest commits `acc[to]`, and the vault compares it to storage.
+
 Items that first become due after the anchor can be processed by the next batch;
 the prover does not need to predict a future L1 block. If the oldest item remains
 unconsumed beyond `enqueue_height + delay + N + grace`, anyone may trigger
 objective escape. `N` must cover qualified proving latency. `N` and the grace
 period are uncalibrated placeholders; liveness is not unconditional when a batch
-or prover is unavailable.
+or prover is unavailable. Future tests must cover due exactly at and one block
+before the anchor, accepted early entries, rejected post-anchor entries, `n > K`,
+`n < m`, cursor regression, stale anchors, and the exact escape-expiry boundary.
 
 This primitive implements none of the anchor, queue, proof, age or accepted-head
 checks. The exact public-values encoding and queue-prefix authentication still
@@ -91,8 +98,9 @@ Discard costs `D_discard + B * signed_bytes`. Ordinary Discards are excluded.
 The batch-wide `W` term covers the canonical total batch witness bytes,
 including rows used for forced Discards, with no per-item witness attribution
 or separate `S` term. `W` covers authenticated parent-witness staged bytes.
-The sequencer and guest must require the exact due forced prefix before
-ordinary work, then admit ordinary items only while the same checked sum fits.
+The sequencer and guest must require the contiguous anchored FIFO prefix
+satisfying `m <= n <= K` before ordinary work, then admit ordinary items only
+while the same checked sum fits.
 
 The proposed liveness inequality is
 `F + W * max_batch_witness_bytes + K * (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit)) <= batch_budget`.
