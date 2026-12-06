@@ -3,7 +3,8 @@
 
 Inputs: capture directory; JSON assertions array; paths to the three prebuilt
 qualification binaries. Each assertion has kind ("present" or "alias_absent"),
-block_hash, proof, and key + value (present), or vault (alias_absent). Expected
+block_hash, proof, and key + value (kind "present" or "storage"), or vault (kind "alias_absent").
+A storage value may be null for proven absence. Expected
 values and the selection of blocks are the caller's responsibility.
 """
 import argparse
@@ -59,10 +60,12 @@ def verify_snapshot(args, tmp):
         if ancestor["block_hash"] != block:
             raise ValueError("verified ancestor mismatch")
         root = ancestor["state_root"]
-        if assertion["kind"] == "present":
+        if assertion["kind"] in ("present", "storage"):
             verified = json.loads(subprocess.check_output([
                 str(args.membership), root, block, assertion["key"], str(proof_snapshot),
             ], text=True))
+            if assertion["kind"] == "present" and verified["value"] is None:
+                raise ValueError("expected present value")
             if verified["value"] != assertion["value"]:
                 raise ValueError("authenticated value mismatch")
         elif assertion["kind"] == "alias_absent":
