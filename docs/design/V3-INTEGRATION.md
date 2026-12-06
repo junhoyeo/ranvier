@@ -19,7 +19,7 @@ bytes, in order (906 bytes total):
 ```
 "ranvier/v3/transition/v1" || 00       # 25 bytes incl NUL
 chain_id:u256 || vault:H160 || queue:H160 || instance:bytes32
-execution_spec_digest:bytes32 || predecessor:bytes32
+spec_commitment:bytes32 || predecessor:bytes32
 height:u64 || epoch:u64 || mode:u8
 pre_root:bytes32 || pre_version:u64 || post_root:bytes32 || post_version:u64
 input_count:u64 || kept_count:u64 || outputs_sha3_256:bytes32 || da_commitment:bytes32
@@ -69,10 +69,18 @@ effects, and conservation equation receive a separately versioned definition.
 u64be(len(envelope)) || envelope)`. `outputs_sha3_256` retains #205 SHA3-256
 of canonical BCS output vector; this is not Ethereum Keccak. Proof program key,
 proof system, direct non-proxy verifier address and verifier codehash are pinned
-by the vault. Guest commits only the independently pinned ExecutionSpec digest;
-its verifier-config digest is part of that spec, never the guest vkey or ELF
-hash. The vault looks up its immutable pins, and calls the actual verifier with
-the pinned vkey. None of those deployment identities is witness authority.
+by the vault. The existing 32-byte spec field is
+`Keccak256("ranvier/v3-spec-commitment/v1" || full_spec_sha3_256 ||
+Keccak256(exit_policy_bcs_39B))`, with no NUL or additional field in this
+preimage. The guest derives both the full spec SHA3 and the canonical exit
+policy bytes from the same compiled and enforced spec, never independent
+witness-selected inputs. The vault parses the canonical 39-byte policy, derives
+and pins the same commitment from those bytes and the supplied full-spec hash,
+and compares every proof's field. Its verifier-config digest is part of the
+full spec, never the guest vkey or ELF hash. The vault calls the actual verifier
+with its pinned vkey. Equality binds the proof and vault to the same components;
+it does not by itself approve deployer-selected components. Independent spec,
+vkey and verifier qualification remains mandatory.
 The v3 vault deploys and pins its own inbox at construction. Unlike the
 private #205 fixture's driver-only inbox, its copy accepts deposits from any
 caller, derives the refund AccountId32 using the pinned runtime's 0x80c mapping
