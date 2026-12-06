@@ -2336,6 +2336,8 @@ where
                 ViewState::Unsync(SequentialState::new(&unsync_map, start_counter, &counter)),
                 idx as TxnIndex,
             );
+            #[cfg(feature = "testing")]
+            runtime_environment.observe_test_txn_start(idx as TxnIndex);
             let res =
                 executor.execute_transaction(&latest_view, txn, &auxiliary_info, idx as TxnIndex);
             if enforce_scoped_gate && (!runtime_environment.has_assumed_verified_parent()
