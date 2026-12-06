@@ -82,6 +82,10 @@ fn main() -> Result<()> {
         format!("{:x}", state_commitment(&rows)?) == parent.root,
         "root mismatch"
     );
+    ensure!(
+        wire::encode_parent(1, rows.clone())? == bytes,
+        "noncanonical parent"
+    );
     let state = InMemoryStateStore::new_with_state_values(rows);
     let value = |key: StateKey| -> Result<Option<Vec<u8>>> {
         Ok(state.get_state_value(&key)?.map(|v| v.bytes().to_vec()))
@@ -93,9 +97,27 @@ fn main() -> Result<()> {
         !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
         "bit36 enabled"
     );
+    ensure!(
+        features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET),
+        "bit41 disabled"
+    );
+    ensure!(
+        bcs::to_bytes(&features)? == features_bytes,
+        "noncanonical features"
+    );
     let gas_v1 = value(StateKey::on_chain_config::<GasSchedule>()?)?;
+    if let Some(bytes) = &gas_v1 {
+        let gas: GasSchedule = bcs::from_bytes(bytes)?;
+        ensure!(bcs::to_bytes(&gas)? == *bytes, "noncanonical gas v1");
+    }
     let gas_v2 = value(StateKey::on_chain_config::<GasScheduleV2>()?)?.context("missing gas v2")?;
-    let env = AptosEnvironment::new(&state);
+    let gas: GasScheduleV2 = bcs::from_bytes(&gas_v2)?;
+    ensure!(bcs::to_bytes(&gas)? == gas_v2, "noncanonical gas v2");
+    let env = AptosEnvironment::new_with_delayed_field_optimization_enabled(&state);
+    ensure!(
+        !env.vm_config().delayed_field_optimization_enabled,
+        "runtime delayed optimization enabled"
+    );
     let option = env.runtime_environment().get_option_module_bytes();
     let mem = env.runtime_environment().get_mem_module_bytes();
     let hash = |data: &[u8]| format!("{:x}", HashValue::sha3_256_of(data));
@@ -136,7 +158,15 @@ fn main() -> Result<()> {
         concurrency_level: 1,
         ..Default::default()
     })?;
-    let sentinel_outputs = vm.execute(&state, vec![sentinel.clone()], Mode::SequentialOnly)?;
+    let sentinel_recording = RecordingView {
+        rows: state.to_btree_map(),
+        reads: Mutex::new(BTreeSet::new()),
+    };
+    let sentinel_outputs = vm.execute(
+        &sentinel_recording,
+        vec![sentinel.clone()],
+        Mode::SequentialOnly,
+    )?;
     ensure!(
         sentinel_outputs.len() == 1
             && sentinel_outputs[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
@@ -155,7 +185,12 @@ fn main() -> Result<()> {
     );
     let signed: aptos_types::transaction::SignedTransaction = bcs::from_bytes(&signed_bytes)?;
     signed.verify_signature()?;
+    ensure!(
+        bcs::to_bytes(&signed)? == signed_bytes,
+        "noncanonical signed publication"
+    );
     let raw: Vec<aptos_types::transaction::TransactionOutput> = bcs::from_bytes(&raw_bytes)?;
+    ensure!(bcs::to_bytes(&raw)? == raw_bytes, "noncanonical raw output");
     let recording = RecordingView {
         rows: state.to_btree_map(),
         reads: Mutex::new(BTreeSet::new()),
@@ -188,9 +223,23 @@ fn main() -> Result<()> {
         );
     }
     let reads_bytes = bcs::to_bytes(&reads.into_iter().collect::<Vec<_>>())?;
+    let mut sentinel_reads = sentinel_recording
+        .reads
+        .into_inner()
+        .map_err(|_| anyhow::anyhow!("poisoned sentinel reads"))?;
+    for output in &sentinel_outputs {
+        sentinel_reads.extend(
+            output
+                .write_set()
+                .write_op_iter()
+                .map(|(key, _)| key.clone()),
+        );
+    }
+    let sentinel_reads_bytes = bcs::to_bytes(&sentinel_reads.into_iter().collect::<Vec<_>>())?;
     let report = serde_json::json!({
         "cold_reads": cold_reads,
         "reads_union_output_writes_sha3": hash(&reads_bytes),
+        "sentinel_reads_union_writes_sha3": hash(&sentinel_reads_bytes),
         "scope": "local test parent config; not production authority or gate verdict",
         "chain_id": state.get_chain_id()?.id(),
         "sentinel_sender": sponsor.address().to_hex_literal(),
@@ -210,6 +259,10 @@ fn main() -> Result<()> {
     });
     fs::create_dir(out)?;
     fs::write(out.join("reads-union-writes.bcs"), reads_bytes)?;
+    fs::write(
+        out.join("sentinel-reads-union-writes.bcs"),
+        sentinel_reads_bytes,
+    )?;
     fs::write(out.join("sentinel.bcs"), bcs::to_bytes(&sentinel)?)?;
     fs::write(
         out.join("sentinel-outputs.bcs"),
