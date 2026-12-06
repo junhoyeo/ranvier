@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["native", "generated/aptos-vm"]
+
+# This graph is diagnostic-only and is never selected by legacy workspaces.
+[patch."https://github.com/aptos-labs/aptos-core"]
+aptos-vm = { path = "generated/aptos-vm" }
+
+[patch.crates-io]
+merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }

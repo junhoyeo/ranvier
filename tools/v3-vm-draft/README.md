@@ -19,6 +19,13 @@ qualified. The generated directory is not selected by any Cargo manifest. Do not
 use a caller-selected path or chain ID as a substitute for authenticated profile
 admission. No claim is made that the generated VM tests compile.
 
+The isolated diagnostic workspace at this directory points to the prepared
+`generated/aptos-vm` member. Its manifest is an incomplete scaffold: there is
+no committed lockfile yet, so do not use it as a qualified graph. It does not
+change the root or standalone executor workspaces. After graph resolution is
+authorized, the lockfile must be reviewed, committed and tested at the exact
+pushed tip with `--locked`.
+
 The patch also copies the tested per-key metadata observer into the VM as an
 uncalled private module. It adds uncalled helpers for native metadata reads,
 checked fee bounds and comparison of charged and final footprints. Their
