@@ -65,22 +65,27 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   `to`, and the L1 snapshot/block anchor. The vault independently checks the
   anchor is no more than `N` L1 blocks old, that the accumulator equals its
   stored value at `to`, and that the accepted cursor continues from `from`.
-  At acceptance the vault requires the oldest FIFO prefix to consume at least
-  `min(K, due_at_acceptance)` entries; if more than `K` are due, it consumes
-  exactly `K` and can accept the batch. The guest proves the successor cursor;
-  only the paired vault advances the L1 cursor after proof admission. The
-  mapping between this boundary notation and the queue's exclusive `end` must
-  be pinned at integration. None of these anchor checks is implemented here.
-- While the due backlog is at least `K`, qualified accepted batches consume at
-  least `K` items each. L1 has a per-block admission cap and a per-item fee;
-  the arrival rate must be sized below `K` per qualified batch interval. This
-  does not guarantee batches will be available. If the oldest due entry remains
-  unconsumed past its deadline plus grace, escape must be triggered. Anchor
-  freshness `N` must be at least the qualified proving latency. `N`, grace,
-  rates and the qualified interval are uncalibrated placeholders. The anchor,
-  acceptance-time due check, escape trigger, and rate/liveness claims are not
-  implemented or tested in this component. Integration tests must cover more
-  than `K` due entries, exactly `K` consumption, new entries becoming due
-  between anchor and acceptance, stale anchors, and deadline-plus-grace escape.
+  The anchor is an L1 block number no later than the current block, with age at
+  most `N`. From stored enqueue heights and delay, the vault computes the due
+  prefix at that anchor and requires the oldest FIFO prefix to consume at least
+  `min(K, due_at_anchor - from)` entries. The submitted DA must match the same
+  proof. Entries becoming due after the anchor can be included in a later batch.
+  If `from` exceeds the anchored due prefix, the subtraction needs an explicit
+  clamp to zero or a prohibition on early consumption; this policy remains open.
+  The guest proves the successor cursor; only the paired vault advances the L1
+  cursor after proof admission. The mapping between this boundary notation and
+  the queue's exclusive `end` must be pinned at integration. None of these
+  anchor checks is implemented here.
+- While the anchored due backlog is at least `K`, qualified accepted batches
+  consume at least `K` items each. L1 has a per-block admission cap and a
+  per-item fee; the arrival rate must be sized below `K` per qualified batch
+  interval. This does not guarantee batches will be available. If the oldest
+  entry remains unconsumed past `enqueue block + delay + N + grace`, escape
+  must be triggered. `N` must be at least the qualified proving latency. `N`,
+  grace, rates and qualified interval are uncalibrated placeholders. Anchor
+  checks, escape and rate/liveness claims are not implemented or tested here.
+  Integration tests must cover more than `K` due entries, anchored versus
+  newly due entries, the cursor-ahead case, future and stale anchors, and
+  the deadline-plus-`N`-plus-grace escape boundary.
 
 No guest, vault, or v2 behavior is modified by this component.
