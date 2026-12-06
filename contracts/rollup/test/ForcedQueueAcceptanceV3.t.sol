@@ -176,6 +176,23 @@ contract ForcedQueueAcceptanceV3Test {
             revert("unreachable expiry accepted");
         } catch {}
     }
+    function testFeesCreditedToSubmitterAndRefundedAfterEscape() public {
+        vm.roll(100); add(); add();
+        vm.roll(101); accept(0, 1, 100);
+        require(q.credits(address(0x1234)) == 13 && q.credits(address(this)) == 0, "submitter credit");
+        require(q.feeBalance() == 26, "liabilities retained");
+        vm.roll(7316); v.triggerEscape();
+        q.refund(1);
+        require(q.credits(address(this)) == 13 && q.credits(address(0x1234)) == 13, "escape credits");
+        (bool ok,) = address(q).call(abi.encodeCall(q.refund, (1)));
+        require(!ok, "double refund");
+        (ok,) = address(q).call(abi.encodeCall(q.refund, (0)));
+        require(!ok, "consumed refund");
+        vm.prank(address(0x1234), address(0x1234));
+        q.withdrawFees();
+        q.withdrawFees();
+        require(q.feeBalance() == 0 && address(q).balance == 0, "liabilities not discharged");
+    }
     function testEscapeStrictExpiryAndNoFurtherAccept() public {
         vm.roll(100); add();
         vm.roll(7315); // enqueue 100 + delay 7200 + N 10 + grace 5

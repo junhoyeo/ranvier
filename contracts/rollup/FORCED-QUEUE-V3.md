@@ -20,8 +20,12 @@ not a liveness proof.
 Every non-empty opaque signed byte string reserves the immutable maximum
 per-transaction execution work plus fixed overhead plus an immutable per-byte
 work term based on its exact length. The immutable fee per unit of reserved
-work covers this maximum. Fees are prepaid and withdrawable by the paired vault
-before consumption; they are not escrowed pending execution or refunded.
+work covers this maximum. Enqueue deposits the L1 fee into the queue. On accepted
+consumption, the queue atomically credits the submitter for each consumed entry,
+including Keep or Discard. After escape, each original enqueuer can credit a
+refund for their unconsumed entries. Credits survive escape and use pull
+withdrawals; there is no treasury sweep. These L1 liabilities are separate from
+Tao principal. Full integration and fee economics remain unqualified.
 Outstanding work and bytes each have an immutable
 half-batch cap, with independent per-block caps. Fees and all resource limits
 require calibration against a pinned proving specification before deployment.
