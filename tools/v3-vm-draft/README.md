@@ -4,8 +4,9 @@ This is **not an executable refund integration**. The diagnostic opener pins
 the exact local genesis bytes and checks its module/config hashes; it exposes no
 execution method. Its byte hash authenticates all state and metadata but the VM
 does not independently recompute the sparse-Merkle root. The adapter separately
-checks the root. There is no v3 selector or VM call site, and no v3 profile is
-qualified by this patch. Legacy VM behavior is unchanged.
+checks the root. The internal v3 VM call sites are reachable only from the
+uncalled crate-private diagnostic step; no v3 profile is qualified by this patch.
+Generic legacy VM construction retains the upstream path.
 
 `python3 tools/v3-vm-draft/prepare.py <aptos-checkout-at-e33e3c1> <new-output-dir>`
 disables Git replacement refs, verifies the pinned commit tree and every extracted
@@ -27,6 +28,9 @@ currently uncalled diagnostic VM constructor requires a private capability and
 marks all epilogue sessions as requiring charged state. Draft success and failure
 cleanup paths capture metadata, call the v3 ABI, and check the post-squash map;
 diagnostic invariant failures are discarded rather than reentering kept cleanup.
-The state-owning serial execution method, successor validation, locked native
-graph and real failure-flow tests remain unimplemented. Nothing can call the
-private diagnostic VM constructor yet. This patch has not been compiled or tested.
+A state-owning single-transaction step is staged but remains crate-private and
+uncalled until an adapter-root-checking harness is wired. It rejects table and
+raw writes, multisig, lazy-account abort hooks, and reserved-address writes
+except the fee escrow resource. These restrictions may block valid diagnostics.
+Successor-root validation, fixed issuance setup, locked native graph and real
+failure-flow tests remain unimplemented. This patch has not been compiled or tested.

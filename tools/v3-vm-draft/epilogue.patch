@@ -110,7 +110,19 @@
      }
  
      /// Creates the VM for Block-STM worker's to use.
-@@ -609,6 +629,14 @@
+@@ -601,6 +621,11 @@
+             // Option (1) is not ideal, but optimistically, it should allow the network
+             // to continue functioning, less the transactions that run into this problem.
+             if let Err(err) = gas_meter.algebra().check_consistency() {
++                if self.diagnostic_v3 {
++                    let status: VMStatus = err.finish(Location::Undefined).into();
++                    let output = discarded_output(status.status_code());
++                    return (status, output);
++                }
+                 println!(
+                     "[aptos-vm][gas-meter][failure-epilogue] {}",
+                     err.message()
+@@ -609,6 +634,14 @@
              }
          }
  
@@ -125,7 +137,7 @@
          let txn_status = TransactionStatus::from_vm_status(
              error_vm_status.clone(),
              self.features(),
-@@ -623,21 +651,29 @@
+@@ -623,21 +656,29 @@
                  // gas). Even if the previous failure occurred while running the epilogue, it
                  // should not fail now. If it somehow fails here, there is no choice but to
                  // discard the transaction.
@@ -170,7 +182,21 @@
              },
              TransactionStatus::Discard(status_code) => {
                  let discarded_output = discarded_output(status_code);
-@@ -798,12 +834,18 @@
+@@ -712,6 +753,13 @@
+ 
+         let should_create_account_resource =
+             should_create_account_resource(txn_data, self.features(), resolver, module_storage)?;
++
++        // The abort hook retries account creation without metering and its
++        // storage charge can fail after metadata mutation. Reject this path
++        // until its metering and speculative failures are handled explicitly.
++        if self.diagnostic_v3 && should_create_account_resource {
++            return Err(VMStatus::error(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR, None));
++        }
+ 
+         let (previous_session_change_set, fee_statement) = if should_create_account_resource {
+             let mut abort_hook_session =
+@@ -798,12 +846,18 @@
              (prologue_session_change_set, fee_statement)
          };
  
@@ -193,7 +219,7 @@
  
          // Abort information is injected using the user defined error in the Move contract.
          let status = self.inject_abort_info_if_available(
-@@ -812,19 +854,24 @@
+@@ -812,19 +866,24 @@
              log_context,
              status,
          );
@@ -230,7 +256,7 @@
          })?;
          epilogue_session.finish(fee_statement, status, change_set_configs, module_storage)
      }
-@@ -860,19 +907,22 @@
+@@ -860,19 +919,22 @@
              gas_meter,
              u64::from(epilogue_session.get_storage_fee_refund()),
          );
@@ -265,7 +291,7 @@
          })?;
          let output = epilogue_session.finish(
              fee_statement,
-@@ -1161,13 +1211,19 @@
+@@ -1161,13 +1223,19 @@
          )?;
  
          // TODO[agg_v1](fix): Charge for aggregator writes
@@ -292,7 +318,7 @@
      }
  
      // Execute a multisig transaction:
-@@ -1193,6 +1249,9 @@
+@@ -1193,6 +1261,9 @@
          change_set_configs: &ChangeSetConfigs,
          trace_recorder: &mut impl TraceRecorder,
      ) -> Result<(VMStatus, VMOutput), VMStatus> {
@@ -1116,18 +1142,34 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,238 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
 +//! Fixed, local-only diagnostic state. No funded or production admission.
-+//! No execution API is exposed until the v3 cleanup path is complete.
++//! No public execution API is exposed until the root-checking harness is wired.
++use crate::{data_cache::AsMoveResolver, AptosVM};
 +use anyhow::{ensure, Context, Result};
 +use aptos_crypto::HashValue;
 +use aptos_types::{
-+    on_chain_config::{Features, GasScheduleV2},
-+    state_store::{state_key::StateKey, state_value::StateValue},
++    chain_id::ChainId,
++    on_chain_config::{CurrentTimeMicroseconds, Features, GasScheduleV2},
++    state_store::{
++        state_key::{inner::StateKeyInner, StateKey},
++        state_slot::StateSlot,
++        state_storage_usage::StateStorageUsage,
++        state_value::StateValue,
++        StateView, StateViewResult, TStateView,
++    },
++    transaction::{
++        signature_verified_transaction::SignatureVerifiedTransaction, AuxiliaryInfo,
++        PersistedAuxiliaryInfo, SignedTransaction, Transaction, TransactionStatus,
++    },
++    write_set::TransactionWrite,
 +};
++use aptos_vm_environment::environment::AptosEnvironment;
++use aptos_vm_logging::log_schema::AdapterLogSchema;
++use aptos_vm_types::module_and_script_storage::AsAptosCodeStorage;
 +use move_core_types::{account_address::AccountAddress, ident_str};
 +use serde::{Deserialize, Serialize};
 +use std::collections::BTreeMap;
@@ -1143,6 +1185,21 @@
 +    tag: [u8; 8],
 +    version: u64,
 +    values: BTreeMap<StateKey, StateValue>,
++}
++
++impl TStateView for Parent {
++    type Key = StateKey;
++    fn next_version(&self) -> u64 {
++        self.version + 1
++    }
++    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
++        Ok(StateStorageUsage::Untracked)
++    }
++    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
++        Ok(StateSlot::from_db_get(
++            self.values.get(key).cloned().map(|v| (self.version, v)),
++        ))
++    }
 +}
 +
 +// Only this module can construct the capability, after fixed-genesis checks.
@@ -1199,6 +1256,104 @@
 +            capability: DiagnosticCapability { _private: () },
 +        })
 +    }
++
++    /// Diagnostic-only state observation. A caller cannot install it as a successor.
++    pub(crate) fn parent_bcs(&self) -> Result<Vec<u8>> {
++        Ok(bcs::to_bytes(&self.parent)?)
++    }
++
++    /// Apply one verified signed user transaction. The diagnostic harness must
++    /// independently recompute and compare the resulting sparse-Merkle root
++    /// from this committed write set and parent bytes before calling again.
++    /// This interface does not authorize production state or funds.
++    pub(crate) fn step(
++        &mut self,
++        signed_bytes: &[u8],
++    ) -> Result<(
++        move_core_types::vm_status::VMStatus,
++        aptos_types::transaction::TransactionOutput,
++    )> {
++        ensure!(
++            self.parent.version < u64::MAX,
++            "diagnostic version exhausted"
++        );
++        let txn: SignedTransaction =
++            bcs::from_bytes(signed_bytes).context("invalid signed transaction")?;
++        ensure!(
++            bcs::to_bytes(&txn)? == signed_bytes && txn.chain_id().id() == 184,
++            "noncanonical or wrong-chain transaction"
++        );
++        let verified = SignatureVerifiedTransaction::from(Transaction::UserTransaction(txn));
++        ensure!(verified.is_valid(), "invalid transaction signature");
++        let (status, output) = {
++            let environment = AptosEnvironment::new(&self.parent);
++            let vm = AptosVM::new_diagnostic_v3(&environment, &self.parent, &self.capability);
++            let resolver = self.parent.as_move_resolver();
++            let code = self.parent.as_aptos_code_storage(&environment);
++            let aux = AuxiliaryInfo::new(
++                PersistedAuxiliaryInfo::V1 {
++                    transaction_index: 0,
++                },
++                None,
++            );
++            let (status, output) = vm
++                .execute_single_transaction(
++                    &verified,
++                    &resolver,
++                    &code,
++                    &AdapterLogSchema::new(self.parent.id(), 0),
++                    &aux,
++                )
++                .map_err(anyhow::Error::new)?;
++            let output = output
++                .try_materialize_into_transaction_output(&resolver)
++                .map_err(anyhow::Error::new)?;
++            (status, output)
++        };
++        if !matches!(output.status(), TransactionStatus::Keep(_)) {
++            // A discarded transaction never advances state or version.
++            return Ok((status, output));
++        }
++        let protected = [
++            StateKey::on_chain_config::<Features>()?,
++            StateKey::on_chain_config::<GasScheduleV2>()?,
++            StateKey::on_chain_config::<ChainId>()?,
++            StateKey::on_chain_config::<CurrentTimeMicroseconds>()?,
++        ];
++        let escrow_key = StateKey::resource(
++            &AccountAddress::ONE,
++            &"0x1::transaction_fee::StorageEscrow".parse()?,
++        )?;
++        let mut next = self.parent.values.clone();
++        for (key, op) in output.write_set().write_op_iter() {
++            ensure!(!protected.contains(key), "diagnostic profile config write");
++            match key.inner() {
++                StateKeyInner::AccessPath(path) => ensure!(
++                    !path.address.is_special() || key == &escrow_key,
++                    "unsupported reserved-address write"
++                ),
++                StateKeyInner::TableItem { .. } | StateKeyInner::Raw(_) => {
++                    anyhow::bail!("table and raw writes unsupported in diagnostic v3");
++                }
++            }
++            match op.as_state_value() {
++                Some(value) => {
++                    next.insert(key.clone(), value);
++                }
++                None => {
++                    next.remove(key);
++                }
++            }
++        }
++        let next_version = self
++            .parent
++            .version
++            .checked_add(1)
++            .context("diagnostic version overflow")?;
++        self.parent.values = next;
++        self.parent.version = next_version;
++        Ok((status, output))
++    }
 +}
 +
 +#[cfg(test)]
@@ -1209,7 +1364,9 @@
 +    #[ignore = "requires the independently built diagnostic genesis parent"]
 +    fn accepts_saved_genesis_and_rejects_changes() -> Result<()> {
 +        let bytes = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_V3_PARENT")?)?;
-+        DiagnosticExecutor::open(&bytes)?;
++        let mut executor = DiagnosticExecutor::open(&bytes)?;
++        assert!(executor.step(&[]).is_err());
++        assert_eq!(executor.parent_bcs()?, bytes);
 +        let mut parent: Parent = bcs::from_bytes(&bytes)?;
 +        parent.values.remove(&StateKey::module(
 +            &AccountAddress::ONE,
