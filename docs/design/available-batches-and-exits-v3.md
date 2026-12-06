@@ -55,16 +55,18 @@ The proposed inclusion deadline is 7,200 L1 blocks from the original queue
 entry, not from a republished batch. This is a proposal, not a measured value.
 The immutable queue records each transaction and its original L1 height. The
 guest commits the consumed cursor range `(from, to]`, the queue accumulator at
-`to`, and an earlier L1 anchor (queue snapshot ID or block number) in its public
-values. At proof acceptance, the vault requires `from` to match the accepted
-cursor, checks the stored accumulator at `to`, and rejects an anchor older than
-N blocks. N is not calibrated or finalized and must be at least the qualified
-proving latency. At the actual acceptance block the vault requires the consumed
-FIFO prefix to include at least `min(K, due_at_acceptance)` items; when more
-than K are due, it accepts a batch consuming exactly the oldest K. The vault
-checks the DA commitment from the same submission calldata and advances head
-and cursor only after successful verification. The guest never needs to know a
-future acceptance block or timestamp. It cannot skip an older item. Invalid,
+`to`, and an L1 anchor block number in its public values. At proof acceptance,
+the vault requires `from` to match the accepted cursor, checks the stored
+accumulator at `to`, and requires a nonfuture anchor at most N blocks old. N is
+not calibrated or finalized and must be at least the qualified proving latency.
+The vault derives the due prefix at the anchor from stored enqueue blocks and
+the pinned delay, and requires the consumed FIFO prefix to cover at least
+`min(K, due_at_anchor - from)` items. Items becoming due after the anchor are
+the next batch's job. The indexing and case where `from` exceeds the due prefix
+must be resolved before implementation. The vault checks the DA commitment from
+the same submission calldata and advances head and cursor only after successful
+verification. The guest never needs a future block, timestamp, or L1 block
+hash. It cannot skip an older item. Invalid,
 expired, or already-consumed requests must have deterministic discard semantics
 so they cannot permanently poison the FIFO. A discarded forced entry is consumed
 without state changes. A kept forced entry follows ordinary Aptos semantics:
@@ -111,7 +113,8 @@ The per-block enqueue cap and per-item fee must be sized so the qualified
 worst-case arrival rate is below K per qualified batch interval. This alone does
 not guarantee that batches are produced. If the oldest due item's deadline
 plus a grace period passes without its consumption, the vault enters escape
-mode. The grace period and rates remain uncalibrated. Absent a prover or L1
+mode after `enqueue_block + delay + N + grace`. The grace period and rates
+remain uncalibrated. Absent a prover or L1
 access, rejection of successors is a safety property, not a guarantee of
 execution by a deadline. The implementation must settle exact interactions with
 the deposit FIFO and anchor staleness without allowing a deadline to reset.
