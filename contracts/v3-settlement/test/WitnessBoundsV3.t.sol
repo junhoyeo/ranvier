@@ -111,6 +111,22 @@ contract WitnessBoundsV3Test {
         (ok,err) = address(adapter).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
         require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
         require(!adapter.escapedAccount(bytes32(uint256(9))) && adapter.paidEscapes() == 0);
+        ActualAdapterHarness fullCap = new ActualAdapterHarness{value: 1e9}(c, address(verifier), 131072);
+        fullCap.freezeForTest();
+        b = witness(256,4096);
+        (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
+        require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
+        b = witness(257,0);
+        (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
+        require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
+        b = witness(0,4097);
+        (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
+        require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
+        b = witness(0,0);
+        bytes memory truncated = new bytes(b.length - 1);
+        for (uint256 i; i < truncated.length; ++i) truncated[i] = b[i];
+        (ok,err) = address(fullCap).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), truncated));
+        require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
     }
     function testCallLengthCapAndPlusOne() public {
         bytes memory b = witness(0,0);
