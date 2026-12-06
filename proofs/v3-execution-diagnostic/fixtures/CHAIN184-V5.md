@@ -24,5 +24,5 @@ The fixed provisional 39-byte exit policy Keccak is
 `cast keccak` over the exact 29-byte no-NUL component-commitment domain and
 those two digests returned
 `e33e1792c73a4b5d2af9bae7dbeccb3afbe0a688ff39ba2ebe0c6e7278dad1b9`.
-The compiler compares this fixture value with the value computed from the same
-embedded spec. Those checks authenticate neither the source state nor policy.
+The guest source compares this fixture value with the value computed from the
+same embedded spec. Those checks authenticate neither the source state nor policy.
