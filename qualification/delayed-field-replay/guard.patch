@@ -1,0 +1,175 @@
+--- a/src/executor.rs
++++ b/src/executor.rs
+@@ -182,7 +182,10 @@
+         let mut resource_write_set = maybe_output.map_or(Ok(HashMap::new()), |output| {
+             output
+                 .before_materialization()
+-                .map(|inner| inner.resource_write_set())
++                .map(|inner| {
++                    assert!(inner.delayed_field_change_set().is_empty(), "GUARD: nonempty delayed changes before v2 resource writes");
++                    inner.resource_write_set()
++                })
+         })?;
+ 
+         last_input_output.for_each_resource_key_no_aggregator_v1(
+@@ -244,7 +247,10 @@
+         let mut resource_group_write_set = maybe_output.map_or(Ok(HashMap::new()), |output| {
+             output
+                 .before_materialization()
+-                .map(|inner| inner.resource_group_write_set())
++                .map(|inner| {
++                    assert!(inner.delayed_field_change_set().is_empty(), "GUARD: nonempty delayed changes before v2 group writes");
++                    inner.resource_group_write_set()
++                })
+         })?;
+ 
+         last_input_output.for_each_resource_group_key_and_tags(
+@@ -350,7 +356,9 @@
+ 
+         if let Some(output) = maybe_output {
+             let output_before_guard = output.before_materialization()?;
++            assert!(output_before_guard.delayed_field_change_set().is_empty(), "GUARD: nonempty delayed-field changes before accounting or processing");
+             for (id, change) in output_before_guard.delayed_field_change_set().into_iter() {
++            panic!("GUARD: nonempty delayed-field change set: {:?}", id);
+                 prev_modified_delayed_fields.remove(&id);
+ 
+                 let entry = change.into_entry_no_additional_history();
+@@ -473,6 +481,7 @@
+             .map_or_else(HashSet::new, |keys| keys.collect());
+         if let Some(output) = maybe_output {
+             let output_before_guard = output.before_materialization()?;
++            assert!(output_before_guard.delayed_field_change_set().is_empty(), "GUARD: nonempty delayed-field changes before accounting or processing");
+ 
+             // Apply aggregator v1 writes and deltas, using versioned data's V1 (write/add_delta) APIs.
+             // AggregatorV1 is not push-validated, but follows the same logic as delayed fields, i.e.
+@@ -607,6 +616,7 @@
+         let mut needs_suffix_validation = false;
+         let mut apply_updates = |output: &E::Output| -> Result<(), PanicError> {
+             let output_before_guard = output.before_materialization()?;
++            assert!(output_before_guard.delayed_field_change_set().is_empty(), "GUARD: nonempty delayed-field changes before accounting or processing");
+             for (group_key, (group_metadata_op, group_size, group_ops)) in
+                 output_before_guard.resource_group_write_set().into_iter()
+             {
+@@ -2134,6 +2144,7 @@
+         let mut second_phase = Vec::new();
+         let mut updates = HashMap::new();
+         for (id, change) in output_before_guard.delayed_field_change_set().into_iter() {
++            panic!("GUARD: nonempty delayed-field change set: {:?}", id);
+             match change {
+                 DelayedChange::Create(value) => {
+                     assert_none!(
+@@ -2268,6 +2279,7 @@
+                 },
+                 ExecutionStatus::Success(mut output) | ExecutionStatus::SkipRest(mut output) => {
+                     let output_before_guard = output.before_materialization()?;
++            assert!(output_before_guard.delayed_field_change_set().is_empty(), "GUARD: nonempty delayed-field changes before accounting or processing");
+                     // Calculating the accumulated gas costs of the committed txns.
+ 
+                     let approx_output_size = self
+@@ -2312,6 +2324,7 @@
+                     drop(output_before_guard);
+                     output.legacy_sequential_materialize_agg_v1(&latest_view);
+                     let output_before_guard = output.before_materialization()?;
++            assert!(output_before_guard.delayed_field_change_set().is_empty(), "GUARD: nonempty delayed-field changes before accounting or processing");
+ 
+                     assert_eq!(
+                         output_before_guard.aggregator_v1_delta_set().len(),
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -1126,7 +1126,10 @@
+             ViewState::Sync(_) => {
+                 unreachable!("Take unsync reads called in parallel setting")
+             },
+-            ViewState::Unsync(state) => state.read_set.take(),
++            ViewState::Unsync(state) => {
++                assert!(state.read_set.borrow().delayed_field_reads.is_empty(), "GUARD: nonempty sequential delayed reads");
++                state.read_set.take()
++            },
+         }
+     }
+ 
+@@ -1838,6 +1841,7 @@
+         &self,
+         id: &Self::Identifier,
+     ) -> Result<DelayedFieldValue, PanicOr<DelayedFieldsSpeculativeError>> {
++        panic!("GUARD: attempted delayed-field read: {:?}", id);
+         match &self.latest_view {
+             ViewState::Sync(state) => get_delayed_field_value_impl(
+                 &state.captured_reads,
+@@ -1862,6 +1866,7 @@
+         delta: &SignedU128,
+         max_value: u128,
+     ) -> Result<bool, PanicOr<DelayedFieldsSpeculativeError>> {
++        panic!("GUARD: attempted delayed-field delta read: {:?}", id);
+         match &self.latest_view {
+             ViewState::Sync(state) => delayed_field_try_add_delta_outcome_impl(
+                 &state.captured_reads,
+@@ -1893,6 +1898,8 @@
+     }
+ 
+     fn generate_delayed_field_id(&self, width: u32) -> Self::Identifier {
++        eprintln!("GUARD: attempted delayed-field ID allocation; width={}", width);
++        std::process::exit(86);
+         let index = match &self.latest_view {
+             ViewState::Sync(state) => state.counter.fetch_add(1, Ordering::SeqCst),
+             ViewState::Unsync(state) => {
+@@ -1907,6 +1914,7 @@
+     }
+ 
+     fn validate_delayed_field_id(&self, id: &Self::Identifier) -> Result<(), PanicError> {
++        panic!("GUARD: attempted delayed-field ID validation: {:?}", id);
+         let unique_index = id.extract_unique_index();
+ 
+         let start_counter = match &self.latest_view {
+--- a/src/value_exchange.rs
++++ b/src/value_exchange.rs
+@@ -88,6 +88,7 @@
+         layout: &MoveTypeLayout,
+         identifier: DelayedFieldID,
+     ) -> PartialVMResult<Value> {
++        panic!("GUARD: delayed-field materialization: {:?}", identifier);
+         self.delayed_field_ids.borrow_mut().insert(identifier);
+         let delayed_field = match &self.latest_view.latest_view {
+             ViewState::Sync(state) => state
+@@ -149,6 +150,7 @@
+ 
+         let mut identifiers = HashSet::new();
+         find_identifiers_in_value(&value, &mut identifiers)?;
++        assert!(identifiers.is_empty(), "GUARD: extracted delayed-field identifiers");
+         // TODO[agg_v2](cleanup): ugly way of converting delayed ids to generic type params.
+         Ok(identifiers.into_iter().map(DelayedFieldID::from).collect())
+     }
+--- a/src/captured_reads.rs
++++ b/src/captured_reads.rs
+@@ -843,6 +843,7 @@
+         update: bool,
+         read: DelayedFieldRead,
+     ) -> Result<(), PanicOr<DelayedFieldsSpeculativeError>> {
++        panic!("GUARD: captured delayed-field read: {:?}", id);
+         let result = match self.delayed_field_reads.entry(id) {
+             Vacant(e) => {
+                 e.insert(read);
+@@ -1144,6 +1145,7 @@
+         delayed_fields: &dyn TVersionedDelayedFieldView<DelayedFieldID>,
+         idx_to_validate: TxnIndex,
+     ) -> Result<bool, PanicError> {
++        assert!(self.delayed_field_reads.is_empty(), "GUARD: nonempty delayed-field read set");
+         if self.delayed_field_speculative_failure {
+             return Ok(false);
+         }
+@@ -1203,6 +1205,7 @@
+     VC: Deref<Target = Arc<DC>>,
+ {
+     pub(crate) fn get_read_summary(&self) -> HashSet<InputOutputKey<T::Key, T::Tag>> {
++        assert!(self.delayed_field_reads.is_empty(), "GUARD: nonempty delayed-field read summary");
+         let mut ret = HashSet::new();
+         for (key, read) in &self.data_reads {
+             if let DataRead::Versioned(_, _, _) = read {
+@@ -1255,6 +1258,7 @@
+     }
+ 
+     pub(crate) fn get_read_summary(&self) -> HashSet<InputOutputKey<T::Key, T::Tag>> {
++        assert!(self.delayed_field_reads.is_empty(), "GUARD: nonempty delayed-field read summary");
+         let mut ret = HashSet::new();
+         for key in &self.resource_reads {
+             ret.insert(InputOutputKey::Resource(key.clone()));
