@@ -71,8 +71,9 @@ includes all entries enqueued in blocks at or below the anchor, ordered by queue
 index within each block. `acc[j]` is the accumulator after j enqueues, and the
 guest commits `acc[to]`. Boundary tests
 must cover due at the anchor and one block before, early and post-anchor
-entries, `n > K`, `n < m`, anchor equal to the current block, anchor regression and
-staleness, and the exact escape expiry block. The vault checks the DA commitment from
+entries, `n > K`, `n < m`, anchor equal to the current block, anchor regression,
+equality with the last accepted anchor, ages N and N+1, and the exact escape
+expiry block and following block. The vault checks the DA commitment from
 the same submission calldata and advances head and cursor only after successful
 verification. The guest never needs a future block, timestamp, or L1 block
 hash. It cannot skip an older item. Invalid,
