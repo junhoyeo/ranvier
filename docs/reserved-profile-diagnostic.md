@@ -14,36 +14,41 @@ rejection before the guard does not test the guard either.
 
 The source-only generator creates the checked-in fixture with no declared Move
 dependencies in a **new** package directory. It reports actual module write keys
-separately from submitted module IDs. At frozen tip `f006daa`, two local runs with the public test key both returned
-`Keep(Success)` and wrote `0xa11ce::reserved_probe`. Their seven exported BCS
-files matched byte-for-byte. This shows the actual publish passed the upstream
-VM; it is not a guarded rejection or proof. The subsequent source adds root,
-status and output-key assertions for those observations, but has not yet been
-built or run.
+separately from submitted module IDs. At frozen tip `f006daa`, two raw local
+runs with the public test key both returned `Keep(Success)` and wrote
+`0xa11ce::reserved_probe`. Their seven exported BCS files matched byte-for-byte.
 
-## Planned local run, after build coordination
+At frozen tip `6bc897b`, the opt-in test
+`regenerate_reserved_profile_from_pinned_bundle` passed (1 passed, 0 failed)
+with the pinned local-test bundle and Rust 1.98. It regenerated and checked the
+seven pinned files before running the strict owned-full native diagnostic. The
+reserved signed publish produced the expected VM invariant status and gate
+message; the parent root remained unchanged and the scoped transaction-start
+observer recorded `[0]`. A distinct signed sponsor sentinel succeeded on the
+unchanged parent. A nonreserved relocated package publish and signed call both
+succeeded, with scoped starts `[0, 1]`; module bytes, outputs, roots and
+post-version matched cold execution. The scoped observer does not independently
+observe hypothetical work before attachment.
 
-Use an isolated copy of the individually verified files listed by the pinned
-`source-sha3.json`, plus the exact pinned bundle. Do not copy unlisted build
-outputs or other source files. Recheck SHA3-256 against
+This result is for the separately constructed diagnostic profile, not a
+production genesis. It does not establish sparse witness or guest execution,
+proof, accepted chain, or production admission. The test is ignored by default
+and is not hermetic CI. The test log for the frozen tip is
+`~/ranvier-worktrees/reserved-profile-6bc897b-verified-strict-01a24948.log`.
+
+## Reproducing the native diagnostic
+
+Use a detached snapshot of the source under test and the externally materialized
+local-test bundle. Recheck its SHA3-256 against
 `move-profiles/taocoin-local-test/checksums.json` immediately before the run:
 `ranvier-test.mrb` must be
 `5331b058260b0abe589e5a88b6c1085cc71096ebf0788161e0240bd65c40139c`.
 See `reserved-profile-source-verification.json` for the read-only source
-inventory. The two fresh package and output directories must not exist.
-
-From `crates/ranvier-aptos-executor`, with `SCRATCH` naming that isolated
-copy and `TARGET` the coordinated Cargo target directory:
-
-```sh
-cargo run --locked --offline --target-dir "$TARGET" --example reserved_profile_diagnostic -- "$SCRATCH/ranvier-test.mrb" "$SCRATCH/package-a" "$SCRATCH/result-a"
-cargo run --locked --offline --target-dir "$TARGET" --example reserved_profile_diagnostic -- "$SCRATCH/ranvier-test.mrb" "$SCRATCH/package-b" "$SCRATCH/result-b"
-```
-
-These commands are a plan, not evidence of execution. Compare the two runs,
-then pin their actual genesis and funded-parent roots, configuration, signed
-bytes, output status and actual write keys. Gated native/sparse and guest
-integration remains separate and is required before claiming rejection.
+inventory and its limitations. Set `RANVIER_LOCAL_TEST_BUNDLE` to that bundle
+and `RANVIER_DIAGNOSTIC_SCRATCH` to a path that does not yet exist. Run the
+ignored `regenerate_reserved_profile_from_pinned_bundle` test in
+`crates/ranvier-aptos-executor`. The two earlier raw runs and the strict run
+above are evidence only for their named source tips, not for later changes.
 
 ## Reserved gate error follow-up
 
