@@ -154,8 +154,11 @@ checked arithmetic: `F + D_issue_batch * issuance_item_count + W *
 witness_bytes + sum(item_cost) <= batch_budget`. Each user Keep costs
 `A[auth] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas`;
 each forced Discard costs `D_discard + B * signed_bytes`. Execution and IO
-gas are derived from the unique valid FeeStatement for that output, not
-inferred from its total gas field. The current proposed system issuance item
+gas are derived from exactly one valid V2 FeeStatement for that output, not
+inferred from its total gas field. The guest scans all events and rejects
+missing, duplicate or malformed statements, requires the statement total to equal
+the output gas, and never substitutes zero. The existing last-match helper is
+not sufficient. Tests must exercise each rejection. The current proposed system issuance item
 contains exactly two deposits and occurs at most once; this restriction and
 all coefficients need qualification. Enforce the pinned structural caps and
 commit the checked result as `proving_cost_total`. The vault relies on
