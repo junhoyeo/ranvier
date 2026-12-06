@@ -13,6 +13,7 @@ import argparse
 import fcntl
 import hashlib
 import os
+import secrets
 import json
 import subprocess
 import sys
@@ -118,12 +119,19 @@ def predicted_create(sender, nonce):
 
 
 def write_new(path, value):
-    with path.open("x", encoding="utf-8") as f:
-        json.dump(value, f, indent=2, sort_keys=True,
-            default=lambda v: "0x" + v.hex() if isinstance(v, bytes) else str(v))
-        f.write("\n")
-        f.flush()
-        os.fsync(f.fileno())
+    # Publish a fully synced same-directory temp by atomic no-replace link.
+    # Unlike an overwriting rename this cannot erase pre-existing evidence.
+    temp = path.with_name(f".{path.name}.{secrets.token_hex(12)}.tmp")
+    try:
+        with temp.open("x", encoding="utf-8") as f:
+            json.dump(value, f, indent=2, sort_keys=True,
+                default=lambda v: "0x" + v.hex() if isinstance(v, bytes) else str(v))
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(temp,path)
+    finally:
+        if temp.exists(): temp.unlink()
     parent = os.open(path.parent,os.O_RDONLY)
     try: os.fsync(parent)
     finally: os.close(parent)
@@ -152,6 +160,8 @@ def check_chain(directory):
     run.check(genesis == L1_GENESIS and node.rpc("eth_chainId") == "0x2a"
         and node.rpc("state_getRuntimeVersion", genesis)["specVersion"] == 498
         and node.rpc("state_getRuntimeVersion")["specVersion"] == 498
+        and node.rpc("state_getRuntimeVersion")["stateVersion"] == 1
+        and node.rpc("state_getRuntimeVersion")["transactionVersion"] == 2
         and node.rpc("state_getStorageHash", "0x3a636f6465") == LIVE_CODE_HASH
         and node.rpc("system_health")["peers"] == 0, "chain identity mismatch")
     node.ready = True
@@ -319,9 +329,21 @@ def address_word(address):
     return bytes(12) + bytes.fromhex(address.removeprefix("0x"))
 
 
-def verify_runtime(actual, artifact_data, template_hash, refs_hash, expected_values):
-    """Bind all immutable words and every non-immutable byte to a fixed build."""
-    from collections import Counter
+def vault_immutable_words(verifier, inbox, spec, inbox_hash):
+    # IDs from the pinned 0.8.30 full-source AST; see immutable-ast-map.json.
+    return {"1599":inbox_hash,"1602":ED_RAO.to_bytes(32,"big"),"2417":address_word(inbox),
+        "2730":INSTANCE,"2732":VKEY,"2734":PROOF_SYSTEM,"2736":spec,"2738":FEE_POLICY,
+        "2741":address_word(verifier),"2744":address_word(inbox)}
+
+
+def inbox_immutable_words(verifier, vault):
+    return {"840":INSTANCE,"842":VKEY,"845":address_word(verifier),"847":EPOCH.to_bytes(32,"big"),
+        "849":MATURITY.to_bytes(32,"big"),"851":WINDOW.to_bytes(32,"big"),
+        "853":LIMIT.to_bytes(32,"big"),"855":address_word(vault)}
+
+
+def verify_runtime(actual, artifact_data, template_hash, refs_hash, expected_by_id):
+    """Bind each fixed AST immutable ID and every non-immutable byte."""
     template = bytes.fromhex(artifact_data["deployedBytecode"]["object"].removeprefix("0x"))
     refs = artifact_data["deployedBytecode"]["immutableReferences"]
     canonical = json.dumps(refs, sort_keys=True, separators=(",",":")).encode()
@@ -329,8 +351,8 @@ def verify_runtime(actual, artifact_data, template_hash, refs_hash, expected_val
         and hashlib.sha256(canonical).hexdigest() == refs_hash and len(actual) == len(template),
         "runtime template or reference layout mismatch")
     masked_actual, masked_template = bytearray(actual), bytearray(template)
-    seen = []
-    for ranges in refs.values():
+    run.check(set(refs) == set(expected_by_id), "immutable ID set mismatch")
+    for identifier, ranges in refs.items():
         values = []
         for row in ranges:
             start, length = row["start"], row["length"]
@@ -338,10 +360,9 @@ def verify_runtime(actual, artifact_data, template_hash, refs_hash, expected_val
             values.append(bytes(actual[start:start+32]))
             masked_actual[start:start+32] = bytes(32)
             masked_template[start:start+32] = bytes(32)
-        run.check(values and all(value == values[0] for value in values), "immutable replicas differ")
-        seen.append(values[0])
-    run.check(masked_actual == masked_template and Counter(seen) == Counter(expected_values),
-        "deployed runtime or immutable set mismatch")
+        run.check(values and all(value == expected_by_id[identifier] for value in values),
+            f"immutable value mismatch for AST ID {identifier}")
+    run.check(masked_actual == masked_template, "deployed non-immutable runtime mismatch")
 
 
 def code_proof(node, block_hash):
@@ -480,10 +501,9 @@ def deployment(node, directory, destination, plan_sha256, capture, alias_proof, 
     inbox_hash = keccak(inbox_code)
     run.check(call(node,vault,"INBOX_CODEHASH()",(),["bytes32"],block)[0] == inbox_hash, "wrong inbox codehash")
     verify_runtime(vault_code,vault_art,VAULT_TEMPLATE_SHA256,VAULT_REFS_SHA256,
-        [INSTANCE,VKEY,PROOF_SYSTEM,spec,FEE_POLICY,address_word(verifier),address_word(inbox),address_word(inbox),inbox_hash,ED_RAO.to_bytes(32,"big")])
+        vault_immutable_words(verifier,inbox,spec,inbox_hash))
     verify_runtime(inbox_code,inbox_art,INBOX_TEMPLATE_SHA256,INBOX_REFS_SHA256,
-        [INSTANCE,VKEY,address_word(verifier),EPOCH.to_bytes(32,"big"),MATURITY.to_bytes(32,"big"),
-            WINDOW.to_bytes(32,"big"),LIMIT.to_bytes(32,"big"),address_word(vault)])
+        inbox_immutable_words(verifier,vault))
     run.check(native_balance(node,expected_account,block) == ED_RAO, "reserve mismatch")
     # Persist raw storage proofs at the exact deployment state root. They do
     # not authorize deposits until GRANDPA and trie verification succeeds.
@@ -587,12 +607,17 @@ def verify_deployment_gate(node, directory, chain_dir, capture, manifest_sha256)
     run.check(hashlib.sha256(verifier_init).hexdigest() == VERIFIER_INIT_SHA256
         and hashlib.sha256(vault_init).hexdigest() == VAULT_INIT_SHA256, "initcode changed")
     args = bytes.fromhex(dep["constructor_arg_bytes"].removeprefix("0x"))
-    verify_signed_journal(directory,"verifier",nonce,0,verifier_init)
-    verify_signed_journal(directory,"vault",nonce+1,ED_RAO*WEI_PER_RAO,vault_init+args)
+    verifier_journal = verify_signed_journal(directory,"verifier",nonce,0,verifier_init)
+    vault_journal = verify_signed_journal(directory,"vault",nonce+1,ED_RAO*WEI_PER_RAO,vault_init+args)
+    run.check(verifier_journal["hash"] == dep["verifier_tx"]["hash"]
+        and vault_journal["hash"] == dep["vault_tx"]["hash"], "manifest transaction hash mismatch")
     pre = verify_ancestor(chain_dir,capture,dep["immediate_predeploy_hash"],dep["vault"],
         directory/"immediate-predeploy-alias-proof.json",directory/"immediate-predeploy-code-proof.json")
     post = verify_ancestor(chain_dir,capture,dep["deployment_substrate_hash"],dep["vault"],
         directory/"deploy-alias-proof.json",directory/"deploy-code-proof.json")
+    run.check(pre["finalized_hash"] == post["finalized_hash"]
+        and pre["ancestor"]["block_number"] + 1 == post["ancestor"]["block_number"],
+        "predeployment block is not the deployment parent")
     root = post["ancestor"]["state_root"]
     block = dep["deployment_substrate_hash"]
     proved = {}
@@ -607,11 +632,9 @@ def verify_deployment_gate(node, directory, chain_dir, capture, manifest_sha256)
     run.check(keccak(verifier_code) == VERIFIER_HASH, "authenticated verifier code mismatch")
     account = byte32(dep["vault_native"]); spec = unified_context.execution_spec(account.hex())
     verify_runtime(vault_code,vault_art,VAULT_TEMPLATE_SHA256,VAULT_REFS_SHA256,
-        [INSTANCE,VKEY,PROOF_SYSTEM,spec,FEE_POLICY,address_word(dep["verifier"]),address_word(dep["inbox"]),
-         address_word(dep["inbox"]),keccak(inbox_code),ED_RAO.to_bytes(32,"big")])
+        vault_immutable_words(dep["verifier"],dep["inbox"],spec,keccak(inbox_code)))
     verify_runtime(inbox_code,inbox_art,INBOX_TEMPLATE_SHA256,INBOX_REFS_SHA256,
-        [INSTANCE,VKEY,address_word(dep["verifier"]),EPOCH.to_bytes(32,"big"),MATURITY.to_bytes(32,"big"),
-         WINDOW.to_bytes(32,"big"),LIMIT.to_bytes(32,"big"),address_word(dep["vault"])])
+        inbox_immutable_words(dep["verifier"],dep["vault"]))
     for address, code in [(dep["verifier"],verifier_code),(dep["vault"],vault_code),(dep["inbox"],inbox_code)]:
         run.check(bytes.fromhex(node.rpc("eth_getCode",address,"latest").removeprefix("0x")) == code,
             "live code differs from authenticated deployment")
@@ -709,6 +732,8 @@ def main():
     d.add_argument("journal",type=Path)
     args = parser.parse_args()
     chain_dir = args.chain_dir.resolve()
+    run.check(chain_dir == Path("/Users/junhoyeo/ranvier-worktrees/205-private-settlement-chain-2678cb"),
+        "not the canonical authorized chain directory")
     # All value-bearing phases require the same cooperating-writer lock.
     with (chain_dir / "alith-signer.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

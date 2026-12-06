@@ -40,10 +40,11 @@ class PrivateSettlementTest(unittest.TestCase):
         refdigest = hashlib.sha256(json.dumps(refs,sort_keys=True,separators=(",",":")).encode()).hexdigest()
         x,y = bytes([1])*32,bytes([2])*32
         actual = x+y+x+b"\0"
-        p.verify_runtime(actual,artifact,digest,refdigest,[x,y])
-        with self.assertRaises(ValueError): p.verify_runtime(x+y+bytes(32)+b"\0",artifact,digest,refdigest,[x,y])
-        with self.assertRaises(ValueError): p.verify_runtime(x+y+x+b"\1",artifact,digest,refdigest,[x,y])
-        with self.assertRaises(ValueError): p.verify_runtime(actual,artifact,digest,refdigest,[x,x])
+        expected = {"1":x,"2":y}
+        p.verify_runtime(actual,artifact,digest,refdigest,expected)
+        with self.assertRaises(ValueError): p.verify_runtime(x+y+bytes(32)+b"\0",artifact,digest,refdigest,expected)
+        with self.assertRaises(ValueError): p.verify_runtime(x+y+x+b"\1",artifact,digest,refdigest,expected)
+        with self.assertRaises(ValueError): p.verify_runtime(actual,artifact,digest,refdigest,{"1":y,"2":x})
 
     def test_ancestor_proof_block_binding_fails_closed(self):
         import hashlib, json, tempfile
@@ -71,6 +72,22 @@ class PrivateSettlementTest(unittest.TestCase):
                 self.assertEqual(p.verify_ancestor(d,capture,block,vault,alias,code)["ancestor"]["state_root"],root)
                 alias.write_text(json.dumps({"key":p.alias_key(vault),"result":{"at":"0x"+"44"*32,"proof":[]}}))
                 with self.assertRaises(ValueError): p.verify_ancestor(d,capture,block,vault,alias,code)
+
+    def test_observed_private_runtime_matches_each_immutable(self):
+        import json
+        evidence = p.run.ROOT / "qualification/evidence/private-498-settlement"
+        artifact_path = p.run.ROOT / "out/NativePublicationRedemption.sol/NativePublicationRedemption.json"
+        if not artifact_path.exists(): self.skipTest("forge build required for artifact comparison")
+        dep = json.loads((evidence/"deployment.json").read_text())
+        vault = (evidence/"vault-code-rpc.bin").read_bytes()
+        inbox = (evidence/"inbox-code-rpc.bin").read_bytes()
+        va = p.artifact("NativePublicationRedemption.sol/NativePublicationRedemption.json","src/NativePublicationRedemption.sol")
+        ia = p.artifact("NativePublicationInbox.sol/NativePublicationInbox.json","src/NativePublicationInbox.sol")
+        p.verify_runtime(vault,va,p.VAULT_TEMPLATE_SHA256,p.VAULT_REFS_SHA256,
+            p.vault_immutable_words(dep["verifier"],dep["inbox"],p.byte32(dep["execution_spec"]),p.keccak(inbox)))
+        p.verify_runtime(inbox,ia,p.INBOX_TEMPLATE_SHA256,p.INBOX_REFS_SHA256,
+            p.inbox_immutable_words(dep["verifier"],dep["vault"]))
+        # The code came from RPC; this test does not authenticate its state root.
 
     def test_signed_intent_is_synced_and_retry_reuses_same_bytes(self):
         import json, tempfile
