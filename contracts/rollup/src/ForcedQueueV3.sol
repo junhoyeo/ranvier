@@ -31,6 +31,7 @@ contract ForcedQueueV3 {
     uint256 public outstandingWork;
     uint256 public outstandingBytes;
     uint256 public feeBalance;
+    bool public closed;
     uint256 public lastEnqueueBlock;
     uint256 public blockEntries;
     uint256 public blockWork;
@@ -71,6 +72,7 @@ contract ForcedQueueV3 {
     /// Every entry reserves the same maximum execution work, plus fixed and
     /// byte-dependent overhead. The guest must enforce the same maximum.
     function enqueue(bytes calldata signedTransaction) external payable {
+        require(!closed, "queue closed");
         require(signedTransaction.length > 0, "empty entry");
         uint256 work = MAX_TX_WORK + WORK_OVERHEAD + signedTransaction.length * WORK_PER_BYTE;
         uint256 size = signedTransaction.length + BYTE_OVERHEAD;
@@ -126,6 +128,11 @@ contract ForcedQueueV3 {
         outstandingBytes -= finish.cumulativeBytes - begin.cumulativeBytes;
         cursor = end;
         emit Consumed(start, end, prefixHash);
+    }
+
+    function close() external {
+        require(msg.sender == VAULT, "only vault");
+        closed = true;
     }
 
     function withdrawFees() external {

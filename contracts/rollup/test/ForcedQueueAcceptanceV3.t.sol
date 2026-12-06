@@ -20,6 +20,12 @@ contract TestAcceptance is ForcedQueueAcceptanceV3 {
     }
 }
 
+contract ConfigurableAcceptance is ForcedQueueAcceptanceV3 {
+    constructor(uint256 age, uint256 grace)
+        ForcedQueueAcceptanceV3(QueueConfig(10, 2, 1, 1, 10000, 10000, 100, 10000, 10000, 1), 2, age, grace, 4) {}
+    function _verifyAcceptance(bytes memory, bytes calldata) internal pure override returns (bool) { return false; }
+}
+
 contract AcceptanceForwarder {
     function forward(TestAcceptance target, uint256 from, uint256 to, uint256 anchor,
         bytes calldata data, bytes calldata proof) external {
@@ -126,13 +132,32 @@ contract ForcedQueueAcceptanceV3Test {
         v.accept(0, 1, 100, hex"abcd", proof);
         require(q.cursor() == 1 && v.lastAnchor() == 100, "accept");
     }
+    function testAcceptAtExpiryEquality() public {
+        vm.roll(100); add(); vm.roll(7315);
+        accept(0, 1, 7305);
+        require(q.cursor() == 1 && !v.escaped(), "equality rejected");
+    }
+    function testRejectExpiryParameterOverflow() public {
+        try new ConfigurableAcceptance(type(uint256).max, 1) {
+            revert("age overflow accepted");
+        } catch {}
+        try new ConfigurableAcceptance(1, type(uint256).max) {
+            revert("grace overflow accepted");
+        } catch {}
+    }
     function testEscapeStrictExpiryAndNoFurtherAccept() public {
         vm.roll(100); add();
         vm.roll(7315); // enqueue 100 + delay 7200 + N 10 + grace 5
         (bool ok,) = address(v).call(abi.encodeCall(v.triggerEscape, ()));
         require(!ok && !v.escaped(), "expiry equality");
-        vm.roll(7316); v.triggerEscape();
-        require(v.escaped(), "not escaped");
+        vm.roll(7316);
+        bytes memory validProof = proofFor(0, 1, 7310, hex"01");
+        require(!attempt(0, 1, 7310, hex"01", validProof), "overdue consumed before escape");
+        require(q.cursor() == 0 && !v.escaped(), "overdue changed state");
+        v.triggerEscape();
+        require(v.escaped() && q.closed(), "not escaped and closed");
+        (ok,) = address(q).call{value: 13}(abi.encodeCall(q.enqueue, (hex"01")));
+        require(!ok && q.tail() == 1, "paid enqueue after escape");
         bytes memory da = hex"01";
         require(!attempt(0, 1, 7310, da, proofFor(0, 1, 7310, da)), "accepted after escape");
     }

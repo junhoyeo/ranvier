@@ -36,6 +36,8 @@ abstract contract ForcedQueueAcceptanceV3 {
     constructor(QueueConfig memory c, uint256 k, uint256 maxAnchorAge, uint256 grace, uint256 maxEnvelopeBytes) {
         require(k > 0 && maxAnchorAge > 0 && maxEnvelopeBytes > 0 && maxEnvelopeBytes <= type(uint64).max,
             "invalid policy");
+        require(maxAnchorAge <= type(uint256).max - 7200
+            && grace <= type(uint256).max - 7200 - maxAnchorAge, "invalid expiry");
         K = k;
         MAX_ANCHOR_AGE = maxAnchorAge;
         GRACE = grace;
@@ -50,6 +52,7 @@ abstract contract ForcedQueueAcceptanceV3 {
 
     function accept(uint256 from, uint256 to, uint256 anchor, bytes calldata envelope, bytes calldata proof) external {
         require(!escaped, "escaped");
+        require(!_overdue(), "escape required");
         require(envelope.length > 0 && envelope.length <= MAX_ENVELOPE_BYTES, "invalid envelope length");
         require(anchor < block.number && block.number - anchor <= MAX_ANCHOR_AGE && anchor >= lastAnchor,
             "invalid anchor");
@@ -71,15 +74,21 @@ abstract contract ForcedQueueAcceptanceV3 {
         emit Accepted(from, to, anchor, accumulator, digest, envelope);
     }
 
-    /// Trigger only when an unconsumed entry is strictly beyond the deadline,
-    /// freshness allowance and grace. Redemption remains an integration task.
+    function _overdue() internal view returns (bool) {
+        uint256 oldest = QUEUE.cursor();
+        if (oldest == QUEUE.tail()) return false;
+        uint256 enqueued = QUEUE.enqueueBlock(oldest);
+        return block.number >= enqueued
+            && block.number - enqueued > QUEUE.DEADLINE_BLOCKS() + MAX_ANCHOR_AGE + GRACE;
+    }
+
+    /// Redemption remains an integration task.
     function triggerEscape() external {
         require(!escaped, "escaped");
+        require(_overdue(), "not overdue");
         uint256 oldest = QUEUE.cursor();
-        require(oldest < QUEUE.tail(), "no pending entry");
-        uint256 expiry = QUEUE.enqueueBlock(oldest) + QUEUE.DEADLINE_BLOCKS() + MAX_ANCHOR_AGE + GRACE;
-        require(block.number > expiry, "not overdue");
         escaped = true;
+        QUEUE.close();
         emit EscapeTriggered(oldest);
     }
 }
