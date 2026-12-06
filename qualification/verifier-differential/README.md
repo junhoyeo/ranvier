@@ -77,3 +77,20 @@ The upstream verifier suite should be run in clean upstream snapshots using
 with the exact changes copied into the verifier crate itself. Workspace path
 dependencies cannot be redirected reliably by a Git-source Cargo patch.
 The local mutant generator and harness have not yet been built or executed.
+
+## Generic seed inspection
+
+Use the Aptos CLI built from the pinned `e33e3c1` source to compile a copy of
+`fixtures/generic` in a new directory (the command writes `build/`):
+
+```sh
+aptos move compile --package-dir /path/to/generic --skip-fetch-latest-git-deps
+cargo run --locked --bin seed-inspect -- \
+  /path/to/generic/build/VerifierGenericSeed/bytecode_modules/verifier_seed.mv \
+  /path/to/new-output-directory
+```
+
+Run the Cargo command from this directory. The output directory must not
+already exist. The tool reports generic calls and writes the original and two
+mutants; inspect the output and verifier statuses independently. Record CLI and
+binary hashes and compiler source provenance with any evidence.
