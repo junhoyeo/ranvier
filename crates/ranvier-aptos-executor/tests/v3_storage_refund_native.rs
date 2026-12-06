@@ -1,7 +1,9 @@
 //! Fixture-driven local diagnostics, not admission or proof. The caller must pin
 //! the complete parent and fixture module; this test does not authenticate them.
 use anyhow::{ensure, Context, Result};
-use aptos_crypto::HashValue;
+use aptos_crypto::{hash::CryptoHash, HashValue};
+use aptos_scratchpad::SparseMerkleTree;
+use aptos_transaction_simulation::Account;
 use aptos_types::{
     account_address::create_derived_object_address,
     account_config::{AccountResource, ObjectGroupResource},
@@ -26,7 +28,9 @@ use move_core_types::{
 use ranvier_aptos_executor::{
     apply_outputs, state_commitment,
     storage_principal::{live_storage_principal, storage_principal},
-    strict_fee_statement, AptosExecutor, ExecutionSettings, StateSnapshot,
+    strict_fee_statement,
+    tao_system_dispatch::{self, Deposit},
+    AptosExecutor, ExecutionSettings, StateSnapshot,
 };
 use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};
@@ -120,12 +124,161 @@ fn read_signed(dir: &Path, name: &str) -> Result<SignedTransaction> {
     Ok(tx)
 }
 
+const DIAGNOSTIC_GENESIS_SHA3: &str =
+    "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
+const DIAGNOSTIC_GENESIS_ROOT: &str =
+    "e7109e1d13b1c71774d591e286f73c1488f5d33cbf960eabcdd26fccf24315da";
+const INSTANCE: [u8; 32] = [
+    0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
+    0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb,
+];
+
+/// Replay setup from the fixed diagnostic genesis. The manifest supplies only
+/// a synthetic mint amount; it is never an authority for the resulting state.
+fn replay_fixture_setup(dir: &Path, expected_parent: &[u8]) -> Result<AccountAddress> {
+    let bytes = fs::read(dir.join("genesis.bcs"))?;
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(&bytes)) == DIAGNOSTIC_GENESIS_SHA3,
+        "unexpected genesis"
+    );
+    let mut state: Parent = bcs::from_bytes(&bytes)?;
+    ensure!(
+        state.tag == *b"RVAPAR01" && state.version == 0 && bcs::to_bytes(&state)? == bytes,
+        "invalid genesis"
+    );
+    ensure!(
+        format!("{:x}", state_commitment(&state.values)?) == DIAGNOSTIC_GENESIS_ROOT,
+        "genesis root mismatch"
+    );
+    ensure!(
+        escrow(&state)? == (0, 0) && live_storage_principal(&state.values) == 0,
+        "genesis escrow mismatch"
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("diagnostic-manifest.json"))?)?;
+    let amount = manifest["mint_per_actor"]
+        .as_u64()
+        .context("missing mint amount")?;
+    ensure!(amount > 0, "zero synthetic mint");
+    let mut keys = aptos_keygen::KeyGen::from_seed([71; 32]);
+    let publisher = Account::new_from_seed(&mut keys);
+    let creator = Account::new_from_seed(&mut keys);
+    let create_sponsor = Account::new_from_seed(&mut keys);
+    let delete_sponsor = Account::new_from_seed(&mut keys);
+    let actors = [&publisher, &creator, &create_sponsor, &delete_sponsor];
+    let empty = SparseMerkleTree::new_empty();
+    let leaves = state
+        .values
+        .iter()
+        .map(|(key, value)| (key.hash(), Some(value.hash())))
+        .collect::<Vec<_>>();
+    let mut tree = empty.freeze(&empty).batch_update(leaves.iter(), &())?;
+    for (index, actor) in actors.into_iter().enumerate() {
+        let address = *actor.address();
+        let store = create_derived_object_address(address, AccountAddress::TEN);
+        ensure!(
+            !state
+                .values
+                .contains_key(&StateKey::resource_typed::<AccountResource>(&address)?)
+                && !state.values.contains_key(&StateKey::resource_group(
+                    &store,
+                    &ObjectGroupResource::struct_tag()
+                )),
+            "actor not fresh"
+        );
+        let record = Deposit {
+            instance: INSTANCE,
+            receiver: address,
+            refund: address,
+            index: index as u64,
+            rao: amount,
+        };
+        let output = tao_system_dispatch::dispatch(&state, &record)?;
+        ensure!(
+            output.status() == &TransactionStatus::Keep(ExecutionStatus::Success)
+                && bcs::to_bytes(&output)?
+                    == fs::read(dir.join(format!("issuance-{index}.output.bcs")))?,
+            "issuance replay mismatch"
+        );
+        let changes = storage_principal(&state.values, &output);
+        ensure!(
+            changes.slot.added_rao == 0
+                && changes.slot.removed_rao == 0
+                && changes.bytes.added_rao == 0
+                && changes.bytes.removed_rao == 0,
+            "issuance changed principal"
+        );
+        let writes = output
+            .write_set()
+            .write_op_iter()
+            .map(|(key, op)| (key.hash(), op.as_state_value_opt().map(|v| v.hash())))
+            .collect::<Vec<_>>();
+        tree = tree.batch_update(writes.iter(), &())?;
+        apply_outputs(&mut state.values, &[output]);
+        ensure!(
+            tree.root_hash() == state_commitment(&state.values)?
+                && escrow(&state)? == (0, 0)
+                && live_storage_principal(&state.values) == 0,
+            "issuance root or escrow mismatch"
+        );
+        state.version = state.version.checked_add(1).context("version overflow")?;
+    }
+    let publish = read_signed(dir, "publish.signed.bcs")?;
+    ensure!(
+        publish.sender() == *publisher.address()
+            && publish.authenticator_ref().fee_payer_address() == Some(*create_sponsor.address()),
+        "publication actor mismatch"
+    );
+    let TransactionPayload::EntryFunction(entry) = publish.payload() else {
+        anyhow::bail!("expected publication entry")
+    };
+    ensure!(
+        entry.module() == &"0x1::code".parse::<ModuleId>()?
+            && entry.function().as_str() == "publish_package_txn",
+        "unexpected publication"
+    );
+    let vm = AptosExecutor::new(ExecutionSettings {
+        concurrency_level: 1,
+        ..Default::default()
+    })?;
+    let output = vm.execute(&state, vec![publish], Mode::SequentialOnly)?;
+    ensure!(
+        output.len() == 1
+            && output[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success)
+            && bcs::to_bytes(&output[0])? == fs::read(dir.join("publish.output.bcs"))?,
+        "publication replay mismatch"
+    );
+    let writes = output[0]
+        .write_set()
+        .write_op_iter()
+        .map(|(key, op)| (key.hash(), op.as_state_value_opt().map(|v| v.hash())))
+        .collect::<Vec<_>>();
+    tree = tree.batch_update(writes.iter(), &())?;
+    apply_outputs(&mut state.values, &output);
+    ensure!(
+        tree.root_hash() == state_commitment(&state.values)?,
+        "publication root mismatch"
+    );
+    state.version = state.version.checked_add(1).context("version overflow")?;
+    ensure!(
+        u128::from(escrow(&state)?.0) == live_storage_principal(&state.values),
+        "publication principal mismatch"
+    );
+    ensure!(
+        ranvier_aptos_executor::wire::encode_parent(state.version, state.values)?
+            == expected_parent,
+        "supplied parent is not the replayed diagnostic successor"
+    );
+    Ok(*publisher.address())
+}
+
 #[test]
 #[ignore = "requires separately pinned synthetic v3 parent, fixture module and six signed transactions"]
 fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
     let dir = env::var("RANVIER_ESCROW_TEST_FIXTURE")?;
     let dir = Path::new(&dir);
     let parent_bytes = fs::read(dir.join("parent.bcs"))?;
+    let publisher = replay_fixture_setup(dir, &parent_bytes)?;
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&parent_bytes))
             == env::var("RANVIER_ESCROW_PARENT_SHA3")?,
@@ -151,6 +304,7 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
     let reserved_publisher: AccountAddress = "0xa11ce".parse()?;
     ensure!(
         module.name().as_str() == "refund_slot"
+            && *module.address() == publisher
             && !module.address().is_special()
             && *module.address() != reserved_publisher,
         "invalid fixture publisher"
@@ -292,6 +446,17 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         ..Default::default()
     })?;
     let total_supply = supply(&state)?;
+    let empty = SparseMerkleTree::new_empty();
+    let leaves = state
+        .values
+        .iter()
+        .map(|(key, value)| (key.hash(), Some(value.hash())))
+        .collect::<Vec<_>>();
+    let mut tree = empty.freeze(&empty).batch_update(leaves.iter(), &())?;
+    ensure!(
+        tree.root_hash() == state_commitment(&state.values)?,
+        "initial scratchpad root mismatch"
+    );
     let account_key = StateKey::resource_typed::<AccountResource>(&sender)?;
     let escrow_key = StateKey::resource(
         &AccountAddress::ONE,
@@ -429,7 +594,22 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
                 "slot must supply an excess refund"
             );
         }
+        let writes = out[0]
+            .write_set()
+            .write_op_iter()
+            .map(|(key, op)| {
+                (
+                    key.hash(),
+                    op.as_state_value_opt().map(|value| value.hash()),
+                )
+            })
+            .collect::<Vec<_>>();
+        tree = tree.batch_update(writes.iter(), &())?;
         apply_outputs(&mut state.values, &out);
+        ensure!(
+            tree.root_hash() == state_commitment(&state.values)?,
+            "committed root mismatch"
+        );
         state.version = state.version.checked_add(1).context("version overflow")?;
         let account: AccountResource = bcs::from_bytes(
             state
