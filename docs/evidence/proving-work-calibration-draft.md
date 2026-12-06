@@ -32,8 +32,9 @@ scenario, not an independently isolated IO price. F and A each reuse twice the s
 they are not independent setup and authentication measurements. B comes from a
 mixed-ELF composite secant, not an isolated byte price.
 The owner also selected a provisional 1,500,000,000-PGU budget and a
-2,048-function cap per compiled module, not per transaction. These are scenarios, not deployed limits; K,
-D_discard, and structural maxima remain unspecified. These values do not
+2,048-function cap per compiled module, not per transaction. The structural
+scenario below also uses K = 2 and an owner-selected D_discard. None are
+deployed or qualified limits. These values do not
 establish coverage, and must not be installed as policy. Conceptually the model must also cover module loading,
 publishing, and commitments. These measurements do not uniquely separate their
 coefficients. In particular, the
@@ -283,6 +284,38 @@ PGU versus 114,660,034 observed, before any other applicable terms. Adding F
 and W deliberately overlaps the whole-wrapper D assumption. Witness lineage and
 encoding remain to be confirmed, and neither case represents a finalized
 on-chain deposit or production proof.
+
+## Provisional structural scenario
+
+The owner's illustrative profile assumes a 1,500,000,000-PGU batch budget,
+a 4,194,304-byte witness cap, at most one issuance item, and K = 2 forced
+items. Ordinary transaction assumptions are at most 65,536 signed bytes,
+500 external execution gas and 2,000 external IO gas. The distinct forced-item
+assumptions are at most 4,096 signed bytes, 100 external execution gas and 200
+external IO gas. The verifier scenario caps functions at 2,048 per compiled
+module. D_discard = 85,535,726 PGU is owner-selected and unmeasured. These
+parameters and enforcement are not qualified or deployed limits.
+
+Under those assumptions, with a shared witness cap charged once, one issuance
+item and two forced items each assigned the larger of the kept branch (A plus bounded gas work)
+and discard D_discard, the illustrative arithmetic is:
+
+```text
+F + W×4,194,304 + D_issue_batch
+  + 2×(B×4,096 + max(D_discard, A + C_exec×100 + C_io×200))
+= 85,535,726 + 499,122,176 + 229,320,068 + 2×268,214,054
+= 1,350,406,078 PGU
+1,500,000,000 − 1,350,406,078 = 149,593,922 PGU
+```
+
+This is a numerical scenario only, not a demonstrated liveness guarantee.
+It assumes the stated caps can all be enforced before the associated work,
+that the proposed outcomes and allocations are supported, and that omitted
+paths are bounded. Those conditions, the actual witness cap, failed/discarded
+paths, gas measurements, and resource bounds remain unqualified. The ordinary
+transaction caps are not substituted for the distinct forced-item caps in this
+calculation. F and witness charges can overlap the whole-wrapper-derived
+issuance scenario; that is an owner-selected margin, not independent fitting.
 
 ## Unidentified terms and remaining obligations
 
