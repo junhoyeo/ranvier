@@ -46,6 +46,8 @@ where `K` is the policy's required forced-item coverage and `W` covers
 authenticated parent-witness staged bytes. The fixed cost, coefficients,
 maxima and budget must be defined and qualified by the execution policy.
 In-batch overlay code must be covered by the `B`/`C` terms or an explicit cap.
-The guest computes and proves the successor cursor; only the vault advances
+A byte cap alone is not a work charge: its qualified worst-case work must fit
+within the inequality's terms and budget. The guest computes and proves the
+successor cursor; only the vault advances
 the L1 cursor after it accepts the proof. This component does not inspect witness
 rows, enforce the inequality, prove a cursor or advance one.
