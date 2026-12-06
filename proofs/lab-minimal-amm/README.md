@@ -23,5 +23,5 @@ Before a guest can be run, the shared native/RV64 observer and independently
 pinned sparse witness must be integrated; both per-transaction roots, full
 output bytes, observation bytes, signed inputs, config and profile identity
 must be checked against independent evidence after final witness closure. The
-prospective `<200M` gas target is a hypothesis, not a measured result. Host
+prospective performance target is a hypothesis, not a measured result. Host
 input caps, receipt and proof scheduling remain separate requirements.
