@@ -132,7 +132,7 @@ impl CompiledExecutionSpecV1 {
         &self.digest
     }
 
-    pub fn qualify_for_finalization(self) -> anyhow::Result<QualifiedExecutionSpecV1> {
+    pub(crate) fn qualify_for_finalization(self) -> anyhow::Result<QualifiedExecutionSpecV1> {
         self.spec.validate_for_finalization(&self.digest)?;
         Ok(QualifiedExecutionSpecV1(self))
     }
