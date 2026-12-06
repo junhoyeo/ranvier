@@ -899,6 +899,10 @@ def verify_deployment_gate(node, directory, chain_dir, capture, manifest_sha256)
 
 
 def deposit_phase(node, directory, chain_dir, capture, manifest_sha256):
+    # Never re-sign or rebroadcast a deposit on re-entry. An existing intent
+    # may represent a broadcast whose receipt is not yet visible; use recover.
+    run.check(not any((directory / f"deposit-{index}-intent.json").exists() for index in range(2)),
+        "deposit intent already exists; use read-only recovery")
     dep = verify_deployment_gate(node, directory, chain_dir, capture, manifest_sha256)
     vault, inbox = dep["vault"], dep["inbox"]
     count = call(node,inbox,"count()",(),["uint64"])[0]

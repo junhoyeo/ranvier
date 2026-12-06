@@ -8,6 +8,20 @@ import unittest
 import private_settlement as p
 
 class PrivateSettlementTest(unittest.TestCase):
+    def test_deposit_reentry_with_any_intent_is_read_only(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        for index in range(2):
+            with self.subTest(index=index), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                (directory / f"deposit-{index}-intent.json").write_text("{}")
+                with patch.object(p, "verify_deployment_gate") as gate, patch.object(p, "tx") as send:
+                    with self.assertRaisesRegex(ValueError, "read-only recovery"):
+                        p.deposit_phase(None, directory, None, None, "unused")
+                    gate.assert_not_called()
+                    send.assert_not_called()
+
     def test_alias_key_matches_independently_qualified_vector(self):
         self.assertEqual(p.alias_key("0x"+"01"*20),
             "0x20d87d155b8660279cd539f3787891707f2c3d8844cf5f8061dabe50000f60e2e392a4a5e34b5797e64d765d73e9f903"+"01"*20)
