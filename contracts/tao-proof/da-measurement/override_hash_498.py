@@ -74,6 +74,8 @@ def main():
         head = rpc("chain_getFinalizedHead")
         header = rpc("chain_getHeader", head)
         report["substrate_head_code_hash"] = rpc("state_getStorageHash", "0x3a636f6465", head)
+        if report["substrate_head_code_hash"] != sys.modules["capture_grandpa"].CODE_HASH:
+            raise ValueError("sampled finalized head has different runtime")
         blocknum = header["number"]
         block = rpc("eth_getBlockByNumber", blocknum, False)
         if block is None or block["number"] != blocknum:
