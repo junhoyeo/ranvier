@@ -65,6 +65,35 @@ The upstream default remains unchanged. Native draft execution is unqualified;
 the guest path and finalization are not wired. The #273 global research overlay
 is not per-environment integration and must not be treated as one.
 
+The provisional exit section commits to `claimEscape(bytes32,bytes)` with a
+fixed six-opening ABI: legacy CoinStore, conversion-map resource, conversion
+table item, primary ObjectGroup, metadata ObjectGroup, and the persisted
+ExitRecipient value and JMT proof. The inner ABI is the fixed tuple of five
+balance `Row` values, followed by separate persisted-recipient bytes and proof;
+it is not six interchangeable `Row` tuples. Eight rows is only an upper
+ceiling; it does not permit a variable-row ABI. The candidate caps total `msg.data` at 81,920
+bytes including the four-byte selector, each value at 4,096 bytes, and each
+proof at 256 siblings. Canonical calldata has length 4 modulo 32. Bounds,
+offsets, lengths, order and padding must be checked before `abi.decode`. These
+are draft declarations, not an implemented vault, authenticated proof, parser,
+or authority to pay. The spec pin must be independently trusted, never supplied
+by the exit witness. Parser review and vault/spec integration remain open.
+
+The proposed #270 v3 public-value spec field uses a versioned component
+commitment, not the bare execution-spec SHA3 digest:
+
+`Keccak256(b"ranvier/v3-spec-commitment/v1" || full_spec_sha3_256 || Keccak256(exit_policy_bcs))`
+
+The commitment domain has no trailing NUL. `full_spec_sha3_256` is the existing
+SHA3-256 digest over the execution-spec domain (which does have a trailing NUL)
+and the full canonical spec BCS. `exit_policy_bcs` is the canonical 39-byte
+`ExitSpecV1`, not its outer `Calibrated` tag. The guest must derive both
+components from the same build-owned spec and expose their commitment in public
+values; the vault must derive the same commitment from its constructor inputs
+and check every proof's public value against it. Equality alone does not approve
+the constructor inputs, authenticate a profile, qualify a guest or authorize a
+deployment. The guest and vault integrations are not implemented here.
+
 Its staged-module `S` term, total-item and admission bounds, and outcome
 policies are not yet represented. The relationship between its limits and the
 DA section's overlapping limits is unresolved. No ownership or conflict
