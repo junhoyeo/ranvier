@@ -1620,10 +1620,42 @@ mod tests {
         };
         assert!(check(None));
         assert!(check(Some(vec![0x80])));
-        assert!(check(Some(bcs::to_bytes(&GasScheduleV2 {
-            feature_version: 0,
-            entries: vec![]
-        })?)));
+
+        // The empty schedule is canonical and hash-matched, but unusable by
+        // the runtime. Verify that this control reaches that distinct check.
+        let empty_bytes = bcs::to_bytes(&GasScheduleV2 { feature_version: 0, entries: vec![] })?;
+        let empty_state = LabState(HashMap::from([
+            (features_key.clone(), StateValue::new_legacy(features_bytes.to_vec().into())),
+            (gas_key.clone(), StateValue::new_legacy(empty_bytes.clone().into())),
+        ]));
+        let empty_env = aptos_vm_environment::environment::AptosEnvironment::new_with_verifier_config(
+            &empty_state, expected.clone());
+        assert!(empty_env.gas_params().is_err());
+        let empty_hash = *HashValue::sha3_256_of(&empty_bytes).as_ref();
+        let manager = AptosModuleCacheManager::new_with_spec_verifier(expected.clone(), 100, empty_hash);
+        let error = match manager.try_lock(&empty_state, &config, metadata.clone()) {
+            Ok(_) => panic!("accepted unusable gas schedule"), Err(error) => error,
+        };
+        assert!(matches!(error, aptos_types::vm_status::VMStatus::Error {
+            message: Some(message), ..
+        } if message == "missing or invalid state verifier inputs"));
+
+        // A changed state gas version must not match the original spec hash.
+        let fixture_gas = include_bytes!("../fixtures/v3-diagnostic-spec/gas-v2.bcs");
+        let mut changed: GasScheduleV2 = bcs::from_bytes(fixture_gas)?;
+        changed.feature_version = changed.feature_version.checked_add(1).unwrap();
+        let changed_state = LabState(HashMap::from([
+            (features_key, StateValue::new_legacy(features_bytes.to_vec().into())),
+            (gas_key, StateValue::new_legacy(bcs::to_bytes(&changed)?.into())),
+        ]));
+        let original_hash = *HashValue::sha3_256_of(fixture_gas).as_ref();
+        let manager = AptosModuleCacheManager::new_with_spec_verifier(expected, 100, original_hash);
+        let error = match manager.try_lock(&changed_state, &config, metadata) {
+            Ok(_) => panic!("accepted changed gas version"), Err(error) => error,
+        };
+        assert!(matches!(error, aptos_types::vm_status::VMStatus::Error {
+            message: Some(message), ..
+        } if message == "v3 gas schedule hash mismatch"));
         Ok(())
     }
 

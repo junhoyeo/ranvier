@@ -391,6 +391,17 @@ mod assumed_parent_output_tests {
         assert!(AptosExecutor::new_v3_draft_sparse(
             ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &missing_min_pin,
         ).is_err());
+        spec.minimum_user_gas_unit_price = crate::proving_work_spec::Calibrated::Value(0);
+        let zero_min_pin = spec.draft_hash().unwrap();
+        assert!(AptosExecutor::new_v3_draft_sparse(
+            ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &zero_min_pin,
+        ).is_err());
+        spec.minimum_user_gas_unit_price = crate::proving_work_spec::Calibrated::Value(100);
+        spec.gas_schedule_hash = crate::proving_work_spec::Calibrated::Placeholder;
+        let missing_hash_pin = spec.draft_hash().unwrap();
+        assert!(AptosExecutor::new_v3_draft_sparse(
+            ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &missing_hash_pin,
+        ).is_err());
     }
 
     #[test]
