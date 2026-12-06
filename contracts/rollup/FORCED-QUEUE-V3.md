@@ -34,8 +34,9 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
 ## Required integration
 
 - The guest must bind exact queue bytes and re-verify outcomes, including
-  signatures where applicable. The proposed batch cost uses the canonical gas
-  used by Kept transactions, not a separate guest proving meter. An Aptos
+  signatures where applicable. The proposed batch cost uses the canonical
+  `FeeStatement` execution and IO gas components separately for Kept
+  transactions, not total gas or a separate guest proving meter. An Aptos
   `OUT_OF_GAS` retains ordinary Keep semantics; an over-budget batch is invalid,
   not a synthetic charged OOG. Overflow fails closed. Host prover failure or
   timeout must never become a charged Keep. Test relaying, tampering, state
@@ -70,7 +71,7 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   required but not implemented by this component.
 - The authoritative owner-selected v5 cost and forced-liveness model is
   [`docs/design/PROVING-COST-BOUND.md` at #218 commit `fec8a3e`](https://github.com/junhoyeo/ranvier/blob/fec8a3e/docs/design/PROVING-COST-BOUND.md).
-  It includes separate execution and IO gas coefficients, `D_issue`, and
+  It includes separate execution and IO gas coefficients, `D_issue_batch`, and
   forced caps. Follow its units, checked arithmetic and complete formula rather
   than deriving a bound from this prototype's reservation. The model and all
   coefficients remain uncalibrated and unenforced here. The mandatory due FIFO
