@@ -13,10 +13,12 @@ not interpret tests as approval of any amount.
 
 The isolated inbox adapts #205's native-value forwarding and deposit prefix
 semantics to permissionless callers, preserving refund identity via 0x80c.
-The settlement/custody base is abstract and cannot be deployed. Its escape
-accounting depends on an unimplemented internal resolver: only the test
-subclass supplies a mock. No deployable production implementation or real
-JMT balance proof exists here. The proposed narrow resolver covers only the
+The settlement/custody base is abstract and cannot be deployed. A separate
+abstract adapter composes draft #274 balance and #227 recipient proofs against
+the same frozen root and owner; it still requires profile authentication, and
+a hook alone does not establish it. Only the test subclass supplies a mock
+resolver. No deployable production implementation or qualified real JMT exit
+exists here. The proposed narrow resolver covers only the
 account's legacy CoinStore<TaoCoin> and inline primary FungibleStore, added
 with checked arithmetic under one account nullifier. It excludes secondary,
 contract-held, and escrow balances, which remain locked. The new v3 genesis
