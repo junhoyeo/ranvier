@@ -281,6 +281,12 @@ impl AptosModuleCacheManager {
                 {
                     return Err(invalid_state());
                 }
+                if environment.vm_config().delayed_field_optimization_enabled {
+                    return Err(VMStatus::error(
+                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                        Some("v3 delayed field optimization enabled".to_string()),
+                    ));
+                }
                 let expected_bytes = bcs::to_bytes(expected).map_err(|_| VMStatus::error(
                     move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
                     Some("invalid spec verifier encoding".to_string()),
