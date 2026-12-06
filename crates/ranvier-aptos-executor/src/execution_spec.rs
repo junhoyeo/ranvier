@@ -1405,6 +1405,40 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "zkvm"))]
+    fn v3_manager_rejects_actual_delayed_field_optimization() -> anyhow::Result<()> {
+        use aptos_block_executor::code_cache_global_manager::AptosModuleCacheManager;
+        use aptos_types::{
+            block_executor::{config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata},
+            on_chain_config::{FeatureFlag, Features, GasScheduleV2},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::{environment::AptosEnvironment, prod_configs::aptos_prod_verifier_config};
+        use std::collections::HashMap;
+        let mut features: Features = bcs::from_bytes(include_bytes!("../fixtures/v3-diagnostic-spec/features.bcs"))?;
+        features.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+        features.enable(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET);
+        let gas_bytes = include_bytes!("../fixtures/v3-diagnostic-spec/gas-v2.bcs");
+        let gas: GasScheduleV2 = bcs::from_bytes(gas_bytes)?;
+        let state = LabState(HashMap::from([
+            (StateKey::on_chain_config::<Features>()?, StateValue::new_legacy(bcs::to_bytes(&features)?.into())),
+            (StateKey::on_chain_config::<GasScheduleV2>()?, StateValue::new_legacy(gas_bytes.to_vec().into())),
+        ]));
+        let mut expected = aptos_prod_verifier_config(gas.feature_version, &features);
+        expected.max_function_definitions = Some(17);
+        let env = AptosEnvironment::new_with_verifier_config(&state, expected.clone());
+        assert!(env.vm_config().delayed_field_optimization_enabled);
+        let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None).local.module_cache_config;
+        config.prefetch_framework_code = false;
+        let metadata = TransactionSliceMetadata::unknown();
+        let v3 = AptosModuleCacheManager::new_with_spec_verifier(expected);
+        assert!(v3.try_lock(&state, &config, metadata.clone()).is_err());
+        let legacy = AptosModuleCacheManager::new();
+        assert!(legacy.try_lock(&state, &config, metadata).is_ok());
+        Ok(())
+    }
+
+    #[test]
     fn v3_genesis_feature_requirements() -> anyhow::Result<()> {
         use aptos_types::on_chain_config::{FeatureFlag, Features};
         let flags = [

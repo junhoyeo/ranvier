@@ -23,7 +23,7 @@ index dc13495..324ee5f 100644
 +            spec_verifier: Some(config),
 @@ -216,0 +228 @@ impl AptosModuleCacheManager {
 +            spec_verifier: None,
-@@ -246,2 +258,42 @@ impl AptosModuleCacheManager {
+@@ -246,2 +258,43 @@ impl AptosModuleCacheManager {
 -        let storage_environment =
 -            AptosEnvironment::new_with_delayed_field_optimization_enabled(&state_view);
 +        let storage_environment = match &self.spec_verifier {
@@ -49,6 +49,7 @@ index dc13495..324ee5f 100644
 +                if environment.features() != &features
 +                    || environment.gas_feature_version() != gas.feature_version
 +                    || environment.gas_params().is_err()
++                    || environment.vm_config().delayed_field_optimization_enabled
 +                {
 +                    return Err(invalid_state());
 +                }

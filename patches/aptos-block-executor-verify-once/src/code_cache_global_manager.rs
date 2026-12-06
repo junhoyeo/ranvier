@@ -278,6 +278,7 @@ impl AptosModuleCacheManager {
                 if environment.features() != &features
                     || environment.gas_feature_version() != gas.feature_version
                     || environment.gas_params().is_err()
+                    || environment.vm_config().delayed_field_optimization_enabled
                 {
                     return Err(invalid_state());
                 }

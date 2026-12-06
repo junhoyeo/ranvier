@@ -12,7 +12,7 @@ BASE = ROOT / "proofs/chain184-settlement-draft/prepare_overlays.py"
 GRAPH = ROOT / "proofs/signed-transition-check/guest-graph/prepare.py"
 OUTPUT = ROOT / ".v3-execution-guest"
 BEFORE = "ed1ed35e8effdc9eff41ba4fa875cba741b09705757409fdd6e62f5274547b82"
-AFTER = "44296cb3880135f99eea08bd58aa2deb295251dc95ea517b3c5a4aec99ae8738"
+AFTER = "d88a696c81c919adb00beda292a40328d07cc94c51f42d79f8d3d8ae07436804"
 
 
 def load(name, path):
