@@ -28,6 +28,38 @@ pub fn kept_item(signed_bytes: &[u8], output: &TransactionOutput, forced: bool) 
     })
 }
 
+/// Diagnostic result only. It is not a qualified proving bound or a public value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrdinaryBatchCost {
+    pub gas_used_total: u128,
+    pub proving_cost_total: u128,
+}
+
+/// Evaluate a user-only ordinary batch using the cost policy from the compiled
+/// spec and the exact witness and signed bytes. No forced or issuance item is
+/// represented here. The caller must establish that every output is from this
+/// same batch execution and enforce all external admission and qualification
+/// checks. In particular, an `Ok` result does not bypass `NotQualified`.
+pub fn evaluate_ordinary_kept_batch(
+    compiled: &crate::execution_spec::CompiledExecutionSpecV1,
+    witness_bytes: &[u8],
+    signed: &[Vec<u8>],
+    outputs: &[TransactionOutput],
+) -> Result<OrdinaryBatchCost> {
+    ensure!(signed.len() == outputs.len(), "input/output count mismatch");
+    let mut items = Vec::with_capacity(signed.len());
+    let mut gas_used_total = 0u128;
+    for (bytes, output) in signed.iter().zip(outputs) {
+        items.push(kept_item(bytes, output, false)?);
+        gas_used_total = gas_used_total.checked_add(u128::from(output.gas_used()))
+            .context("batch gas overflow")?;
+    }
+    let work = crate::proving_cost_policy::evaluate_cost(
+        &compiled.spec().proving_work, u64::try_from(witness_bytes.len())?, 0, &items,
+    ).map_err(|error| anyhow::anyhow!("proving cost rejected: {error:?}"))?;
+    Ok(OrdinaryBatchCost { gas_used_total, proving_cost_total: u128::from(work) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +105,29 @@ mod tests {
             CostItem::Keep { authenticator_kind: AuthKind::FeePayerEd25519, signer_count: 2, .. }));
         assert!(kept_item(&sponsored, &output(100, vec![fee]), true).is_err());
     }
+    #[test]
+    fn evaluates_only_facts_derived_from_transaction_and_output() {
+        let fixture = crate::execution_spec::CompiledExecutionSpecV1::from_embedded(
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec-digest.bin"),
+        ).unwrap();
+        let bytes = signed(false);
+        let fee = FeeStatement::new(100, 60, 30, 4, 2);
+        assert!(evaluate_ordinary_kept_batch(&fixture, b"witness", &[bytes.clone()], &[output(100, vec![fee])]).is_err());
+        let mut spec = fixture.spec().clone();
+        spec.proving_work = crate::execution_spec::provisional_proving_cost_policy();
+        let encoded = Box::leak(spec.canonical_bytes().unwrap().into_boxed_slice());
+        let digest = Box::leak(Box::new(spec.draft_hash().unwrap()));
+        let compiled = crate::execution_spec::CompiledExecutionSpecV1::from_embedded(encoded, digest).unwrap();
+        let derived = kept_item(&bytes, &output(100, vec![fee]), false).unwrap();
+        let expected = crate::proving_cost_policy::evaluate_cost(&compiled.spec().proving_work, 7, 0, &[derived]).unwrap();
+        let cost = evaluate_ordinary_kept_batch(&compiled, b"witness", &[bytes.clone()], &[output(100, vec![fee])]).unwrap();
+        assert_eq!(cost.gas_used_total, 100);
+        assert_eq!(cost.proving_cost_total, u128::from(expected));
+        assert!(evaluate_ordinary_kept_batch(&compiled, b"witness", &[bytes], &[]).is_err());
+        assert!(compiled.spec().validate_for_finalization(compiled.digest()).is_err());
+    }
+
     #[test]
     fn rejects_noncanonical_signed_and_invalid_fee_evidence() {
         let bytes = signed(false);
