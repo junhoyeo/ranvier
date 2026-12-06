@@ -29,6 +29,10 @@ resource estimates. That count is not an authenticated DA queue `K`; their
 relationship must be resolved before a final spec pin. The v5 wire format and
 values remain provisional and do not authorize finalization.
 
+The draft binds v3 to sequential-only execution. Block-STM execution is not
+allowed for v3 until separately proven and selected. A diagnostic check rejects
+parallel and comparison modes; it is not wired into the native or guest runtime.
+
 The draft embeds the v5 `ProvingCostPolicy` as its sole proving-cost section.
 The provisional constructor binds the selected numerical estimates and the two
 protocol authenticator kinds: legacy or SingleSender Ed25519 at A, and an

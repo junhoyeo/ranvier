@@ -13,6 +13,7 @@ pub const EXECUTION_SPEC_V1_DOMAIN: &[u8] = b"ranvier/canonical-execution-spec/v
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecutionSpecV1 {
     pub version: u32,
+    pub execution_mode: Calibrated<ExecutionModeV1>,
     pub chain_id: Calibrated<u8>,
     pub genesis_profile_id: Calibrated<[u8; 32]>,
     pub genesis_state_root: Calibrated<[u8; 32]>,
@@ -37,6 +38,12 @@ pub struct ExecutionSpecV1 {
     pub witness: WitnessLimitsV1,
     pub proving_work: ProvingCostPolicy,
     pub data_availability: DataAvailabilitySpecV1,
+}
+
+/// Block-STM is not permitted by the draft v3 execution profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExecutionModeV1 {
+    SequentialOnly,
 }
 
 /// Owner-selected diagnostic policy, not qualified for finalization. The
@@ -325,6 +332,20 @@ pub struct WitnessLimitsV1 {
 }
 
 impl ExecutionSpecV1 {
+    /// Check the declared mode and requested execution mode. This does not
+    /// route execution or authorize a profile.
+    pub fn check_v3_execution_mode(&self, requested: ranvier_core::Mode) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.execution_mode == Calibrated::Value(ExecutionModeV1::SequentialOnly),
+            "v3 execution mode missing or unsupported"
+        );
+        anyhow::ensure!(
+            requested == ranvier_core::Mode::SequentialOnly,
+            "v3 requires sequential execution"
+        );
+        Ok(())
+    }
+
     /// Check only the declared gas policy and the given user transaction price.
     /// Callers must authenticate the spec and transaction and enforce admission.
     pub fn check_user_gas_price(&self, gas_unit_price: u64) -> anyhow::Result<()> {
@@ -525,6 +546,7 @@ mod tests {
     fn draft() -> ExecutionSpecV1 {
         ExecutionSpecV1 {
             version: 1,
+            execution_mode: Calibrated::Placeholder,
             chain_id: Calibrated::Placeholder,
             genesis_profile_id: Calibrated::Placeholder,
             genesis_state_root: Calibrated::Placeholder,
@@ -613,6 +635,8 @@ mod tests {
             }};
         }
         changes_hash!(|s: &mut ExecutionSpecV1| s.version = 2);
+        changes_hash!(|s: &mut ExecutionSpecV1| s.execution_mode =
+            Calibrated::Value(ExecutionModeV1::SequentialOnly));
         changes_hash!(|s: &mut ExecutionSpecV1| s.chain_id = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_profile_id = Calibrated::Value([1; 32]));
         changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_state_root = Calibrated::Value([1; 32]));
@@ -752,6 +776,7 @@ mod tests {
     fn representative_wire_and_digest_vector() {
         // Synthetic test values only; none qualify a production profile.
         let mut spec = draft();
+        spec.execution_mode = Calibrated::Value(ExecutionModeV1::SequentialOnly);
         spec.chain_id = Calibrated::Value(7);
         spec.genesis_profile_id = Calibrated::Value([0x11; 32]);
         spec.genesis_state_root = Calibrated::Value([0x22; 32]);
@@ -798,38 +823,39 @@ mod tests {
         spec.data_availability.forced_fee_per_work = Calibrated::Value(46);
         // Independently assembled from BCS primitives in field order.
         let expected: &[u8] = &[
-            1, 0, 0, 0, 1, 7, 1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-            17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 1, 34, 34, 34, 34, 34,
+            1, 0, 0, 0, 1, 0, 1, 7, 1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+            17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 1, 34, 34, 34, 34,
             34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34,
-            34, 34, 34, 34, 34, 1, 8, 7, 6, 5, 4, 3, 2, 1, 1, 65, 65, 65, 65, 65, 65, 65, 65, 65,
+            34, 34, 34, 34, 34, 34, 1, 8, 7, 6, 5, 4, 3, 2, 1, 1, 65, 65, 65, 65, 65, 65, 65, 65,
             65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65,
-            65, 1, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66,
-            66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67, 67,
+            65, 65, 1, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66,
+            66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67,
             67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67,
-            67, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
-            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 2, 36, 41, 1, 0, 1,
-            1, 1, 0, 1, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
-            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 1,
-            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
-            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51,
+            67, 67, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
+            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 2, 36, 41, 1, 0,
+            1, 1, 1, 0, 1, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
+            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
+            102, 1, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51,
             51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85, 85,
+            51, 51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85,
             85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
-            85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1,
-            23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0,
-            0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-            31, 0, 1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0,
-            0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0,
-            0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0,
-            0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0,
-            0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            85, 85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0,
+            1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5,
+            0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0,
+            0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0,
+            0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0,
+            0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0,
+            0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                87, 193, 106, 194, 75, 102, 121, 15, 42, 13, 171, 124, 215, 164, 16, 129, 18, 171,
-                246, 142, 114, 56, 134, 16, 222, 194, 104, 76, 58, 199, 171, 126
+                127, 190, 63, 191, 189, 172, 83, 19, 188, 131, 224, 225, 187, 1, 15, 143, 138, 19,
+                90, 170, 208, 18, 110, 4, 162, 62, 50, 121, 89, 210, 190, 65
             ]
         );
         // Synthetic outer fields with the selected v5 policy. This is a test
@@ -838,8 +864,8 @@ mod tests {
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                186, 207, 205, 99, 92, 134, 49, 112, 139, 221, 120, 182, 10, 116, 18, 174, 116, 72,
-                161, 82, 199, 101, 230, 240, 215, 221, 134, 177, 178, 178, 145, 2
+                131, 145, 95, 76, 84, 238, 35, 68, 35, 104, 102, 54, 240, 200, 30, 237, 187, 38,
+                208, 182, 165, 102, 178, 153, 157, 102, 124, 148, 26, 194, 62, 88
             ]
         );
     }
@@ -1025,6 +1051,24 @@ mod tests {
             assert_ne!(changed.draft_hash().unwrap(), pin);
         }
         assert!(spec.validate_for_finalization(&pin).is_err());
+    }
+
+    #[test]
+    fn v3_execution_mode_requires_explicit_sequential_policy() {
+        let mut spec = draft();
+        assert!(spec
+            .check_v3_execution_mode(ranvier_core::Mode::SequentialOnly)
+            .is_err());
+        spec.execution_mode = Calibrated::Value(ExecutionModeV1::SequentialOnly);
+        assert!(spec
+            .check_v3_execution_mode(ranvier_core::Mode::SequentialOnly)
+            .is_ok());
+        assert!(spec
+            .check_v3_execution_mode(ranvier_core::Mode::ParallelOnly)
+            .is_err());
+        assert!(spec
+            .check_v3_execution_mode(ranvier_core::Mode::BothComparison)
+            .is_err());
     }
 
     #[test]
