@@ -184,12 +184,17 @@ library TaoExitBalance {
             }
             if (t.addr == ONE && keccak256(t.module) == keccak256("fungible_asset")) {
                 bytes32 name = keccak256(t.name);
-                if (name == keccak256("FungibleStore")) m.hasStore = true;
-                m.store = value;
-                else if (name == keccak256("ConcurrentFungibleBalance")) m.hasConcurrent = true;
-                else if (name == keccak256("DispatchFunctionStore")) m.hasDispatch = true;
-                else if (name == keccak256("Metadata")) m.hasMetadata = true;
-                m.metadata = value;
+                if (name == keccak256("FungibleStore")) {
+                    m.hasStore = true;
+                    m.store = value;
+                } else if (name == keccak256("ConcurrentFungibleBalance")) {
+                    m.hasConcurrent = true;
+                } else if (name == keccak256("DispatchFunctionStore")) {
+                    m.hasDispatch = true;
+                } else if (name == keccak256("Metadata")) {
+                    m.hasMetadata = true;
+                    m.metadata = value;
+                }
             }
         }
         if (c.at != c.end) revert InvalidEncoding();
