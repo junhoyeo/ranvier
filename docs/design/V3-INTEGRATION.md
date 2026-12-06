@@ -189,8 +189,9 @@ inferred from its total gas field. The guest scans all events and rejects
 missing, duplicate or malformed statements, requires the statement total to equal
 the output gas, and never substitutes zero. The existing last-match helper is
 not sufficient. Tests must exercise each rejection. The current proposed issuance item contains an ordered vector of zero through
-four matured deposits. `D_issue(n) = D_issue_base + n * D_issue_per`, with the
-base and per-deposit values provisional until calibrated; the forced-only
+four matured deposits. `D_issue(0) = 0`, and for positive n
+`D_issue(n) = D_issue_base + n * D_issue_per`. The base and per-deposit values
+are provisional until calibrated; the forced-only
 capacity inequality includes the maximum issuance charge. With provisional
 F=85,535,726, W=119, witness cap=2,097,152, issuance base=85,535,726 and
 per-deposit=115,000,000, K=2 and the currently proposed forced terms, the
