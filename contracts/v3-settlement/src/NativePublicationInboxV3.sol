@@ -29,7 +29,8 @@ contract NativePublicationInboxV3 {
     bytes32 public immutable instance;
     uint256 public constant maturity = 2;
     uint64 public immutable MIN_DEPOSIT_RAO;
-    uint64 public immutable limit;
+    /// Provisional: unqualified until proving-work capacity is calibrated.
+    uint64 public constant limit = 16;
     address public immutable VAULT;
 
     Prefix[] private records;
@@ -43,17 +44,15 @@ contract NativePublicationInboxV3 {
 
     constructor(
         bytes32 instance_,
-        uint64 limit_,
         uint64 minDepositRao_,
         address vault_
     ) {
         if (
-            block.chainid != 42 || instance_ == bytes32(0) || limit_ == 0
+            block.chainid != 42 || instance_ == bytes32(0)
                 || minDepositRao_ == 0 || vault_ == address(0) || msg.sender != vault_
         ) revert Invalid();
         instance = instance_;
         MIN_DEPOSIT_RAO = minDepositRao_;
-        limit = limit_;
         VAULT = vault_;
         records.push(Prefix(bytes32(0), 0, 0));
     }

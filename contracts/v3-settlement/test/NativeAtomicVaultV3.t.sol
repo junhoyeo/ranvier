@@ -30,7 +30,7 @@ contract TestVault is NativeAtomicVaultV3 {
     constructor(QueueConfig memory c, address verifier)
         payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
             bytes32(uint256(2)), hex"000001020304050800000000000000004001000000000000100000000000000001000000000000", verifier, verifier.codehash,
-            bytes32(uint256(4)), 10, 2, 1) {}
+            bytes32(uint256(4)), 2, 1) {}
     function _resolveExit(bytes32 root, uint64 version, bytes32 account, bytes calldata witness) internal pure override returns (bytes32, uint64) {
         require(root == bytes32(uint256(2)) && version == 1, "wrong root or version");
         require(keccak256(witness) == keccak256(abi.encode(account, uint64(4))), "invalid proof");
@@ -136,6 +136,56 @@ contract NativeAtomicVaultV3Test {
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         (uint64 count,,uint128 total,uint128 supply,,,,,) = vault.acceptedBoundary();
         require(count == 1 && total == 10 && supply == 10);
+    }
+    function depositMany(uint256 count) private {
+        address depositor = address(0x111); address inbox = address(vault.INBOX());
+        vm.deal(depositor, count * 2e9);
+        for (uint256 i; i < count; ++i) {
+            vm.prank(depositor);
+            (bool ok,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+            require(ok);
+        }
+    }
+    function setDepositBoundary(V.Transition memory t, uint64 n) private view {
+        (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(n);
+        t.newBoundary.depositsCount = n;
+        t.newBoundary.supply = t.newBoundary.depositsCumulative;
+    }
+    function testTwoMatureDeposits() public {
+        depositMany(2); vm.roll(103); bytes memory e = hex"01";
+        V.Transition memory t = transition(e); setDepositBoundary(t, 2);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        (uint64 count,,uint128 total,,,,,,) = vault.acceptedBoundary();
+        require(count == 2 && total == 4);
+    }
+    function testDepositCapAndIncompletePrefix() public {
+        depositMany(17); vm.roll(103); bytes memory e = hex"01";
+        V.Transition memory t = transition(e); setDepositBoundary(t, 17);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        setDepositBoundary(t, 15);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        setDepositBoundary(t, 16); t.newBoundary.depositsDigest = bytes32(uint256(1));
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.acceptedHeight() == 0 && vault.QUEUE().cursor() == 0);
+        setDepositBoundary(t, 16);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        (uint64 count,,uint128 total,,,,,,) = vault.acceptedBoundary();
+        require(count == 16 && total == 32 && vault.INBOX().count() == 17);
+    }
+    function testForcedAccumulatorMismatchRollsBack() public {
+        vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
+        vm.roll(102); bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        t.forcedTo = 1; (bytes32 correct,,,) = vault.QUEUE().checkpoints(1);
+        t.forcedAccTo = bytes32(uint256(correct) ^ 1);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.acceptedHeight() == 0 && vault.QUEUE().cursor() == 0 && vault.QUEUE().feeCredit(address(123)) == 0);
+        t.forcedAccTo = correct;
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.acceptedHeight() == 1 && vault.QUEUE().cursor() == 1);
     }
     function testPermissionlessDepositsAndMinimum() public {
         address a = address(0x111); address b = address(0x222);
