@@ -41,6 +41,7 @@ use aptos_types::{
         ReplayProtector, TransactionPayload,
     },
 };
+use aptos_types::write_set::TransactionWrite;
 use move_core_types::{account_address::AccountAddress, language_storage::ModuleId};
 use std::collections::BTreeMap;
 
@@ -297,6 +298,34 @@ fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
     Ok(())
 }
 
+/// The parent is this profile and belongs to `instance`: chain 184, the
+/// pinned framework, the expected features and the deposit-cursor instance.
+fn check_profile(parent: &Parent, instance: &[u8; 32]) -> Result<ChainId> {
+    let chain = ChainId::fetch_config(parent).context("missing chain")?;
+    ensure!(chain.id() == CHAIN_ID, "wrong chain184");
+    ensure!(
+        crate::profile::framework_digest(&parent.values)? == FRAMEWORK_DIGEST,
+        "not the Ethereum wallet profile framework"
+    );
+    let features = Features::fetch_config(parent).context("missing features")?;
+    ensure!(
+        !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS)
+            && features.is_enabled(FeatureFlag::ACCOUNT_ABSTRACTION)
+            && features.is_enabled(FeatureFlag::DERIVABLE_ACCOUNT_ABSTRACTION),
+        "unexpected profile features"
+    );
+    let cursor = parent
+        .values
+        .get(&StateKey::resource(
+            &AccountAddress::ONE,
+            &"0x1::tao_deposit::Consumed".parse()?,
+        )?)
+        .context("missing deposit cursor")?;
+    let (local, _, _, _): (Vec<u8>, u64, u128, Vec<u8>) = bcs::from_bytes(cursor.bytes())?;
+    ensure!(local == instance, "wrong local instance");
+    Ok(chain)
+}
+
 /// Admit, execute and commit one ordered batch on the wallet profile.
 ///
 /// `mode` and `workers` select the execution path only: a miner runs
@@ -311,6 +340,17 @@ pub fn execute(
     mode: Mode,
     workers: usize,
 ) -> Result<WalletObservation> {
+    Ok(run(parent_bytes, signed_bcs, pins, mode, workers)?.0)
+}
+
+/// `execute`, also returning the VM outputs and the time spent in the VM.
+fn run(
+    parent_bytes: &[u8],
+    signed_bcs: &[u8],
+    pins: &WalletPins,
+    mode: Mode,
+    workers: usize,
+) -> Result<(WalletObservation, Vec<TransactionOutput>, u64)> {
     let mut parent: Parent = bcs::from_bytes(parent_bytes).context("invalid parent")?;
     ensure!(
         parent.tag == PARENT_V1
@@ -321,28 +361,7 @@ pub fn execute(
     );
     let parent_root = state_commitment(&parent.values)?;
     ensure!(parent_root == pins.parent_root, "parent root mismatch");
-    let chain = ChainId::fetch_config(&parent).context("missing chain")?;
-    ensure!(chain.id() == CHAIN_ID, "wrong chain184");
-    ensure!(
-        crate::profile::framework_digest(&parent.values)? == FRAMEWORK_DIGEST,
-        "not the Ethereum wallet profile framework"
-    );
-    let features = Features::fetch_config(&parent).context("missing features")?;
-    ensure!(
-        !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS)
-            && features.is_enabled(FeatureFlag::ACCOUNT_ABSTRACTION)
-            && features.is_enabled(FeatureFlag::DERIVABLE_ACCOUNT_ABSTRACTION),
-        "unexpected profile features"
-    );
-    let cursor = parent
-        .values
-        .get(&StateKey::resource(
-            &AccountAddress::ONE,
-            &"0x1::tao_deposit::Consumed".parse()?,
-        )?)
-        .context("missing deposit cursor")?;
-    let (instance, _, _, _): (Vec<u8>, u64, u128, Vec<u8>) = bcs::from_bytes(cursor.bytes())?;
-    ensure!(instance == pins.instance, "wrong local instance");
+    let chain = check_profile(&parent, &pins.instance)?;
 
     let txns: Vec<SignedTransaction> =
         bcs::from_bytes(signed_bcs).context("invalid signed batch")?;
@@ -385,7 +404,9 @@ pub fn execute(
             .checked_mul(2_000_000)
             .context("block gas cap overflow")?,
     })?;
+    let started = Instant::now();
     let outputs = executor.execute_checked(&parent, checked, mode)?;
+    let execution_us = u64::try_from(started.elapsed().as_micros())?;
     ensure!(outputs.len() == txns.len(), "VM output count");
     let statuses = outputs
         .iter()
@@ -462,7 +483,7 @@ pub fn execute(
         .checked_add(u64::try_from(outputs.len())?)
         .context("version overflow")?;
     let outputs_bcs = bcs::to_bytes(&outputs)?;
-    Ok(WalletObservation {
+    let observation = WalletObservation {
         parent_root,
         final_root,
         final_version: parent.version,
@@ -472,5 +493,153 @@ pub fn execute(
         effects,
         holding_inflow_rao: holding_inflow,
         post_parent: bcs::to_bytes(&parent)?,
+    };
+    Ok((observation, outputs, execution_us))
+}
+
+// ---- Node envelope -------------------------------------------------------
+//
+// `ranvier-node`'s coordinator, miner and validator exchange a tagged batch
+// and commit a `NativeOutput` to the SQLite ledger. The functions below give
+// this profile the same three entry points the Ed25519 profiles have
+// (`decode_snapshot`, `encode_batch`, `execute_native`), all ending in the
+// admission of `execute` above. A ledger selects them by its anchor domain.
+
+/// Batch tag of this profile. `RVABAT01` and `RVRBAT01` batches are refused
+/// here, and this tag is refused by `wire::execute_native`.
+pub const BATCH_TAG: [u8; 8] = *b"RVWBAT01";
+const LEDGER_DOMAIN: &str = "ranvier/chain184-ethereum-wallet-experiment/v1/";
+
+/// The ledger anchor domain of this profile for one settlement instance. The
+/// instance pin of a node comes from this operator-configured string, not
+/// from the state it is about to check.
+pub fn ledger_domain(instance: &[u8; 32]) -> String {
+    format!("{LEDGER_DOMAIN}{}", ranvier_core::sha256::hex(instance))
+}
+
+/// `Some(instance)` for a wallet-profile anchor domain, `None` for any other
+/// profile's domain, and an error for a malformed domain in this namespace.
+pub fn ledger_instance(domain: &str) -> Result<Option<[u8; 32]>> {
+    let Some(text) = domain.strip_prefix(LEDGER_DOMAIN) else {
+        return Ok(None);
+    };
+    let bytes = ranvier_core::sha256::hex_decode(text).map_err(anyhow::Error::msg)?;
+    let instance: [u8; 32] = bytes
+        .try_into()
+        .ok()
+        .context("wallet ledger domain needs a 32-byte instance")?;
+    ensure!(
+        ledger_domain(&instance) == domain,
+        "noncanonical wallet ledger domain"
+    );
+    Ok(Some(instance))
+}
+
+pub fn is_wallet_batch(bytes: &[u8]) -> bool {
+    bytes.starts_with(&BATCH_TAG)
+}
+
+pub fn encode_batch(
+    parent_version: u64,
+    parent_root: HashValue,
+    txns: &[SignedTransaction],
+) -> Result<Vec<u8>> {
+    super::encode(
+        BATCH_TAG,
+        FRAMEWORK_DIGEST,
+        parent_version,
+        parent_root,
+        CHAIN_ID,
+        txns,
+    )
+}
+
+/// The rows a ledger stores for a genesis of this profile. Fails unless the
+/// image is this profile's framework on chain 184 for `instance`.
+pub fn decode_snapshot(bytes: &[u8], instance: &[u8; 32]) -> Result<SnapshotRows> {
+    let parent: Parent = bcs::from_bytes(bytes).context("invalid parent")?;
+    ensure!(
+        parent.tag == PARENT_V1 && parent.version < u64::MAX && bcs::to_bytes(&parent)? == bytes,
+        "invalid native snapshot"
+    );
+    let chain_id = check_profile(&parent, instance)?.id();
+    let root = format!("{:x}", state_commitment(&parent.values)?);
+    let entries = parent
+        .values
+        .into_iter()
+        .map(|(key, value)| Ok((bcs::to_bytes(&key)?, bcs::to_bytes(&value)?)))
+        .collect::<Result<_>>()?;
+    Ok(SnapshotRows {
+        test_tao: None,
+        version: parent.version,
+        chain_id,
+        root,
+        entries,
+    })
+}
+
+/// What a miner, a validator and the coordinator each compute for one batch
+/// of this profile. The parent is bound by the version and root in the batch
+/// envelope; `instance` comes from the node's anchor.
+pub fn execute_native(
+    parent: &[u8],
+    batch_bytes: &[u8],
+    instance: &[u8; 32],
+    mode: Mode,
+    workers: usize,
+) -> Result<NativeOutput> {
+    ensure!(is_wallet_batch(batch_bytes), "not a wallet profile batch");
+    let batch: super::Batch = bcs::from_bytes(batch_bytes).context("invalid wallet batch")?;
+    ensure!(
+        batch.tag == BATCH_TAG
+            && batch.build_identity == FRAMEWORK_DIGEST
+            && batch.chain_id == CHAIN_ID
+            && bcs::to_bytes(&batch)? == batch_bytes,
+        "wrong or noncanonical wallet batch envelope"
+    );
+    let txns = batch
+        .transactions
+        .iter()
+        .enumerate()
+        .map(|(index, bytes)| -> Result<SignedTransaction> {
+            let tx: SignedTransaction = bcs::from_bytes(bytes)
+                .with_context(|| format!("transaction {index}: invalid signed bytes"))?;
+            ensure!(
+                &bcs::to_bytes(&tx)? == bytes,
+                "transaction {index}: noncanonical signed bytes"
+            );
+            Ok(tx)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let pins = WalletPins {
+        parent_version: batch.parent_version,
+        parent_root: batch.parent_root,
+        instance: *instance,
+    };
+    let (observation, outputs, execution_us) =
+        run(parent, &bcs::to_bytes(&txns)?, &pins, mode, workers)?;
+    // `run` fails on a discard or retry, so every output is kept and its
+    // writes are the ledger's changes, later writes replacing earlier ones.
+    let mut changes = BTreeMap::new();
+    for output in &outputs {
+        for (key, op) in output.write_set().write_op_iter() {
+            changes.insert(
+                bcs::to_bytes(key)?,
+                op.as_state_value().as_ref().map(bcs::to_bytes).transpose()?,
+            );
+        }
+    }
+    Ok(NativeOutput {
+        test_tao: None,
+        parent_version: batch.parent_version,
+        parent_root: format!("{:x}", observation.parent_root),
+        chain_id: CHAIN_ID,
+        outputs_digest: format!("{:x}", observation.outputs_digest),
+        outputs_bcs: observation.outputs_bcs,
+        batch_digest: batch_digest(batch_bytes),
+        final_root: format!("{:x}", observation.final_root),
+        kept: u64::try_from(outputs.len())?,
+        execution_us,
+        changes,
     })
 }

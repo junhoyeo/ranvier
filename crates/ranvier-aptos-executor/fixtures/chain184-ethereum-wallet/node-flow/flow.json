@@ -1,0 +1,27 @@
+{
+  "anchor": {
+    "domain": "ranvier/chain184-ethereum-wallet-experiment/v1/888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb",
+    "epoch": 0,
+    "chain_id": 184,
+    "genesis_version": 3,
+    "genesis_root": "4ab20ea3e7edaa247ca314230c09e2ff075aed4d080e0d7c528b305ef3ced815"
+  },
+  "genesis_head": {
+    "epoch": 0,
+    "sequence": 0,
+    "version": 3,
+    "state_root": "4ab20ea3e7edaa247ca314230c09e2ff075aed4d080e0d7c528b305ef3ced815"
+  },
+  "a_head": {
+    "epoch": 0,
+    "sequence": 1,
+    "version": 5,
+    "state_root": "01614adb49951ce4beeb3ea286a27ed61adb912b171f6548935ca2608d0f44cc"
+  },
+  "b_head": {
+    "epoch": 0,
+    "sequence": 2,
+    "version": 6,
+    "state_root": "0e5cb87bb6ca1ee1011b53516dce52eef41d69602e60b040131e634195e73ee9"
+  }
+}

@@ -13,6 +13,7 @@ use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateS
 use aptos_types::{
     chain_id::ChainId,
     state_store::StateView,
+    write_set::TransactionWrite,
     transaction::{
         authenticator::{AASigningData, AccountAuthenticator},
         EntryFunction, ExecutionStatus, RawTransaction, SignedTransaction, TransactionOutput,
@@ -32,6 +33,7 @@ use ranvier_aptos_executor::{
 };
 use ranvier_core::Mode;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use tiny_keccak::{Hasher, Keccak};
 
 const GENESIS: &[u8] = include_bytes!("../fixtures/chain184-ethereum-wallet/genesis.bcs");
@@ -258,6 +260,8 @@ fn sponsored_transfer(
 
 struct World {
     state: InMemoryStateStore,
+    /// Final value of every key the three funding deposits wrote.
+    funding: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     parent: Vec<u8>,
     pins: WalletPins,
     wallet: EthWallet,
@@ -285,6 +289,7 @@ fn world() -> Result<World> {
     let sponsor = ed25519(9);
     let instance: [u8; 32] = AccountAddress::from_hex(INSTANCE)?.into_bytes();
     let account = chain184_wallet::wallet_account(&wallet.address())?;
+    let mut funding = BTreeMap::new();
     for (index, receiver, rao) in [
         (0, account, WALLET_FUNDING),
         (1, *sender.address(), 500_000_000),
@@ -305,6 +310,12 @@ fn world() -> Result<World> {
             "local issuance failed"
         );
         state.apply_write_set(output.write_set())?;
+        for (key, op) in output.write_set().write_op_iter() {
+            funding.insert(
+                bcs::to_bytes(key)?,
+                op.as_state_value().as_ref().map(bcs::to_bytes).transpose()?,
+            );
+        }
     }
     let values = state.to_btree_map();
     let pins = WalletPins {
@@ -315,6 +326,7 @@ fn world() -> Result<World> {
     Ok(World {
         parent: encode_parent(3, values)?,
         state,
+        funding,
         pins,
         wallet,
         sender,
@@ -533,6 +545,7 @@ fn wallet_signed_transfer_is_admitted_executed_and_committed() -> Result<()> {
     // and the VM itself discards it.
     let next = World {
         state: committed,
+        funding: BTreeMap::new(),
         parent: validator.post_parent.clone(),
         pins: WalletPins {
             parent_version: validator.final_version,
@@ -831,5 +844,186 @@ fn transfer_entry_only_moves_the_signers_own_balance() -> Result<()> {
         )?,
         WALLET_FUNDING
     );
+    Ok(())
+}
+
+// ---- Node flow fixture -----------------------------------------------------
+//
+// `crates/ranvier-node/tests/native_wallet.rs` drives the coordinator, miner,
+// validator and SQLite ledger with these files. They are built here, where the
+// signers live, and every expected value comes from `chain184_wallet::execute`
+// called directly, not from the node envelope under test.
+
+const NODE_FLOW: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/fixtures/chain184-ethereum-wallet/node-flow"
+);
+
+fn node_flow() -> Result<(World, Vec<(&'static str, Vec<u8>)>)> {
+    let world = world()?;
+    let vector: Value = serde_json::from_str(TRANSFER_VECTOR)?;
+    let recipient = AccountAddress::from_hex_literal("0xb0b")?;
+    let address = world.wallet.address();
+    // Window A: one sponsored Ed25519 transfer and the wallet transfer whose
+    // signature ethers produced.
+    let first = action(&world.wallet, recipient, 250_000_000);
+    let a = vec![
+        sponsored_transfer(
+            &world.sender,
+            &world.sponsor,
+            0,
+            AccountAddress::from_hex_literal("0xc0c")?,
+            1_000,
+        ),
+        assemble(
+            raw_transfer(&first, 0, 184),
+            &first,
+            unhex(&vector["signature"]),
+            &address,
+        ),
+    ];
+    let after_a = admit(&world, &a)?;
+    // Window B: the wallet's next sequence on the committed head.
+    let b = vec![wallet_transfer(
+        &world.wallet,
+        &action(&world.wallet, recipient, 5),
+        1,
+    )];
+    let a_pins = WalletPins {
+        parent_version: after_a.final_version,
+        parent_root: after_a.final_root,
+        instance: world.pins.instance,
+    };
+    let after_b = chain184_wallet::execute(
+        &after_a.post_parent,
+        &bcs::to_bytes(&b)?,
+        &a_pins,
+        Mode::SequentialOnly,
+        1,
+    )?;
+    // Another key signing a transfer out of the wallet's account.
+    let stolen_action = action(&world.wallet, recipient, 900_000_000);
+    let raw = raw_transfer(&stolen_action, 0, 184);
+    let signature =
+        EthWallet::test_key(2).sign(&eip712_transfer_digest(&stolen_action, &aptos_digest(&raw), 1));
+    let stolen = vec![assemble(raw, &stolen_action, signature, &address)];
+
+    let head = |sequence: u64, version: u64, root: HashValue| {
+        serde_json::json!({"epoch": 0, "sequence": sequence, "version": version, "state_root": format!("{root:x}")})
+    };
+    let genesis = world.pins.parent_root;
+    let flow = serde_json::json!({
+        "anchor": {
+            "domain": chain184_wallet::ledger_domain(&world.pins.instance),
+            "epoch": 0,
+            "chain_id": 184,
+            "genesis_version": 3,
+            "genesis_root": format!("{genesis:x}"),
+        },
+        "genesis_head": head(0, 3, genesis),
+        "a_head": head(1, after_a.final_version, after_a.final_root),
+        "b_head": head(2, after_b.final_version, after_b.final_root),
+    });
+    let mut flow_bytes = serde_json::to_vec_pretty(&flow)?;
+    flow_bytes.push(b'\n');
+    let files = vec![
+        ("funding.bcs", bcs::to_bytes(&world.funding)?),
+        ("a.bcs", chain184_wallet::encode_batch(3, genesis, &a)?),
+        ("a.out.bcs", after_a.outputs_bcs),
+        (
+            "b.bcs",
+            chain184_wallet::encode_batch(after_a.final_version, after_a.final_root, &b)?,
+        ),
+        ("b.out.bcs", after_b.outputs_bcs),
+        ("stolen.bcs", chain184_wallet::encode_batch(3, genesis, &stolen)?),
+        ("flow.json", flow_bytes),
+    ];
+    Ok((world, files))
+}
+
+#[test]
+fn node_flow_fixture_is_current_and_the_node_envelope_matches_direct_admission() -> Result<()> {
+    let (world, files) = node_flow()?;
+    for (name, bytes) in &files {
+        let committed = std::fs::read(format!("{NODE_FLOW}/{name}"))
+            .with_context(|| format!("missing committed {name}; run write_node_flow_fixture"))?;
+        if name.ends_with(".json") {
+            assert_eq!(
+                serde_json::from_slice::<Value>(&committed)?,
+                serde_json::from_slice::<Value>(bytes)?,
+                "{name}"
+            );
+        } else {
+            assert!(&committed == bytes, "{name} differs from the committed fixture");
+        }
+    }
+    let file = |name: &str| &files.iter().find(|(n, _)| *n == name).unwrap().1;
+    let flow: Value = serde_json::from_slice(file("flow.json"))?;
+    let instance = world.pins.instance;
+    assert_eq!(
+        chain184_wallet::ledger_instance(flow["anchor"]["domain"].as_str().unwrap())?,
+        Some(instance)
+    );
+    assert_eq!(chain184_wallet::ledger_instance("ranvier-local-ledger-v1")?, None);
+    assert!(chain184_wallet::ledger_instance(
+        "ranvier/chain184-ethereum-wallet-experiment/v1/00"
+    )
+    .is_err());
+
+    // The node envelope is the same admission: a Block-STM miner and a serial
+    // validator both reproduce the directly computed outputs and head.
+    let rows = chain184_wallet::decode_snapshot(&world.parent, &instance)?;
+    assert_eq!(rows.root, flow["genesis_head"]["state_root"]);
+    for (mode, workers) in [(Mode::ParallelOnly, 2), (Mode::SequentialOnly, 1)] {
+        let out =
+            chain184_wallet::execute_native(&world.parent, file("a.bcs"), &instance, mode, workers)?;
+        assert!(&out.outputs_bcs == file("a.out.bcs"));
+        assert_eq!(out.final_root, flow["a_head"]["state_root"]);
+        assert_eq!(out.parent_root, flow["genesis_head"]["state_root"]);
+        assert_eq!((out.parent_version, out.kept, out.chain_id), (3, 2, 184));
+        assert!(!out.changes.is_empty());
+    }
+    let refused = |batch: &[u8], instance: &[u8; 32]| {
+        chain184_wallet::execute_native(&world.parent, batch, instance, Mode::SequentialOnly, 1)
+            .is_err()
+    };
+    // Another key, a window for a later head, another instance pin.
+    assert!(refused(file("stolen.bcs"), &instance));
+    assert!(refused(file("b.bcs"), &instance));
+    let mut other = instance;
+    other[0] ^= 1;
+    assert!(refused(file("a.bcs"), &other));
+    assert!(chain184_wallet::decode_snapshot(&world.parent, &other).is_err());
+    // The profiles do not accept each other's batches or parents.
+    for tag in [b"RVABAT01", b"RVRBAT01"] {
+        let mut relabeled = file("a.bcs").clone();
+        relabeled[..8].copy_from_slice(tag);
+        assert!(refused(&relabeled, &instance));
+        assert!(ranvier_aptos_executor::wire::execute_native(
+            &world.parent,
+            &relabeled,
+            Mode::SequentialOnly,
+            1
+        )
+        .is_err());
+    }
+    assert!(ranvier_aptos_executor::wire::execute_native(
+        &world.parent,
+        file("a.bcs"),
+        Mode::SequentialOnly,
+        1
+    )
+    .is_err());
+    assert!(ranvier_aptos_executor::wire::decode_snapshot(&world.parent).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "rewrites the committed node-flow fixture"]
+fn write_node_flow_fixture() -> Result<()> {
+    std::fs::create_dir_all(NODE_FLOW)?;
+    for (name, bytes) in node_flow()?.1 {
+        std::fs::write(format!("{NODE_FLOW}/{name}"), bytes)?;
+    }
     Ok(())
 }

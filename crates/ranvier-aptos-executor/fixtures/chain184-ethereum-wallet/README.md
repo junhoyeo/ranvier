@@ -18,3 +18,18 @@ Two materializations into separate directories produced the same bundle and
 the same genesis bytes. `tests/chain184_wallet.rs` checks the file hash and
 root before using it. Changing `eip712_account.move` changes all four values;
 regenerate with the commands in the profile README.
+
+## `node-flow/`
+
+Inputs and expected results for `crates/ranvier-node/tests/native_wallet.rs`,
+written by `tests/chain184_wallet.rs` (`write_node_flow_fixture`, ignored) and
+checked against a fresh computation on every run of that test file. Public
+test keys only.
+
+| file | content |
+|---|---|
+| `funding.bcs` | final value of each key written by three local system deposits (wallet account 1 TAO, Ed25519 sender and sponsor 0.5 TAO each); genesis plus these rows is the version-3 parent |
+| `a.bcs`, `a.out.bcs` | `RVWBAT01` batch of one sponsored Ed25519 transfer and one wallet transfer signed by ethers, and its VM outputs |
+| `b.bcs`, `b.out.bcs` | the wallet's next transfer on the head after A |
+| `stolen.bcs` | a transfer out of the wallet account signed by another key |
+| `flow.json` | ledger anchor and the heads at genesis, after A and after B |
