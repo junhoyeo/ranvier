@@ -731,7 +731,8 @@ def verify_signed_journal(directory, name, nonce, expected_value, expected_init)
     return transaction
 
 
-def verify_deployment_gate(node, directory, chain_dir, capture, manifest_sha256):
+def inspect_deployment_state(node, directory, chain_dir, capture, manifest_sha256):
+    """Verify post-CREATE state for review; does not authorize deposits."""
     manifest = directory / "deployment.json"
     run.check(hashlib.sha256(manifest.read_bytes()).hexdigest() == manifest_sha256, "deployment manifest pin mismatch")
     dep = load_deployment(node,directory)
@@ -783,8 +784,23 @@ def verify_deployment_gate(node, directory, chain_dir, capture, manifest_sha256)
             "live code differs from authenticated deployment")
     run.check(node.rpc("state_getStorage",alias_key(dep["vault"])) is None
         and mapped(node,dep["vault"]) == account == legacy_account(dep["vault"]), "live alias mismatch")
-    # Do not permit deposits until authenticated extrinsic/receipt linkage is
-    # integrated; finalized state proofs alone do not prove the intended txs.
+    run.check(call(node,dep["vault"],"acceptedRoot()",(),["bytes32"])[0] == GENESIS
+        and call(node,dep["vault"],"acceptedVersion()",(),["uint64"])[0] == 0
+        and call(node,dep["vault"],"acceptedHead()",(),["bytes32"])[0] == bytes(32)
+        and call(node,dep["inbox"],"count()",(),["uint64"])[0] == 0,
+        "live pair no longer at empty genesis")
+    return dep, {"scope":"read-only deployment state inspection; not deposit authorization",
+        "predeploy":pre, "deploy":post,
+        "deployment_manifest_sha256":manifest_sha256,
+        "verifier_runtime_sha256":hashlib.sha256(verifier_code).hexdigest(),
+        "vault_runtime_sha256":hashlib.sha256(vault_code).hexdigest(),
+        "inbox_runtime_sha256":hashlib.sha256(inbox_code).hexdigest()}
+
+
+def verify_deployment_gate(node, directory, chain_dir, capture, manifest_sha256):
+    inspect_deployment_state(node, directory, chain_dir, capture, manifest_sha256)
+    # Authenticated CREATE receipt checks and deferred-hook audit must be
+    # integrated and independently reviewed before permitting deposits.
     raise ValueError("deployment transaction inclusion verification not integrated")
 
 

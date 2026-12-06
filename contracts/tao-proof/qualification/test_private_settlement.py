@@ -240,6 +240,12 @@ class PrivateSettlementTest(unittest.TestCase):
             self.assertEqual(plan["run_identity"],"native-test-identity")
             self.assertEqual(plan["vault"],p.predicted_create(p.run.ALITH.address,1))
 
+    def test_read_only_inspection_cannot_authorize_deposit(self):
+        from unittest.mock import patch
+        with patch.object(p,"inspect_deployment_state",return_value=({},{})):
+            with self.assertRaisesRegex(ValueError,"inclusion verification not integrated"):
+                p.verify_deployment_gate(None,None,None,None,"unused")
+
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.
         address = p.predicted_create(p.run.ALITH.address, 0)
