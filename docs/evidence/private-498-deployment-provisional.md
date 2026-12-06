@@ -61,7 +61,10 @@ the later deployment block or an execution-time prestate.
 The committed `qualification/evidence/private-498-settlement/sha256.json`
 lists every raw artifact hash and stored representation. Two large `:code`
 proofs are gzip-compressed without loss; hash the decompressed bytes against
-that manifest before use. The original raw evidence, including the complete
+that manifest before use. `receipts-block164.json` and
+`receipts-block165.json` contain raw `Ethereum.CurrentReceipts` proofs at the
+corresponding exact block hashes. They remain unverified until finalized
+header ancestry and receipt decoding are independently established. The original raw evidence, including the complete
 prebroadcast snapshot, is retained under
 `~/ranvier-worktrees/205-private-settlement-chain-2678cb/settlement-evidence-128eda2/`.
 Do not confuse recorded RPC receipts or state reads with independently
