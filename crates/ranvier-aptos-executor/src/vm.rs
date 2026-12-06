@@ -119,6 +119,16 @@ impl AptosExecutor {
         Ok(Self { pool, config, #[cfg(not(target_os = "zkvm"))] draft_v3_verifier: None })
     }
 
+    /// Construct v3 execution only from the same qualified spec used by
+    /// admission and cost evaluation. Qualification is currently unavailable.
+    #[cfg(not(target_os = "zkvm"))]
+    pub fn new_v3(
+        settings: ExecutionSettings,
+        spec: &crate::execution_spec::QualifiedExecutionSpecV1,
+    ) -> Result<Self> {
+        Self::new_v3_draft(settings, spec.spec(), spec.digest())
+    }
+
     /// Draft-only v3 execution. The pin must come from trusted local code or
     /// configuration, never from a transaction or witness. This does not qualify
     /// a profile, validate finalization, or establish genesis provenance.

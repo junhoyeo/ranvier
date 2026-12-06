@@ -3,17 +3,14 @@
 
 use crate::{proving_cost_policy::ProvingCostPolicy, proving_work_spec::Calibrated};
 use aptos_crypto::HashValue;
-#[cfg(test)]
-use serde::Deserialize;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Separate from all legacy profile identity domains.
 pub const EXECUTION_SPEC_V1_DOMAIN: &[u8] = b"ranvier/canonical-execution-spec/v1\0";
 
 /// Draft wire representation. This type does not authorize finalization.
 /// No deployment address is included: those are pinned by the instance domain.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecutionSpecV1 {
     pub version: u32,
     pub chain_id: Calibrated<u8>,
@@ -81,10 +78,85 @@ pub fn provisional_proving_cost_policy() -> ProvingCostPolicy {
     }
 }
 
+/// Maximum encoded size of an embedded spec in this draft. This is not an
+/// allocation bound for decoding untrusted BCS; this API accepts only bytes
+/// compiled into the guest and a digest independently fixed in the same build.
+pub const MAX_EMBEDDED_EXECUTION_SPEC_BYTES: usize = 65_536;
+
+/// A canonical spec decoded from build-owned static bytes after checking its
+/// build-owned digest. Static lifetime alone does not establish provenance:
+/// callers must never derive either input from a host or witness.
+pub struct CompiledExecutionSpecV1 {
+    spec: ExecutionSpecV1,
+    digest: [u8; 32],
+}
+
+/// A spec that passed all finalization checks. No current draft can construct
+/// this type: finalization deliberately remains unimplemented.
+pub struct QualifiedExecutionSpecV1(CompiledExecutionSpecV1);
+
+impl CompiledExecutionSpecV1 {
+    pub fn from_embedded(
+        bytes: &'static [u8],
+        expected_digest: &'static [u8; 32],
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            bytes.len() <= MAX_EMBEDDED_EXECUTION_SPEC_BYTES,
+            "embedded spec too large"
+        );
+        anyhow::ensure!(
+            &hash_canonical_bytes(bytes) == expected_digest,
+            "embedded spec digest mismatch"
+        );
+        let spec: ExecutionSpecV1 = bcs::from_bytes(bytes)?;
+        anyhow::ensure!(spec.version == 1, "unsupported execution spec version");
+        anyhow::ensure!(
+            spec.proving_work.schema_version == 5,
+            "unsupported proving policy schema"
+        );
+        anyhow::ensure!(
+            spec.canonical_bytes()? == bytes,
+            "noncanonical execution spec"
+        );
+        Ok(Self {
+            spec,
+            digest: *expected_digest,
+        })
+    }
+
+    /// Diagnostic inspection only; this does not qualify or authorize the spec.
+    pub fn spec(&self) -> &ExecutionSpecV1 {
+        &self.spec
+    }
+    pub fn digest(&self) -> &[u8; 32] {
+        &self.digest
+    }
+
+    pub fn qualify_for_finalization(self) -> anyhow::Result<QualifiedExecutionSpecV1> {
+        self.spec.validate_for_finalization(&self.digest)?;
+        Ok(QualifiedExecutionSpecV1(self))
+    }
+}
+
+impl QualifiedExecutionSpecV1 {
+    /// VM, transaction admission, and cost code must all use this same value.
+    pub fn spec(&self) -> &ExecutionSpecV1 {
+        self.0.spec()
+    }
+    pub fn digest(&self) -> &[u8; 32] {
+        self.0.digest()
+    }
+    pub fn check_runtime_verifier(
+        &self,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        self.spec().check_v3_runtime_verifier(environment)
+    }
+}
+
 /// Declared policy must eventually be checked against the pinned Features and
 /// the native and guest implementations. This draft performs no such check.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DelayedFieldOptimizationV1 {
     Disabled,
     Enabled,
@@ -92,8 +164,7 @@ pub enum DelayedFieldOptimizationV1 {
 
 /// Effective builtin overrides and their upstream feature controls. Hashes bind
 /// the exact effective bytes, not bytes supplied by a runtime witness.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuiltinOverridesV1 {
     pub enum_option: Calibrated<bool>,
     pub framework_for_option: Calibrated<bool>,
@@ -225,15 +296,13 @@ pub fn observe_draft_features(
 
 /// Fee semantics must be explicitly selected; unresolved semantics cannot be
 /// treated as a deployed fee policy.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FeePolicyV1 {
     Burn,
     TransferToHolder,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WitnessLimitsV1 {
     pub max_bytes: Calibrated<u64>,
     pub max_rows: Calibrated<u64>,
@@ -341,8 +410,7 @@ fn hash_canonical_bytes(bytes: &[u8]) -> [u8; 32] {
 /// explicitly calibrated; proposals do not qualify as approved values.
 /// Fee units are L1 native smallest units per proving-work unit. The encoded
 /// transaction length is the exact signed transaction byte length.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataAvailabilitySpecV1 {
     pub envelope_codec: Calibrated<u16>,
     pub commitment_algorithm: Calibrated<u16>,
@@ -859,6 +927,30 @@ mod tests {
             assert_ne!(changed.draft_hash().unwrap(), pin);
         }
         assert!(spec.validate_for_finalization(&pin).is_err());
+    }
+
+    #[test]
+    fn embedded_spec_authentication_and_qualification_fail_closed() {
+        let spec = draft();
+        let bytes: &'static [u8] = Box::leak(spec.canonical_bytes().unwrap().into_boxed_slice());
+        let digest: &'static [u8; 32] = Box::leak(Box::new(spec.draft_hash().unwrap()));
+        let compiled = CompiledExecutionSpecV1::from_embedded(bytes, digest).unwrap();
+        assert_eq!(compiled.spec(), &spec);
+        assert_eq!(compiled.digest(), digest);
+        assert!(compiled.qualify_for_finalization().is_err());
+        assert!(CompiledExecutionSpecV1::from_embedded(bytes, &[0; 32]).is_err());
+        let mut unsupported = spec.clone();
+        unsupported.proving_work.schema_version = 4;
+        let unsupported_bytes: &'static [u8] =
+            Box::leak(unsupported.canonical_bytes().unwrap().into_boxed_slice());
+        let unsupported_pin: &'static [u8; 32] =
+            Box::leak(Box::new(unsupported.draft_hash().unwrap()));
+        assert!(
+            CompiledExecutionSpecV1::from_embedded(unsupported_bytes, unsupported_pin).is_err()
+        );
+        let oversized: &'static [u8] =
+            Box::leak(vec![0; MAX_EMBEDDED_EXECUTION_SPEC_BYTES + 1].into_boxed_slice());
+        assert!(CompiledExecutionSpecV1::from_embedded(oversized, &[0; 32]).is_err());
     }
 
     #[test]
