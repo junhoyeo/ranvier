@@ -41,7 +41,7 @@ forced Discard is not a member of that VM input/output vector, but is included
 once in the forced cursor and proving-cost sum. The guest checks exact input to
 output correspondence and rejects ordinary Discards and Retry. `gas_used_total` is informational: it is the checked sum of actual Keep output
 gas units, not rao or net fee. Enforcement uses `proving_cost_total`, which the
-guest computes under #218's schema v4 from the unique native FeeStatement's
+guest computes under #218's schema v5 from the unique native FeeStatement's
 execution and IO components and the pinned policy, not from `gas_used_total`.
 OOG and Discard follow #218's rules. The result is in specified work units, not
 gas or a fee. It
@@ -176,7 +176,7 @@ prices canonical witness bytes. Before finalization, show that staged and
 in-batch-generated code is counted there or bounded by B or other qualified
 terms; do not assume it appears in the parent witness.
 Proving coefficients and structural limits remain unqualified until calibrated
-and must prevent spec finalization. Carry schema v4's distinct ordinary and
+and must prevent spec finalization. Carry schema v5's distinct ordinary and
 forced signed-byte and external execution/IO caps and repin the spec digest;
 renaming the schema does not enforce those limits. Test the 2,048/2,049 module
 boundary and multiple modules. The guest executes and proves the entire selected authenticated FIFO forced
