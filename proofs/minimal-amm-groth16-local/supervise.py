@@ -66,25 +66,14 @@ def process_rows():
     for line in output.splitlines():
         fields = line.split()
         require(len(fields) == 3, "unexpected ps output")
-        pid, ppid, rss = map(int, fields)
-        try:
-            session = os.getsid(pid)
-        except ProcessLookupError:
-            continue
-        except OSError:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                continue
-            raise RuntimeError(f"cannot read live PID {pid} session")
-        rows.append((pid, ppid, session, rss))
+        rows.append(tuple(map(int, fields)))
     return rows
 
 
 def process_tree(rows, root):
-    ids = {root} | {pid for pid, _, session, _ in rows if session == root}
+    ids = {root}
     while True:
-        found = ids | {pid for pid, ppid, _, _ in rows if ppid in ids}
+        found = ids | {pid for pid, ppid, _ in rows if ppid in ids}
         if found == ids:
             return ids
         ids = found
@@ -167,7 +156,7 @@ def main():
             while p.poll() is None:
                 rows = process_rows()
                 ids = process_tree(rows, p.pid)
-                rss = sum(rss for pid, _, _, rss in rows if pid in ids) * 1024
+                rss = sum(rss for pid, _, rss in rows if pid in ids) * 1024
                 footprint = 0
                 for pid in ids:
                     ru = (ctypes.c_uint64 * 20)()
@@ -186,7 +175,7 @@ def main():
                     raise RuntimeError("memory limit")
                 telemetry.write((json.dumps({"unix_s": time.time(), "elapsed_s": time.monotonic()-start, "rss": rss, "footprint": footprint, "pids": sorted(ids)}) + "\n").encode())
                 telemetry.flush()
-                time.sleep(0.5)
+                time.sleep(1)
         except BaseException as error:
             reason = repr(error)
         finally:

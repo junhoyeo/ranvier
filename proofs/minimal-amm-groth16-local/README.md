@@ -47,11 +47,11 @@ operator requirement, not guaranteed by file permissions or hashes alone.
 
 At authorized proof start, launch the supervisor in a persistent shell, not a
 normal short-lived shell. It runs `caffeinate -i` and a network-denying macOS
-sandbox, disables Go module network access, and samples descendants and session
-members' total RSS and physical footprint every 0.5 seconds. It kills the
-observed set and process group immediately above 50 GiB or on monitor failure.
+sandbox, disables Go module network access, and samples descendants' total RSS
+and physical footprint once per second. It kills the observed set and process
+group immediately above 50 GiB or on monitor failure.
 This is not a kernel limit: memory can overshoot between samples, and a process
-that reparents and leaves the session between samples may evade observation.
+that reparents between samples may evade observation.
 If the supervisor dies, inspect and stop any remaining workload before a fresh
 attempt. There is no independent guardian.
 Core, splice, prepare-reduce, recursion executor/prover, setup, deferred, and

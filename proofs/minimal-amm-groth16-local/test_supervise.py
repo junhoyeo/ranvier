@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import importlib.util
 import os
-import subprocess
-import sys
 import hashlib
 import tempfile
 import unittest
@@ -32,25 +30,9 @@ class SupervisorEnvironmentTest(unittest.TestCase):
 
 
 class ProcessTreeTest(unittest.TestCase):
-    def test_real_process_session(self):
-        rows = supervisor.process_rows()
-        current = [row for row in rows if row[0] == os.getpid()]
-        self.assertEqual(len(current), 1)
-        self.assertEqual(current[0][2], os.getsid(os.getpid()))
-        child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
-                                 stdin=subprocess.PIPE, start_new_session=True)
-        try:
-            child_rows = [row for row in supervisor.process_rows() if row[0] == child.pid]
-            self.assertEqual(len(child_rows), 1)
-            self.assertEqual(child_rows[0][2], child.pid)
-        finally:
-            child.stdin.close()
-            child.wait()
-
-    def test_descendants_and_session_members(self):
-        rows = [[10, 1, 10, 5], [11, 10, 10, 7], [12, 11, 99, 9],
-                [13, 1, 10, 11], [14, 1, 14, 13]]
-        self.assertEqual(supervisor.process_tree(rows, 10), {10, 11, 12, 13})
+    def test_descendants(self):
+        rows = [[10, 1, 5], [11, 10, 7], [12, 11, 9], [14, 1, 13]]
+        self.assertEqual(supervisor.process_tree(rows, 10), {10, 11, 12})
 
     def test_kills_observed_set_and_group(self):
         with patch.object(supervisor.os, "kill") as kill, patch.object(supervisor.os, "killpg") as killpg:
