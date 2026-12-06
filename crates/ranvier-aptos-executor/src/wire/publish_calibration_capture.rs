@@ -18,7 +18,7 @@ use aptos_types::{
 use move_binary_format::CompiledModule;
 use move_core_types::account_address::AccountAddress;
 use ranvier_core::Mode;
-use std::{collections::BTreeSet, env, fs, path::Path};
+use std::{collections::BTreeSet, env, fs, io::Write, path::Path};
 
 #[test]
 #[ignore = "requires a separately prepared local parent and signed publish"]
@@ -99,7 +99,9 @@ fn capture_single_publish() -> Result<()> {
         concurrency_level: 1,
         max_gas_per_block: block_gas,
     })?;
+    writeln!(std::io::stderr().lock(), "OBSERVER_PHASE cold start")?;
     let outputs = vm.execute(&cold, txs, Mode::SequentialOnly)?;
+    writeln!(std::io::stderr().lock(), "OBSERVER_PHASE cold end")?;
     ensure!(
         outputs.len() == 1
             && outputs[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
@@ -141,6 +143,7 @@ fn capture_single_publish() -> Result<()> {
             max_bytes: MAX_WITNESS_BYTES,
         },
         |view| {
+            writeln!(std::io::stderr().lock(), "OBSERVER_PHASE full start")?;
             let result = execute_on_assumed_full(
                 &context,
                 root,
@@ -149,6 +152,7 @@ fn capture_single_publish() -> Result<()> {
                 absent.into_iter().collect(),
                 &signed,
             )?;
+            writeln!(std::io::stderr().lock(), "OBSERVER_PHASE full end")?;
             ensure!(
                 bcs::to_bytes(&result.outputs)? == bcs::to_bytes(&outputs)?,
                 "full output differs from cold native execution"
@@ -161,7 +165,9 @@ fn capture_single_publish() -> Result<()> {
         },
     )?;
     let witness = WitnessState::new(root, version, &captured.witness)?;
+    writeln!(std::io::stderr().lock(), "OBSERVER_PHASE sparse start")?;
     let replay = execute_on_assumed_witness(&context, root, version, &witness, &signed)?;
+    writeln!(std::io::stderr().lock(), "OBSERVER_PHASE sparse end")?;
     ensure!(
         replay.post_version == version.checked_add(1).context("version overflow")?
             && replay.roots == captured.roots
