@@ -50,18 +50,26 @@ height, and the guest binds the queue cursor and exact processed prefix to its
 proof. The vault checks both the prefix commitment and the deadline against
 current L1 state. An accepted successor cannot skip an overdue entry. Invalid,
 expired, or already-consumed requests must have deterministic discard semantics
-so they cannot permanently poison the FIFO. Such a discard does not promise a
-successful execution. Each entry pays an L1 fee, and per-block admitted bytes and proving work are
+so they cannot permanently poison the FIFO. A discarded forced entry is consumed
+without state changes. A kept forced entry follows ordinary Aptos semantics:
+success, Move abort, and out-of-gas all apply their legitimate epilogue writes,
+including L2 fees and sequence increments. Retry is invalid. The L1 reservation
+fee is separate and never substitutes for L2 gas. Such a discard does not
+promise successful execution. Each entry pays an L1 fee, and per-block admitted
+bytes and proving work are
 capped in the pinned spec. In addition, all outstanding forced entries together
 are capped at a fixed fraction of one batch's proving-work and byte limits;
 the initial proposed fraction is one half. Admission fails at the cap. This
 bounds backlog even across skipped proofs, so every mature entry can fit in a
 single next batch, provided the pinned accounting includes fixed overhead and
 the other mandatory work fits in the remaining budget. Byte length alone
-cannot bound dynamic Move execution or witness work. An entry must reserve an
-L1-checked declared maximum, including bounded witness/DA overhead; exhaustion
-and fees must have deterministic execution semantics. Test the admission cap
-boundary. Exact accounting and limits remain to be specified with proving-gas.
+cannot bound dynamic Move execution or witness work. The proposed reservation
+uses the pinned per-transaction maximum plus separately bounded witness and DA
+overhead, rather than a caller-selected work limit. The complete allocation,
+including malformed and discarded entries, batch overhead, and mandatory
+deposits, must be calibrated before it can establish this capacity claim. Test
+the admission cap boundary. Exact accounting and limits remain to be specified
+with proving-gas.
 Absent a prover or L1 access, rejection
 of successors is a safety property, not a guarantee of execution by a deadline.
 The implementation must settle exact interactions with the deposit FIFO and
