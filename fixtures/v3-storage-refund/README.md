@@ -3,9 +3,11 @@
 This is local diagnostic test data, not an accepted profile, anchor or proof.
 The Move package is published into the synthetic parent at `0xa11ce`; its
 `RanvierFramework` dependency is populated by a separate fixture builder.
-`abort_after_write` and `exhaust_gas_after_write` both mutate the slot before
-failing. The signed test requires a funded sponsor distinct from the creator,
-a nonzero user gas price, and a deletion where the refund exceeds gross gas.
+`abort_after_write` and `exhaust_gas_after_write` are written to mutate the slot
+before failing, but an OOG execution trace or calibrated control must still
+prove the mutation was reached. The signed test requires a creator, creation
+sponsor, and deletion sponsor that are all distinct, a nonzero user gas price,
+and a deletion where the refund exceeds gross gas.
 
 The ignored Rust test expects `RANVIER_ESCROW_TEST_FIXTURE` to name a directory
 containing canonical `parent.bcs` and signed `create.bcs`, `delete.bcs`,
@@ -18,6 +20,7 @@ framework, feature and gas profile. Do not use real keys or funded state.
 
 The fixture builder and patched VM integration do not exist in this branch.
 The harness compares the escrow reserve to the sum of live metadata after each
-kept output, but does not yet compare the pre/post VM `StorageFootprint` from
-`8971a74`; that requires the VM branch to be integrated. Until a pinned parent,
+kept output and checks separate Coin and FA supply values, but does not yet
+compare the pre/post VM `StorageFootprint` from `8971a74` or prove the OOG
+mutation was reached; both require VM integration or tracing. Until a pinned parent,
 module and signed transactions exist, this test must remain ignored.

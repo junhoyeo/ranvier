@@ -3,6 +3,8 @@
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
+    account_address::create_derived_object_address,
+    account_config::{AccountResource, ObjectGroupResource},
     chain_id::ChainId,
     on_chain_config::OnChainConfig,
     state_store::{
@@ -18,11 +20,13 @@ use move_core_types::{
     account_address::AccountAddress,
     identifier::Identifier,
     language_storage::{ModuleId, TypeTag},
+    move_resource::MoveStructType,
+    vm_status::AbortLocation,
 };
 use ranvier_aptos_executor::{
     apply_outputs, state_commitment,
     storage_principal::{live_storage_principal, storage_principal},
-    AptosExecutor, ExecutionSettings, StateSnapshot,
+    strict_fee_statement, AptosExecutor, ExecutionSettings, StateSnapshot,
 };
 use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};
@@ -77,16 +81,23 @@ fn fa_balance(state: &Parent, owner: AccountAddress) -> Result<u64> {
     )?;
     Ok(bcs::from_bytes(values.first().context("missing balance")?)?)
 }
-fn supply(state: &Parent) -> Result<u128> {
-    let values = view(
-        state,
-        "coin",
-        "supply",
-        vec!["0x1::tao_coin::TaoCoin".parse()?],
-        vec![],
-    )?;
-    bcs::from_bytes::<Option<u128>>(values.first().context("missing supply")?)?
-        .context("supply unavailable")
+fn supply(state: &Parent) -> Result<(u128, u128, u128)> {
+    let read = |module, function, types, args| -> Result<u128> {
+        let values = view(state, module, function, types, args)?;
+        bcs::from_bytes::<Option<u128>>(values.first().context("missing supply")?)?
+            .context("supply unavailable")
+    };
+    let tao: TypeTag = "0x1::tao_coin::TaoCoin".parse()?;
+    Ok((
+        read("coin", "supply", vec![tao.clone()], vec![])?,
+        read("coin", "coin_supply", vec![tao], vec![])?,
+        read(
+            "fungible_asset",
+            "supply",
+            vec!["0x1::fungible_asset::Metadata".parse()?],
+            vec![bcs::to_bytes(&AccountAddress::TEN)?],
+        )?,
+    ))
 }
 fn escrow(state: &Parent) -> Result<(u64, u64)> {
     let key = StateKey::resource(
@@ -159,11 +170,18 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
     .into_iter()
     .collect::<Result<Vec<_>>>()?;
     let sender = txs[0].sender();
-    let payer = txs[0]
+    let create_payer = txs[0]
         .authenticator_ref()
         .fee_payer_address()
-        .context("sponsor missing")?;
-    ensure!(sender != payer, "sponsor must differ from creator");
+        .context("creation sponsor missing")?;
+    let delete_payer = txs[1]
+        .authenticator_ref()
+        .fee_payer_address()
+        .context("deletion sponsor missing")?;
+    ensure!(
+        sender != create_payer && sender != delete_payer && create_payer != delete_payer,
+        "creator, creation sponsor and deletion sponsor must differ"
+    );
     let names = [
         "create",
         "remove",
@@ -172,10 +190,12 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         "exhaust_gas_after_write",
     ];
     for (i, tx) in txs.iter().enumerate() {
-        ensure!(
-            tx.sender() == sender && tx.authenticator_ref().fee_payer_address() == Some(payer),
-            "actor mismatch"
-        );
+        ensure!(tx.sender() == sender, "sender mismatch");
+        let payer = tx
+            .authenticator_ref()
+            .fee_payer_address()
+            .context("sponsor missing")?;
+        ensure!(payer != sender, "sponsor must differ from sender");
         ensure!(
             matches!(tx.authenticator_ref(), TransactionAuthenticator::FeePayer {
             sender: AccountAuthenticator::Ed25519 { .. },
@@ -212,7 +232,18 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         ..Default::default()
     })?;
     let total_supply = supply(&state)?;
+    let account_key = StateKey::resource_typed::<AccountResource>(&sender)?;
+    let escrow_key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::transaction_fee::StorageEscrow".parse()?,
+    )?;
+    let first_sequence = txs[0].sequence_number();
     for (i, tx) in txs.into_iter().enumerate() {
+        let payer = tx
+            .authenticator_ref()
+            .fee_payer_address()
+            .context("sponsor missing")?;
+        let creation_sponsor_before = fa_balance(&state, create_payer)?;
         let (old_reserved, old_earned) = escrow(&state)?;
         ensure!(
             u128::from(old_reserved) == live_storage_principal(&state.values),
@@ -237,7 +268,9 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             3 => ensure!(
                 matches!(
                     out[0].status(),
-                    TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 17, .. })
+                    TransactionStatus::Keep(ExecutionStatus::MoveAbort {
+                        location: AbortLocation::Module(location), code: 17, ..
+                    }) if location == &module
                 ),
                 "expected fixture abort: {:?}",
                 out[0].status()
@@ -252,12 +285,28 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             ),
             _ => unreachable!(),
         }
+        if i >= 3 {
+            let group = |owner| {
+                StateKey::resource_group(
+                    &create_derived_object_address(owner, AccountAddress::TEN),
+                    &ObjectGroupResource::struct_tag(),
+                )
+            };
+            let allowed = [
+                account_key.clone(),
+                escrow_key.clone(),
+                group(holding),
+                group(payer),
+            ];
+            for (key, _) in out[0].write_set().write_op_iter() {
+                ensure!(allowed.contains(key), "unexpected abort/OOG write: {key:?}");
+            }
+        }
         let change = storage_principal(&state.values, &out[0]);
         let deposit = change.slot.added_rao + change.bytes.added_rao;
         let refund = change.slot.removed_rao + change.bytes.removed_rao;
-        let fee = out[0]
-            .try_extract_fee_statement()?
-            .context("fee statement missing")?;
+        let fee = strict_fee_statement::extract(&out[0])?;
+        ensure!(fee.gas_used() > 0, "paid transaction used zero gas");
         ensure!(
             fee.gas_used() == out[0].gas_used() && u128::from(fee.storage_fee_refund()) == refund,
             "refund/fee mismatch"
@@ -284,7 +333,21 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             );
         }
         apply_outputs(&mut state.values, &out);
-        state.version += 1;
+        state.version = state.version.checked_add(1).context("version overflow")?;
+        let account: AccountResource = bcs::from_bytes(
+            state
+                .values
+                .get(&account_key)
+                .context("sender account missing")?
+                .bytes(),
+        )?;
+        ensure!(
+            account.sequence_number()
+                == first_sequence
+                    .checked_add(i as u64 + 1)
+                    .context("sequence overflow")?,
+            "wrong committed sequence"
+        );
         let (new_reserved, new_earned) = escrow(&state)?;
         ensure!(
             u128::from(new_reserved) == u128::from(old_reserved) - refund + deposit,
@@ -312,6 +375,12 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             fa_balance(&state, sender)? == s0 && supply(&state)? == total_supply,
             "sender or supply changed"
         );
+        if i == 1 {
+            ensure!(
+                fa_balance(&state, create_payer)? == creation_sponsor_before,
+                "deletion refund changed creation sponsor balance"
+            );
+        }
         match i {
             0 | 2 => {
                 let value = state.values.get(&slot).context("missing created slot")?;
