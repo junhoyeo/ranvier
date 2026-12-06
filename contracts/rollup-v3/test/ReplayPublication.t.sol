@@ -58,6 +58,21 @@ contract ReplayPublicationTest {
         require(harness.publication(id).commitment == record.commitment, "changed original");
     }
 
+    function testSameEnvelopeCanBePublishedAgainWithDistinctContext() public {
+        ReplayHarness harness = new ReplayHarness();
+        VM.roll(100);
+        VM.warp(200);
+        uint256 first = harness.publish(hex"ab", 1, bytes32(uint256(1)), 2, 0);
+        VM.roll(101);
+        VM.warp(201);
+        uint256 second = harness.publish(hex"ab", 1, bytes32(uint256(2)), 3, 1);
+        ReplayPublication.Publication memory a = harness.publication(first);
+        ReplayPublication.Publication memory b = harness.publication(second);
+        require(first != second && a.commitment == b.commitment, "publication identity");
+        require(a.height == 100 && b.height == 101 && a.timestamp == 200 && b.timestamp == 201, "block context");
+        require(a.predecessor != b.predecessor && a.epoch != b.epoch && a.mode != b.mode, "execution context");
+    }
+
     function testBoundsAndUnknownPublication() public {
         ReplayHarness harness = new ReplayHarness();
         (bool ok,) = address(harness).call(abi.encodeCall(harness.publish, (hex"", 5, bytes32(0), 0, 0)));
