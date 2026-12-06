@@ -42,8 +42,14 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   never replaces it; there is no zero-fee execution path. These semantics are
   required but not implemented by this component.
 - Shared witness rows are deterministically attributed to the first transaction
-  that opens them. Both sides must use the same attribution rule when enforcing
-  proving-work bounds. The reservation model, including staged-module bounds,
-  is not yet established or calibrated.
+  that opens them. Before integration, pin logical transaction order and row
+  identity independently of witness serialization, cache state, and parallel
+  scheduling; both sides must enforce the same rule. Non-transaction and system
+  rows need separate budgets. First-opener attribution does not bound staged
+  modules. The full reservation model and its bounds remain unestablished and
+  uncalibrated.
+- The guest must prove the successor cursor as part of the transition. Only the
+  paired vault may update the L1 cursor after verifying that proof; the guest
+  does not update L1 state directly.
 
 No guest, vault, or v2 behavior is modified by this component.
