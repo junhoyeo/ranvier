@@ -87,7 +87,7 @@ measurements, gas, and actual roots. Fanout 1/100/200 yielded 36,103,892 /
 replay, including the entry module, and 24,074,605 PGU, or **240,746.05
 PGU/added key**. These keys are not all witness keys or load calls. Serialized witness size also increases by 127,976 bytes;
 this slope includes correlated witness, data and wrapper work. Do not add it
-independently to W, C, or F. A 2× scenario is 481,492.10 PGU/added key.
+independently to W, C_exec, C_io, or F. A 2× scenario is 481,492.10 PGU/added key.
 If, and only if, a real 768-key cap is specified and enforced, the linear
 slope-only allowance relative to a hypothetical zero-key baseline is
 768 × 240,746.05 × 2 = **369,785,932.8 PGU**, rounded up to 369,785,933.
@@ -140,7 +140,7 @@ The verify-once assumptions in the design still require qualification.
 The batch fixed F, signed-byte B, authentication-kind A, and forced-discard D
 terms cannot be identified independently from these data. Neither can an
 exclusive witness-byte W, module-access versus first-use, allocation, or
-structural publish coefficient. The composite loop ratios are not fitted C
+structural publish coefficient. The composite loop ratios are not fitted C_exec or C_io
 coefficients for the patched full-transaction policy. Leave them unspecified rather than assigning zero or treating the
 whole-wrapper residual as a measured constant. The provisional twofold examples
 above are not simultaneously additive coefficients.
