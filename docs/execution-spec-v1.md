@@ -27,6 +27,12 @@ schema, and resource limits are not selected here. The proving-work section
 remains provisional and its uncalibrated fields remain placeholders; do not
 freeze BCS until the reviewed replacement type is integrated.
 
+The draft embeds the gas-owned `ProvingCostPolicy` as its sole proving-cost
+section. Its staged-module `S` term, total-item and admission bounds, and outcome
+policies are not yet represented. The relationship between its limits and the
+DA section's overlapping limits is unresolved. No ownership or conflict
+resolution is implied; qualification must resolve these before finalization.
+
 Parameters without measurement and explicit approval remain placeholders. A
 placeholder cannot authorize finalization. The draft is stacked on the shared
 proving-work types from #218. The finalization method always rejects, even if
