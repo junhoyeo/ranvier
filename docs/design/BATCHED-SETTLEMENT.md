@@ -1,6 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Batched settlement proving — design
 
+> **Status: proposal, partially implemented as a value-free prototype.** On main: the host batch module `crates/ranvier-aptos-executor/src/wire/chain184_batch.rs`, the measurement guest `proofs/chain184-batch-draft/` and the runners in `qualification/chain184-batch/` (PR #187, merged 2026-12-05). Not implemented: a batch statement in the frozen 873-byte publication-v2 format, a batch proof, vault acceptance of a batch, multi-payer or multi-withdrawal ranges, and recursive aggregation. Last verified against commit `63def1e` (2026-12-06).
+
+**In short.** This document asks whether one SP1 proof can cover a range of sequencer blocks instead of one small window, and what the statement, failure rules, witness and vault checks would look like. The proposal keeps every frozen byte format and reinterprets the statement fields for a range. A local prototype shows the fixed cost amortizing: on base `1d71844` the measured cost is 5,317,496 RV64 steps per transaction at 100 payments, against 366,943,213 per transaction for the earlier two-transaction window (different guest revisions and fixtures). Those are local executor step counts. No batch has been proven, no prover memory or proof time was measured, and nothing here is accepted by any L1 contract.
+
+**Stale wording, kept for history.** The branches named below have merged: `perf/chain184-guest-cycles` is PR #188 (2026-12-05) and `feat/native-publication-redemption` is PR #185 (2026-12-04). "This branch" means PR #187. The opening 733,886,426-step figure is the baseline from before #188; the current single-window numbers are in [STATUS.md](../STATUS.md).
+
 **Decision proposal, not a deployed protocol.** Batched settlement proves a
 range of sequencer blocks in one SP1 proof and lets the L1 vault verifier accept
 it as one statement. This document fixes the statement shape, failure
@@ -63,7 +69,7 @@ check instead of being adjudicated on L1.
 ## Batch statement for a block range h..h+k
 
 One batch = one statement. The existing `Statement` shape
-(`ranvier-core/src/tao_statement.rs`, 808 bytes, publication-v2 public values
+(`crates/ranvier-core/src/tao_statement.rs`, 808 bytes, publication-v2 public values
 873 bytes with the publication ID) is kept; the fields change role, not
 encoding:
 
@@ -283,7 +289,7 @@ replays matched the full output bytes and post roots. The exact N=1 and N=100
 profile inputs were 59 and 157 rows, respectively, as listed above; witness
 sizes in earlier rows are retained as originally reported and may reflect
 different captures. Full fixture hashes and logs are in
-`batch-settlement-evidence/final-batch-1d71844/`. The PGU numbers are local
+`batch-settlement-evidence/final-batch-1d71844/` (machine-local, unpublished evidence; not in this repository). The PGU numbers are local
 executor estimates, not proof measurements or proof costs.
 
 The 79cb786 guest includes the SP1 Ed25519 strict-verification patch,
@@ -382,6 +388,12 @@ number, not by the interval; once the direct-reads guest lands, re-measure and
 re-derive the cap. Proving wall-clock time per range and the L1 submission
 cadence are to be measured; do not assert them from the executor profile.
 
+**Update (checked at `63def1e`).** The direct-reads guest has since merged
+(PR #188), and the measured table above includes the re-measured rows:
+5,317,496 steps per transaction at N=100 on base `1d71844`. The ~176M figure in
+the paragraph above describes the earlier view-observation guest. The range
+cap has not been re-derived from the newer rows in this document.
+
 ## Optional recursive aggregation (later)
 
 Two-phase option once single-range proving is measured:
@@ -403,7 +415,7 @@ submission cadence is the binding constraint. A middle option — commit per-
 block post roots into the range statement so confirmed-tier roots can be
 cross-checked — is an open question, not a dependency.
 
-## Prototype scope (this branch)
+## Prototype scope (merged in PR #187)
 
 Native-first, host-side, value-free:
 
@@ -423,7 +435,7 @@ byte-equal outputs and post roots against the independent full-state
 reference; the N=10 and N=100 fixtures carry one kept abort (code 204,
 mid-batch) that is recorded with a nonzero fee and a zero-payment effect row
 while every later payment still succeeds. The 4 in-crate unit tests and the
-env-gated integration test pass. The cycle measurements below come from the
+env-gated integration test pass. The cycle measurements in the table above come from the
 batch-draft guest ELF on the existing `ranvier-cycle-profile` binary.
 
 Nothing here is proof-eligible, an accepted head, or L1 authority; the
