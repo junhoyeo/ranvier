@@ -68,6 +68,59 @@
  mod transaction_validation;
  pub mod validator_txns;
  pub mod verifier;
+--- a/src/aptos_vm.rs
++++ b/src/aptos_vm.rs
+@@ -305,6 +305,8 @@
+ 
+ pub struct AptosVM {
+     is_simulation: bool,
++    // Only the private, exact-genesis diagnostic executor may set this mode.
++    diagnostic_v3: bool,
+     move_vm: MoveVmExt,
+     /// For a new chain, or even mainnet, the VK might not necessarily be set.
+     pvk: Option<PreparedVerifyingKey<Bn254>>,
+@@ -331,12 +333,26 @@
+ 
+         Self {
+             is_simulation: false,
++            diagnostic_v3: false,
+             move_vm: MoveVmExt::new(env),
+             pvk,
+             // There is no tracing by default because it can only be done if there is access to
+             // Block-STM.
+             async_runtime_checks_enabled: false,
+         }
++    }
++
++    // Kept crate-private: only DiagnosticExecutor, after validating its fixed
++    // genesis, may construct this mode. It is not a general VM option.
++    #[allow(dead_code)]
++    pub(crate) fn new_diagnostic_v3(env: &AptosEnvironment, state_view: &impl StateView) -> Self {
++        let mut vm = Self::new(env, state_view);
++        vm.diagnostic_v3 = true;
++        vm
++    }
++
++    pub(crate) fn is_diagnostic_v3(&self) -> bool {
++        self.diagnostic_v3
+     }
+ 
+     /// Creates the VM for Block-STM worker's to use.
+@@ -609,6 +625,14 @@
+             }
+         }
+ 
++        // A v3 accounting invariant must never enter an unguarded kept-failure
++        // epilogue, regardless of CHARGE_INVARIANT_VIOLATION.
++        if self.diagnostic_v3
++            && error_vm_status.status_code().status_type() == StatusType::InvariantViolation
++        {
++            let output = discarded_output(error_vm_status.status_code());
++            return (error_vm_status, output);
++        }
+         let txn_status = TransactionStatus::from_vm_status(
+             error_vm_status.clone(),
+             self.features(),
 --- a/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
 +++ b/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
 @@ -32,6 +32,22 @@
@@ -103,7 +156,7 @@
      transaction_metadata::TransactionMetadata,
      AptosVM,
  };
-@@ -27,6 +28,40 @@
+@@ -27,6 +28,31 @@
  use derive_more::{Deref, DerefMut};
  use move_core_types::vm_status::VMStatus;
  
@@ -114,15 +167,6 @@
 +}
 +
 +impl StorageGuard {
-+    fn require(&mut self) -> anyhow::Result<()> {
-+        anyhow::ensure!(
-+            matches!(self, Self::Legacy),
-+            "storage guard already required"
-+        );
-+        *self = Self::Required;
-+        Ok(())
-+    }
-+
 +    fn set_charged(&mut self, charged: ChargedStorage) -> anyhow::Result<()> {
 +        anyhow::ensure!(
 +            matches!(self, Self::Required),
@@ -144,7 +188,7 @@
  #[derive(Deref, DerefMut)]
  pub struct EpilogueSession<'r> {
      #[deref]
-@@ -34,6 +69,8 @@
+@@ -34,6 +60,8 @@
      session: RespawnedSession<'r>,
      storage_refund: Fee,
      module_write_set: ModuleWriteSet,
@@ -153,19 +197,17 @@
  }
  
  impl<'r> EpilogueSession<'r> {
-@@ -92,7 +129,20 @@
+@@ -92,7 +120,18 @@
              session,
              storage_refund,
              module_write_set,
 +            base_executor_view: resolver.as_executor_view(),
-+            storage_guard: StorageGuard::Legacy,
++            storage_guard: if vm.is_diagnostic_v3() {
++                StorageGuard::Required
++            } else {
++                StorageGuard::Legacy
++            },
          }
-+    }
-+
-+    // These transitions have no callers until qualified v3 admission is wired.
-+    #[allow(dead_code)]
-+    pub(crate) fn require_storage_guard(&mut self) -> anyhow::Result<()> {
-+        self.storage_guard.require()
 +    }
 +
 +    #[allow(dead_code)]
@@ -174,7 +216,7 @@
      }
  
      pub fn get_storage_fee_refund(&self) -> Fee {
-@@ -110,6 +160,8 @@
+@@ -110,6 +149,8 @@
              session,
              storage_refund: _,
              module_write_set,
@@ -183,7 +225,7 @@
          } = self;
  
          let change_set =
-@@ -118,6 +170,21 @@
+@@ -118,6 +159,21 @@
              UserSessionChangeSet::new(change_set, module_write_set, change_set_configs)?;
  
          let (change_set, module_write_set) = epilogue_session_change_set.unpack();
@@ -205,7 +247,7 @@
          Ok(VMOutput::new(
              change_set,
              module_write_set,
-@@ -126,3 +193,30 @@
+@@ -126,3 +182,29 @@
          ))
      }
  }
@@ -228,8 +270,7 @@
 +        assert!(StorageGuard::Legacy.into_charged().unwrap().is_none());
 +        let mut guard = StorageGuard::Legacy;
 +        assert!(guard.set_charged(charged()).is_err());
-+        guard.require().unwrap();
-+        assert!(guard.require().is_err());
++        guard = StorageGuard::Required;
 +        assert!(StorageGuard::Required.into_charged().is_err());
 +        guard.set_charged(charged()).unwrap();
 +        assert!(guard.set_charged(charged()).is_err());

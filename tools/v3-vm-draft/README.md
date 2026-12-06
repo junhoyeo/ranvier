@@ -22,13 +22,10 @@ The patch also copies the tested per-key metadata observer into the VM as an
 uncalled private module. It adds uncalled helpers for native metadata reads,
 checked fee bounds and comparison of charged and final footprints. Their
 readers still require authenticated prestate. Aggregator-v1 writes and deltas
-are rejected until their dedicated resolver read is integrated. An optional
-post-squash check and required/ready session states are present, but no execution
-path selects the required state or sets its charged snapshot, so they do not
-activate. Invariant errors can enter upstream kept-failure cleanup,
-which currently creates an unguarded session; the optional guard is therefore
-not transaction-wide protection. A future v3 path must require charged state in
-every cleanup session and discard accounting mismatches without falling back to
-an unguarded epilogue. D/R derivation in the VM flow, failure cleanup, native
-graph selection, and authenticated admission remain unimplemented. This patched
-VM has not been compiled or tested.
+are rejected until their dedicated resolver read is integrated. A private,
+currently uncalled diagnostic VM constructor marks all its epilogue sessions
+as requiring charged state; diagnostic invariant errors are discarded before
+upstream kept-failure handling. Charged-state capture, actual v3 epilogue
+dispatch, and successor validation are not wired, so these changes are not a
+transaction-wide safety guarantee. Native graph selection and authenticated
+execution remain unimplemented. This patched VM has not been compiled or tested.
