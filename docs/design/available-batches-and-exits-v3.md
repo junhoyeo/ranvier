@@ -59,8 +59,10 @@ guest commits the consumed cursor range `(from, to]`, the queue accumulator at
 the vault requires `from` to match the accepted cursor, checks the stored
 accumulator at `to`, and requires the anchor to be nonfuture, at most N blocks
 old, and no earlier than the last accepted anchor. N is not calibrated or
-finalized and must be at least the qualified proving latency. For zero-based global entry index `i`, `due_at_anchor` is the count of
-entries satisfying `enqueue_block[i] + delay <= anchor_block`. Let
+finalized and must be at least the qualified proving latency. For zero-based
+global entry index `i`, the vault derives `due_at_anchor` from the immutable L1
+queue as the count of entries satisfying
+`enqueue_block[i] + delay <= anchor_block`. Let
 `m = min(K, max(0, due_at_anchor - from))` and `n = to - from`. The consumed
 range is contiguous FIFO: `m <= n <= K`, with underlying entry indices
 `from..to-1`. Early consumption is allowed only for entries enqueued no later
@@ -105,10 +107,10 @@ outcome and cannot charge the sender. Such a discard does not promise successful
 execution. Each entry pays an L1 fee, and per-block admitted bytes and proving
 work are capped in the pinned spec. In addition, all outstanding forced entries together
 are capped at a fixed fraction of one batch's proving-work and byte limits;
-the initial proposed fraction is one half. Admission fails at the cap. This
-bounds backlog even across skipped proofs, so every mature entry can fit in a
-single next batch, provided the pinned accounting includes fixed overhead and
-the other mandatory work fits in the remaining budget. Byte length alone
+the initial proposed fraction is one half. Admission fails at the cap. These
+caps alone do not prove every mature entry fits in one batch, or that the
+required prefix fits its witness and shape limits. The calibrated spec must
+establish those limits for the selected prefix. Byte length alone
 cannot bound dynamic Move execution or witness work. The proposed reservation
 uses the pinned per-transaction maximum plus separately bounded witness and DA
 overhead, rather than a caller-selected work limit. The complete allocation,
