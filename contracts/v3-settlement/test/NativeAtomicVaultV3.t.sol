@@ -262,8 +262,8 @@ contract NativeAtomicVaultV3Test {
         bytes32 actual = keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), vault.genesisRoot()));
         require(vault.instance() == actual && vault.INBOX().instance() == actual);
         require(vault.fullSpecSha3() == bytes32(uint256(2)));
-        require(vault.exitPolicyHash() == 0x3109339e6897e113a6f955df0862f332d9ca5ca1460b39165ce0dfd70c50185e);
-        require(vault.executionSpecHash() == 0x6fc6a370e49d874c2aefab78988b4028e0f13e124226778f2bf054e469fe01a0);
+        require(vault.exitPolicyHash() == 0x9200b22a40290716b1a163d81fd8e4392a6526d6fa6d72c19f4f4b2126ca0808);
+        require(vault.executionSpecHash() == 0xc4fa450060255adb8bdeba5a7659488ccfadfcbcd075c6f9ad0ff62dac938012);
         require(actual != keccak256(abi.encode(domain, block.chainid+1, address(vault), vault.vkey(), vault.genesisRoot())));
         require(actual != keccak256(abi.encode(domain, block.chainid, address(0x1234), vault.vkey(), vault.genesisRoot())));
         require(actual != keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), bytes32(uint256(8)))));

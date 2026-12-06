@@ -13,7 +13,7 @@ library ExitPolicyV3 {
 
     function policyHash(bytes memory b) internal pure returns (bytes32) {
         parse(b);
-        return keccak256(bytes.concat("ranvier/exit-policy/v1", b));
+        return keccak256(b);
     }
 
     function parse(bytes memory b) internal pure returns (Limits memory l) {

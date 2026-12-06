@@ -10,7 +10,7 @@ contract ExitPolicyV3Test {
         PolicyHarness h = new PolicyHarness();
         bytes memory good = hex"000001020304050800000000000000004001000000000000100000000000000001000000000000";
         require(good.length == 39);
-        require(h.policyHash(good) == 0x3109339e6897e113a6f955df0862f332d9ca5ca1460b39165ce0dfd70c50185e);
+        require(h.policyHash(good) == 0x9200b22a40290716b1a163d81fd8e4392a6526d6fa6d72c19f4f4b2126ca0808);
         P.Limits memory x = h.parse(good);
         require(x.maxRows == 8 && x.maxCalldata == 81920 && x.maxValue == 4096 && x.maxSiblings == 256);
         for (uint256 i; i < good.length; ++i) {
