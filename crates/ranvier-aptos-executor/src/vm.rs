@@ -471,6 +471,10 @@ impl AptosExecutor {
         preflight_lab_config(parent, pins)?;
         let count = u32::try_from(transactions.len())?;
         ensure!(count > 0, "empty lab batch");
+        #[cfg(test)]
+        if let Some(observer) = &self.txn_start_observer {
+            ensure!(observer.try_claim(), "transaction-start observer already used");
+        }
         let verified = transactions.into_iter()
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
             .collect();
@@ -918,6 +922,11 @@ mod assumed_parent_output_tests {
         let full_lab = observed_executor.execute_checked_full_assuming_verified_publishes(
             &lab_full_parent, checked, &lab_pins,
         ).unwrap();
+        assert_eq!(starts.starts(), vec![0, 1, 2, 3]);
+        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        assert!(observed_executor.execute_checked_full_assuming_verified_publishes(
+            &lab_full_parent, checked, &lab_pins,
+        ).is_err());
         assert_eq!(starts.starts(), vec![0, 1, 2, 3]);
         assert_eq!(full_lab.outputs, strict);
         assert_eq!(full_lab.post_version, 4);

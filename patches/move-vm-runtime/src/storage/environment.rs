@@ -85,12 +85,22 @@ impl ScopedModuleObserver {
 #[cfg(any(test, feature = "testing"))]
 #[derive(Default)]
 pub struct ScopedTxnStartObserver {
+    claimed: std::sync::atomic::AtomicBool,
     starts: Mutex<Vec<u32>>,
 }
 
 #[cfg(any(test, feature = "testing"))]
 impl ScopedTxnStartObserver {
     pub fn new() -> Self { Self::default() }
+
+    /// An observer belongs to one VM attempt. Failed preflight does not claim it.
+    pub fn try_claim(&self) -> bool {
+        self.claimed.compare_exchange(
+            false, true,
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+        ).is_ok()
+    }
 
     pub fn starts(&self) -> Vec<u32> { self.starts.lock().clone() }
 }
