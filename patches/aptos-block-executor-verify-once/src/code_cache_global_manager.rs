@@ -195,6 +195,7 @@ enum ParentQualification {
 pub struct AptosModuleCacheManager {
     inner: Mutex<ModuleCacheManager<ModuleId, CompiledModule, Module, AptosModuleExtension>>,
     parent_qualification: Mutex<ParentQualification>,
+    spec_verifier: Option<(usize, Vec<u8>)>,
 }
 
 impl AptosModuleCacheManager {
@@ -204,6 +205,16 @@ impl AptosModuleCacheManager {
         Self {
             inner: Mutex::new(ModuleCacheManager::new()),
             parent_qualification: Mutex::new(ParentQualification::Cold),
+            spec_verifier: None,
+        }
+    }
+
+    /// Caller must authenticate these bytes against an independent spec pin.
+    pub fn new_with_spec_verifier(limit: usize, verifier_bytes: Vec<u8>) -> Self {
+        Self {
+            inner: Mutex::new(ModuleCacheManager::new()),
+            parent_qualification: Mutex::new(ParentQualification::Cold),
+            spec_verifier: Some((limit, verifier_bytes)),
         }
     }
 
@@ -214,6 +225,7 @@ impl AptosModuleCacheManager {
         Self {
             inner: Mutex::new(ModuleCacheManager::new()),
             parent_qualification: Mutex::new(ParentQualification::Pending(qualification)),
+            spec_verifier: None,
         }
     }
 
@@ -243,8 +255,21 @@ impl AptosModuleCacheManager {
             }
         };
         // Get the current environment from storage.
-        let storage_environment =
-            AptosEnvironment::new_with_delayed_field_optimization_enabled(&state_view);
+        let storage_environment = match &self.spec_verifier {
+            Some((limit, expected)) => {
+                let environment = AptosEnvironment::new_with_verifier_limit(&state_view, *limit);
+                if environment.vm_config().verifier_config.max_function_definitions != Some(*limit)
+                    || environment.verifier_config_bytes() != expected
+                {
+                    return Err(VMStatus::error(
+                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                        Some("effective verifier configuration does not match execution spec".to_string()),
+                    ));
+                }
+                environment
+            },
+            None => AptosEnvironment::new_with_delayed_field_optimization_enabled(&state_view),
+        };
         if let Some(qualification) = &qualification {
             let actual = storage_environment.vm_config();
             if actual.verifier_config.verify_nothing()
