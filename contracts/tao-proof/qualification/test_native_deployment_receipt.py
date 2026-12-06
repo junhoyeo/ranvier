@@ -23,6 +23,24 @@ class DeploymentReceiptTest(unittest.TestCase):
             bad=copy.deepcopy(good); bad[field]=value
             with self.assertRaises(ValueError,msg=field): receipt.check_result(bad,block,parent,tx,evm)
 
+    def test_receipt_verifier_receives_snapshot_export_and_input(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"export.bin"; source.write_bytes(b"original-export")
+            export_bytes=source.read_bytes()
+            evidence={"export":str(source),"receipt_proof":{"at":"original","proof":["0x01"]}}
+            def fake(args, **_):
+                source.write_bytes(b"replacement-export")
+                evidence["receipt_proof"]["at"] = "replacement"
+                snapshot=json.loads(Path(args[-1]).read_bytes())
+                self.assertEqual(Path(snapshot["export"]).read_bytes(),b"original-export")
+                self.assertEqual(snapshot["receipt_proof"]["at"],"original")
+                return json.dumps({"status":1})
+            with patch.object(receipt.subprocess,"check_output",side_effect=fake):
+                result,input_bytes=receipt.verify_snapshot("pinned-verifier",evidence,export_bytes)
+                self.assertEqual(result["status"],1)
+                self.assertEqual(json.loads(input_bytes)["receipt_proof"]["at"],"original")
+
     def test_proof_key_and_at_must_match(self):
         block="0x"+"11"*32
         with tempfile.TemporaryDirectory() as tmp:

@@ -10,9 +10,11 @@ full deployment gate. A successful check is conditional on the pinned runtime
 and its receipt semantics; the tool never calls a transaction RPC.
 """
 import argparse
+import copy
 import hashlib
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 
 import native_settlement as native
@@ -38,6 +40,23 @@ def check_result(result, expected_block, expected_parent, expected_tx, expected_
         and result.get("transaction_hash") == expected_tx and result.get("ethereum_block_hash") == expected_evm_block
         and result.get("substrate_index") == 2 and result.get("ethereum_index") == 0
         and result.get("status") == 1 and result.get("logs") == [], "verified receipt differs from intended CREATE")
+
+
+def verify_snapshot(binary, evidence, export_bytes):
+    """The verifier receives private copies of the validated input bytes."""
+    with tempfile.TemporaryDirectory(prefix="ranvier-frontier-proof-") as temporary:
+        scratch = Path(temporary)
+        private_export = scratch/"export.bin"
+        private_export.write_bytes(export_bytes)
+        snapshot = copy.deepcopy(evidence)
+        snapshot["export"] = str(private_export)
+        input_bytes = (json.dumps(snapshot,indent=2,sort_keys=True)+"\n").encode()
+        private_input = scratch/"receipt-input.json"
+        private_input.write_bytes(input_bytes)
+        result = json.loads(subprocess.check_output([
+            "/usr/bin/sandbox-exec","-p","(version 1)(allow default)(deny network*)",
+            binary,str(private_input)],text=True))
+    return result,input_bytes
 
 
 def run(capture, output):
@@ -113,13 +132,16 @@ def run(capture, output):
             "parent_pending_proof":proof(parent_pending,PENDING_KEY,parent_hash),
             "target_pending_proof":proof(target_pending,PENDING_KEY,block_hash)}
         input_path = output / f"block{number}-receipt-input.json"
-        core.write_new(input_path,evidence)
-        result = json.loads(subprocess.check_output([
-            "/usr/bin/sandbox-exec","-p","(version 1)(allow default)(deny network*)",
-            binary,str(input_path)],text=True))
+        result,input_bytes = verify_snapshot(binary,evidence,export_bytes)
         check_result(result,block_hash,parent_hash,txhash,transaction["receipt"]["blockHash"])
+        # Preserve the exact verifier input bytes. Its export path names the
+        # temporary snapshot; replay uses the retained export.bin instead.
+        with input_path.open("xb") as f:
+            f.write(input_bytes); f.flush()
+            import os
+            os.fsync(f.fileno())
         core.write_new(output/f"block{number}-receipt-verified.json",result)
-        results.append({"block":number,"input_sha256":hashlib.sha256(input_path.read_bytes()).hexdigest(),
+        results.append({"block":number,"input_sha256":hashlib.sha256(input_bytes).hexdigest(),
             "transaction_hash":txhash,"status":result["status"]})
     core.write_new(output/"receipt-check-summary.json",{"scope":"conditional offline receipt check; not deposit authorization",
         "finalized_hash":target,"results":results,"binary_sha256":RECEIPT_BIN_SHA256,
