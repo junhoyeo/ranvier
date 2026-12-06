@@ -219,6 +219,27 @@ class PrivateSettlementTest(unittest.TestCase):
         self.assertNotEqual(decoded["wrong_proof"][2],proof)
         self.assertEqual(decoded["wrong_parent_version"][1][16],parsed["statement"]["pre_version"]+1)
 
+    def test_read_only_plan_binds_explicit_run_identity(self):
+        import hashlib, json, tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        class Node:
+            def rpc(self, method, *args):
+                self_method = method
+                if self_method == "eth_getTransactionCount": return "0x0"
+                raise AssertionError(method)
+        verifier, vault = bytes([1]), bytes([2])
+        def fake_artifact(name, _source):
+            return {"bytecode":{"object":"0x"+(verifier if name.startswith("v6.1.0-498/") else vault).hex()}}
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(p,"artifact",side_effect=fake_artifact), \
+             patch.object(p,"VERIFIER_INIT_SHA256",hashlib.sha256(verifier).hexdigest()), \
+             patch.object(p,"VAULT_INIT_SHA256",hashlib.sha256(vault).hexdigest()):
+            p.plan_deployment(Node(),Path(tmp),"native-test-identity")
+            plan = json.loads((Path(tmp)/"plan.json").read_text())
+            self.assertEqual(plan["run_identity"],"native-test-identity")
+            self.assertEqual(plan["vault"],p.predicted_create(p.run.ALITH.address,1))
+
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.
         address = p.predicted_create(p.run.ALITH.address, 0)

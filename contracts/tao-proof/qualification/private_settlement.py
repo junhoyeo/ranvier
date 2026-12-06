@@ -346,7 +346,7 @@ def verify_ancestor(directory, capture, block_hash, vault, alias_proof, code_pro
         "code_proof_sha256":hashlib.sha256(code_proof.read_bytes()).hexdigest(), "runtime_sha256":WASM_SHA256}
 
 
-def plan_deployment(node, directory):
+def plan_deployment(node, directory, run_identity):
     """Read-only prediction; no chain state changes or signing."""
     nonce = int(node.rpc("eth_getTransactionCount",run.ALITH.address,"latest"),16)
     run.check(int(node.rpc("eth_getTransactionCount",run.ALITH.address,"pending"),16) == nonce,
@@ -360,7 +360,7 @@ def plan_deployment(node, directory):
         "verifier initcode pin mismatch")
     run.check(hashlib.sha256(bytes.fromhex(vault_art["bytecode"]["object"].removeprefix("0x"))).hexdigest() == VAULT_INIT_SHA256,
         "vault initcode pin mismatch")
-    out = {"scope":"private dev chain plan; no transaction signed", "container_id":CONTAINER_ID,
+    out = {"scope":"private dev chain plan; no transaction signed", "run_identity":run_identity,
         "sender":run.ALITH.address, "verifier_nonce":nonce, "vault_nonce":nonce+1,
         "verifier":verifier,"vault":vault,"inbox":inbox,"alias_key":alias_key(vault),
         "default_vault_native":legacy_account(vault), "elf_sha256":ELF_SHA256,"vkey":VKEY,
@@ -444,7 +444,7 @@ def optional_proved(directory, root, block_hash, key, proof):
     return None if value is None else bytes.fromhex(value.removeprefix("0x"))
 
 
-def deployment(node, directory, destination, plan_sha256, capture, alias_proof, runtime_proof):
+def deployment(node, directory, destination, plan_sha256, capture, alias_proof, runtime_proof, run_identity):
     """Deploy only after a verified finalized preflight. Deposits stay blocked.
 
     The 500-rao CREATE is explicitly provisional until the exact immediately
@@ -460,7 +460,7 @@ def deployment(node, directory, destination, plan_sha256, capture, alias_proof, 
         and (current == nonce or (destination / "verifier-intent.json").exists())
         and (current != nonce+2 or (destination / "vault-intent.json").exists())
         and plan["vault_nonce"] == nonce + 1
-        and plan["sender"] == run.ALITH.address and plan["container_id"] == CONTAINER_ID
+        and plan["sender"] == run.ALITH.address and plan["run_identity"] == run_identity
         and plan["verifier"] == predicted_create(run.ALITH.address, nonce)
         and plan["vault"] == predicted_create(run.ALITH.address, nonce+1)
         and plan["inbox"] == predicted_create(plan["vault"], 1)
@@ -885,10 +885,10 @@ def main():
             run.check(not args.output.exists(), "output already exists")
             run.check(hashlib.sha256(args.elf.read_bytes()).hexdigest() == ELF_SHA256, "wrong guest ELF")
             args.output.mkdir(parents=True)
-            plan_deployment(node,args.output)
+            plan_deployment(node,args.output,CONTAINER_ID)
         elif args.phase == "deploy":
             deployment(node,chain_dir,args.output.resolve(),args.plan_sha256,
-                args.capture.resolve(),args.alias_proof.resolve(),args.runtime_proof.resolve())
+                args.capture.resolve(),args.alias_proof.resolve(),args.runtime_proof.resolve(),CONTAINER_ID)
         elif args.phase == "deposit":
             deposit_phase(node,args.output.resolve(),chain_dir,args.capture.resolve(),args.manifest_sha256)
         else:
