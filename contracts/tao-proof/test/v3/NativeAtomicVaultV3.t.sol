@@ -119,11 +119,15 @@ contract NativeAtomicVaultV3Test {
         vm.prank(driver);
         (bool sent,) = inbox.call{value: 10e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
         require(sent);
-        vm.roll(103);
+        vm.roll(102);
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         (bytes32 digest, uint128 amount) = vault.INBOX().prefix(1);
         t.newBoundary.depositsCount = 1; t.newBoundary.depositsDigest = digest;
         t.newBoundary.depositsCumulative = amount; t.newBoundary.supply = amount;
+        // Deposit at block 100 is not mature at anchor 101.
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        vm.roll(103); t.anchorBlock = 102;
         t.newBoundary.supply++;
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");

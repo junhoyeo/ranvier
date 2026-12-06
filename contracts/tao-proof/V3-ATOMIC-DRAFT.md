@@ -3,8 +3,9 @@
 
 Private development artifact only. **Do not deploy or fund.** The constructor
 pins a supplied spec digest and config independently: it does not authenticate
-that any of its queue, maturity, minimum deposit, verifier or other parameters
-match the finalized ExecutionSpec. A codehash does not qualify a verifier or
+that its queue, minimum deposit, verifier or other parameters match the
+finalized ExecutionSpec. The inbox fixes deposit maturity at two L1 blocks;
+that constant also requires spec and guest agreement. A codehash does not qualify a verifier or
 prove it is a non-proxy. No real proof, native deposit, transfer, refund, exit
 claim, direct JMT proof or custody behavior has been qualified for this v3.
 The minimum deposit is an uncalibrated immutable constructor placeholder; do
