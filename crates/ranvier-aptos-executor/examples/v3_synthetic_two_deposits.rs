@@ -207,8 +207,28 @@ fn main() -> Result<()> {
         "input_count":2,"kept_count":2,"outputs_sha3":format!("{:x}",HashValue::sha3_256_of(&outputs_bytes)),
         "deposit_count":prefix.count,"deposit_total":prefix.cumulative_rao.to_string(),
         "deposit_digest":format!("{:x}",HashValue::new(prefix.digest))});
+    // These bytes come from the post-deposit parent; the deposit replay above
+    // checks the full pinned genesis, prefix, supply and receiver balances.
+    let features_key = StateKey::on_chain_config::<Features>()?;
+    let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
+    let features_bytes = parent.values.get(&features_key).context("missing features")?.bytes();
+    let gas_bytes = parent.values.get(&gas_key).context("missing gas schedule")?.bytes();
+    let features: Features = bcs::from_bytes(features_bytes)?;
+    let gas: aptos_types::on_chain_config::GasScheduleV2 = bcs::from_bytes(gas_bytes)?;
+    let mut verifier = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas.feature_version, &features);
+    verifier.max_function_definitions = Some(2048);
+    let verifier_bytes = bcs::to_bytes(&verifier)?;
+    let config_report = serde_json::json!({"post_root":roots.last().context("missing deposit root")?,
+        "post_version":parent.version,"features_sha3":format!("{:x}",HashValue::sha3_256_of(features_bytes)),
+        "gas_schedule_sha3":format!("{:x}",HashValue::sha3_256_of(gas_bytes)),
+        "verifier_config_sha3":format!("{:x}",HashValue::sha3_256_of(&verifier_bytes)),
+        "verifier_max_function_definitions":2048});
     let dir = Path::new(output_dir);
     ensure!(dir.is_dir() && fs::read_dir(dir)?.next().is_none(), "output directory must be empty");
+    write_new(dir, "features.bcs", features_bytes)?;
+    write_new(dir, "gas-schedule.bcs", gas_bytes)?;
+    write_new(dir, "verifier-config.bcs", &verifier_bytes)?;
+    write_new(dir, "config-observation.json", &serde_json::to_vec_pretty(&config_report)?)?;
     write_new(dir, "records.json", &input_bytes)?;
     write_new(dir, "deposit-witness.bin", &witness_bytes)?;
     write_new(dir, "outputs.bcs", &outputs_bytes)?;
