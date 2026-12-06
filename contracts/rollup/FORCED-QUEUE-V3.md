@@ -3,7 +3,12 @@
 This is an independent L1 component, not an integrated forced-inclusion path.
 An abstract acceptance component exercises anchor, FIFO, DA and escape-trigger
 checks, but has no concrete production verifier, settlement transition, escape
-redemption or guest integration. Parameter values are not calibrated. Do not
+redemption or guest integration. Parameter values are not calibrated.
+Acceptance requires a direct code-free sender (`msg.sender == tx.origin` and
+`msg.sender.code.length == 0`) and binds the digest of the submitted calldata.
+The target chain's EOA and delegated-code semantics and historical transaction
+calldata availability must be independently qualified; the guard is not itself
+proof of DA. Full-envelope event publication was not selected. Do not
 deploy or merge as a complete escape path. The 7200-block deadline is a proposal,
 not a liveness proof.
 
@@ -92,7 +97,8 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   per-item fee; the arrival rate must be sized below `K` per qualified batch
   interval. This does not guarantee batches will be available. If the oldest
   entry remains unconsumed and the current block is strictly greater than
-  `enqueue block + delay + N + grace`, escape must be triggered. `N` must be at least the qualified proving latency. `N`,
+  `enqueue block + delay + N + grace`, acceptance is blocked and escape can be
+  triggered permissionlessly, closing new enqueues. `N` must be at least the qualified proving latency. `N`,
   grace, rates and qualified interval are uncalibrated placeholders. The abstract
   component tests the escape trigger but implements no redemption, and cannot
   establish rate or liveness claims. Full integration tests must cover due exactly at the anchor and one block before
