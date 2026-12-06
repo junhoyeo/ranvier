@@ -103,8 +103,13 @@ transaction list. A forced `Discard` is a separate proof-bound consumed-item
 outcome: the guest re-verifies the discard reason, advances the forced cursor,
 and leaves the execution state root unchanged for that item. Its work counts
 against the forced reservation. Merely advancing a cursor or repeating a
-caller-supplied reason is not sufficient. This primitive does not implement
-or verify these semantics.
+caller-supplied reason is not sufficient. Only single-signer Ed25519 without a
+fee payer is eligible for a forced Keep. Other forced authenticator shapes,
+including sponsored transactions, require a proof-bound forced Discard charged
+at `D_discard + B * signed_bytes`; the cursor advances and the state root stays
+unchanged for that item. Sponsored Ed25519 with two signatures is ordinary-only
+and has a two-signature fixed allowance (`2A`). This primitive does not
+implement or verify these semantics.
 
 The owner-selected cost proposal in [#218](https://github.com/junhoyeo/ranvier/pull/218)
 is uncalibrated and unenforced. It sums each consumed item once: a kept
