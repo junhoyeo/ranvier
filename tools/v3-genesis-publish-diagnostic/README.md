@@ -11,7 +11,11 @@ requires the synthetic post-deposit parent and a test private key. The included
 Move package is a minimal candidate, not yet compiled. Verify the publisher in
 the deposit records matches the address derived from the private key; retain the
 replay records, parent, observation and compilation provenance together. Guest
-execution and parity are not implemented. Do not use this draft as proof,
+execution and parity are not implemented. The native example also emits singleton
+signed vectors, parent snapshots, roots and same-parent feature/gas bytes for
+both steps, after requiring single-step outputs to match batch execution. Pass
+each step to the sparse capture separately. The resulting inputs have not yet
+been verified by a guest. Do not use this draft as proof,
 authorization, production evidence, or a claim of parity.
 
 Genesis handoff: local evidence directory `v3-genesis-evidence-800842e`,

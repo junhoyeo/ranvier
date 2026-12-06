@@ -60,8 +60,20 @@ fn main() -> Result<()> {
     ensure!(outputs.len() == 2 && outputs.iter().all(|o| o.status() == &TransactionStatus::Keep(ExecutionStatus::Success)),
         "publish/call failed: {:?}", outputs.iter().map(|o| o.status()).collect::<Vec<_>>());
     let fees = outputs.iter().map(strict_fee_statement::extract).collect::<Result<Vec<_>>>()?;
-    apply_outputs(&mut parent.values, &outputs);
-    parent.version = parent.version.checked_add(2).context("version overflow")?;
+    let mut steps = Vec::new();
+    for (tx, expected) in txs.iter().zip(&outputs) {
+        let root = state_commitment(&parent.values)?;
+        let actual = vm.execute(&View(&parent), vec![tx.clone()], ranvier_core::Mode::SequentialOnly)?;
+        ensure!(actual.as_slice() == std::slice::from_ref(expected), "single-step output differs from batch");
+        let feature_key = StateKey::on_chain_config::<aptos_types::on_chain_config::Features>()?;
+        let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
+        let features = parent.values.get(&feature_key).context("missing features")?.bytes().to_vec();
+        let gas = parent.values.get(&gas_key).context("missing gas schedule")?.bytes().to_vec();
+        let root_bytes: [u8; 32] = *root.as_ref();
+        steps.push((bcs::to_bytes(&parent)?, root_bytes, bcs::to_bytes(&vec![tx.clone()])?, features, gas));
+        apply_outputs(&mut parent.values, std::slice::from_ref(expected));
+        parent.version = parent.version.checked_add(1).context("version overflow")?;
+    }
     let post_root = state_commitment(&parent.values)?;
     let observation = serde_json::json!({"synthetic":true,"l1_authenticated":false,
         "publisher":publisher.address().to_hex_literal(), "parent_version":2, "post_version":parent.version,
@@ -79,5 +91,12 @@ fn main() -> Result<()> {
     write_new(out, "native-output.bcs", &bcs::to_bytes(&outputs)?)?;
     write_new(out, "native-post-root.bin", post_root.as_ref())?;
     write_new(out, "observation.json", &serde_json::to_vec_pretty(&observation)?)?;
+    for (index, (parent, root, signed, features, gas)) in steps.iter().enumerate() {
+        write_new(out, &format!("step-{index}-parent.bcs"), parent)?;
+        write_new(out, &format!("step-{index}-root.bin"), root)?;
+        write_new(out, &format!("step-{index}-signed.bcs"), signed)?;
+        write_new(out, &format!("step-{index}-features.bcs"), features)?;
+        write_new(out, &format!("step-{index}-gas.bcs"), gas)?;
+    }
     Ok(())
 }
