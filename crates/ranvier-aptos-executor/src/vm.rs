@@ -192,7 +192,7 @@ impl LabPinnedConfig {
 /// Authenticate exact fixed keys against the attempt's own view before VM work.
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 fn preflight_lab_config<S: StateView + Sync>(parent: &AuthenticatedParent<'_, S>, pins: &LabPinnedConfig) -> Result<()> {
-    use aptos_types::{chain_id::ChainId, on_chain_config::{Features, GasSchedule, GasScheduleV2}, state_store::{state_key::StateKey, TStateView}};
+    use aptos_types::{chain_id::ChainId, on_chain_config::{Features, GasSchedule, GasScheduleV2}, state_store::state_key::StateKey};
     ensure!(parent.root == pins.root && parent.version == pins.version, "lab parent pin mismatch");
     let get = |key: StateKey| -> Result<Option<Vec<u8>>> {
         Ok(parent.state.get_state_value(&key)?.map(|value| value.bytes().to_vec()))
