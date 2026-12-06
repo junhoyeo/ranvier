@@ -12,7 +12,7 @@ contract ActualAdapterHarness is JmtEscapeAdapterV3 {
     error ProfileReached();
     constructor(QueueConfig memory c, address verifier, bytes memory policy)
         payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
-            bytes32(uint256(2)), verifier, verifier.codehash, bytes32(uint256(4)), 10, 2, 1)
+            bytes32(uint256(2)), policy, verifier, verifier.codehash, bytes32(uint256(4)), 10, 2, 1)
         JmtEscapeAdapterV3(policy) {}
     function freezeForTest() external { escaped = true; }
     function _assertPinnedEscapeProfile(bytes32, uint64) internal pure override { revert ProfileReached(); }

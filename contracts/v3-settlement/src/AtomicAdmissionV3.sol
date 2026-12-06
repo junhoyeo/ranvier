@@ -6,6 +6,7 @@ import {DAEnvelopeCommitment} from "./DAEnvelopeCommitment.sol";
 import {V3Transition as V} from "tao-proof/src/V3Transition.sol";
 import {TaoProofStatement as S} from "tao-proof/src/TaoProofStatement.sol";
 import {ISP1Verifier} from "tao-proof/src/ISP1Verifier.sol";
+import {ExitPolicyV3} from "./ExitPolicyV3.sol";
 
 /// Incomplete internal integration, not a deployable vault. A derived vault
 /// must authenticate deposits through its own immutable inbox, establish real
@@ -23,6 +24,8 @@ abstract contract AtomicAdmissionV3 {
     bytes32 public immutable genesisRoot;
     uint64 public immutable genesisVersion;
     bytes32 public immutable executionSpecHash;
+    bytes32 public immutable fullSpecSha3;
+    bytes32 public immutable exitPolicyHash;
     bytes32 public immutable instance;
     uint256 public immutable K;
     uint256 public immutable MAX_ANCHOR_AGE;
@@ -44,11 +47,11 @@ abstract contract AtomicAdmissionV3 {
     error Invalid();
 
     constructor(QueueConfig memory c, uint256 k, uint256 maxAge, uint256 grace, uint256 maxEnvelope,
-        bytes32 genesisRoot_, uint64 genesisVersion_, bytes32 spec_,
+        bytes32 genesisRoot_, uint64 genesisVersion_, bytes32 fullSpecSha3_, bytes memory policyBytes,
         address verifier_, bytes32 verifierHash_, bytes32 vkey_)
     {
         if (k == 0 || maxAge == 0 || maxEnvelope == 0 || maxEnvelope > type(uint64).max
-            || genesisRoot_ == bytes32(0) || spec_ == bytes32(0)
+            || genesisRoot_ == bytes32(0) || fullSpecSha3_ == bytes32(0)
             || verifier_.code.length == 0 || verifierHash_ == bytes32(0) || verifier_.codehash != verifierHash_
             || vkey_ == bytes32(0)) revert Invalid();
         QUEUE = new ForcedQueueV3(address(this), c.maxTxWork, c.workOverhead, c.byteOverhead,
@@ -57,11 +60,15 @@ abstract contract AtomicAdmissionV3 {
         uint256 expiry = QUEUE.DEADLINE_BLOCKS() + maxAge + grace;
         if (expiry >= type(uint256).max - block.number) revert Invalid();
         EXPIRY_WINDOW = expiry;
-        genesisRoot = genesisRoot_; genesisVersion = genesisVersion_; executionSpecHash = spec_;
+        genesisRoot = genesisRoot_; genesisVersion = genesisVersion_;
+        fullSpecSha3 = fullSpecSha3_;
+        bytes32 policyHash = ExitPolicyV3.policyHash(policyBytes);
+        exitPolicyHash = policyHash;
+        executionSpecHash = keccak256(abi.encodePacked("ranvier/v3-spec-commitment/v1", fullSpecSha3_, policyHash));
         instance = keccak256(abi.encode(keccak256("ranvier/v3-instance/v1"), block.chainid, address(this), vkey_, genesisRoot_));
         verifier = ISP1Verifier(verifier_); verifierCodehash = verifierHash_; vkey = vkey_;
         acceptedRoot = genesisRoot_; acceptedVersion = genesisVersion_;
-        emit Genesis(genesisRoot_, genesisVersion_, spec_);
+        emit Genesis(genesisRoot_, genesisVersion_, executionSpecHash);
     }
 
     /// Derived contract must expose this exact view to the paired queue and

@@ -23,6 +23,7 @@ abstract contract JmtEscapeAdapterV3 is NativeAtomicVaultV3 {
     constructor(bytes memory policyBytes) {
         ExitPolicyV3.Limits memory p = ExitPolicyV3.parse(policyBytes);
         EXIT_POLICY_HASH = ExitPolicyV3.policyHash(policyBytes);
+        if (EXIT_POLICY_HASH != exitPolicyHash) revert Invalid();
         MAX_EXIT_CALLDATA = uint32(p.maxCalldata);
         MAX_EXIT_ROWS = uint16(p.maxRows);
         MAX_EXIT_SIBLINGS = uint16(p.maxSiblings);

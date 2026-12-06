@@ -29,7 +29,7 @@ contract BalanceMock { function getFreeBalance(bytes32 a) external view returns 
 contract TestVault is NativeAtomicVaultV3 {
     constructor(QueueConfig memory c, address verifier)
         payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
-            bytes32(uint256(2)), verifier, verifier.codehash,
+            bytes32(uint256(2)), hex"000001020304050800000000000000004001000000000000100000000000000001000000000000", verifier, verifier.codehash,
             bytes32(uint256(4)), 10, 2, 1) {}
     function _resolveExit(bytes32 root, uint64 version, bytes32 account, bytes calldata witness) internal pure override returns (bytes32, uint64) {
         require(root == bytes32(uint256(2)) && version == 1, "wrong root or version");
@@ -261,6 +261,9 @@ contract NativeAtomicVaultV3Test {
         require(fixedVector == 0x93c6f2bb02c2cbda5178256c89108d74969851b8d6731c38db33ea1df7ba39c3);
         bytes32 actual = keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), vault.genesisRoot()));
         require(vault.instance() == actual && vault.INBOX().instance() == actual);
+        require(vault.fullSpecSha3() == bytes32(uint256(2)));
+        require(vault.exitPolicyHash() == 0x3109339e6897e113a6f955df0862f332d9ca5ca1460b39165ce0dfd70c50185e);
+        require(vault.executionSpecHash() == 0x6fc6a370e49d874c2aefab78988b4028e0f13e124226778f2bf054e469fe01a0);
         require(actual != keccak256(abi.encode(domain, block.chainid+1, address(vault), vault.vkey(), vault.genesisRoot())));
         require(actual != keccak256(abi.encode(domain, block.chainid, address(0x1234), vault.vkey(), vault.genesisRoot())));
         require(actual != keccak256(abi.encode(domain, block.chainid, address(vault), vault.vkey(), bytes32(uint256(8)))));

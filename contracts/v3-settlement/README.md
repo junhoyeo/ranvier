@@ -21,11 +21,13 @@ resolver. No deployable production implementation or qualified real JMT exit
 exists here. Before decoding, the adapter checks canonical outer and nested ABI
 layout and parses the exact 39-byte #283 provisional policy: 8 total rows,
 256 siblings per proof, 4096 bytes per value and 81920 bytes of full call data.
-The owner-selected policy component hash is Keccak256 of ASCII
-`ranvier/exit-policy/v1` (no NUL) followed by the exact canonical 39 bytes.
-This parser and hash do not authenticate policy inclusion in a finalized
-ExecutionSpec; the full component-hash layout remains undefined. Numeric limits
-are not constructor arguments, and the adapter remains abstract and unfundable. The current
+The policy hash is Keccak256 of ASCII `ranvier/exit-policy/v1` (no NUL)
+followed by the exact canonical 39 bytes. The vault commits to Keccak256 of
+ASCII `ranvier/v3-spec-commitment/v1` (no NUL), full-spec SHA3-256, and policy
+hash. The guest must derive both hashes from its same compiled enforced spec.
+The vault cannot independently authenticate a deployer-selected full-spec
+hash or establish that a real guest enforces it; qualification is mandatory.
+Numeric limits are not constructor arguments, and the adapter is abstract. The current
 schema has exactly six proofs. Solidity `abi.encodeCall` measures its six-row
 maximum at 75716 bytes. The row cap of eight is a ceiling, not a request to
 accept a different, dynamic witness format. Limits and parser require independent review, finalized spec binding,
