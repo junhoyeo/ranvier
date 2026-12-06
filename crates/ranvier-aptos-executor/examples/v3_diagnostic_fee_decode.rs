@@ -8,8 +8,8 @@ use std::fs;
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let [outputs_path, signed_path, expected_sha3] = args.as_slice() else {
-        anyhow::bail!("usage: v3_diagnostic_fee_decode OUTPUTS_BCS SIGNED_BCS EXPECTED_OUTPUT_SHA3_HEX");
+    let [outputs_path, signed_path, expected_sha3, expected_signed_sha3] = args.as_slice() else {
+        anyhow::bail!("usage: v3_diagnostic_fee_decode OUTPUTS_BCS SIGNED_BCS EXPECTED_OUTPUT_SHA3_HEX EXPECTED_SIGNED_SHA3_HEX");
     };
     let bytes = fs::read(outputs_path)?;
     let digest = format!("{:x}", HashValue::sha3_256_of(&bytes));
@@ -17,6 +17,8 @@ fn main() -> Result<()> {
     let outputs: Vec<TransactionOutput> = bcs::from_bytes(&bytes).context("decode outputs")?;
     ensure!(bcs::to_bytes(&outputs)? == bytes, "noncanonical outputs");
     let signed_bytes = fs::read(signed_path)?;
+    let signed_digest = format!("{:x}", HashValue::sha3_256_of(&signed_bytes));
+    ensure!(signed_digest == expected_signed_sha3.to_string_lossy().to_lowercase(), "signed digest mismatch");
     let txs: Vec<SignedTransaction> = bcs::from_bytes(&signed_bytes).context("decode signed transactions")?;
     ensure!(bcs::to_bytes(&txs)? == signed_bytes && txs.len() == outputs.len() && !txs.is_empty(), "invalid signed vector");
     let mut rows = Vec::new();
@@ -29,7 +31,7 @@ fn main() -> Result<()> {
             "storage_fee_refund":fee.storage_fee_refund()}));
     }
     println!("{}", serde_json::to_string_pretty(&serde_json::json!({"outputs_sha3":digest,
-        "signed_sha3":format!("{:x}",HashValue::sha3_256_of(&signed_bytes)),
+        "signed_sha3":signed_digest,
         "diagnostic_only":true,"transactions":rows}))?);
     Ok(())
 }
