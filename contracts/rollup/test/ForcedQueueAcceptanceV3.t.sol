@@ -134,9 +134,10 @@ contract ForcedQueueAcceptanceV3Test {
         bytes memory data = hex"abcd";
         bytes memory proof = proofFor(0, 1, 100, data);
         vm.prank(address(0x1234), address(0x1234));
-        (bool ok,) = address(v).call(abi.encodeCall(v.acceptThenFail, (0, 1, 100, data, proof)));
-        require(!ok && q.cursor() == 0 && v.lastAnchor() == 0 && q.outstandingWork() == 13,
-            "partial settlement");
+        (bool ok, bytes memory reason) = address(v).call(abi.encodeCall(v.acceptThenFail, (0, 1, 100, data, proof)));
+        require(!ok && keccak256(reason) == keccak256(abi.encodeWithSignature("Error(string)", "settlement failed")),
+            "did not reach settlement failure");
+        require(q.cursor() == 0 && v.lastAnchor() == 0 && q.outstandingWork() == 13, "partial settlement");
     }
     function testProofAndDaMismatchRollback() public {
         vm.roll(100); add(); vm.roll(101);
