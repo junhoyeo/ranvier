@@ -190,6 +190,9 @@ contract NativeAtomicVaultV3Test {
         require(!failed && vault.QUEUE().feeCredit(address(feePayer)) == 3 && vault.QUEUE().feeBalance() == 6);
         feePayer.setAccept(); feePayer.withdraw();
         require(address(feePayer).balance == 3 && !feePayer.reentered() && vault.QUEUE().feeBalance() == 3);
+        require(vault.QUEUE().feeCredit(address(feePayer)) == 0);
+        (bool twice,) = address(feePayer).call(abi.encodeCall(feePayer.withdraw,()));
+        require(!twice && vault.QUEUE().feeBalance() == 3);
         vm.prank(address(123));
         (bool withdrawn,) = queue.call(abi.encodeWithSignature("withdrawFeeCredit()"));
         require(withdrawn);
