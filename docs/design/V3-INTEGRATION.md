@@ -74,7 +74,12 @@ OR the forced cursor advances. A forced-Discard-only batch qualifies through
 forced-cursor advancement even if the root and version stay unchanged. A version
 increment alone is not a substitute for one of these three conditions.
 
-Enforce anchor monotonic `lastAnchor<=anchor<block.number` and checked age<=N;
+Before accepting, independently check whether the oldest pending item is
+already overdue using the same predicate as `triggerEscape`. Reject an
+overdue submission even if no one has called the trigger yet, so consuming the
+item cannot race away the escape right. Reject new queue admission when this
+predicate is true. Enforce anchor monotonic `lastAnchor<=anchor<block.number`
+and checked age<=N;
 compute due prefix from stored enqueue block+delay at anchor; `from` is current
 cursor; `m=min(K,max(0,due_at_anchor-from))`; require checked `m<=to-from<=K`,
 contiguous oldest-first range with each optional early entry enqueued <=anchor,
@@ -93,7 +98,20 @@ operator halt, and assumes L1 access, fee payment, queue admission, and a
 permissionless trigger transaction. If the queue is already full, the oldest
 pending item's deadline is the relevant escape path. The owner resolved the
 prior #225 requirement conflict in favor of this policy; #221's inactivity timer
-must be superseded. Implementation and qualification are still outstanding.
+must be superseded. Triggering escape snapshots the last proof-admitted root,
+version, boundary and cursors atomically, permanently stops proof admission,
+new deposits and new forced items, and preserves pending accepted outbox claims
+with the same cross-freeze nullifiers. Refund only L1 deposits beyond the frozen
+consumed cursor, exactly once to their recorded depositors. Escape claims must
+prove every supported balance location and the registered native recipient
+against the frozen root, with account-level nullification and aggregate escape
+amount bounded by frozen supply. Preserve the separate existential-deposit
+reserve and reconcile remaining supply, unconsumed deposits, unpaid outbox and
+refund rights after every atomic native payout. Test replay, cross-claim,
+pre-/post-freeze races, transfer rollback and reserve conservation. No funding
+or deployable custody authority is allowed until these direct-JMT semantics,
+recipient layout, authenticated inbox, payout and runtime behavior are
+qualified. Implementation and qualification are still outstanding.
 Separate reentrancy and external-verifier assumptions must be reviewed; static
 verifier and queue interactions cannot silently mutate before authorization.
 
@@ -125,7 +143,9 @@ that exact final ELF/VK on the qualified verifier. Include altered DA/context,
 wrong chain/spec/verifier, stale competitor/replay and unchanged-root/empty,
 parent/epoch/version mismatch, anchor=current/too-old/regression, enqueue exactly
 at/after anchor, early entries/n>K/n<m, root/cursor/acc mismatch, proof failure
-rollback, EOA/7702 negative, forced Discard and #205 conservation/boundary tests.
+rollback, overdue equality and expiry+1 admission/trigger races, freeze of all
+mutation paths, EOA/7702 negative, forced Discard and #205 conservation/boundary
+tests.
 A mock verifier can only test plumbing in test contracts, never establish real
 proof acceptance. Independent archival replay from pinned genesis and authenticated
 finality, artifact identities, proof soundness, native custody/runtime behavior,
