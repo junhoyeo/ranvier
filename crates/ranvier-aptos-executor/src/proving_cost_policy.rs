@@ -1079,6 +1079,9 @@ mod tests {
         p.issuance_base = Placeholder;
         assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
         let mut p = sample();
+        p.issuance_per_deposit = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
         p.max_deposits = Placeholder;
         assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
         let mut p = sample();

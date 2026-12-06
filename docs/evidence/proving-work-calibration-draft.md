@@ -8,6 +8,18 @@ number generator. No settlement proof was generated. The twofold margins below
 are explicit diagnostic scenarios, not statistically justified safety factors.
 They must not be installed into the execution spec or used for admission.
 
+## Current variable-issuance scenario
+
+The owner superseded the fixed two-deposit issuance and 4 MiB witness scenarios
+below. The current unqualified scenario caps the witness at 2,097,152 bytes and
+permits up to four deposits. D_issue(0) = 0; for positive n, D_issue(n) =
+85,535,726 + 115,000,000 × n PGU. These issuance values have not been measured
+on the variable-count guest. With the existing forced-only assumptions, the
+maximum reservation is 1,417,060,648 PGU against a 1,500,000,000-PGU budget,
+leaving 82,939,352 PGU. This arithmetic is not a liveness guarantee or bound;
+D_discard, witness shapes and failure paths remain unqualified. The older
+fixed-two-deposit and 4 MiB figures below are historical comparisons only.
+
 ## Units and model boundaries
 
 PGU means the SDK's normalized execution estimate, not Move gas, proving time,
