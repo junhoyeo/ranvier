@@ -4,8 +4,8 @@
 This isolated experimental guest hashes exactly the supplied raw bytes once. It
 is not a DA implementation, transaction, settlement guest, proof, or fee
 measurement. Frozen A revision `2538515` was built and executed on legacy BCS
-hash-size controls; those controls are not valid v3 envelopes. See the eventual
-measurement evidence for results and limitations.
+hash-size controls; those controls are not v3 envelopes. See [the A evidence](../../docs/evidence/da-hash-guest-a-2538515.md)
+for results and limitations.
 
 ## Implementations and provenance
 

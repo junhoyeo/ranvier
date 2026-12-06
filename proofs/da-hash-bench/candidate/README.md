@@ -3,7 +3,9 @@
 
 Measure the [A guest](../README.md) first. This is a separate diagnostic guest,
 not the current Ranvier commitment implementation and not a production change.
-It has not been built or executed. Different guest ELFs introduce different fixed
+A local build and execution of frozen `ff17c5a` is documented in
+[the B evidence](../../../docs/evidence/da-hash-guest-b-ff17c5a.md).
+Different guest ELFs introduce different fixed
 overheads, so neither raw clock differences nor baseline subtraction alone
 establish an isolated operation cost or proof cost.
 
