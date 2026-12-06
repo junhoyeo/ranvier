@@ -76,7 +76,7 @@ abstract contract AtomicAdmissionV3 {
     function _freezeInbox() internal virtual;
     /// Must authenticate both exact deposit prefixes against same paired inbox,
     /// enforce maturation/caps, and validate all custody-specific obligations.
-    function _validateDeposits(S.TaoBoundary memory oldB, S.TaoBoundary memory newB) internal view virtual;
+    function _validateDeposits(S.TaoBoundary memory oldB, S.TaoBoundary memory newB, uint256 anchor) internal view virtual;
 
     function _triggerEscape() internal {
         if (escaped || !_overdue()) revert Invalid();
@@ -120,7 +120,7 @@ abstract contract AtomicAdmissionV3 {
             || n.supply != o.supply + consumed - refunds - withdrawals
             || ((t.outboxCount == 0) != (t.outboxRoot == bytes32(0)))
             || (t.postRoot == t.preRoot && n.depositsCount == o.depositsCount && t.forcedTo == t.forcedFrom)) revert Invalid();
-        _validateDeposits(o, n);
+        _validateDeposits(o, n, t.anchorBlock);
         bytes memory values = V.encode(t);
         verifier.verifyProof(vkey, values, proof);
         acceptedHead = sha256(values); acceptedHeight = t.height; acceptedEpoch = t.epoch;
