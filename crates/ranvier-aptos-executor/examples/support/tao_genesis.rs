@@ -100,6 +100,14 @@ pub fn balance(state: &InMemoryStateStore, owner: AccountAddress) -> Result<u64>
 }
 
 pub fn build(bundle_path: &Path) -> Result<InMemoryStateStore> {
+    build_with_features(bundle_path, None)
+}
+
+/// Construct a distinct test-only genesis with explicitly selected features.
+pub fn build_with_features(
+    bundle_path: &Path,
+    features: Option<aptos_types::on_chain_config::Features>,
+) -> Result<InMemoryStateStore> {
     let bytes = fs::read(bundle_path)?;
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&bytes)) == bundle_sha3()?,
@@ -132,7 +140,7 @@ pub fn build(bundle_path: &Path) -> Result<InMemoryStateStore> {
             voting_power_increase_limit: 50,
             employee_vesting_start: 1663456089,
             employee_vesting_period_duration: 300,
-            initial_features_override: None,
+            initial_features_override: features,
             randomness_config_override: None,
             jwk_consensus_config_override: None,
             initial_jwks: vec![],

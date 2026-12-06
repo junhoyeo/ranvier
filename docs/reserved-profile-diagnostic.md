@@ -12,4 +12,6 @@ change the framework. It will report the exact VM status and check that no
 reserved module was written. If the upstream VM or Move framework rejects the
 transaction before the output guard, that does not test the guard.
 
-No executable diagnostic or validation result is claimed yet.
+A source-only generator is present, but its output has not been observed or pinned.
+It does not yet test the precommit gate or establish sparse or guest parity.
+No build or validation result is claimed.
