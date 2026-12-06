@@ -257,6 +257,17 @@ fn event(
     ensure!(matches.len() == 1, "wrong typed event count");
     AptosValueAnnotator::new(state).view_resource(&parsed, matches[0].event_data())
 }
+fn check_output_parity(full: &[u8], pinned: &[u8], sparse: &[u8]) -> Result<()> {
+    ensure!(
+        full == pinned,
+        "full native outputs differ from pinned fixture"
+    );
+    ensure!(
+        full == sparse,
+        "sparse native outputs differ from full execution"
+    );
+    Ok(())
+}
 fn require_publication_time(
     clock: u64,
     timestamp: u64,
@@ -377,16 +388,18 @@ fn main() -> Result<()> {
         ..Default::default()
     })?;
     let outputs = executor.execute(&state, txs.clone(), Mode::SequentialOnly)?;
-    ensure!(
-        outputs.len() == 2 && bcs::to_bytes(&outputs)? == expected_outputs,
-        "full native outputs differ"
-    );
+    ensure!(outputs.len() == 2, "wrong full native output count");
+    let output_bytes = bcs::to_bytes(&outputs)?;
     let sparse = WitnessState::new(root, 2, &witness_bytes)?;
-    let sparse_outputs = executor.execute(&sparse, txs.clone(), Mode::SequentialOnly)?;
-    ensure!(
-        bcs::to_bytes(&sparse_outputs)? == expected_outputs,
-        "sparse native outputs differ"
-    );
+    // The reviewed guest disables framework prefetch for sparse execution.
+    // Keep the full-state reference executor above unchanged.
+    let sparse_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+        concurrency_level: 1,
+        max_gas_per_block: 4_000_000,
+    })?;
+    let sparse_outputs = sparse_executor.execute(&sparse, txs.clone(), Mode::SequentialOnly)?;
+    let sparse_output_bytes = bcs::to_bytes(&sparse_outputs)?;
+    check_output_parity(&output_bytes, &expected_outputs, &sparse_output_bytes)?;
     let sparse_roots = sparse.roots_after(&sparse_outputs)?;
     let pre_supply = supply(&state)?;
     let holding_before = balance(&state, holding)?;
@@ -604,7 +617,7 @@ fn main() -> Result<()> {
         "requested":17,"paid":17,"grant_id":grant_id,"grant_total":grant_total,"status":0,"abort_code":0,
         "before":before,"after":after});
     let obs = json!({"diagnostic_only":true,"pre_root":ROOT,"pre_version":2,"post_root":format!("{:x}",state_commitment(&state.values)?),
-        "post_version":4,"kept_count":2,"outputs_sha3":format!("{:x}",HashValue::sha3_256_of(&expected_outputs)),
+        "post_version":4,"kept_count":2,"outputs_sha3":format!("{:x}",HashValue::sha3_256_of(&output_bytes)),
         "parent_clock_microseconds":clock,"publication_timestamp_secs":timestamp,
         "timestamp_scope":"caller supplied; independently authenticate publication",
         "expiration_timestamp_secs":txs.iter().map(|tx|tx.expiration_timestamp_secs()).collect::<Vec<_>>(),
@@ -613,7 +626,7 @@ fn main() -> Result<()> {
         "alpha_effect_rows":[alpha],"pre_supply":pre_supply,"post_supply":after_supply,"holding_before":holding_before,
         "holding_after":holding_after,"holding_inflow_rao":holding_after-holding_before,"fees":fees,
         "withdrawal":withdrawal.context("missing withdrawal")?,"intermediate_roots":roots});
-    write_new(out_outputs, &expected_outputs)?;
+    write_new(out_outputs, &output_bytes)?;
     write_new(out_json, &serde_json::to_vec_pretty(&obs)?)?;
     println!("diagnostic native full/sparse replay; not finality, proof or authority");
     Ok(())
@@ -633,6 +646,12 @@ mod tests {
         assert_eq!(number(&AnnotatedMoveValue::U64(7)).unwrap(), 7);
         assert!(number(&AnnotatedMoveValue::Bool(false)).is_err());
         assert!(hex_to_bytes("xyz").is_err());
+    }
+    #[test]
+    fn output_parity_rejects_either_reference_mismatch() {
+        assert!(check_output_parity(b"native", b"native", b"native").is_ok());
+        assert!(check_output_parity(b"native", b"changed", b"native").is_err());
+        assert!(check_output_parity(b"native", b"native", b"changed").is_err());
     }
     #[test]
     fn time_and_request_vectors() {
