@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["block"]
+
+[patch.crates-io]
+merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+keccak = { path = "../patches/keccak" }
+tiny-keccak = { path = "../patches/tiny-keccak" }
+
+[patch."https://github.com/aptos-labs/aptos-core"]
+aptos-block-executor = { path = "block" }
+aptos-vm = { path = "../.chain184-guest/aptos-vm" }
+aptos-vm-types = { path = "../patches/aptos-vm-types-guest" }
+move-vm-runtime = { path = "../patches/move-vm-runtime" }

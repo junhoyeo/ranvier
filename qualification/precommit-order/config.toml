@@ -1,0 +1,3 @@
+# Required by aptos-runtimes at the pinned Aptos revision.
+[build]
+rustflags = ["--cfg", "tokio_unstable"]

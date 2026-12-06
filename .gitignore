@@ -20,3 +20,6 @@ ranvier-worker-linux-x86_64
 
 # Reconstructed chain184 guest overlays
 .chain184-guest/
+
+# Generated test-only precommit workspace
+.precommit-order-test/
