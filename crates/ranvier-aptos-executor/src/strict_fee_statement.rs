@@ -59,6 +59,7 @@ mod tests {
         let good = fee_event(fee);
         let malformed = ContractEvent::new_v2((*FEE_STATEMENT_EVENT_TYPE).clone(), vec![1]).unwrap();
         assert!(extract(&kept(vec![], 100)).is_err());
+        assert!(extract(&kept(vec![malformed.clone()], 100)).is_err());
         assert!(extract(&kept(vec![good.clone(), good.clone()], 100)).is_err());
         assert!(extract(&kept(vec![malformed.clone(), good.clone()], 100)).is_err());
         assert!(extract(&kept(vec![good.clone(), malformed], 100)).is_err());
