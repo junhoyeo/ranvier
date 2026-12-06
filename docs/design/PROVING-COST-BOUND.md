@@ -35,8 +35,8 @@ fixed-width checked arithmetic and rounding. F, W and B must cover the
 applicable DA and framing work, not just the fixed hash base. A witness never supplies spec
 values. A v3 vault pins the spec hash and the guest commits it. Calibration
 fields remain `Placeholder` and finalization fails closed until qualification.
-The policy's version 4 BCS schema replaces all earlier draft layouts, including
-intermediate version 2 and 3 drafts. Those drafts are abandoned; their spec digests
+The policy's version 5 BCS schema replaces all earlier draft layouts, including
+intermediate version 2, 3 and 4 drafts. Those drafts are abandoned; their spec digests
 are not valid for this layout. A new execution-spec digest is required and
 there is no implicit migration.
 
@@ -64,8 +64,22 @@ there is no implicit migration.
 * `A[auth_kind]` is the per-transaction fixed allowance for the specified
   allowed authenticator configuration, including its allowed maximum signer
   count and fixed unmetered framework/prologue/epilogue/cleanup work. The spec
-  rejects unsupported kinds/counts at admission. AA authenticators may be
-  excluded from v1; verify the actual pinned genesis rather than assume it.
+  rejects unsupported kinds/counts at admission. The owner-selected rule permits
+  only single Ed25519 as a forced Keep; unsupported forced authenticators,
+  including fee-payer Ed25519, must instead be authenticated forced Discards.
+  Ordinary fee-payer Ed25519 has an owner-selected 3A diagnostic allowance
+  (256,607,178 PGU) once per transaction, not a per-signature charge. The
+  single Ed25519 kind includes both legacy TransactionAuthenticator::Ed25519
+  and SingleSender containing AccountAuthenticator::Ed25519. FeePayer requires
+  Ed25519 sender and payer and empty secondary-address and signer vectors.
+  All other shapes are rejected for ordinary Keeps and become authenticated
+  Discards when forced. Native fee-payer verification may check the sender
+  twice before verifying the payer; 3A reflects up to three verification
+  attempts but is not a benchmark-proven bound. In pinned Aptos revision
+  `e33e3c1`, `types/src/transaction/authenticator.rs:171-175,241,765-771`
+  show the legacy and SingleSender Ed25519 signature paths, while lines 183-218
+  show the fee-payer retry. Shape classification does not verify signatures.
+  AA authenticators are excluded until separately qualified.
 * `signed_bytes` is the byte length of each complete canonical BCS signed
   transaction, authenticators included. For a forced malformed item use its
   exact authenticated queue bytes even if no signer can be authenticated. It
@@ -134,7 +148,7 @@ batch, and requires the spec-level checked inequality:
 ```text
 F + D_issue_batch * max_issuance_items
   + W * max_batch_witness_bytes
-  + K * (B * max_forced_tx_bytes + max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas))
+  + K * (B * max_forced_tx_bytes + max(D_discard, A_forced_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas))
   <= batch_budget
 ```
 
@@ -147,6 +161,12 @@ schedule execution limit is proposed in external units, its conversion to
 internal units must be verified against the independently pinned scale. No gas
 schedule change is made by this draft. K caps consumed forced items; it does
 not define which queue entries are due or prove the FIFO prefix is available.
+
+`A_forced_max` ranges only over the policy-pinned forced-Keep authenticator
+subset, not the ordinary fee-payer allowance. The policy must guarantee at least
+one forced-Keep kind, and the current rule permits only single Ed25519. A forced
+unsupported authenticator uses the separate D_discard branch, not a Keep.
+D_discard remains unmeasured and does not prove forced-discard liveness.
 
 The pinned issuance item cap is at most one for the current guest. The
 nonnegative item cost and cap use checked multiplication and addition; the
@@ -248,7 +268,8 @@ also specified provisional K = 2, D_discard = 85,535,726 PGU, witness cap
 65,536/500/2,000, and forced caps are 4,096/100/200. The gas caps refer to
 external FeeStatement components, not signed max gas. D_discard is unmeasured,
 the caps are unqualified, and these scenarios do not activate a policy or
-establish queue progress. Authenticator kinds remain unselected. See
+establish queue progress. The owner-selected authenticator classes and forced
+subset still require guest integration and qualification. See
 [the diagnostic note](../evidence/proving-work-calibration-draft.md) for the
 inputs, arithmetic and limitations.
 
