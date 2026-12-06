@@ -125,7 +125,7 @@ fn main() -> Result<()> {
     let features_key = StateKey::on_chain_config::<aptos_types::on_chain_config::Features>()?;
     let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
     let chain_id = ChainId::fetch_config(&View(&parent)).context("missing chain ID")?.id();
-    let vm = v3_draft_executor::executor(spec_path, pin_path, chain_id,
+    let (vm, _spec) = v3_draft_executor::executor(spec_path, pin_path, chain_id,
         parent.values.get(&features_key).context("missing features")?.bytes().as_ref(),
         parent.values.get(&gas_key).context("missing gas schedule")?.bytes().as_ref())?;
     let outputs = vm.execute(&View(&parent), txs.clone(), ranvier_core::Mode::SequentialOnly)?;

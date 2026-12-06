@@ -14,9 +14,10 @@ use aptos_types::{
     state_store::{state_key::StateKey, state_slot::StateSlot, state_value::StateValue,
         state_storage_usage::StateStorageUsage, StateViewResult, TStateView},
     transaction::{SignedTransaction, TransactionStatus},
+    write_set::TransactionWrite,
 };
 use ranvier_aptos_executor::{apply_outputs, authenticated_state::{CumulativeOverlay, WitnessState},
-    execution_spec::ExecutionSpecV1, state_commitment, wire::general_user_output, StateSnapshot};
+    state_commitment, wire::general_user_output, StateSnapshot};
 use ranvier_core::Mode;
 use std::{collections::{BTreeMap, BTreeSet}, fs::{self, OpenOptions}, io::Write, path::Path, sync::Mutex};
 
@@ -74,12 +75,11 @@ fn main() -> Result<()> {
     let gas = parent.values.get(&gas_key).ok_or_else(|| anyhow::anyhow!("missing gas"))?.bytes();
     let chain_id = aptos_types::chain_id::ChainId::fetch_config(&view)
         .ok_or_else(|| anyhow::anyhow!("missing chain ID"))?.id();
-    let vm = v3_draft_executor::executor(spec_path, pin_path, chain_id, features.as_ref(), gas.as_ref())?;
+    let (vm, spec) = v3_draft_executor::executor(spec_path, pin_path, chain_id, features.as_ref(), gas.as_ref())?;
     let outputs = vm.execute(&view, txs.clone(), Mode::SequentialOnly)?;
     ensure!(outputs.len() == txs.len(), "output count mismatch");
     ensure!(outputs.iter().all(|out| matches!(out.status(), TransactionStatus::Keep(_))),
         "discard or retry is outside this local capture");
-    let spec: ExecutionSpecV1 = bcs::from_bytes(&fs::read(spec_path)?)?;
     let reserved: Vec<_> = spec.reserved_addresses.iter().copied()
         .map(move_core_types::account_address::AccountAddress::new).collect();
     let mut guard = RecordingOverlay { base: &view, writes: BTreeMap::new() };

@@ -7,7 +7,7 @@ use aptos_crypto::HashValue;
 use ranvier_aptos_executor::{execution_spec::ExecutionSpecV1, proving_work_spec::Calibrated, AptosExecutor, ExecutionSettings};
 use std::{ffi::OsStr, fs};
 
-pub fn executor(spec_path: &OsStr, pin_path: &OsStr, chain_id: u8, features: &[u8], gas: &[u8]) -> Result<AptosExecutor> {
+pub fn executor(spec_path: &OsStr, pin_path: &OsStr, chain_id: u8, features: &[u8], gas: &[u8]) -> Result<(AptosExecutor, ExecutionSpecV1)> {
     let bytes = fs::read(spec_path)?;
     ensure!(bytes.len() <= ranvier_aptos_executor::execution_spec::MAX_EMBEDDED_EXECUTION_SPEC_BYTES, "spec too large");
     let spec: ExecutionSpecV1 = bcs::from_bytes(&bytes).context("decode guest execution spec")?;
@@ -29,5 +29,6 @@ pub fn executor(spec_path: &OsStr, pin_path: &OsStr, chain_id: u8, features: &[u
     let mut verifier = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas_config.feature_version, &feature_config);
     verifier.max_function_definitions = Some(2048);
     ensure!(spec.v3_verifier_config()? == verifier, "spec verifier differs from parent-derived draft config");
-    AptosExecutor::new_v3_draft_sparse(ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &pin)
+    let executor = AptosExecutor::new_v3_draft_sparse(ExecutionSettings { concurrency_level: 1, ..Default::default() }, &spec, &pin)?;
+    Ok((executor, spec))
 }
