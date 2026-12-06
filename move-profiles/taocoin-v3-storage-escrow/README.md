@@ -8,8 +8,9 @@ not be activated or used for funded execution.
 signers. The VM must authenticate the exact framework and use committed per-key
 metadata, not transaction-supplied values or the informational fee statement.
 The resource holds reserved principal and earned fees; excess holding balance is
-not earned. Settlement transfers gross from the actual gas payer and refund back
-to that payer. Refunds above the old reserve and deposits above gross abort.
+not earned. After checking gross affordability, settlement transfers the net
+amount between the actual gas payer and holding store without minting. Refunds
+above the old reserve and deposits above gross abort.
 There is no payout function. This draft rejects permissioned senders and payers
 and requires default-to-FA gas operations. Both restrictions must be part of the
 admitted v3 execution spec and tested; they are not compatibility claims.

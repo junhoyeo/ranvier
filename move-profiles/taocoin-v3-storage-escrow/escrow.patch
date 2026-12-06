@@ -17,7 +17,7 @@
  
      /// Stores burn capability to burn the gas fees.
      struct AptosCoinCapabilities has key {
-@@ -82,6 +92,70 @@
+@@ -82,6 +92,81 @@
          account::create_resource_address(&@aptos_framework, b"ranvier fee holding")
      }
  
@@ -47,8 +47,11 @@
 +        let (next_reserved, next_earned) = next_storage_allocation(
 +            escrow.reserved, escrow.earned, gross, deposit, refund
 +        );
-+        aptos_account::transfer_for_gas(payer, holding, gross);
-+        aptos_account::transfer_for_gas(holding, payer, refund);
++        if (gross > refund) {
++            aptos_account::transfer_for_gas(payer, holding, gross - refund);
++        } else if (refund > gross) {
++            aptos_account::transfer_for_gas(holding, payer, refund - gross);
++        };
 +        escrow.reserved = next_reserved;
 +        escrow.earned = next_earned;
 +        assert!(
@@ -71,6 +74,14 @@
 +        assert!(reserved == 11 && earned == 9, 1);
 +        let (reserved, earned) = next_storage_allocation(reserved, earned, 6, 4, 0);
 +        assert!(reserved == 15 && earned == 11, 2);
++    }
++
++    #[test]
++    fun storage_allocation_allows_transient_gross_overflow() {
++        let max = 18446744073709551615u64;
++        let (reserved, earned) = next_storage_allocation(20, max - 25, 10, 0, 10);
++        assert!(reserved == 10 && earned == max - 15, 1);
++        assert!(reserved + earned == max - 5, 2);
 +    }
 +
 +    #[test]
