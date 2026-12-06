@@ -118,7 +118,7 @@ mod tests {
     use super::*;
     use crate::{
         authenticated_state::WitnessState,
-        lab_amm_observation::{check_swap, observe},
+        lab_amm_observation::{check_swap, observe, AMM_FIXTURE_VIEW_GAS},
         wire::encode_parent,
         StateSnapshot,
     };
@@ -307,8 +307,7 @@ mod tests {
         let version: u64 = env::var("RANVIER_AMM_PARENT_VERSION")?.parse()?;
         let chain: u8 = env::var("RANVIER_AMM_CHAIN_ID")?.parse()?;
         let max_gas: u64 = env::var("RANVIER_AMM_BLOCK_GAS")?.parse()?;
-        let view_gas: u64 = env::var("RANVIER_AMM_VIEW_GAS")?.parse()?;
-        ensure!(view_gas == 2_000_000, "fixture observer gas mismatch");
+        let view_gas = AMM_FIXTURE_VIEW_GAS;
         let max_transactions: usize = env::var("RANVIER_AMM_MAX_TRANSACTIONS")?.parse()?;
         let count: usize = env::var("RANVIER_AMM_TRANSACTION_COUNT")?.parse()?;
         let publisher: AccountAddress = env::var("RANVIER_AMM_PUBLISHER")?.parse()?;
