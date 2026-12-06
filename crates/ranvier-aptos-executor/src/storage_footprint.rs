@@ -4,7 +4,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use aptos_types::{
     state_store::{state_key::StateKey, state_value::StateValueMetadata},
-    write_set::WriteOp,
+    write_set::{TransactionWrite, WriteOp, WriteOpKind},
 };
 use aptos_vm_types::{
     abstract_write_op::AbstractResourceWriteOp, change_set::VMChangeSet,
@@ -107,6 +107,17 @@ pub fn storage_footprint(
                 seen.insert(key.clone()),
                 "duplicate state key in change set"
             );
+            match op.write_op_kind() {
+                WriteOpKind::Creation => ensure!(old.is_none(), "creation over existing key"),
+                WriteOpKind::Modification => ensure!(old.is_some(), "modification of missing key"),
+                WriteOpKind::Deletion => {
+                    let metadata = old.as_ref().context("deletion of missing key")?;
+                    ensure!(
+                        metadata == op.metadata(),
+                        "deletion metadata differs from prestate"
+                    );
+                }
+            }
             let before = Deposits::from_metadata(old.as_ref());
             let after = if op.is_delete() {
                 Deposits::default()
@@ -136,6 +147,10 @@ pub fn storage_footprint(
         record(key, op, resource_metadata(key)?)?;
     }
     for (key, write) in module_writes.writes() {
+        ensure!(
+            *key == StateKey::module(write.module_address(), write.module_name()),
+            "module key does not match module id"
+        );
         record(
             key,
             write.write_op(),
@@ -226,6 +241,186 @@ mod tests {
             |_, _| unreachable!()
         )
         .is_err());
+    }
+
+    fn metadata(slot: u64, bytes: u64) -> StateValueMetadata {
+        use aptos_types::state_store::state_value::PersistedStateValueMetadata;
+        PersistedStateValueMetadata::V1 {
+            slot_deposit: slot,
+            bytes_deposit: bytes,
+            creation_time_usecs: 0,
+        }
+        .into_in_mem_form()
+    }
+
+    fn changes(
+        writes: BTreeMap<StateKey, AbstractResourceWriteOp>,
+        aggregators: BTreeMap<StateKey, WriteOp>,
+    ) -> VMChangeSet {
+        VMChangeSet::new(
+            writes,
+            vec![],
+            BTreeMap::new(),
+            aggregators,
+            BTreeMap::new(),
+        )
+    }
+
+    #[test]
+    fn validates_prestate_and_legacy_existence() {
+        let key = StateKey::raw(b"key");
+        let modules = ModuleWriteSet::empty();
+        let observe = |op: WriteOp, old: Option<StateValueMetadata>| {
+            let set = changes(
+                BTreeMap::from([(key.clone(), AbstractResourceWriteOp::Write(op))]),
+                BTreeMap::new(),
+            );
+            storage_footprint(&set, &modules, |_| Ok(old.clone()), |_, _| unreachable!())
+        };
+        let legacy = StateValueMetadata::none();
+        assert!(observe(WriteOp::legacy_creation(vec![].into()), None).is_ok());
+        assert!(observe(
+            WriteOp::legacy_creation(vec![].into()),
+            Some(legacy.clone())
+        )
+        .is_err());
+        assert!(observe(WriteOp::legacy_modification(vec![].into()), None).is_err());
+        assert!(observe(
+            WriteOp::legacy_modification(vec![].into()),
+            Some(legacy.clone())
+        )
+        .is_ok());
+        assert!(observe(WriteOp::legacy_deletion(), None).is_err());
+        assert!(observe(WriteOp::legacy_deletion(), Some(metadata(1, 0))).is_err());
+        assert!(observe(WriteOp::legacy_deletion(), Some(legacy)).is_ok());
+        let added = observe(WriteOp::creation(vec![].into(), metadata(4, 2)), None).unwrap();
+        assert_eq!((added.added, added.removed), (6, 0));
+        let growth = observe(
+            WriteOp::modification(vec![].into(), metadata(4, 5)),
+            Some(metadata(4, 2)),
+        )
+        .unwrap();
+        assert_eq!((growth.added, growth.removed), (3, 0));
+        assert!(observe(WriteOp::deletion(metadata(3, 0)), Some(metadata(4, 0))).is_err());
+    }
+
+    #[test]
+    fn handles_group_aggregator_and_module_metadata() {
+        use aptos_vm_types::{
+            abstract_write_op::GroupWrite, module_write_set::ModuleWrite,
+            resolver::ResourceGroupSize,
+        };
+        use move_core_types::{account_address::AccountAddress, identifier::Identifier};
+        let group_key = StateKey::raw(b"group");
+        let agg_key = StateKey::raw(b"aggregator");
+        let group = GroupWrite::new(
+            WriteOp::deletion(metadata(3, 2)),
+            BTreeMap::new(),
+            ResourceGroupSize::zero_concrete(),
+            5,
+        );
+        let set = changes(
+            BTreeMap::from([(
+                group_key.clone(),
+                AbstractResourceWriteOp::WriteResourceGroup(group),
+            )]),
+            BTreeMap::from([(
+                agg_key.clone(),
+                WriteOp::creation(vec![].into(), metadata(2, 1)),
+            )]),
+        );
+        let id = ModuleId::new(AccountAddress::ONE, Identifier::new("example").unwrap());
+        let key = StateKey::module(id.address(), id.name());
+        let modules = ModuleWriteSet::new(BTreeMap::from([(
+            key.clone(),
+            ModuleWrite::new(
+                id.clone(),
+                WriteOp::modification(vec![].into(), metadata(4, 4)),
+            ),
+        )]));
+        let found = storage_footprint(
+            &set,
+            &modules,
+            |key| {
+                if key == &group_key {
+                    Ok(Some(metadata(3, 2)))
+                } else if key == &agg_key {
+                    Ok(None)
+                } else {
+                    unreachable!()
+                }
+            },
+            |k, module| {
+                assert_eq!(k, &key);
+                assert_eq!(module, &id);
+                Ok(Some(metadata(4, 2)))
+            },
+        )
+        .unwrap();
+        assert_eq!((found.added, found.removed), (5, 5));
+        assert_eq!(found.changes.len(), 3);
+        let wrong = ModuleWriteSet::new(BTreeMap::from([(
+            StateKey::raw(b"wrong"),
+            ModuleWrite::new(id, WriteOp::legacy_creation(vec![].into())),
+        )]));
+        assert!(storage_footprint(
+            &VMChangeSet::empty(),
+            &wrong,
+            |_| unreachable!(),
+            |_, _| unreachable!()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn squash_of_delete_then_recreate_cannot_match_delete_footprint() {
+        let key = StateKey::raw(b"slot");
+        let original = metadata(7, 2);
+        let mut first = changes(
+            BTreeMap::from([(
+                key.clone(),
+                AbstractResourceWriteOp::Write(WriteOp::deletion(original.clone())),
+            )]),
+            BTreeMap::new(),
+        );
+        let deleted = storage_footprint(
+            &first,
+            &ModuleWriteSet::empty(),
+            |_| Ok(Some(original.clone())),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        let next = changes(
+            BTreeMap::from([(
+                key,
+                AbstractResourceWriteOp::Write(WriteOp::creation(vec![].into(), metadata(0, 0))),
+            )]),
+            BTreeMap::new(),
+        );
+        first.squash_additional_change_set(next).unwrap();
+        let final_footprint = storage_footprint(
+            &first,
+            &ModuleWriteSet::empty(),
+            |_| Ok(Some(original.clone())),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        assert!(deleted.ensure_unchanged(&final_footprint).is_err());
+    }
+
+    #[test]
+    fn checked_totals_reject_overflow() {
+        let mut footprint = StorageFootprint {
+            added: u128::MAX,
+            ..StorageFootprint::default()
+        };
+        assert!(footprint
+            .insert(
+                StateKey::raw(b"overflow"),
+                Deposits::default(),
+                Deposits { slot: 1, bytes: 0 }
+            )
+            .is_err());
     }
 
     #[test]
