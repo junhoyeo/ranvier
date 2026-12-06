@@ -25,11 +25,13 @@ def main():
     parser.add_argument("--lock", required=True)
     parser.add_argument("--harness-source", required=True, help="immutable source archive")
     parser.add_argument("--verifier-source", required=True, help="immutable source archive")
+    parser.add_argument("--build-evidence", required=True, help="immutable build log and Cargo metadata archive")
+    parser.add_argument("--non-verifier-lock", required=True, help="canonical non-verifier dependency and feature graph")
     args = parser.parse_args()
     inventory = json.loads(pathlib.Path(args.inventory).read_text(encoding="utf-8"))
     output = pathlib.Path(args.output).resolve()
     output.mkdir()  # fail rather than overwrite evidence
-    artifacts = {key: identity(getattr(args, key)) for key in ("binary", "lock", "harness_source", "verifier_source")}
+    artifacts = {key: identity(getattr(args, key)) for key in ("binary", "lock", "harness_source", "verifier_source", "build_evidence", "non_verifier_lock")}
     receipt = {"inventory_sha256": digest(args.inventory), "artifacts": artifacts, "runs": []}
     for profile in inventory["profiles"]:
         cases = [c["path"] for c in inventory["cases"] if profile in c["expected"]]
