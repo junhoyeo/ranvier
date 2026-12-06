@@ -307,7 +307,11 @@ fn prepare_load_fixture() -> Result<()> {
     let setup = executor.execute(&setup_view, vec![publish.clone()], Mode::SequentialOnly)?;
     ensure!(
         setup.len() == 1 && setup[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
-        "fixture publication failed"
+        "fixture publication failed: {:?}",
+        setup
+            .iter()
+            .map(|output| output.status())
+            .collect::<Vec<_>>()
     );
     let mut created = BTreeSet::new();
     for (key, op) in setup[0].write_set().write_op_iter() {
