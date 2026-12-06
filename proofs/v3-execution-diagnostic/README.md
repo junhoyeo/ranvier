@@ -11,8 +11,8 @@ thin adapter duplicates the block-executor setup because the shared executor's
 v3 constructor is native-only and legacy guest overlays do not contain that
 manager API. Parity with the shared native executor is not established.
 
-The embedded chain-184 v6 spec is synthetic and unqualified. Its work policy
-remains placeholder; it is not an approved genesis or deployment pin. Input is three SP1
+The embedded chain-184 v6 spec is synthetic and unqualified. It contains the
+explicit provisional work policy; it is not an approved genesis or deployment pin. Input is three SP1
 records: (1) provisional canonical BCS ReplayEnvelope::V1, (2) sparse witness,
 and (3) exactly 96 bytes of BCS `(outputs_sha3: [u8;32], post_root: [u8;32],
 da_commitment: [u8;32])`. Expected values are host comparisons, not authority.
