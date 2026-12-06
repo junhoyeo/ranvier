@@ -54,8 +54,9 @@ pub struct ProvingWorkSpecV1 {
     pub read_byte: Calibrated<u64>,
     pub write_base: Calibrated<u64>,
     pub write_byte: Calibrated<u64>,
-    pub module_load_base: Calibrated<u64>,
-    pub module_load_byte: Calibrated<u64>,
+    pub module_access: Calibrated<u64>,
+    pub module_first_use_base: Calibrated<u64>,
+    pub module_first_use_byte: Calibrated<u64>,
     pub publish_verification_fixed: Calibrated<u64>,
     pub publish_verification_module_byte: Calibrated<u64>,
     pub publish_verification_function: Calibrated<u64>,
@@ -69,6 +70,9 @@ pub struct ProvingWorkSpecV1 {
     pub batch_limit: Calibrated<u64>,
     pub transaction_allocation_bytes: Calibrated<u64>,
     pub batch_allocation_bytes: Calibrated<u64>,
+    pub transaction_module_access_limit: Calibrated<u64>,
+    pub module_name_max_bytes: Calibrated<u64>,
+    pub batch_first_use_limit: Calibrated<u64>,
 }
 
 /// These sets are independently trusted and describe the complete supported
@@ -126,8 +130,9 @@ impl ProvingWorkSpecV1 {
         value(&self.read_byte)?;
         value(&self.write_base)?;
         value(&self.write_byte)?;
-        value(&self.module_load_base)?;
-        value(&self.module_load_byte)?;
+        value(&self.module_access)?;
+        value(&self.module_first_use_base)?;
+        value(&self.module_first_use_byte)?;
         value(&self.publish_verification_fixed)?;
         value(&self.publish_verification_module_byte)?;
         value(&self.publish_verification_function)?;
@@ -153,12 +158,18 @@ impl ProvingWorkSpecV1 {
         let batch = value(&self.batch_limit)?;
         let transaction_bytes = value(&self.transaction_allocation_bytes)?;
         let batch_bytes = value(&self.batch_allocation_bytes)?;
+        let module_access_limit = value(&self.transaction_module_access_limit)?;
+        let module_name_max_bytes = value(&self.module_name_max_bytes)?;
+        let batch_first_use_limit = value(&self.batch_first_use_limit)?;
         if transaction == 0
             || batch == 0
             || transaction > batch
             || transaction_bytes == 0
             || batch_bytes == 0
             || transaction_bytes > batch_bytes
+            || module_access_limit == 0
+            || module_name_max_bytes == 0
+            || batch_first_use_limit == 0
         {
             return Err(SpecError::InvalidLimits);
         }
@@ -200,8 +211,9 @@ mod tests {
             read_byte: Value(1),
             write_base: Value(1),
             write_byte: Value(1),
-            module_load_base: Value(1),
-            module_load_byte: Value(1),
+            module_access: Value(1),
+            module_first_use_base: Value(1),
+            module_first_use_byte: Value(1),
             publish_verification_fixed: Value(1),
             publish_verification_module_byte: Value(1),
             publish_verification_function: Value(1),
@@ -233,6 +245,9 @@ mod tests {
             batch_limit: Value(20),
             transaction_allocation_bytes: Value(30),
             batch_allocation_bytes: Value(40),
+            transaction_module_access_limit: Value(50),
+            module_name_max_bytes: Value(60),
+            batch_first_use_limit: Value(70),
         }
     }
 
@@ -291,14 +306,15 @@ mod tests {
         spec.read_byte = Value(7);
         spec.write_base = Value(8);
         spec.write_byte = Value(9);
-        spec.module_load_base = Value(10);
-        spec.module_load_byte = Value(11);
-        spec.publish_verification_fixed = Value(12);
-        spec.publish_verification_module_byte = Value(13);
-        spec.publish_verification_function = Value(14);
-        spec.publish_verification_dependency = Value(15);
-        spec.publish_verification_imported_handle = Value(16);
-        spec.allocation_byte = Value(17);
+        spec.module_access = Value(10);
+        spec.module_first_use_base = Value(11);
+        spec.module_first_use_byte = Value(12);
+        spec.publish_verification_fixed = Value(13);
+        spec.publish_verification_module_byte = Value(14);
+        spec.publish_verification_function = Value(15);
+        spec.publish_verification_dependency = Value(16);
+        spec.publish_verification_imported_handle = Value(17);
+        spec.allocation_byte = Value(18);
         // Independently assemble the BCS primitives in documented field order:
         // u32 little endian, enum variant 1, u64 little endian, then vector
         // lengths (single-byte ULEB128 here) and their entries.
@@ -309,7 +325,7 @@ mod tests {
             out.push(1);
             out.extend_from_slice(&value.to_le_bytes());
         }
-        for value in 1..=17 {
+        for value in 1..=18 {
             append_value(&mut expected, value);
         }
         expected.push(2);
@@ -326,7 +342,7 @@ mod tests {
         append_value(&mut expected, 6);
         append_value(&mut expected, 1);
         append_value(&mut expected, 2);
-        for value in [10, 20, 30, 40] {
+        for value in [10, 20, 30, 40, 50, 60, 70] {
             append_value(&mut expected, value);
         }
         assert_eq!(bcs::to_bytes(&spec).unwrap(), expected);
@@ -363,6 +379,15 @@ mod tests {
         spec.publish_verification_fixed = Placeholder;
         assert_eq!(check(&spec), Err(SpecError::Placeholder));
         spec = sample();
+        spec.module_access = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.module_first_use_base = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.module_first_use_byte = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
         spec.natives[0].per_input_unit = Placeholder;
         assert_eq!(check(&spec), Err(SpecError::Placeholder));
         spec = sample();
@@ -374,6 +399,24 @@ mod tests {
         spec = sample();
         spec.transaction_allocation_bytes = Placeholder;
         assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.transaction_module_access_limit = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.transaction_module_access_limit = Value(0);
+        assert_eq!(check(&spec), Err(SpecError::InvalidLimits));
+        spec = sample();
+        spec.module_name_max_bytes = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.module_name_max_bytes = Value(0);
+        assert_eq!(check(&spec), Err(SpecError::InvalidLimits));
+        spec = sample();
+        spec.batch_first_use_limit = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.batch_first_use_limit = Value(0);
+        assert_eq!(check(&spec), Err(SpecError::InvalidLimits));
         spec = sample();
         spec.transaction_limit = Value(21);
         assert_eq!(check(&spec), Err(SpecError::InvalidLimits));

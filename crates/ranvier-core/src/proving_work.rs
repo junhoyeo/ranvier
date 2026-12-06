@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Inert accounting primitives for a caller-defined proving-work model.
 //!
-//! This module is not connected to execution, admission, or enforcement. The
-//! caller must version its spec and kind identifiers, emit deterministic event
+//! This module is not connected to execution, admission, or enforcement. Its
+//! schema and semantics are provisional and unfinalized; they must change in a
+//! coordinated manner before any pin. ModuleAccess and FirstUse are separate
+//! events, not collectively atomic. Callers must not treat arbitrary errors as
+//! duplicate FirstUse events. The caller must version its spec and kind
+//! identifiers, emit deterministic event
 //! cardinalities, and coordinate meter changes atomically with measured work.
 //! A rejected event does not change the meter, but cannot undo external work.
 //! Refunds are not provided. Publish verification is a structural charge, not
@@ -25,11 +29,25 @@
 //! actual guest allocation bound, production bounds, or calibration are
 //! established; finalization must remain disabled until integration and calibration.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Spec-defined, stable identifiers. A kind missing from its table is rejected.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct KindId(pub u32);
+
+/// Caller-supplied committed module identity and version. The caller must
+/// authenticate the address, canonical name, module hash and generation; the
+/// meter compares the supplied fields exactly and does not authenticate them.
+/// The caller must bound input and name length before parsing or allocation,
+/// using the pinned deserializer configuration's actual identifier limit.
+/// The boxed name retains no attacker-controlled spare vector capacity.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ModuleKey {
+    pub address: [u8; 32],
+    pub name: Box<[u8]>,
+    pub module_hash: [u8; 32],
+    pub committed_generation: u64,
+}
 
 /// Independent per-transaction and per-batch caps for one precompile kind.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,8 +77,9 @@ pub struct Weights {
     pub read_byte: u64,
     pub write_base: u64,
     pub write_byte: u64,
-    pub module_load_base: u64,
-    pub module_load_byte: u64,
+    pub module_access: u64,
+    pub first_use_base: u64,
+    pub first_use_byte: u64,
     pub publish_verification_fixed: u64,
     pub publish_verification_module_byte: u64,
     pub publish_verification_function: u64,
@@ -78,6 +97,9 @@ pub struct Limits {
     pub transaction: u64,
     pub batch_allocation_bytes: u64,
     pub transaction_allocation_bytes: u64,
+    pub transaction_module_access_limit: u64,
+    pub module_name_max_bytes: u64,
+    pub batch_first_use_limit: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -98,8 +120,8 @@ pub enum BatchEvent {
 }
 
 /// Transaction-scoped events can be recorded only during a transaction.
-/// Read, write and load events each describe one operation and its logical bytes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Read and write events describe one operation and its logical bytes.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TransactionEvent {
     Intrinsic,
     Read {
@@ -108,7 +130,17 @@ pub enum TransactionEvent {
     Write {
         bytes: u64,
     },
-    ModuleLoad {
+    /// One logical module lookup, including cache hits, metadata or absence.
+    /// Native and guest integrations must emit the same semantic count; this
+    /// meter does not install or enforce hooks. Byte costs are separate.
+    ModuleAccess,
+    /// Once per committed module version and generation per batch for
+    /// transaction-scoped deserialization and VM loading. The caller supplies
+    /// and authenticates every key field and the logical byte count. Loads
+    /// outside a transaction and staged or aborted work require separate
+    /// precharges; this event cannot cover them or enforce their coverage.
+    FirstUse {
+        key: ModuleKey,
         bytes: u64,
     },
     Bytecode {
@@ -145,6 +177,10 @@ pub enum MeterError {
     BatchPrecompileCapExceeded,
     TransactionLimitExceeded,
     BatchLimitExceeded,
+    TransactionModuleAccessLimitExceeded,
+    ModuleNameTooLong,
+    DuplicateFirstUse,
+    BatchFirstUseLimitExceeded,
     TransactionAllocationLimitExceeded,
     BatchAllocationLimitExceeded,
 }
@@ -158,6 +194,8 @@ pub struct Meter {
     transaction_used: Option<u64>,
     transaction_allocation_bytes: u64,
     batch_allocation_bytes: u64,
+    transaction_module_accesses: u64,
+    first_used_modules: BTreeSet<ModuleKey>,
     precompile_calls: BTreeMap<KindId, u64>,
     batch_precompile_calls: BTreeMap<KindId, u64>,
     finished: bool,
@@ -171,6 +209,8 @@ impl Meter {
             transaction_used: None,
             transaction_allocation_bytes: 0,
             batch_allocation_bytes: 0,
+            transaction_module_accesses: 0,
+            first_used_modules: BTreeSet::new(),
             precompile_calls: BTreeMap::new(),
             batch_precompile_calls: BTreeMap::new(),
             finished: false,
@@ -192,12 +232,18 @@ impl Meter {
             .map(|_| self.transaction_allocation_bytes)
     }
 
+    pub fn transaction_module_accesses(&self) -> Option<u64> {
+        self.transaction_used
+            .map(|_| self.transaction_module_accesses)
+    }
+
     pub fn begin_transaction(&mut self) -> Result<(), MeterError> {
         if self.finished || self.transaction_used.is_some() {
             return Err(MeterError::InvalidState);
         }
         self.precompile_calls.clear();
         self.transaction_allocation_bytes = 0;
+        self.transaction_module_accesses = 0;
         self.transaction_used = Some(0);
         Ok(())
     }
@@ -256,12 +302,36 @@ impl Meter {
         let w = &self.spec.weights;
         let mut pending_calls = None;
         let mut pending_allocation = None;
+        let mut pending_module_accesses = None;
+        let mut pending_first_use = None;
         let cost = match event {
             TransactionEvent::Intrinsic => w.transaction_intrinsic,
             TransactionEvent::Read { bytes } => add(w.read_base, mul(bytes, w.read_byte)?)?,
             TransactionEvent::Write { bytes } => add(w.write_base, mul(bytes, w.write_byte)?)?,
-            TransactionEvent::ModuleLoad { bytes } => {
-                add(w.module_load_base, mul(bytes, w.module_load_byte)?)?
+            TransactionEvent::ModuleAccess => {
+                let total = add(self.transaction_module_accesses, 1)?;
+                if total > self.spec.limits.transaction_module_access_limit {
+                    return Err(MeterError::TransactionModuleAccessLimitExceeded);
+                }
+                pending_module_accesses = Some(total);
+                w.module_access
+            }
+            TransactionEvent::FirstUse { key, bytes } => {
+                let name_len =
+                    u64::try_from(key.name.len()).map_err(|_| MeterError::ArithmeticOverflow)?;
+                if name_len > self.spec.limits.module_name_max_bytes {
+                    return Err(MeterError::ModuleNameTooLong);
+                }
+                if self.first_used_modules.contains(&key) {
+                    return Err(MeterError::DuplicateFirstUse);
+                }
+                let count = u64::try_from(self.first_used_modules.len())
+                    .map_err(|_| MeterError::ArithmeticOverflow)?;
+                if add(count, 1)? > self.spec.limits.batch_first_use_limit {
+                    return Err(MeterError::BatchFirstUseLimitExceeded);
+                }
+                pending_first_use = Some(key);
+                add(w.first_use_base, mul(bytes, w.first_use_byte)?)?
             }
             TransactionEvent::Bytecode { kind, count } => mul(
                 count,
@@ -330,6 +400,12 @@ impl Meter {
         if batch > self.spec.limits.batch {
             return Err(MeterError::BatchLimitExceeded);
         }
+        if let Some(key) = pending_first_use {
+            self.first_used_modules.insert(key);
+        }
+        if let Some(total) = pending_module_accesses {
+            self.transaction_module_accesses = total;
+        }
         if let Some((transaction_bytes, batch_bytes)) = pending_allocation {
             self.transaction_allocation_bytes = transaction_bytes;
             self.batch_allocation_bytes = batch_bytes;
@@ -367,8 +443,9 @@ mod tests {
                 read_byte: 2,
                 write_base: 2,
                 write_byte: 3,
-                module_load_base: 3,
-                module_load_byte: 4,
+                module_access: 7,
+                first_use_base: 3,
+                first_use_byte: 4,
                 bytecodes: [(K, 5)].into_iter().collect(),
                 natives: [(
                     K,
@@ -401,6 +478,9 @@ mod tests {
                 transaction: 500,
                 batch_allocation_bytes: 1000,
                 transaction_allocation_bytes: 500,
+                transaction_module_access_limit: 500,
+                module_name_max_bytes: 128,
+                batch_first_use_limit: 500,
             },
         }
     }
@@ -431,7 +511,7 @@ mod tests {
             TransactionEvent::Intrinsic,
             TransactionEvent::Read { bytes: 1 },
             TransactionEvent::Write { bytes: 1 },
-            TransactionEvent::ModuleLoad { bytes: 1 },
+            TransactionEvent::ModuleAccess,
             TransactionEvent::Bytecode { kind: K, count: 1 },
             TransactionEvent::Native {
                 kind: K,
@@ -658,7 +738,7 @@ mod tests {
         m.begin_transaction().unwrap();
         m.record_transaction(TransactionEvent::Intrinsic).unwrap();
         assert_eq!(
-            m.record_transaction(event),
+            m.record_transaction(event.clone()),
             Err(MeterError::TransactionLimitExceeded)
         );
         assert_eq!((m.batch_used(), m.transaction_used()), (5, Some(5)));
@@ -678,7 +758,7 @@ mod tests {
         let mut m = Meter::new(s);
         m.begin_transaction().unwrap();
         assert_eq!(
-            m.record_transaction(event),
+            m.record_transaction(event.clone()),
             Err(MeterError::ArithmeticOverflow)
         );
         assert_eq!((m.batch_used(), m.transaction_used()), (0, Some(0)));
@@ -693,7 +773,7 @@ mod tests {
         m.begin_transaction().unwrap();
         m.record_transaction(TransactionEvent::Intrinsic).unwrap();
         assert_eq!(
-            m.record_transaction(event),
+            m.record_transaction(event.clone()),
             Err(MeterError::BatchLimitExceeded)
         );
         assert_eq!((m.batch_used(), m.transaction_used()), (5, Some(5)));
@@ -888,5 +968,298 @@ mod tests {
             Err(MeterError::ArithmeticOverflow)
         );
         assert_eq!((m.batch_allocation_bytes(), m.batch_used()), (u64::MAX, 0));
+    }
+
+    #[test]
+    fn module_access_cap_counts_every_lookup_and_resets() {
+        let mut s = spec();
+        s.limits.transaction_module_access_limit = 2;
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        // The meter deliberately has no identity or cache state: repeated
+        // lookups, including of the same module, are distinct events.
+        let access = TransactionEvent::ModuleAccess;
+        m.record_transaction(access.clone()).unwrap();
+        m.record_transaction(access.clone()).unwrap();
+        assert_eq!(m.transaction_module_accesses(), Some(2));
+        assert_eq!(m.transaction_used(), Some(14));
+        assert_eq!(
+            m.record_transaction(access.clone()),
+            Err(MeterError::TransactionModuleAccessLimitExceeded)
+        );
+        assert_eq!(
+            (m.transaction_module_accesses(), m.batch_used()),
+            (Some(2), 14)
+        );
+        m.finish_transaction().unwrap();
+        assert_eq!(m.transaction_module_accesses(), None);
+        m.begin_transaction().unwrap();
+        assert_eq!(m.transaction_module_accesses(), Some(0));
+        m.record_transaction(TransactionEvent::ModuleAccess)
+            .unwrap();
+        assert_eq!(
+            (m.transaction_module_accesses(), m.batch_used()),
+            (Some(1), 21)
+        );
+    }
+
+    #[test]
+    fn module_access_failed_charge_and_counter_overflow_are_atomic() {
+        let mut s = spec();
+        s.limits.transaction = 6;
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::ModuleAccess),
+            Err(MeterError::TransactionLimitExceeded)
+        );
+        assert_eq!(
+            (
+                m.transaction_module_accesses(),
+                m.transaction_used(),
+                m.batch_used()
+            ),
+            (Some(0), Some(0), 0)
+        );
+        assert_eq!(
+            (m.transaction_allocation_bytes(), m.batch_allocation_bytes()),
+            (Some(0), 0)
+        );
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse {
+                key: ModuleKey {
+                    address: [0; 32],
+                    name: vec![1].into_boxed_slice(),
+                    module_hash: [0; 32],
+                    committed_generation: 0,
+                },
+                bytes: u64::MAX
+            }),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!(
+            (
+                m.transaction_module_accesses(),
+                m.transaction_used(),
+                m.batch_used()
+            ),
+            (Some(0), Some(0), 0)
+        );
+
+        let mut s = spec();
+        s.limits.batch = 6;
+        s.limits.transaction_module_access_limit = u64::MAX;
+        let mut m = Meter::new(s);
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::ModuleAccess),
+            Err(MeterError::BatchLimitExceeded)
+        );
+        assert_eq!(
+            (
+                m.transaction_module_accesses(),
+                m.transaction_used(),
+                m.batch_used()
+            ),
+            (Some(0), Some(0), 0)
+        );
+        m.transaction_module_accesses = u64::MAX;
+        assert_eq!(
+            m.record_transaction(TransactionEvent::ModuleAccess),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert_eq!(
+            (
+                m.transaction_module_accesses(),
+                m.transaction_used(),
+                m.batch_used()
+            ),
+            (Some(u64::MAX), Some(0), 0)
+        );
+    }
+
+    #[test]
+    fn first_use_keys_are_exact_and_persist_across_transactions() {
+        let mut s = spec();
+        s.limits.module_name_max_bytes = 1;
+        let mut m = Meter::new(s);
+        let key = ModuleKey {
+            address: [0; 32],
+            name: vec![1].into_boxed_slice(),
+            module_hash: [0; 32],
+            committed_generation: 0,
+        };
+        let other = ModuleKey {
+            address: [1; 32],
+            name: vec![1].into_boxed_slice(),
+            module_hash: [0; 32],
+            committed_generation: 0,
+        };
+        let updated_hash = ModuleKey {
+            module_hash: [2; 32],
+            ..key.clone()
+        };
+        let updated_generation = ModuleKey {
+            committed_generation: 1,
+            ..key.clone()
+        };
+        let invalid = ModuleKey {
+            address: [0; 32],
+            name: vec![1, 2].into_boxed_slice(),
+            module_hash: [0; 32],
+            committed_generation: 0,
+        };
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::FirstUse {
+            key: key.clone(),
+            bytes: 2,
+        })
+        .unwrap();
+        assert_eq!(m.transaction_used(), Some(11));
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse {
+                key: key.clone(),
+                bytes: 2
+            }),
+            Err(MeterError::DuplicateFirstUse)
+        );
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse {
+                key: invalid,
+                bytes: 2
+            }),
+            Err(MeterError::ModuleNameTooLong)
+        );
+        m.finish_transaction().unwrap();
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse { key, bytes: 2 }),
+            Err(MeterError::DuplicateFirstUse)
+        );
+        m.record_transaction(TransactionEvent::FirstUse {
+            key: other,
+            bytes: 2,
+        })
+        .unwrap();
+        m.record_transaction(TransactionEvent::FirstUse {
+            key: updated_hash,
+            bytes: 2,
+        })
+        .unwrap();
+        m.record_transaction(TransactionEvent::FirstUse {
+            key: updated_generation,
+            bytes: 2,
+        })
+        .unwrap();
+        assert_eq!((m.transaction_used(), m.batch_used()), (Some(33), 44));
+    }
+
+    #[test]
+    fn rejected_first_use_does_not_claim_key() {
+        let mut s = spec();
+        s.limits.transaction = 10;
+        let mut m = Meter::new(s);
+        let key = ModuleKey {
+            address: [0; 32],
+            name: vec![1].into_boxed_slice(),
+            module_hash: [0; 32],
+            committed_generation: 0,
+        };
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse {
+                key: key.clone(),
+                bytes: 2
+            }),
+            Err(MeterError::TransactionLimitExceeded)
+        );
+        assert!(m.first_used_modules.is_empty());
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse {
+                key: key.clone(),
+                bytes: u64::MAX
+            }),
+            Err(MeterError::ArithmeticOverflow)
+        );
+        assert!(m.first_used_modules.is_empty());
+        m.record_transaction(TransactionEvent::FirstUse { key, bytes: 1 })
+            .unwrap();
+        assert_eq!((m.transaction_used(), m.batch_used()), (Some(7), 7));
+    }
+
+    #[test]
+    fn first_use_count_cap_holds_with_zero_weights_across_transactions() {
+        let mut s = spec();
+        s.weights.first_use_base = 0;
+        s.weights.first_use_byte = 0;
+        s.limits.batch_first_use_limit = 2;
+        let mut m = Meter::new(s);
+        let key = ModuleKey {
+            address: [0; 32],
+            name: vec![1].into_boxed_slice(),
+            module_hash: [0; 32],
+            committed_generation: 0,
+        };
+        let different_name = ModuleKey {
+            name: vec![2].into_boxed_slice(),
+            ..key.clone()
+        };
+        let third = ModuleKey {
+            name: vec![3].into_boxed_slice(),
+            ..key.clone()
+        };
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::FirstUse {
+            key: key.clone(),
+            bytes: 0,
+        })
+        .unwrap();
+        m.finish_transaction().unwrap();
+        m.begin_transaction().unwrap();
+        m.record_transaction(TransactionEvent::FirstUse {
+            key: different_name,
+            bytes: 0,
+        })
+        .unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse {
+                key: third.clone(),
+                bytes: 0
+            }),
+            Err(MeterError::BatchFirstUseLimitExceeded)
+        );
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse { key, bytes: 0 }),
+            Err(MeterError::DuplicateFirstUse)
+        );
+        assert_eq!(m.first_used_modules.len(), 2);
+        assert!(!m.first_used_modules.contains(&third));
+        assert_eq!((m.transaction_used(), m.batch_used()), (Some(0), 0));
+    }
+
+    #[test]
+    fn first_use_batch_work_failure_does_not_claim_key() {
+        let mut s = spec();
+        s.limits.batch = 6;
+        let mut m = Meter::new(s);
+        let key = ModuleKey {
+            address: [0; 32],
+            name: vec![1].into_boxed_slice(),
+            module_hash: [0; 32],
+            committed_generation: 0,
+        };
+        m.begin_transaction().unwrap();
+        assert_eq!(
+            m.record_transaction(TransactionEvent::FirstUse {
+                key: key.clone(),
+                bytes: 1
+            }),
+            Err(MeterError::BatchLimitExceeded)
+        );
+        assert!(!m.first_used_modules.contains(&key));
+        assert_eq!((m.transaction_used(), m.batch_used()), (Some(0), 0));
+        m.record_transaction(TransactionEvent::FirstUse { key, bytes: 0 })
+            .unwrap();
+        assert_eq!((m.transaction_used(), m.batch_used()), (Some(3), 3));
     }
 }

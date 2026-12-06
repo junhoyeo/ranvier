@@ -51,17 +51,25 @@ The proving-work section uses an explicit `Calibrated::Placeholder` or
 `Calibrated::Value` representation for calibration-dependent parameters. A
 spec containing any placeholder cannot be finalized or accepted as a qualified
 profile. Exact representation and field order are coordinated with the outer
-schema owner. No production calibration values or spec code are finalized here.
+schema owner. No production calibration values or spec code are finalized here. The current
+section schema and semantics version 1 are provisional and have not been pinned.
+The former module-load fields were replaced before freeze by access and
+first-use fields and their limits; this changes the provisional BCS bytes. Do
+not apply this replacement to any pinned identity. Once frozen, changes require
+an explicitly versioned schema and a newly pinned identity.
 
 The work section must fix field order and widths and include:
 
 * Every current `Weights` scalar: fixed batch, witness byte/row/node,
-  transaction intrinsic, read and write base/byte, module load base/byte,
+  transaction intrinsic, read and write base/byte, flat module access and
+  module first-use base/byte,
   publish verification fixed/module-byte/function/dependency/imported-handle,
   and allocation-byte coefficient.
 * Every bytecode and native kind and its weight; every precompile kind, its
   per-call cost and both per-transaction and per-batch call caps. Include the
-  transaction and batch work limits. Kind IDs are stable `u32`; values and
+  transaction and batch work limits, per-transaction module-access cap,
+  module-name byte limit, and per-batch distinct first-use key cap. Kind IDs
+  are stable `u32`; values and
   limits use `u64`. An absent kind is rejected, not assigned an implicit
   zero. Whether a zero weight is allowed is an explicit profile decision.
 * Versioned definitions of event meanings and cardinality, logical size and
@@ -86,8 +94,12 @@ size and table-length bounds in the profile. Independently pin bootstrap byte,
 count, nesting and allocation hard caps before decoding any untrusted input;
 a spec cannot establish its own decoding limits. Check declared lengths
 against those caps and the remaining input bytes before reserving a `Vec` or
-other allocation. No platform-sized `usize` appears in the wire schema. Hash
-exactly the validated canonical bytes.
+other allocation. No platform-sized `usize` appears in the wire schema. Keep
+module-name limits in `u64` and compare a checked `u64` conversion of actual
+name length; do not make spec validity depend on host pointer width. Bind any
+identifier length restriction to the actual pinned deserializer configuration;
+the upstream current and legacy limits differ. Hash exactly the validated
+canonical bytes.
 
 ## Integration and migration
 
