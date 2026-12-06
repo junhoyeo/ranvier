@@ -39,6 +39,34 @@ pub struct PrecompileWeight {
     pub max_calls_per_batch: Calibrated<u64>,
 }
 
+/// Provisional policy choices; their variant order is part of the BCS schema.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IntrinsicLimitPolicy {
+    MempoolDiscardSealedBatchInvalid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DynamicLimitPolicy {
+    /// Revert body writes only. Kept out-of-gas retains ordinary fee,
+    /// sequence, and epilogue effects; replay uses a fresh meter scope.
+    KeepOutOfGasRevertWritesReplayFreshScope,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BatchLimitPolicy {
+    InvalidBatch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForcedOutcomePolicy {
+    /// Keep success, abort and out-of-gas use ordinary fee and sequence
+    /// semantics and commit their legitimate writes. A discard leaves the L2
+    /// root unchanged. Both outcomes consume the forced queue item and advance
+    /// its cursor. An invalid batch or host failure consumes nothing. The L1
+    /// reservation fee is separate from the L2 fee.
+    KeepFeesAndSequenceDiscardRootUnchangedConsumeQueue,
+}
+
 /// Field and variant order define the proposed BCS representation. Version 1
 /// is a schema version, not approval of a production policy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +101,14 @@ pub struct ProvingWorkSpecV1 {
     pub transaction_module_access_limit: Calibrated<u64>,
     pub module_name_max_bytes: Calibrated<u64>,
     pub batch_first_use_limit: Calibrated<u64>,
+    /// Reserved work units for cleanup. Production configuration must remain
+    /// Placeholder until cleanup is proved bounded; structural validity does
+    /// not qualify any value, including zero.
+    pub cleanup_reserve: Calibrated<u64>,
+    pub intrinsic_limit_policy: Calibrated<IntrinsicLimitPolicy>,
+    pub dynamic_limit_policy: Calibrated<DynamicLimitPolicy>,
+    pub batch_limit_policy: Calibrated<BatchLimitPolicy>,
+    pub forced_outcome_policy: Calibrated<ForcedOutcomePolicy>,
 }
 
 /// These sets are independently trusted and describe the complete supported
@@ -90,6 +126,13 @@ pub enum SpecError {
     KindInventory,
     InvalidLimits,
     CoreSemanticsUnavailable,
+}
+
+fn require_calibrated<T>(v: &Calibrated<T>) -> Result<&T, SpecError> {
+    match v {
+        Calibrated::Placeholder => Err(SpecError::Placeholder),
+        Calibrated::Value(v) => Ok(v),
+    }
 }
 
 fn value(v: &Calibrated<u64>) -> Result<u64, SpecError> {
@@ -161,6 +204,11 @@ impl ProvingWorkSpecV1 {
         let module_access_limit = value(&self.transaction_module_access_limit)?;
         let module_name_max_bytes = value(&self.module_name_max_bytes)?;
         let batch_first_use_limit = value(&self.batch_first_use_limit)?;
+        let cleanup_reserve = value(&self.cleanup_reserve)?;
+        require_calibrated(&self.intrinsic_limit_policy)?;
+        require_calibrated(&self.dynamic_limit_policy)?;
+        require_calibrated(&self.batch_limit_policy)?;
+        require_calibrated(&self.forced_outcome_policy)?;
         if transaction == 0
             || batch == 0
             || transaction > batch
@@ -170,6 +218,8 @@ impl ProvingWorkSpecV1 {
             || module_access_limit == 0
             || module_name_max_bytes == 0
             || batch_first_use_limit == 0
+            || cleanup_reserve > transaction
+            || cleanup_reserve > batch
         {
             return Err(SpecError::InvalidLimits);
         }
@@ -248,6 +298,15 @@ mod tests {
             transaction_module_access_limit: Value(50),
             module_name_max_bytes: Value(60),
             batch_first_use_limit: Value(70),
+            cleanup_reserve: Value(8),
+            intrinsic_limit_policy: Value(IntrinsicLimitPolicy::MempoolDiscardSealedBatchInvalid),
+            dynamic_limit_policy: Value(
+                DynamicLimitPolicy::KeepOutOfGasRevertWritesReplayFreshScope,
+            ),
+            batch_limit_policy: Value(BatchLimitPolicy::InvalidBatch),
+            forced_outcome_policy: Value(
+                ForcedOutcomePolicy::KeepFeesAndSequenceDiscardRootUnchangedConsumeQueue,
+            ),
         }
     }
 
@@ -345,6 +404,9 @@ mod tests {
         for value in [10, 20, 30, 40, 50, 60, 70] {
             append_value(&mut expected, value);
         }
+        append_value(&mut expected, 8);
+        // Four calibrated Value variants, each followed by policy variant 0.
+        expected.extend_from_slice(&[1, 0, 1, 0, 1, 0, 1, 0]);
         assert_eq!(bcs::to_bytes(&spec).unwrap(), expected);
     }
 
@@ -417,6 +479,29 @@ mod tests {
         spec = sample();
         spec.batch_first_use_limit = Value(0);
         assert_eq!(check(&spec), Err(SpecError::InvalidLimits));
+        spec = sample();
+        spec.cleanup_reserve = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.cleanup_reserve = Value(11);
+        assert_eq!(check(&spec), Err(SpecError::InvalidLimits));
+        spec.cleanup_reserve = Value(10);
+        assert_eq!(check(&spec), Ok(()));
+        // Zero is accepted only structurally, not as a qualified reserve.
+        spec.cleanup_reserve = Value(0);
+        assert_eq!(check(&spec), Ok(()));
+        spec = sample();
+        spec.intrinsic_limit_policy = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.dynamic_limit_policy = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.batch_limit_policy = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
+        spec = sample();
+        spec.forced_outcome_policy = Placeholder;
+        assert_eq!(check(&spec), Err(SpecError::Placeholder));
         spec = sample();
         spec.transaction_limit = Value(21);
         assert_eq!(check(&spec), Err(SpecError::InvalidLimits));
