@@ -4,6 +4,8 @@
 import argparse
 import hashlib
 import json
+import os
+import re
 from pathlib import Path
 
 
@@ -41,9 +43,12 @@ def digest(data):
 
 def fixed_hex(value):
     value = value.removeprefix("0x")
-    if len(value) != 64:
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", value, flags=re.ASCII):
         raise ValueError("expected a 32-byte hex value")
-    return bytes.fromhex(value)
+    result = bytes.fromhex(value)
+    if len(result) != 32:
+        raise ValueError("expected a 32-byte hex value")
+    return result
 
 
 def number(value, size):
@@ -57,10 +62,47 @@ def write_new(path, data):
 
 def prepare(a):
     inputs = {name: Path(getattr(a, name)).resolve() for name in
-              ("witness", "signed", "outputs", "roots", "features", "gas_v2")}
+              ("witness", "signed", "outputs", "features", "gas_v2")}
+    root_source = "roots" if a.roots else "roots_manifest"
+    inputs[root_source] = Path(getattr(a, root_source)).resolve()
     if a.gas_v1:
         inputs["gas_v1"] = Path(a.gas_v1).resolve()
+    if bool(a.replay_receipt) != bool(a.observations):
+        raise ValueError("replay receipt and observations must be supplied together")
+    if (root_source == "roots_manifest" or a.family == "260") and not a.replay_receipt:
+        raise ValueError("this case requires replay-only receipt and observations")
+    if a.replay_receipt:
+        inputs["replay_receipt"] = Path(a.replay_receipt).resolve()
+        inputs["observations"] = Path(a.observations).resolve()
     data = {name: path.read_bytes() for name, path in inputs.items()}
+    if a.replay_receipt:
+        receipt = (vector(b"ranvier/amm-replay-only-bundle/v1")
+                   + vector(fixed_hex(a.parent_root)) + number(a.parent_version, 8)
+                   + vector(hashlib.sha3_256(data["signed"]).digest())
+                   + vector(hashlib.sha3_256(data["witness"]).digest())
+                   + vector(hashlib.sha3_256(data["observations"]).digest()))
+        if data["replay_receipt"] != receipt:
+            raise ValueError("replay-only receipt mismatch")
+    if root_source == "roots_manifest":
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(f"duplicate manifest key: {key}")
+                result[key] = value
+            return result
+        source = json.loads(data[root_source], object_pairs_hook=unique_object)
+        if (fixed_hex(source["parent_root"]) != fixed_hex(a.parent_root)
+                or type(source["parent_version"]) is not int
+                or source["parent_version"] != a.parent_version
+                or type(source["chain_id"]) is not int or source["chain_id"] != a.chain_id
+                or type(source["transaction_count"]) is not int
+                or source["transaction_count"] != a.count):
+            raise ValueError("source manifest context mismatch")
+        roots = source["roots_after"]
+        if not isinstance(roots, list) or len(roots) != a.count:
+            raise ValueError("source manifest root count mismatch")
+        data["roots"] = uleb(len(roots)) + b"".join(fixed_hex(x) for x in roots)
     signed_count, _ = count_prefix(data["signed"])
     output_count, _ = count_prefix(data["outputs"])
     root_count, offset = count_prefix(data["roots"])
@@ -93,8 +135,11 @@ def prepare(a):
     write_new(out / "expected-public.bcs", public)
     manifest = {"description": "local fixture metadata; not an authentication anchor",
                 "parameters": {k: v for k, v in vars(a).items() if k not in inputs and k != "func"},
-                "inputs": {name: {"path": str(inputs[name]), **digest(contents)}
-                           for name, contents in data.items()},
+                "inputs": {name: {"path": str(path), **digest(data[name])}
+                           for name, path in inputs.items()},
+                "root_recipe": ("bcs-vector-fixed32-v1" if root_source == "roots"
+                                else "manifest-roots-after-fixed32-v1"),
+                "converted_roots": digest(data["roots"]),
                 "profile": digest(profile), "expected_public": digest(public)}
     write_new(out / "manifest.json", (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode())
     print(f"prepared {out}; independently pin its manifest and capture provenance")
@@ -102,27 +147,41 @@ def prepare(a):
 
 def compare(a):
     directory = Path(a.prepared)
-    manifest = json.loads((directory / "manifest.json").read_text())
+    manifest_bytes = (directory / "manifest.json").read_bytes()
+    if hashlib.sha256(manifest_bytes).digest() != fixed_hex(a.manifest_sha256):
+        raise ValueError("manifest does not match independent SHA-256 pin")
+    manifest = json.loads(manifest_bytes)
     for name, expected in manifest["inputs"].items():
         actual = digest(Path(expected["path"]).read_bytes())
         if any(actual[k] != expected[k] for k in actual):
             raise ValueError(f"input changed: {name}")
-    for filename, key in (("profile.bcs", "profile"), ("expected-public.bcs", "expected_public")):
-        if digest((directory / filename).read_bytes()) != manifest[key]:
-            raise ValueError(f"artifact changed: {filename}")
-    expected = (directory / "expected-public.bcs").read_bytes()
-    if Path(a.public).read_bytes() != expected:
+    expected_path = directory / "expected-public.bcs"
+    public_path = Path(a.public)
+    if os.path.samefile(public_path, expected_path):
+        raise ValueError("public output aliases expected-public.bcs")
+    profile = (directory / "profile.bcs").read_bytes()
+    expected = expected_path.read_bytes()
+    actual = public_path.read_bytes()
+    if digest(profile) != manifest["profile"] or digest(expected) != manifest["expected_public"]:
+        raise ValueError("prepared artifact changed")
+    if actual != expected:
         raise ValueError("guest public values differ from native capture")
-    print("public bytes match prepared native capture; manifest still needs independent authentication")
+    print("public bytes match the independently pinned manifest's prepared native capture")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
     prep = sub.add_parser("prepare")
-    for name in ("witness", "signed", "outputs", "roots", "features", "gas-v2", "out",
-                 "parent-root", "option-builtin-hash", "mem-builtin-hash", "family", "case"):
+    for name in ("witness", "signed", "outputs", "features", "gas-v2", "out",
+                 "parent-root", "option-builtin-hash", "mem-builtin-hash", "case"):
         prep.add_argument("--" + name, required=True)
+    prep.add_argument("--family", choices=("260", "262", "263"), required=True)
+    root_args = prep.add_mutually_exclusive_group(required=True)
+    root_args.add_argument("--roots", help="native canonical BCS roots vector")
+    root_args.add_argument("--roots-manifest", help="native JSON manifest with ordered roots_after")
+    prep.add_argument("--replay-receipt", help="replay-only bundle receipt")
+    prep.add_argument("--observations", help="native observation sidecar bound by receipt")
     prep.add_argument("--gas-v1", help="omit to pin authenticated absence")
     for name in ("parent-version", "chain-id", "count", "block-gas"):
         prep.add_argument("--" + name, type=int, required=True)
@@ -132,6 +191,7 @@ def main():
     comp = sub.add_parser("compare")
     comp.add_argument("--prepared", required=True)
     comp.add_argument("--public", required=True)
+    comp.add_argument("--manifest-sha256", required=True, help="independently pinned manifest SHA-256")
     comp.set_defaults(func=compare)
     args = parser.parse_args()
     args.func(args)

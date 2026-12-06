@@ -44,9 +44,22 @@ roots, but does not deserialize or authenticate transactions, outputs, parent,
 or fixture provenance. It writes a profile, expected public bytes and a manifest
 of input paths, hashes and supplied parameters into a new directory. Preserve
 and independently pin that manifest and the original capture before running the
-guest. `tools/proving_calibration.py compare --prepared DIR --public FILE`
-rechecks recorded files and compares all public bytes. A self-edited manifest is
-not independent evidence; pin its identity outside this tool. A witness with
+guest. Supply either `--roots` for a native BCS roots vector or explicitly
+select `--roots-manifest` for ordered `roots_after` in the native JSON manifest.
+The latter checks root count, parent root/version, chain and transaction count,
+records the source manifest and conversion recipe, and requires the replay-only
+receipt and observations sidecar. Family `260` requires that receipt regardless
+of root source. It verifies the complete receipt using domain
+`ranvier/amm-replay-only-bundle/v1` and rejects the legacy observed receipt.
+This receipt is integrity metadata, not an attestation.
+
+`tools/proving_calibration.py compare --prepared DIR --public FILE
+--manifest-sha256 PIN` requires the independently pinned SHA-256 of the exact
+manifest bytes, rechecks recorded files, rejects paths aliasing expected public
+values, and compares all public bytes. The comparator cannot prove that FILE
+came from a fresh run or from the intended ELF; independently verify the runner,
+ELF and provenance. A self-edited or self-pinned manifest is not independent
+evidence. A witness with
 observation-only reads fails closure: recapture the replay-only witness or use
 separately reviewed matching postchecks. This guest does not observe those
 application-level effects.
@@ -56,3 +69,6 @@ After committing the guest and preparing the documented toolchain/overlays,
 The generic proving-gas host can supply the profile, witness, and signed files
 in that order. It reports a diagnostic execution, not a proof. Compare its
 public values and exit with the separate execution host and native capture.
+PGU and clock measurements cover the whole wrapper, including profile and
+witness hashing and output serialization; they are not isolated VM costs.
+Family-specific assertions such as required success remain external.
