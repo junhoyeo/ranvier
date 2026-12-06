@@ -18,8 +18,11 @@ PGU/internal gas must be multiplied by 1,000,000 for PGU/external gas; it does
 not by itself describe a signed transaction or its fees.
 
 For the proposed model, F denotes batch fixed work, B signed-byte work, A
-authentication-kind work, C canonical external-gas work, W witness-byte work,
-and D forced-discard work. These symbols identify accounting categories, not
+authentication-kind work, C_exec and C_io the separately reported external
+execution and IO gas components, W witness-byte work, and D forced-discard work.
+The earlier single-C diagnostic ratios below are historical observations, not
+fitted coefficients for either component. Storage fees and refunds are octas;
+excluding them from the gas terms does not establish that storage work is free. These symbols identify accounting categories, not
 calibrated coefficients. Conceptually the model must also cover module loading,
 publishing, and commitments. These measurements do not uniquely separate their
 coefficients. In particular, the

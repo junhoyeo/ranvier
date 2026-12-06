@@ -19,22 +19,28 @@ pub struct AuthAllowance {
 /// No values here are defaults or production recommendations.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProvingCostPolicy {
+    /// Version 2 introduces separate execution and IO coefficients and limits.
+    pub schema_version: u32,
     pub batch_fixed: Calibrated<u64>,
     pub witness_byte: Calibrated<u64>,
     pub authenticators: Vec<AuthAllowance>,
     pub signed_byte: Calibrated<u64>,
-    pub gas: Calibrated<u64>,
+    pub execution_gas: Calibrated<u64>,
+    pub io_gas: Calibrated<u64>,
     pub discard: Calibrated<u64>,
     pub forced_count: Calibrated<u64>,
     pub batch_budget: Calibrated<u64>,
     pub max_tx_bytes: Calibrated<u64>,
     pub max_batch_witness_bytes: Calibrated<u64>,
-    pub max_forced_gas: Calibrated<u64>,
+    /// Independently justified bounds on reported external gas components.
+    pub max_forced_execution_gas: Calibrated<u64>,
+    pub max_forced_io_gas: Calibrated<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyError {
     Placeholder,
+    UnsupportedVersion,
     InvalidAuthenticators,
     InvalidLimits,
     Overflow,
@@ -55,6 +61,9 @@ impl ProvingCostPolicy {
     /// Callers must separately verify the complete allowed inventory, the total
     /// item cap, queue semantics, coefficient coverage, and all other caps.
     pub fn validate_structure(&self) -> Result<(), PolicyError> {
+        if self.schema_version != 2 {
+            return Err(PolicyError::UnsupportedVersion);
+        }
         if self.authenticators.is_empty()
             || self
                 .authenticators
@@ -73,20 +82,26 @@ impl ProvingCostPolicy {
         let f = value(&self.batch_fixed)?;
         let w = value(&self.witness_byte)?;
         let b = value(&self.signed_byte)?;
-        let c = value(&self.gas)?;
+        let c_exec = value(&self.execution_gas)?;
+        let c_io = value(&self.io_gas)?;
         let d = value(&self.discard)?;
         let k = value(&self.forced_count)?;
         let budget = value(&self.batch_budget)?;
         let tx_bytes = value(&self.max_tx_bytes)?;
         let witness_bytes = value(&self.max_batch_witness_bytes)?;
-        let forced_gas = value(&self.max_forced_gas)?;
-        if k == 0 || tx_bytes == 0 || witness_bytes == 0 || forced_gas == 0 {
+        let forced_exec = value(&self.max_forced_execution_gas)?;
+        let forced_io = value(&self.max_forced_io_gas)?;
+        if k == 0 || tx_bytes == 0 || witness_bytes == 0 || forced_exec == 0 || forced_io == 0 {
             return Err(PolicyError::InvalidLimits);
         }
         let witness = w.checked_mul(witness_bytes).ok_or(PolicyError::Overflow)?;
         let bytes = b.checked_mul(tx_bytes).ok_or(PolicyError::Overflow)?;
-        let keep = c
-            .checked_mul(forced_gas)
+        let execution = c_exec
+            .checked_mul(forced_exec)
+            .ok_or(PolicyError::Overflow)?;
+        let io = c_io.checked_mul(forced_io).ok_or(PolicyError::Overflow)?;
+        let keep = execution
+            .checked_add(io)
             .and_then(|x| x.checked_add(a_max))
             .ok_or(PolicyError::Overflow)?;
         let item = bytes
@@ -117,6 +132,7 @@ mod tests {
 
     fn sample() -> ProvingCostPolicy {
         ProvingCostPolicy {
+            schema_version: 2,
             batch_fixed: Value(1),
             witness_byte: Value(2),
             authenticators: vec![AuthAllowance {
@@ -125,26 +141,37 @@ mod tests {
                 cost: Value(3),
             }],
             signed_byte: Value(4),
-            gas: Value(5),
+            execution_gas: Value(5),
+            io_gas: Value(7),
             discard: Value(6),
             forced_count: Value(2),
             batch_budget: Value(215),
             max_tx_bytes: Value(10),
             max_batch_witness_bytes: Value(7),
-            max_forced_gas: Value(9),
+            max_forced_execution_gas: Value(9),
+            max_forced_io_gas: Value(2),
         }
     }
 
     #[test]
+    fn versioned_policy_round_trips() {
+        let policy = sample();
+        let bytes = bcs::to_bytes(&policy).unwrap();
+        let decoded: ProvingCostPolicy = bcs::from_bytes(&bytes).unwrap();
+        assert_eq!(decoded, policy);
+        assert_eq!(decoded.schema_version, 2);
+    }
+
+    #[test]
     fn exact_keep_boundary_and_finalization_fails_closed() {
-        let mut p = sample(); // 1 + 2*7 + 2*(4*10 + max(6, 3+5*9)) = 191
-        p.batch_budget = Value(191);
+        let mut p = sample(); // 1 + 2*7 + 2*(4*10 + max(6, 3+5*9+7*2)) = 219
+        p.batch_budget = Value(219);
         assert_eq!(p.validate_structure(), Ok(()));
         assert_eq!(
             p.validate_for_finalization(),
             Err(PolicyError::NotQualified)
         );
-        p.batch_budget = Value(190);
+        p.batch_budget = Value(218);
         assert_eq!(p.validate_structure(), Err(PolicyError::BudgetExceeded));
     }
 
@@ -161,8 +188,20 @@ mod tests {
     #[test]
     fn placeholders_and_invalid_auth_table_fail() {
         let mut p = sample();
-        p.gas = Placeholder;
+        p.execution_gas = Placeholder;
         assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
+        p.io_gas = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
+        p.max_forced_execution_gas = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
+        p.max_forced_io_gas = Placeholder;
+        assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
+        let mut p = sample();
+        p.schema_version = 1;
+        assert_eq!(p.validate_structure(), Err(PolicyError::UnsupportedVersion));
         let mut p = sample();
         p.authenticators[0].max_signers = Placeholder;
         assert_eq!(p.validate_structure(), Err(PolicyError::Placeholder));
@@ -186,7 +225,14 @@ mod tests {
         p.signed_byte = Value(u64::MAX);
         assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
         let mut p = sample();
-        p.gas = Value(u64::MAX);
+        p.execution_gas = Value(u64::MAX);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
+        let mut p = sample();
+        p.io_gas = Value(u64::MAX);
+        assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
+        let mut p = sample();
+        p.execution_gas = Value(u64::MAX / 9);
+        p.io_gas = Value(7);
         assert_eq!(p.validate_structure(), Err(PolicyError::Overflow));
         let mut p = sample();
         p.forced_count = Value(u64::MAX);

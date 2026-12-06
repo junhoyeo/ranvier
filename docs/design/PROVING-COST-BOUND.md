@@ -7,7 +7,7 @@ for an accepted batch is:
 ```text
 batch_cost = F + W * total_batch_witness_bytes + Σ consumed_item(item_cost)
 
-Kept transaction: item_cost = A[auth_kind] + B * signed_bytes + C * gas_used
+Kept transaction: item_cost = A[auth_kind] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas
 Forced Discard:   item_cost = D_discard + B * signed_bytes
 ```
 
@@ -24,7 +24,7 @@ proving bound or authorization to open deployments.
 ## Meaning and authoritative inputs
 
 The single independently pinned `ExecutionSpec` binds F, W, each permitted
-`A[auth_kind]`, B, C, D_discard, their units and rounding, budget and structural caps,
+`A[auth_kind]`, B, C_exec, C_io, D_discard, their units and rounding, budget and structural caps,
 authenticator allowlist/count, exact gas schedule, feature/verifier config,
 implementation identity and outcome rules. Coefficients are nonnegative;
 both the liveness inequality and settlement check use the same pinned,
@@ -32,6 +32,8 @@ fixed-width checked arithmetic and rounding. F, W and B must cover the
 applicable DA and framing work, not just the fixed hash base. A witness never supplies spec
 values. A v3 vault pins the spec hash and the guest commits it. Calibration
 fields remain `Placeholder` and finalization fails closed until qualification.
+The policy's version 2 BCS schema replaces the earlier single-gas layout; it
+requires a newly computed execution-spec digest and has no implicit migration.
 
 * `F` is the per-batch fixed allowance for setup, root/witness verification
   base and DA hash base. It must also account for any fixed finalization work.
@@ -57,11 +59,14 @@ fields remain `Placeholder` and finalization fails closed until qualification.
   exact authenticated queue bytes even if no signer can be authenticated. It
   is not raw transaction size without authenticators or a witness-supplied
   counter. Vector framing is separate batch overhead. All products, sums, conversions and rounding are checked.
-* `gas_used` is the pinned canonical per-transaction output `gas_used` field for
-  a Kept transaction, under the same pinned schedule and VM rules. It is not a
-  fee after refunds, payer debit, a sum of rounded components, or a
-  prover-supplied estimate. Validate output/transaction correspondence. The C
-  coefficient is an upper-bound hypothesis; measured examples do not prove it.
+* `execution_gas` and `io_gas` are the separately reported external-unit
+  components of the FeeStatement from the Kept transaction's own execution,
+  under the pinned schedule and VM rules. Require a valid, unambiguous statement
+  and output/transaction correspondence; missing or malformed statements do not
+  become zero. The components may not sum to total `gas_used` because of
+  rounding and storage fees. Storage charges and refunds are octas, not gas;
+  excluding them from this formula does not establish that storage work is free.
+  The coefficients are unqualified upper-bound hypotheses.
 
 Before ordinary transactions, the sequencer consumes a FIFO forced prefix.
 For zero-based entries, the vault computes `due_at_anchor` from stored enqueue
@@ -116,13 +121,16 @@ batch, and requires the spec-level checked inequality:
 
 ```text
 F + W * max_batch_witness_bytes
-  + K * (B * max_tx_bytes + max(D_discard, A_max + C * max_forced_gas_limit))
+  + K * (B * max_tx_bytes + max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas))
   <= batch_budget
 ```
 
-`max_forced_gas_limit` is the independently pinned maximum admissible for the
-forced Keep branch, not an attacker-supplied value. It is not decoded or
-charged for a malformed Discard. The whole-witness byte cap is applied to the
+`max_forced_execution_gas` and `max_forced_io_gas` are independently justified
+upper bounds on the reported components for every admissible forced Keep,
+not attacker-supplied values. They are not decoded or charged for a malformed
+Discard. Do not infer their sum from a total gas limit: component conversions
+round separately. Each bound needs a proof against the pinned meter, including
+out-of-gas and rounding; merely pinning numbers does not enforce them. The whole-witness byte cap is applied to the
 sealed witness, so no per-item witness attribution is required. The remaining
 budget can be used by ordinary accepted transactions. Every forced Discard's
 verification must demonstrably fit its reservation. A forced Keep also needs
@@ -137,7 +145,7 @@ K must be positive and caps consumed forced items, including Keeps and
 Discards; pin its relationship with the total-item cap. The permitted forced
 prefix must actually fit all byte, witness and shape caps; this arithmetic alone
 does not prove that. Queue byte caps apply to malformed items. D_discard is the
-pinned failed-outcome allowance; max_forced_gas_limit bounds the alternative
+pinned failed-outcome allowance; the two component limits bound the alternative
 Keep branch and is not decoded or charged for a malformed Discard.
 
 ## Explicit gaps before a bound can be claimed
@@ -169,7 +177,7 @@ fix, and native/guest tests:
    single profile measurement.
 4. **Publication and upgrades.** Staged bytes read from parent state are in the
    witness, but code generated or modified in an in-batch overlay need not be a
-   parent-witness value. Demonstrate that B/C or a structural cap bounds that
+   parent-witness value. Demonstrate that B, the gas coefficients or a structural cap bounds that
    work. Bound module count, sizes, function/handle counts, dependency depth,
    deserialization, compatibility, native checks, metadata and all verifier
    passes. Require full verification with equal finite verifier caps. The
@@ -183,7 +191,7 @@ fix, and native/guest tests:
    guest allocation/peak-memory and proof-shape bound separately; cycles and
    gas alone do not establish it. Stated margin is required for every calibrated
    coefficient, not inferred from one passing sample.
-6. **Parity and availability.** Derive signed bytes, witness bytes, output gas,
+6. **Parity and availability.** Derive signed bytes, witness bytes, both fee-statement gas components,
    roots and outcomes identically in native and guest, independent of host
    cache state. Bind exact queue items and proof/DA inputs. Qualify all allowed
    Keep/Discard, abort/OOG, failure, retry and closure paths; current lab rejects
@@ -206,10 +214,10 @@ at N=0/1/10/100/1000/10000 with a production-shaped meter. Their largest
 observed whole-guest ratios were 77.8108 clocks and 69.4018 PGU per internal gas
 at arithmetic N=0; numerator includes guest setup while denominator includes
 only loader/body gas, with a 1,000,000 internal/external scale. These are not
-coefficients for C, proof time, a worst case, or evidence that other paths fit.
+coefficients for C_exec or C_io, proof time, a worst case, or evidence that other paths fit.
 See `docs/evidence/proving-work-real-gas-61c133a.md` and its extended note.
 
-Calibrate F, every A, B, W, C, D_discard, the margin and all required caps only after
+Calibrate F, every A, B, W, C_exec, C_io, D_discard, the margin and all required caps only after
 production-relevant signed native/guest runs, authenticator shapes, witness
 extremes, publish successes/failures, OOG/cleanup and held-out adversarial
 workloads are measured. Separately qualify proofs, memory and economic

@@ -3,8 +3,8 @@
 
 This plan proposes local diagnostics for the owner-selected model
 `F + W * total_batch_witness_bytes + Σ item_cost`, where Kept items cost
-`A[auth] + B * signed_bytes + C * gas_used` and forced Discards cost
-`D_discard + B * signed_bytes`. F, W, A, B, C, D_discard, all caps and any
+`A[auth] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas` and forced Discards cost
+`D_discard + B * signed_bytes`. F, W, A, B, C_exec, C_io, D_discard, all caps and any
 gas-schedule changes remain unselected. The formula is not an established upper bound, fee policy or proof of safety. Existing samples do not establish its coefficients. These experiments execute guests; they do not generate proofs or measure proof time, monetary cost or prover capacity. No production VM hook is proposed here.
 
 ## Freeze and common recording
@@ -19,7 +19,7 @@ A full-transaction fixture must compare full native `TransactionOutput` and post
 
 ## Establish the baseline, then vary one dimension
 
-The frozen direct-call baseline is `61c133a26e6a50e4c41f6fbb4afb06fd5fbbb7bb`: [`proving-work-real-gas-61c133a.md`](../evidence/proving-work-real-gas-61c133a.md) and [`proofs/work-gas-bench/README.md`](../../proofs/work-gas-bench/README.md) specify the existing ELF, input format, fixture and 12 arithmetic/vector/SHA3 cells. Its production-shaped meter uses authenticated gas/features witnesses, but the local compiled modules are not authenticated by the root. It omits signed transaction verification, intrinsic gas, prologue, epilogue, storage settlement and write/event I/O. Its numerator includes whole-guest setup outside the metered direct call. It therefore cannot by itself calibrate full-transaction `C`. Re-run its preserved records as controls before using a changed diagnostic.
+The frozen direct-call baseline is `61c133a26e6a50e4c41f6fbb4afb06fd5fbbb7bb`: [`proving-work-real-gas-61c133a.md`](../evidence/proving-work-real-gas-61c133a.md) and [`proofs/work-gas-bench/README.md`](../../proofs/work-gas-bench/README.md) specify the existing ELF, input format, fixture and 12 arithmetic/vector/SHA3 cells. Its production-shaped meter uses authenticated gas/features witnesses, but the local compiled modules are not authenticated by the root. It omits signed transaction verification, intrinsic gas, prologue, epilogue, storage settlement and write/event I/O. Its numerator includes whole-guest setup outside the metered direct call. It therefore cannot by itself calibrate full-transaction coefficients. Re-run its preserved records as controls before using a changed diagnostic.
 
 For full signed transactions, use the exact historical #188 `1d71844` payment capture and its source/overlay provenance, and #187 `dc51737` 1/10/100 batch fixtures as separate baselines; see [`docs/STATUS.md`](../STATUS.md). The #187 10-payment case also includes a withdrawal, the 100-payment case
 contains a kept abort, and different batch sizes change witness shape. Draft #208 `0744994e2f497355e025cada66550e3a580bfd48` has separate local CLMM and Aave manifests; obtain the original local input bytes by their recorded hashes or mark the runs blocked. Its warm experiments assume prior module verification and are not production-sound. Do not use these unlike guests as matched points. The #238 `0b81263` lab has a local comparator pass retained at
@@ -55,7 +55,8 @@ is not yet implemented in this lab and may block these runs.
 Exercise mixed forced Keep/Discard and ordinary Keeps against the one
 recomputed sum using the final canonical witness. Test the exact due FIFO
 prefix and the spec inequality using K and
-`max(D_discard, A_max + C * max_forced_gas_limit)`. Independently establish
+`max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas)`. Independently establish
+that each reported gas-component limit holds independently under the pinned meter, including rounding and OOG. Do not assume their sum equals total gas. Also establish
 that the prefix actually fits byte/witness/shape caps; arithmetic alone does
 not prove liveness. No new VM observer is implied.
 
@@ -76,7 +77,7 @@ structural caps as early as the current input path permits. `read_vec` currently
 allocates before its guest length check; the owner has deferred a new bounded
 reader. A fixture's observed size is not a limit. Include oversized declarations, truncation, trailing bytes, duplicate/reordered keys, incorrect values, missing/extra openings, wrong roots and altered proof nodes. Record whether rejection occurs before expensive work or allocation. Bound and separately account for batch setup, witness proof validation, overlay/index construction, root updates and output serialization. Repeat with different transaction counts and shared versus disjoint reads, while reporting signed bytes, gas and witness dimensions independently. Batch overhead and witness work cannot be assumed to vanish into a per-transaction coefficient.
 
-## `C`: metered operations and unmetered boundaries
+## `C_exec` and `C_io`: metered operations and unmetered boundaries
 
 The following require research-only fixtures or guest extensions where existing sources do not already expose the actual native path. Pin the genuine meter and native implementations; never replace a missing native with a zero-cost stub. Use independently checked outputs, matched no-op controls with the same input/output encoding and loader path, repetitions at zero, one and several counts, and independently verified traces. Record full guest clocks/PGU as well as meter snapshots. Controls such as the existing SHA3 zero/one records have different output sizes and are not pure per-call subtraction.
 
