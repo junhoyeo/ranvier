@@ -115,7 +115,8 @@ abstract contract AtomicAdmissionV3 {
         if (n.depositsCount < o.depositsCount || n.depositsCumulative < o.depositsCumulative
             || n.issuedWithdrawals < o.issuedWithdrawals || n.issuedDepositRefunds < o.issuedDepositRefunds
             || n.feeAccountTransferred < o.feeAccountTransferred || n.escrowDeposited < o.escrowDeposited
-            || n.escrowRefunded < o.escrowRefunded || n.escrowRefunded > n.escrowDeposited) revert Invalid();
+            || n.escrowRefunded < o.escrowRefunded || n.escrowRefunded > n.escrowDeposited
+            || n.escrowRefunded > n.feeAccountTransferred) revert Invalid();
         uint128 consumed = n.depositsCumulative - o.depositsCumulative;
         uint128 refunds = n.issuedDepositRefunds - o.issuedDepositRefunds;
         uint128 withdrawals = n.issuedWithdrawals - o.issuedWithdrawals;

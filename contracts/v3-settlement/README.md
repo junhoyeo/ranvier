@@ -47,13 +47,15 @@ authenticate original fields against the adjacent prefixes. There is no
 qualified escape redemption. Freeze
 protects future intake; escape accounting has no production resolver.
 
-The owner superseded the earlier net-fee plan with a frozen escrow holder and
-TransferRef-only epilogue. Gross G, D and R counters, holder state deltas, and
-compatibility with the frozen #270 boundary require a separate owner-approved
-mapping and guest qualification. Do not interpret existing fields as settled
-fee semantics. L1 admission currently checks only cumulative monotonicity and
-escrow bounds; it cannot derive physical or attributed values from gas units.
-A real guest, cross-checked state deltas, and reserve tests remain required.
+The owner-selected v3 fee policy uses a frozen escrow holder and a
+TransferRef-only epilogue. `feeAccountTransferred` increases by gross G,
+`escrowDeposited` by gross D, and `escrowRefunded` by gross R. The holder's
+balance H equals cumulative `feeAccountTransferred - escrowRefunded`.
+L1 checks cumulative monotonicity, refund bounds and the nonnegative H bound;
+it cannot derive G, D, R, or verify the holder balance from gas units. The
+guest must authenticate those amounts and the actual balance delta. The #205
+R=0 semantics and #270 boundary byte encoding remain unchanged. A real guest,
+new profile, cross-checked state deltas, and reserve tests remain required.
 
 Anchor-based maturity differs from #205 publication-block timing and still
 requires guest interoperability review. The queue is a draft #219 snapshot and must be reconciled with upstream before

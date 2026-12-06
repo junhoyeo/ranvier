@@ -437,6 +437,24 @@ contract NativeAtomicVaultV3Test {
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(leaves[1], secondProof);
         require(!vault.spentPosition(1,1) && !vault.spentIntent(leaves[1].intent));
     }
+    function testGrossFeeCountersAndNonnegativeHolder() public {
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        // Synthetic accepted proof to exercise L1 arithmetic only; this is not
+        // a guest or native holder-balance proof.
+        t.newBoundary.escrowDeposited = 10; t.newBoundary.escrowRefunded = 1;
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        t.newBoundary.escrowRefunded = 0; t.newBoundary.feeAccountTransferred = 10;
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        V.Transition memory next = transition(e); next.postRoot = bytes32(uint256(3));
+        next.oldBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
+        next.newBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
+        // R=5 > G=2 for this batch, while cumulative H = 12-5 = 7.
+        next.newBoundary.feeAccountTransferred += 2; next.newBoundary.escrowRefunded += 5;
+        vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
+        (,,,,,,uint128 fees,,uint128 refunds) = vault.acceptedBoundary();
+        require(fees == 12 && refunds == 5 && fees-refunds == 7);
+    }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
