@@ -1,0 +1,331 @@
+//! Fixture-driven local diagnostics, not admission or proof. The caller must pin
+//! the complete parent and fixture module; this test does not authenticate them.
+use anyhow::{ensure, Context, Result};
+use aptos_crypto::HashValue;
+use aptos_types::{
+    chain_id::ChainId,
+    on_chain_config::OnChainConfig,
+    state_store::{
+        state_key::StateKey, state_slot::StateSlot, state_storage_usage::StateStorageUsage,
+        StateViewResult, TStateView,
+    },
+    transaction::{
+        authenticator::{AccountAuthenticator, TransactionAuthenticator},
+        ExecutionStatus, SignedTransaction, TransactionPayload, TransactionStatus,
+    },
+};
+use move_core_types::{
+    account_address::AccountAddress,
+    identifier::Identifier,
+    language_storage::{ModuleId, TypeTag},
+};
+use ranvier_aptos_executor::{
+    apply_outputs, state_commitment,
+    storage_principal::{live_storage_principal, storage_principal},
+    AptosExecutor, ExecutionSettings, StateSnapshot,
+};
+use ranvier_core::Mode;
+use serde::{Deserialize, Serialize};
+use std::{env, fs, path::Path};
+
+#[derive(Serialize, Deserialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: StateSnapshot,
+}
+impl TStateView for Parent {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 {
+        self.version + 1
+    }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        Ok(StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        Ok(StateSlot::from_db_get(
+            self.values.get(key).cloned().map(|v| (self.version, v)),
+        ))
+    }
+}
+
+fn view(
+    state: &Parent,
+    module: &str,
+    function: &str,
+    types: Vec<TypeTag>,
+    args: Vec<Vec<u8>>,
+) -> Result<Vec<Vec<u8>>> {
+    aptos_vm::AptosVM::execute_view_function(
+        state,
+        ModuleId::new(AccountAddress::ONE, Identifier::new(module)?),
+        Identifier::new(function)?,
+        types,
+        args,
+        2_000_000,
+    )
+    .values
+    .map_err(|e| anyhow::anyhow!("{module}::{function}: {e:?}"))
+}
+fn fa_balance(state: &Parent, owner: AccountAddress) -> Result<u64> {
+    let values = view(
+        state,
+        "primary_fungible_store",
+        "balance",
+        vec!["0x1::fungible_asset::Metadata".parse()?],
+        vec![bcs::to_bytes(&owner)?, bcs::to_bytes(&AccountAddress::TEN)?],
+    )?;
+    Ok(bcs::from_bytes(values.first().context("missing balance")?)?)
+}
+fn supply(state: &Parent) -> Result<u128> {
+    let values = view(
+        state,
+        "coin",
+        "supply",
+        vec!["0x1::tao_coin::TaoCoin".parse()?],
+        vec![],
+    )?;
+    bcs::from_bytes::<Option<u128>>(values.first().context("missing supply")?)?
+        .context("supply unavailable")
+}
+fn escrow(state: &Parent) -> Result<(u64, u64)> {
+    let key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::transaction_fee::StorageEscrow".parse()?,
+    )?;
+    Ok(bcs::from_bytes(
+        state
+            .values
+            .get(&key)
+            .context("escrow resource missing")?
+            .bytes(),
+    )?)
+}
+fn read_signed(dir: &Path, name: &str) -> Result<SignedTransaction> {
+    let bytes = fs::read(dir.join(name))?;
+    let tx: SignedTransaction = bcs::from_bytes(&bytes)?;
+    ensure!(bcs::to_bytes(&tx)? == bytes, "noncanonical transaction");
+    tx.verify_signature()?;
+    Ok(tx)
+}
+
+#[test]
+#[ignore = "requires separately pinned synthetic v3 parent, fixture module and five signed transactions"]
+fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
+    let dir = env::var("RANVIER_ESCROW_TEST_FIXTURE")?;
+    let dir = Path::new(&dir);
+    let parent_bytes = fs::read(dir.join("parent.bcs"))?;
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(&parent_bytes))
+            == env::var("RANVIER_ESCROW_PARENT_SHA3")?,
+        "parent byte digest mismatch"
+    );
+    let mut state: Parent = bcs::from_bytes(&parent_bytes)?;
+    ensure!(
+        state.tag == *b"RVAPAR01"
+            && state.version < u64::MAX
+            && bcs::to_bytes(&state)? == parent_bytes,
+        "invalid parent"
+    );
+    ensure!(
+        format!("{:x}", state_commitment(&state.values)?)
+            == env::var("RANVIER_ESCROW_PARENT_ROOT")?,
+        "parent state root mismatch"
+    );
+    ensure!(
+        ChainId::fetch_config(&state).map(|c| c.id()) == Some(184),
+        "wrong diagnostic chain"
+    );
+    let module: ModuleId = "0xa11ce::refund_slot".parse()?;
+    let module_key = StateKey::module_id(&module);
+    let module_bytes = state
+        .values
+        .get(&module_key)
+        .context("fixture module missing")?
+        .bytes();
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(module_bytes))
+            == env::var("RANVIER_ESCROW_FIXTURE_MODULE_SHA3")?,
+        "fixture module digest mismatch"
+    );
+    let txs = [
+        "create.bcs",
+        "delete.bcs",
+        "recreate.bcs",
+        "abort.bcs",
+        "oog.bcs",
+    ]
+    .map(|name| read_signed(dir, name))
+    .into_iter()
+    .collect::<Result<Vec<_>>>()?;
+    let sender = txs[0].sender();
+    let payer = txs[0]
+        .authenticator_ref()
+        .fee_payer_address()
+        .context("sponsor missing")?;
+    ensure!(sender != payer, "sponsor must differ from creator");
+    let names = [
+        "create",
+        "remove",
+        "create",
+        "abort_after_write",
+        "exhaust_gas_after_write",
+    ];
+    for (i, tx) in txs.iter().enumerate() {
+        ensure!(
+            tx.sender() == sender && tx.authenticator_ref().fee_payer_address() == Some(payer),
+            "actor mismatch"
+        );
+        ensure!(
+            matches!(tx.authenticator_ref(), TransactionAuthenticator::FeePayer {
+            sender: AccountAuthenticator::Ed25519 { .. },
+            fee_payer_signer: AccountAuthenticator::Ed25519 { .. },
+            secondary_signer_addresses, secondary_signers, ..
+        } if secondary_signer_addresses.is_empty() && secondary_signers.is_empty()),
+            "unsupported authenticator"
+        );
+        ensure!(
+            tx.chain_id().id() == 184 && tx.gas_unit_price() > 0,
+            "invalid transaction domain or price"
+        );
+        ensure!(
+            tx.sequence_number() == txs[0].sequence_number() + i as u64,
+            "sequence mismatch"
+        );
+        let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+            anyhow::bail!("expected entry function")
+        };
+        ensure!(
+            entry.module() == &module && entry.function().as_str() == names[i],
+            "unexpected fixture call"
+        );
+    }
+    let slot = StateKey::resource(&sender, &"0xa11ce::refund_slot::Slot".parse()?)?;
+    ensure!(
+        !state.values.contains_key(&slot),
+        "fixture slot already exists"
+    );
+    let holding: AccountAddress =
+        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
+    let executor = AptosExecutor::new(ExecutionSettings {
+        concurrency_level: 1,
+        ..Default::default()
+    })?;
+    let total_supply = supply(&state)?;
+    for (i, tx) in txs.into_iter().enumerate() {
+        let (old_reserved, old_earned) = escrow(&state)?;
+        ensure!(
+            u128::from(old_reserved) == live_storage_principal(&state.values),
+            "initial untracked principal"
+        );
+        let h0 = fa_balance(&state, holding)?;
+        let p0 = fa_balance(&state, payer)?;
+        let s0 = fa_balance(&state, sender)?;
+        ensure!(
+            u128::from(h0) >= u128::from(old_reserved) + u128::from(old_earned),
+            "unbacked holding"
+        );
+        let old_slot = state.values.get(&slot).cloned();
+        let out = executor.execute(&state, vec![tx.clone()], Mode::SequentialOnly)?;
+        ensure!(out.len() == 1, "unexpected output count");
+        match i {
+            0..=2 => ensure!(
+                out[0].status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+                "expected success: {:?}",
+                out[0].status()
+            ),
+            3 => ensure!(
+                matches!(
+                    out[0].status(),
+                    TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 17, .. })
+                ),
+                "expected fixture abort: {:?}",
+                out[0].status()
+            ),
+            4 => ensure!(
+                matches!(
+                    out[0].status(),
+                    TransactionStatus::Keep(ExecutionStatus::OutOfGas)
+                ),
+                "expected OOG: {:?}",
+                out[0].status()
+            ),
+            _ => unreachable!(),
+        }
+        let change = storage_principal(&state.values, &out[0]);
+        let deposit = change.slot.added_rao + change.bytes.added_rao;
+        let refund = change.slot.removed_rao + change.bytes.removed_rao;
+        let fee = out[0]
+            .try_extract_fee_statement()?
+            .context("fee statement missing")?;
+        ensure!(
+            fee.gas_used() == out[0].gas_used() && u128::from(fee.storage_fee_refund()) == refund,
+            "refund/fee mismatch"
+        );
+        let gross = u128::from(fee.gas_used()) * u128::from(tx.gas_unit_price());
+        ensure!(
+            gross <= u128::from(u64::MAX),
+            "gross exceeds Move fee range"
+        );
+        ensure!(
+            refund <= u128::from(old_reserved) && deposit <= gross,
+            "unfunded settlement"
+        );
+        if i == 1 {
+            let metadata = old_slot
+                .as_ref()
+                .context("deleted slot missing")?
+                .metadata();
+            let slot_deposit =
+                u128::from(metadata.slot_deposit()) + u128::from(metadata.bytes_deposit());
+            ensure!(
+                slot_deposit > gross && refund >= slot_deposit,
+                "slot must supply an excess refund"
+            );
+        }
+        apply_outputs(&mut state.values, &out);
+        state.version += 1;
+        let (new_reserved, new_earned) = escrow(&state)?;
+        ensure!(
+            u128::from(new_reserved) == u128::from(old_reserved) - refund + deposit,
+            "reserve mismatch"
+        );
+        ensure!(
+            u128::from(new_earned) == u128::from(old_earned) + gross - deposit,
+            "earned mismatch"
+        );
+        ensure!(
+            u128::from(new_reserved) == live_storage_principal(&state.values),
+            "untracked final principal"
+        );
+        let h1 = fa_balance(&state, holding)?;
+        let p1 = fa_balance(&state, payer)?;
+        ensure!(
+            i128::from(h1) - i128::from(h0) == gross as i128 - refund as i128,
+            "holding delta mismatch"
+        );
+        ensure!(
+            i128::from(p0) - i128::from(p1) == gross as i128 - refund as i128,
+            "sponsor delta mismatch"
+        );
+        ensure!(
+            fa_balance(&state, sender)? == s0 && supply(&state)? == total_supply,
+            "sender or supply changed"
+        );
+        match i {
+            0 | 2 => {
+                let value = state.values.get(&slot).context("missing created slot")?;
+                ensure!(
+                    value.metadata().slot_deposit() > 0 || value.metadata().bytes_deposit() > 0,
+                    "created slot has no principal"
+                );
+            }
+            1 => ensure!(!state.values.contains_key(&slot), "slot was not deleted"),
+            _ => ensure!(
+                state.values.get(&slot) == old_slot.as_ref(),
+                "aborted user slot write survived"
+            ),
+        }
+    }
+    Ok(())
+}
