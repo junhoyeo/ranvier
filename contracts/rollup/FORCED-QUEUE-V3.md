@@ -54,10 +54,9 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   cursor work must be covered by the existing `F`/`W`/`B`/`A` terms, including
   queue proof bytes where `W` applies. The mandatory first
   `min(K, number_due)` authenticated queue items must be included in the full
-  contiguous proved prefix before ordinary transactions; early consumption may
-  add items. Whether `K` caps the entire prefix and whether optional entries
-  may have been enqueued after the anchor require owner decisions. The guest
-  verifies the full prefix. `W` covers the
+  contiguous proved prefix before ordinary transactions. Early consumption may
+  add items up to the total `K` cap, but only if they were enqueued by the
+  anchor. The guest verifies the full prefix. `W` covers the
   entire canonical sealed witness, including forced Discard rows and staged
   modules read from authenticated parent state; no per-item attribution or `S`
   term applies. Overlay-generated code requires `B`/`C` coverage or a cap.
@@ -70,17 +69,17 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   stored value at `to`, and that the accepted cursor continues from `from`.
   The anchor is an L1 block number no later than the current block, with age at
   most `N` and no earlier than the last accepted anchor stored by the vault.
-  From stored enqueue heights and delay, the vault computes the due prefix at
-  that anchor and requires the oldest FIFO prefix to consume at least
-  `min(K, max(0, due_at_anchor - from))` entries. Early consumption is allowed;
-  the clamp prevents underflow if the cursor is ahead of the due prefix. The
-  submitted DA must match the same proof. Entries becoming due after the anchor
-  can be included in a later batch.
-  The guest proves the successor cursor; only the paired vault advances the L1
-  cursor after proof admission. `due_at_anchor` is a prefix count, not a
-  zero-based entry index. `from` and `to` must use the same checkpoint-count
-  convention; the exact mapping to the queue's exclusive `end` must be pinned
-  at integration. None of these anchor checks is implemented here.
+  Entries have zero-based index `i`. The vault computes `due_at_anchor` as
+  the count of entries for which `enqueue_block[i] + delay <= anchor`. Cursors
+  are checkpoint counts: the batch commits `(from, to]`, meaning entries
+  `i = from..to-1`. Let `m = min(K, max(0, due_at_anchor - from))` and
+  `n = to - from`; require `m <= n <= K`. Early entries at or beyond the due
+  prefix are allowed only when `enqueue_block[i] <= anchor`; post-anchor
+  enqueues are excluded. `acc[j]` is the accumulator after `j` enqueues: the
+  guest commits `acc[to]`, and the vault compares it to the stored value. The
+  submitted DA must match the same proof. The guest proves the successor cursor;
+  only the paired vault advances the L1 cursor after proof admission. These
+  anchor and prefix checks are not implemented here.
 - While the anchored due backlog is at least `K`, qualified accepted batches
   consume at least `K` items each. L1 has a per-block admission cap and a
   per-item fee; the arrival rate must be sized below `K` per qualified batch
@@ -89,9 +88,9 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   `enqueue block + delay + N + grace`, escape must be triggered. `N` must be at least the qualified proving latency. `N`,
   grace, rates and qualified interval are uncalibrated placeholders. Anchor
   checks, escape and rate/liveness claims are not implemented or tested here.
-  Integration tests must cover more than `K` due entries, anchored versus
-  newly due entries, early consumption and the cursor-ahead clamp, future,
-  stale and regressing anchors, and the deadline-plus-`N`-plus-grace escape
-  boundary.
+  Integration tests must cover due exactly at the anchor and one block before
+  due, early consumption, post-anchor enqueue rejection, `n > K`, `n < m`,
+  cursor-ahead clamping, future, stale and regressing anchors, more than `K`
+  due entries, and the exact deadline-plus-`N`-plus-grace escape boundary.
 
 No guest, vault, or v2 behavior is modified by this component.
