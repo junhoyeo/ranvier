@@ -130,6 +130,32 @@ fn append_facts(h: &mut Sha256, x: &Projection) -> Result<()> {
     Ok(())
 }
 
+fn reject_output_writes(
+    parent: &Parent,
+    outputs: &[TransactionOutput],
+    feature_key: &StateKey,
+    gas_key: &StateKey,
+    cursor_key: &StateKey,
+) -> Result<()> {
+    let mut guard_state = Parent {
+        tag: parent.tag,
+        version: parent.version,
+        values: parent.values.clone(),
+    };
+    for output in outputs {
+        super::general_user_output::check_user_output(&guard_state, output, &[])?;
+        for (key, _) in output.write_set().write_op_iter() {
+            ensure!(key != feature_key && key != gas_key && key != cursor_key,
+                "config or deposit cursor write unsupported");
+            if let StateKeyInner::AccessPath(path) = key.inner() {
+                ensure!(path.try_get_module_id().is_none(), "module write unsupported");
+            }
+        }
+        apply_outputs(&mut guard_state.values, std::slice::from_ref(output));
+    }
+    Ok(())
+}
+
 /// Execute the pinned local fixture and return the domain plus SHA-256 digest.
 /// Parent and signed inputs are the only witness records. All returned facts
 /// are recomputed here; external acceptance, historical deposits, VK and #123
@@ -220,27 +246,7 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
                 .all(|o| matches!(o.status(), TransactionStatus::Keep(_))),
         "unsupported outputs"
     );
-    let mut guard_state = Parent {
-        tag: parent.tag,
-        version: parent.version,
-        values: parent.values.clone(),
-    };
-    for output in &outputs {
-        super::general_user_output::check_user_output(&guard_state, output, &[])?;
-        for (k, _) in output.write_set().write_op_iter() {
-            ensure!(
-                k != &feature_key && k != &gas_key && k != &key,
-                "config or deposit cursor write unsupported"
-            );
-            if let StateKeyInner::AccessPath(path) = k.inner() {
-                ensure!(
-                    path.try_get_module_id().is_none(),
-                    "module write unsupported"
-                );
-            }
-        }
-        apply_outputs(&mut guard_state.values, std::slice::from_ref(output));
-    }
+    reject_output_writes(&parent, &outputs, &feature_key, &gas_key, &key)?;
     let mut previous_supply = None;
     for observation in &projection.transition.tao_supply {
         let total = observation.total.context("untracked full TAO supply")?;
@@ -276,4 +282,28 @@ pub fn execute(parent_bytes: &[u8], signed_bcs: &[u8]) -> Result<Vec<u8>> {
     let mut public = DOMAIN.to_vec();
     public.extend_from_slice(&digest);
     Ok(public)
+}
+
+#[cfg(test)]
+mod output_guard_tests {
+    use super::*;
+    use aptos_types::write_set::{WriteOp, WriteSetMut};
+
+    #[test]
+    fn transient_clock_write_is_rejected_before_restore() {
+        let mut parent = Parent { tag: PARENT_V1, version: 0, values: Default::default() };
+        let clock = StateKey::on_chain_config::<CurrentTimeMicroseconds>().unwrap();
+        parent.values.insert(clock.clone(), aptos_types::state_store::state_value::StateValue::new_legacy(vec![0].into()));
+        let feature = StateKey::on_chain_config::<Features>().unwrap();
+        let gas = StateKey::on_chain_config::<GasScheduleV2>().unwrap();
+        let cursor = StateKey::resource(
+            &AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse().unwrap(),
+        ).unwrap();
+        let write = |value| TransactionOutput::new_success_with_write_set(
+            WriteSetMut::new(vec![(clock.clone(), WriteOp::legacy_modification(vec![value].into()))])
+                .freeze().unwrap(),
+        );
+        assert!(reject_output_writes(&parent, &[write(1), write(0)], &feature, &gas, &cursor).is_err());
+        assert!(reject_output_writes(&parent, &[], &feature, &gas, &cursor).is_ok());
+    }
 }

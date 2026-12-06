@@ -18,6 +18,7 @@ const CONFIGS: &[(&str, &str)] = &[
     ("features", "PendingFeatures"),
     ("reconfiguration_state", "State"),
     ("chain_id", "ChainId"),
+    ("timestamp", "CurrentTimeMicroseconds"),
     ("version", "Version"),
     ("gas_schedule", "GasSchedule"),
     ("gas_schedule", "GasScheduleV2"),
@@ -149,6 +150,33 @@ mod tests {
                 .freeze()
                 .unwrap(),
         )
+    }
+    #[test]
+    fn rejects_both_epoch_event_encodings() {
+        use aptos_types::{
+            contract_event::ContractEvent,
+            event::EventKey,
+            transaction::{ExecutionStatus, TransactionAuxiliaryData, TransactionStatus},
+        };
+        let v1 = ContractEvent::new_v1(
+            EventKey::new(0, AccountAddress::ONE),
+            0,
+            "0x1::reconfiguration::NewEpochEvent".parse().unwrap(),
+            vec![],
+        )
+        .unwrap();
+        let v2 = ContractEvent::new_v2("0x1::reconfiguration::NewEpoch".parse().unwrap(), vec![])
+            .unwrap();
+        for event in [v1, v2] {
+            let output = TransactionOutput::new(
+                Default::default(),
+                vec![event],
+                0,
+                TransactionStatus::Keep(ExecutionStatus::Success),
+                TransactionAuxiliaryData::None,
+            );
+            assert!(check_user_output(&empty_state(), &output, &[]).is_err());
+        }
     }
     #[test]
     fn reserved_modules_and_config_only() {
