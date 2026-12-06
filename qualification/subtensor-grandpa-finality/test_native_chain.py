@@ -36,15 +36,23 @@ class NativeRunnerTests(unittest.TestCase):
             tcp = 'p42\nn127.0.0.1:12345\n'
             with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, 'p42\nn127.0.0.1:9000\n']):
                 self.assertEqual(native.checked_node(root).url, 'http://127.0.0.1:12345')
-            for tcp_result, udp_result in [(tcp + 'n*:9999\n', ''), (tcp, 'p42\nn192.168.0.22:9000\n'), (tcp, 'p42\nn*:9000\n'), (tcp, 'p42\nn[::1]:9000\n')]:
-                with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp_result, udp_result]):
-                    with self.assertRaises(ValueError): native.checked_node(root)
+            for tcp_result, udp_result in [(tcp + 'n*:9999\n', ''), ('n*:9999\n', ''), (tcp, 'p42\nn192.168.0.22:9000\n'), (tcp, 'p42\nn*:9000\n'), (tcp, 'p42\nn[::1]:9000\n')]:
+                with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.os, 'kill') as kill, patch.object(native.subprocess, 'check_output', side_effect=['10', tcp_result, udp_result, '10']):
+                    with self.assertRaises(native.IsolationViolation): native.checked_node(root)
+                    kill.assert_called_once_with(10, native.signal.SIGTERM)
+                    # Even if the next socket inspection would be clean, the run is rejected.
+                    with self.assertRaisesRegex(ValueError, 'run discarded'): native.checked_node(root)
+                (root / 'isolation-violation.json').unlink()
             empty = native.subprocess.CalledProcessError(1, 'lsof', output='', stderr='')
             with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, empty]):
                 self.assertEqual(native.checked_node(root).url, 'http://127.0.0.1:12345')
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', '', '']):
+                with self.assertRaises(native.RpcNotReady): native.checked_node(root)
             failed = native.subprocess.CalledProcessError(1, 'lsof', output='', stderr='permission denied')
-            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, failed]):
-                with self.assertRaises(native.subprocess.CalledProcessError): native.checked_node(root)
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.os, 'kill') as kill, patch.object(native.subprocess, 'check_output', side_effect=['10', tcp, failed]):
+                with self.assertRaises(native.IsolationViolation): native.checked_node(root)
+                kill.assert_called_once_with(10, native.signal.SIGTERM)
+            (root / 'isolation-violation.json').unlink()
             with patch.object(native, 'process_identity', return_value=('wrong', str(binary))):
                 with self.assertRaises(ValueError): native.checked_node(root)
             binary.write_bytes(b'changed')

@@ -88,8 +88,19 @@ def checked_process(directory):
     return meta
 
 
+class IsolationViolation(RuntimeError):
+    pass
+
+
+class RpcNotReady(RuntimeError):
+    pass
+
+
 def checked_node(directory):
     meta = checked_process(directory)
+    marker = directory / 'isolation-violation.json'
+    c.check(not marker.exists(), 'run discarded after isolation violation')
+
     def sockets(protocol, *options):
         args = ['/usr/sbin/lsof', '-nP', '-a', '-p', str(meta['pid']), '-i' + protocol, *options, '-Fn']
         try:
@@ -97,13 +108,30 @@ def checked_node(directory):
         except subprocess.CalledProcessError as exc:
             if exc.returncode == 1 and not exc.output and not exc.stderr:
                 return []
-            raise
-        return [line[1:] for line in text.splitlines() if line.startswith('n')]
+            raise IsolationViolation(f'{protocol} inspection failed') from exc
+        except OSError as exc:
+            raise IsolationViolation(f'{protocol} inspection failed') from exc
+        names = [line[1:] for line in text.splitlines() if line.startswith('n')]
+        if text.strip() and not names:
+            raise IsolationViolation(f'{protocol} inspection missing socket names')
+        return names
 
-    tcp = sockets('TCP', '-sTCP:LISTEN')
-    udp = sockets('UDP')
-    c.check(f"127.0.0.1:{meta['rpc_port']}" in tcp, 'RPC listener not owned by node')
-    c.check(all(x.startswith('127.0.0.1:') and '->' not in x for x in tcp + udp), 'non-loopback or connected listener')
+    try:
+        tcp = sockets('TCP', '-sTCP:LISTEN')
+        udp = sockets('UDP')
+        if not all(x.startswith('127.0.0.1:') and '->' not in x for x in tcp + udp):
+            raise IsolationViolation(f'forbidden socket: TCP={tcp}, UDP={udp}')
+    except IsolationViolation as exc:
+        try:
+            live.write_json(marker, {'error': str(exc), 'pid': meta['pid'], 'run_discarded': True})
+        finally:
+            # The foreground supervisor cleans up the child in its finally block.
+            if os.getpid() != meta['supervisor_pid']:
+                c.check(process_identity(meta['supervisor_pid']) == (meta['supervisor_start'], meta['supervisor_executable']), 'supervisor changed before stop')
+                os.kill(meta['supervisor_pid'], signal.SIGTERM)
+        raise
+    if f"127.0.0.1:{meta['rpc_port']}" not in tcp:
+        raise RpcNotReady('RPC listener not owned by node')
     return Node(meta['rpc_port'])
 
 
@@ -201,7 +229,7 @@ def serve(directory):
                 genesis, version = live.check_identity(node)
                 print(json.dumps({'pid': proc.pid, 'rpc_port': port, 'genesis': genesis, 'version': version}), flush=True)
                 break
-            except (OSError, ValueError, subprocess.CalledProcessError):
+            except (RpcNotReady, OSError):
                 c.check(proc.poll() is None, 'node exited during startup')
                 time.sleep(0.5)
         else:

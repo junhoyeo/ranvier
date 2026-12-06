@@ -17,9 +17,12 @@ outbound connections to reachable non-loopback TCP and Unix socket servers in
 preflight. It does not enforce loopback-only inbound: a sandboxed test server
 bound a non-loopback address and served a host HTTP request. The runner relies on
 node configuration and TCP/UDP socket checks for inbound control, not sandbox
-enforcement. The checks occur at startup and before each command, not
-continuously. This is not equivalent to `--network none`; a transient listener
-between checks is not ruled out. Real-node behavior is untested. Do not start
+enforcement. The checks occur at startup and before evidence commands, not continuously.
+Any observed forbidden socket or unexpected inspection failure discards the run
+and requests supervisor termination; only a missing RPC listener is retried at
+startup. This is not equivalent to `--network none`; a transient listener between
+checks is not ruled out. Child-process sockets are not checked. Real-node behavior
+is untested. Do not start
 until binary, runner, profile and slot are independently reviewed. Other local
 processes can access unsafe RPC
 directly, submit transactions, or modify files. **The operator must ensure
