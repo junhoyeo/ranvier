@@ -6,8 +6,8 @@ checker. `verify` takes one or more explicit module bytes and prints JSONL,
 including SHA-256, config and full accessible VM error data. `mutate` writes an
 untouched original and every candidate mutant in a new directory. Its manifest
 records each attempt, expected and actual status, operation and byte hash. It
-fails after writing the manifest if the input does not produce all three basic
-missing/extraneous/duplicate errors or any candidate panics. Nonmatching
+fails after writing the manifest if any candidate panics. Required mutation
+classes are enforced across the corpus, not for each seed. Nonmatching
 candidates are not evidence that the intended verifier pass was reached. An
 empty or incomplete mutation set is not coverage. Duplicate-acquires is rejected in an
 earlier verifier pass, not the acquires pass. Some missing cases arise from
@@ -25,14 +25,25 @@ Capture build commands, Rust/Cargo versions, full commit IDs, and SHA-256 of
 both executables, upstream/overlay source, source fixtures, and compiler. Do
 not run heavy build or verification until scheduled.
 
-First create and independently review an immutable inventory JSON with
-`profiles` mapping names to `{"config_debug": "..."}`, and `cases` entries
+First create and independently review an immutable inventory JSON with `mode`
+set to `diagnostic` or `qualification`, `profiles` mapping names to `{"config_debug": "..."}`, and `cases` entries
 with `path`, `sha256`, `tags`, and `expected` mapping every profile to an
-object with `outcome` and (for errors) `major_name`. See REQUIRED in compare.py
-for required tags. Tags are declarations, not independent proof: audit each
+object with `outcome` and (for errors) `major_name`. Qualification cases also
+require `evidence` with `path`, `sha256` and a nonempty `source_reference`. See REQUIRED in compare.py
+for qualification's required tags (including invalid-acquires, malformed-index,
+duplicate-handle, mixed-native, generic/transitive/multiple-fault and positive
+controls). Freeze each original and mutant with source, byte hashes, operation,
+expected rejection stage and instruction-level evidence. These seeds have not
+yet been generated or frozen. Tags are declarations, not independent proof: audit each
 bytecode instruction and source to substantiate its classification and retain
 that evidence. For each build run `python3 run.py INVENTORY OUTPUT_DIR --binary
-BIN --lock LOCK --harness-source ARCHIVE --verifier-source ARCHIVE`. It records
+BIN --lock LOCK --harness-source ARCHIVE --verifier-source ARCHIVE
+--build-evidence ARCHIVE --non-verifier-lock GRAPH`. The build evidence archive
+must include compilation commands, compiler identity, Cargo metadata/tree,
+features and source-to-binary audit evidence. GRAPH is an independently
+reviewed canonical dependency and feature graph excluding only the intended
+verifier source change; both runs must use identical bytes. The comparator
+checks file identities, not the truth of those documents. It records
 separate process commands, exits, output hashes, input inventory and artifact
 hashes. Compare via `python3 compare.py INVENTORY BASELINE/receipt.json
 PATCHED/receipt.json`. The comparator requires every case for every profile,
@@ -53,8 +64,10 @@ Real AMM byte extraction/provenance remains to be established.
 
 The production verifier and deserializer configs are not established here;
 default/unbounded are diagnostic only. Unbounded disables verifier metering;
-it does not disable every limit. The comparator requires a production profile,
-but the driver does not implement one yet. Add it only after deriving and
+it does not disable every limit. Diagnostic mode accepts only explicitly
+declared default/unbounded profiles and its report says diagnostic only. The
+qualification mode requires a production profile, but the driver does not
+implement one yet. Add it only after deriving and
 pinning actual production verifier AND deserializer configuration; until then
 this qualification deliberately cannot pass. Standalone module verification does not
 cover package dependency/link verification or production publication. Snapshot
