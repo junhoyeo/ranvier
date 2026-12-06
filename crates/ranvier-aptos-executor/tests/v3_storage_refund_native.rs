@@ -121,7 +121,7 @@ fn read_signed(dir: &Path, name: &str) -> Result<SignedTransaction> {
 }
 
 #[test]
-#[ignore = "requires separately pinned synthetic v3 parent, fixture module and five signed transactions"]
+#[ignore = "requires separately pinned synthetic v3 parent, fixture module and six signed transactions"]
 fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
     let dir = env::var("RANVIER_ESCROW_TEST_FIXTURE")?;
     let dir = Path::new(&dir);
@@ -312,9 +312,18 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             );
             let mut control_state = state.values.clone();
             apply_outputs(&mut control_state, &control);
+            let before = old_slot
+                .as_ref()
+                .context("OOG control parent slot missing")?;
+            let after = control_state
+                .get(&slot)
+                .context("OOG control deleted slot")?;
+            let mut expected: Vec<u8> = bcs::from_bytes(before.bytes())?;
+            expected.push(1);
+            let actual: Vec<u8> = bcs::from_bytes(after.bytes())?;
             ensure!(
-                control_state.get(&slot) != old_slot.as_ref(),
-                "OOG control did not mutate the slot"
+                actual == expected,
+                "OOG control did not append the expected byte"
             );
         }
         let out = executor.execute(&state, vec![tx.clone()], Mode::SequentialOnly)?;
