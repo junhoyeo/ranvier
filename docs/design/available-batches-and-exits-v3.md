@@ -12,8 +12,7 @@ Each accepted batch must be accompanied by the exact canonical replay data in
 L1 transaction calldata. The guest computes a domain-separated digest of the
 same bytes it consumes; the version 3 vault computes it from calldata and
 requires equality with the proof public values. Keccak-256 is the planned
-commitment unless the pending private-chain receipt comparison changes that
-decision. This digest is separate from the existing SHA3-256 `orderedInputs`:
+commitment. This digest is separate from the existing SHA3-256 `orderedInputs`:
 EVM Keccak is not SHA3-256.
 
 On identical legacy BCS hash-size controls of 989, 10,166, and 102,374 bytes,
@@ -23,10 +22,16 @@ variant at `ff17c5a` measured 20,380, 137,240, and 1,314,420 PGU. These are
 separate guest binaries and include fixed overhead; the two larger inputs repeat
 transactions and are not executable batches. They are not v3 proof or L1 gas
 measurements. Keccak is already accelerated in the guest; accelerated SHA-256
-requires a new patch. The EVM Keccak opcode has lower per-word gas than the
-SHA-256 precompile, but complete private-chain transaction receipts are still
-pending. Evidence is recorded in `docs/evidence/da-hash-guest-a-2538515.md`
-and `docs/evidence/da-hash-guest-b-ff17c5a.md` on the proving-gas branch.
+requires a new patch. A read-only runtime-spec-498 `eth_call` code-override
+probe at `eae2c24` measured gasleft deltas of 523, 4,168, and 58,611 for
+Keccak versus 1,009, 6,376, and 78,111 for SHA-256 on the same respective
+inputs. Those brackets include copy, memory, and compiler overhead; they are
+not receipts or complete publication gas. Modeled 4/16 calldata costs for the
+full ABI inputs were 14,956, 149,732, and 1,503,588 gas, respectively, so data
+size dominates hash cost in these controls. Guest evidence is recorded in
+`docs/evidence/da-hash-guest-a-2538515.md` and
+`docs/evidence/da-hash-guest-b-ff17c5a.md` on the proving-gas branch. The
+reviewed L1 probe and raw results are in #217 at commit `d3f4ef7`.
 The replay encoding must include the execution and fee spec identities, parent
 root and version, ordered signed transaction bytes, all required L1 deposit and
 forced-inclusion records, and deterministic block context. The precise codec
