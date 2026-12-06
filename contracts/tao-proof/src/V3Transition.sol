@@ -50,7 +50,12 @@ library V3Transition {
         S.Statement memory legacy;
         legacy.oldState = oldBoundary;
         legacy.newState = newBoundary;
-        bytes memory encoded = S.encode(legacy);
+        return copyLegacyBoundaries(S.encode(legacy));
+    }
+
+    /// `encoded` is a complete canonical v2 statement; only its boundary range
+    /// is copied. Callers must supply the exact frozen 808-byte layout.
+    function copyLegacyBoundaries(bytes memory encoded) internal pure returns (bytes memory out) {
         assert(encoded.length == 808);
         out = new bytes(304);
         // The allocation has 320 bytes of padded data. Copy nine full words,

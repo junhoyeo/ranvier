@@ -146,10 +146,14 @@ contract V3TransitionTest {
         S.Statement memory legacy;
         legacy.oldState = a;
         legacy.newState = b;
+        legacy.outboxCount = type(uint64).max;
+        legacy.outboxRoot = bytes32(type(uint256).max);
         bytes memory expected = S.encode(legacy);
+        require(expected[768] == 0xff && expected[783] == 0xff, "missing nonzero suffix");
         bytes memory guard = new bytes(32);
         guard[0] = 0x7a;
-        bytes memory actual = V.boundaries(a, b);
+        bytes memory actual = V.copyLegacyBoundaries(expected);
+        require(keccak256(actual) == keccak256(V.boundaries(a, b)), "wrapper mismatch");
         require(actual.length == 304, "length");
         for (uint256 i; i < actual.length; ++i) {
             require(actual[i] == expected[464 + i], "boundary");
