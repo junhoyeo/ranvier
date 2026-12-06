@@ -133,7 +133,7 @@ def verify_dev_raw(raw_hex, directory, deposit_context=None):
     receiver, amount = ((core.OWNER, 100_000), (core.SPONSOR, 1_000_000_000))[index]
     payload = core.run.data("append(bytes32)", receiver)
     core.run.check(isinstance(deposit_context, DepositAuthorizationContext)
-        and type(deposit_context.start_nonce) is int and deposit_context.start_nonce >= 0
+        and type(deposit_context.start_nonce) is int and deposit_context.start_nonce == 2
         and type(deposit_context.index) is int and deposit_context.index == index
         and deposit_context.expected_hash == digest
         and directory.resolve() == DEPOSIT_EVIDENCE.resolve(),

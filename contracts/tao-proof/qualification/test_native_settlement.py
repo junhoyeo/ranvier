@@ -66,6 +66,12 @@ class NativeSettlementTest(unittest.TestCase):
                 path.write_text(json.dumps(good))
                 with self.assertRaises(ValueError): n.verify_dev_raw(good["signed_raw"], directory)
                 n.verify_dev_raw(good["signed_raw"], directory, deposit_context=context)
+                wrong_start = journal_for(dict(request, nonce=9+index))
+                path.write_text(json.dumps(wrong_start))
+                with self.assertRaises(ValueError):
+                    n.verify_dev_raw(wrong_start["signed_raw"], directory,
+                        deposit_context=n.DepositAuthorizationContext(9,index,wrong_start["signed_tx_hash"]))
+                path.write_text(json.dumps(good))
                 with self.assertRaises(ValueError):
                     n.verify_dev_raw(good["signed_raw"], directory,
                         deposit_context=n.DepositAuthorizationContext(3, index, good["signed_tx_hash"]))
