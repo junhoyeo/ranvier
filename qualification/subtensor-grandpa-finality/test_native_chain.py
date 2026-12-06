@@ -1,0 +1,50 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["xxhash==3.6.0"]
+# ///
+# SPDX-License-Identifier: AGPL-3.0-or-later
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import native_chain as native
+
+
+class Response(io.BytesIO):
+    def __enter__(self): return self
+    def __exit__(self, *args): self.close()
+
+
+class NativeRunnerTests(unittest.TestCase):
+    def test_batch_orders_and_checks_ids(self):
+        node = native.Node(12345)
+        with patch.object(node.opener, 'open', return_value=Response(b'[{"id":1,"result":2},{"id":0,"result":1}]')):
+            self.assertEqual(node.batch([('a', []), ('b', [])]), [{'id': 0, 'result': 1}, {'id': 1, 'result': 2}])
+        with patch.object(node.opener, 'open', return_value=Response(b'[{"id":0},{"id":0}]')):
+            with self.assertRaises(ValueError): node.batch([('a', []), ('b', [])])
+
+    def test_process_and_listener_identity(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); binary = root / 'node'; binary.write_bytes(b'node')
+            (root / 'spec.json').write_text('{}'); (root / 'db').mkdir(); (root / 'keystore').mkdir()
+            meta = {'binary': str(binary), 'binary_sha256': native.digest(binary), 'spec_sha256': native.digest(root / 'spec.json'), 'db_identity': native.identity(root / 'db'), 'keystore_identity': native.identity(root / 'keystore'), 'pid': 42, 'process_start': 'start', 'rpc_port': 12345, 'supervisor_pid': 10, 'supervisor_start': 'sup-start', 'supervisor_executable': '/python'}
+            (root / 'native-chain.json').write_text(json.dumps(meta))
+            def proc(pid): return ('start', str(binary)) if pid == 42 else ('sup-start', '/python')
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', 'p42\nn127.0.0.1:12345\n']):
+                self.assertEqual(native.checked_node(root).url, 'http://127.0.0.1:12345')
+            with patch.object(native, 'process_identity', side_effect=proc), patch.object(native.subprocess, 'check_output', side_effect=['10', 'p42\nn127.0.0.1:12345\nn*:9999\n']):
+                with self.assertRaises(ValueError): native.checked_node(root)
+            with patch.object(native, 'process_identity', return_value=('wrong', str(binary))):
+                with self.assertRaises(ValueError): native.checked_node(root)
+            binary.write_bytes(b'changed')
+            with self.assertRaises(ValueError): native.checked_node(root)
+
+    def test_redirect_rejected(self):
+        with self.assertRaises(ValueError):
+            native.RejectRedirect().redirect_request(None, None, 302, '', {}, 'https://example.com')
+
+
+if __name__ == '__main__': unittest.main()

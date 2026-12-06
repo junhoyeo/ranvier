@@ -83,8 +83,9 @@ def start(directory, wasm):
     raise RuntimeError("RPC did not become ready; inspect chain.json and docker logs")
 
 
-def capture(directory, destination, minimum, keys):
-    node = node_for(directory)
+def capture(directory, destination, minimum, keys, node=None):
+    if node is None:
+        node = node_for(directory)
     check_identity(node)
     head = node.rpc("chain_getFinalizedHead")
     number = int(node.rpc("chain_getHeader", head)["number"], 16)

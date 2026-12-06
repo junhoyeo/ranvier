@@ -1,0 +1,230 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["xxhash==3.6.0"]
+# ///
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Draft macOS loopback node runner. Captures are raw, not verified."""
+import argparse
+import ctypes
+import hashlib
+import json
+import os
+import signal
+import socket
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+import capture_grandpa as c
+import live_chain as live
+
+# Socket-only preflight passed; real-node and external-isolation validation remain required.
+PROFILE = '(version 1)(allow default)(deny network*)(allow network-inbound (local ip "localhost:*"))(allow network-outbound (remote ip "localhost:*"))'
+NO_NETWORK = '(version 1)(allow default)(deny network*)'
+SANDBOX = '/usr/bin/sandbox-exec'
+ALLOWED = {'eth_chainId', 'eth_getBalance', 'eth_getTransactionCount', 'eth_getTransactionByHash', 'eth_getTransactionReceipt', 'eth_getBlockByNumber', 'eth_getBlockByHash', 'eth_getCode', 'eth_call', 'eth_estimateGas', 'eth_gasPrice', 'chain_getBlock', 'chain_getBlockHash', 'chain_getHeader', 'chain_getFinalizedHead', 'state_getStorage', 'state_getReadProof', 'state_getRuntimeVersion', 'state_call', 'system_health'}
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def identity(path):
+    st = path.stat()
+    return [st.st_dev, st.st_ino]
+
+
+def process_identity(pid):
+    started = subprocess.check_output(['/bin/ps', '-p', str(pid), '-o', 'lstart='], text=True).strip()
+    c.check(started, 'process missing')
+    lib = ctypes.CDLL('/usr/lib/libproc.dylib')
+    lib.proc_pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    lib.proc_pidpath.restype = ctypes.c_int
+    buf = ctypes.create_string_buffer(4096)
+    c.check(lib.proc_pidpath(pid, buf, len(buf)) > 0, 'cannot identify process executable')
+    return started, str(Path(os.fsdecode(buf.value)).resolve())
+
+
+def checked_process(directory):
+    meta = json.loads((directory / 'native-chain.json').read_text())
+    binary = Path(meta['binary'])
+    c.check(digest(binary) == meta['binary_sha256'], 'binary changed')
+    c.check(digest(directory / 'spec.json') == meta['spec_sha256'], 'spec changed')
+    c.check(identity(directory / 'db') == meta['db_identity'], 'database directory changed')
+    c.check(identity(directory / 'keystore') == meta['keystore_identity'], 'keystore directory changed')
+    started, executable = process_identity(meta['pid'])
+    c.check(started == meta['process_start'] and executable == str(binary), 'process identity mismatch')
+    supervisor = process_identity(meta['supervisor_pid'])
+    c.check(supervisor == (meta['supervisor_start'], meta['supervisor_executable']), 'supervisor identity mismatch')
+    ppid = subprocess.check_output(['/bin/ps', '-p', str(meta['pid']), '-o', 'ppid='], text=True).strip()
+    c.check(ppid == str(meta['supervisor_pid']), 'node no longer supervised')
+    return meta
+
+
+def checked_node(directory):
+    meta = checked_process(directory)
+    # lsof only checks TCP listeners; it does not prove sandbox policy.
+    lines = subprocess.check_output(['/usr/sbin/lsof', '-nP', '-a', '-p', str(meta['pid']), '-iTCP', '-sTCP:LISTEN', '-Fn'], text=True).splitlines()
+    listeners = [line[1:] for line in lines if line.startswith('n')]
+    c.check(f"127.0.0.1:{meta['rpc_port']}" in listeners, 'RPC listener not owned by node')
+    c.check(all(x.startswith('127.0.0.1:') or x.startswith('[::1]:') for x in listeners), 'non-loopback TCP listener')
+    return Node(meta['rpc_port'])
+
+
+class RejectRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError('RPC redirect refused')
+
+
+class Node:
+    def __init__(self, port):
+        self.url = f'http://127.0.0.1:{port}'
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), RejectRedirect())
+
+    def batch(self, calls):
+        body = [{'jsonrpc': '2.0', 'id': i, 'method': method, 'params': params} for i, (method, params) in enumerate(calls)]
+        req = urllib.request.Request(self.url, json.dumps(body).encode(), {'Content-Type': 'application/json'})
+        with self.opener.open(req, timeout=15) as response:
+            rows = json.load(response)
+        c.check(isinstance(rows, list) and len(rows) == len(body), 'bad RPC batch')
+        c.check(sorted(row.get('id') for row in rows) == list(range(len(body))), 'bad RPC ids')
+        return sorted(rows, key=lambda row: row['id'])
+
+    def raw_rpc(self, method, *args):
+        return self.batch([(method, list(args))])[0]
+
+    def rpc(self, method, *args):
+        row = self.raw_rpc(method, *args)
+        c.check('result' in row, row)
+        return row['result']
+
+
+def init(directory, binary, binary_hash, wasm):
+    c.check(os.uname().sysname == 'Darwin', 'macOS only')
+    c.check(not directory.exists(), 'run directory already exists')
+    c.check(digest(binary) == binary_hash.lower(), 'binary hash mismatch')
+    c.check(digest(wasm) == c.SHA256, 'runtime Wasm hash mismatch')
+    directory.mkdir(mode=0o700, parents=True)
+    keys, db, specfile = directory / 'keystore', directory / 'db', directory / 'spec.json'
+    keys.mkdir(mode=0o700); db.mkdir(mode=0o700)
+    env = dict(os.environ, SUBTENSOR_LOCALNET_RUNTIME_WASM=str(wasm))
+    base = [SANDBOX, '-p', NO_NETWORK, str(binary)]
+    spec = json.loads(c.run(base + ['build-spec', '--chain', 'dev', '--raw', '--disable-default-bootnode'], env=env))
+    top = spec['genesis']['raw']['top']
+    c.check(hashlib.sha256(bytes.fromhex(top['0x3a636f6465'][2:])).hexdigest() == c.SHA256, 'spec runtime mismatch')
+    c.check(not spec['bootNodes'] and not spec['codeSubstitutes'], 'unexpected spec overrides')
+    key = '0x' + (c.twox128('Grandpa') + c.twox128('Authorities')).hex()
+    c.check(c.decode_authority_list(bytes.fromhex(top[key][2:])) == [(c.AUTHORITY_GRANDPA_ED25519, 1)], 'wrong authorities')
+    live.write_json(specfile, spec)
+    for scheme, kind in [('sr25519', 'aura'), ('ed25519', 'gran')]:
+        c.run(base + ['key', 'insert', '--chain', str(specfile), '--keystore-path', str(keys), '--scheme', scheme, '--suri', '//One', '--key-type', kind])
+    c.check(len(list(keys.iterdir())) == 2, 'incomplete keystore')
+    live.write_json(directory / 'init.json', {'binary': str(binary), 'binary_sha256': binary_hash.lower(), 'spec_sha256': digest(specfile), 'db_identity': identity(db), 'keystore_identity': identity(keys)})
+    print(json.dumps({'initialized': str(directory), 'spec_sha256': digest(specfile)}))
+
+
+def serve(directory):
+    init_meta = json.loads((directory / 'init.json').read_text())
+    binary = Path(init_meta['binary'])
+    keys, db, specfile = directory / 'keystore', directory / 'db', directory / 'spec.json'
+    c.check(digest(binary) == init_meta['binary_sha256'] and digest(specfile) == init_meta['spec_sha256'], 'binary or spec changed')
+    c.check(identity(db) == init_meta['db_identity'] and identity(keys) == init_meta['keystore_identity'], 'directory changed')
+    # One launch only, even if it fails. An existing chain must not be resumed.
+    with (directory / 'serve-attempt').open('x') as marker:
+        marker.write('Do not restart this run.\n')
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    args = [SANDBOX, '-p', PROFILE, str(binary), '--chain', str(specfile), '--validator', '--base-path', str(db), '--keystore-path', str(keys), '--unsafe-force-node-key-generation', '--rpc-methods', 'unsafe', '--rpc-port', str(port), '--listen-addr', '/ip4/127.0.0.1/tcp/0', '--reserved-only', '--state-pruning', 'archive', '--no-mdns', '--no-telemetry', '--no-prometheus']
+    log = (directory / 'node.log').open('ab')
+    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+    log.close()
+    def terminate(_signum, _frame):
+        raise SystemExit('supervisor received termination signal')
+    old_term = signal.signal(signal.SIGTERM, terminate)
+    try:
+        for _ in range(90):
+            try:
+                started, executable = process_identity(proc.pid)
+                if executable == str(binary):
+                    break
+            except (ValueError, subprocess.CalledProcessError):
+                pass
+            c.check(proc.poll() is None, 'node exited during startup')
+            time.sleep(0.5)
+        else:
+            raise RuntimeError('node executable did not start')
+        supervisor_start, supervisor_executable = process_identity(os.getpid())
+        meta = {**init_meta, 'pid': proc.pid, 'process_start': started, 'rpc_port': port, 'sandbox_profile': PROFILE, 'args': args, 'runtime_sha256': c.SHA256, 'authority': '//One', 'supervisor_pid': os.getpid(), 'supervisor_start': supervisor_start, 'supervisor_executable': supervisor_executable}
+        live.write_json(directory / 'native-chain.json', meta)
+        for _ in range(90):
+            try:
+                node = checked_node(directory)
+                genesis, version = live.check_identity(node)
+                print(json.dumps({'pid': proc.pid, 'rpc_port': port, 'genesis': genesis, 'version': version}), flush=True)
+                break
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                c.check(proc.poll() is None, 'node exited during startup')
+                time.sleep(0.5)
+        else:
+            raise RuntimeError('node RPC or identity did not become ready')
+        code = proc.wait()
+        c.check(code == 0, f'node exited with status {code}')
+    finally:
+        signal.signal(signal.SIGTERM, old_term)
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='cmd', required=True)
+    a = sub.add_parser('init'); a.add_argument('directory', type=Path); a.add_argument('binary', type=Path); a.add_argument('binary_sha256'); a.add_argument('wasm', type=Path)
+    a = sub.add_parser('serve'); a.add_argument('directory', type=Path)
+    a = sub.add_parser('status'); a.add_argument('directory', type=Path)
+    a = sub.add_parser('rpc'); a.add_argument('directory', type=Path); a.add_argument('method'); a.add_argument('params')
+    a = sub.add_parser('capture'); a.add_argument('directory', type=Path); a.add_argument('destination', type=Path); a.add_argument('--minimum', type=int, required=True); a.add_argument('--key', action='append', default=[])
+    a = sub.add_parser('proof'); a.add_argument('directory', type=Path); a.add_argument('block_hash'); a.add_argument('key'); a.add_argument('output', type=Path)
+    a = sub.add_parser('stop'); a.add_argument('directory', type=Path)
+    args = parser.parse_args(); directory = args.directory.resolve()
+    if args.cmd == 'init':
+        init(directory, args.binary.resolve(), args.binary_sha256, args.wasm.resolve()); return
+    if args.cmd == 'serve':
+        serve(directory); return
+    if args.cmd == 'stop':
+        meta = checked_process(directory)
+        c.check(process_identity(meta['pid']) == (meta['process_start'], meta['binary']), 'process changed before signal')
+        os.kill(meta['pid'], signal.SIGTERM)
+        for _ in range(100):
+            try:
+                current = process_identity(meta['pid'])
+            except (ValueError, subprocess.CalledProcessError):
+                print(json.dumps({'stopped_pid': meta['pid']})); return
+            c.check(current == (meta['process_start'], meta['binary']), 'PID reused while waiting')
+            time.sleep(0.1)
+        raise RuntimeError('node did not exit after SIGTERM; inspect manually')
+    node = checked_node(directory); live.check_identity(node)
+    if args.cmd == 'status':
+        print(json.dumps({'rpc_identity_checked': True, 'finality_verified': False}))
+    elif args.cmd == 'rpc':
+        params = json.loads(args.params)
+        c.check(isinstance(params, list) and args.method in ALLOWED, 'RPC method not allowed or params not array')
+        row = node.raw_rpc(args.method, *params); print(json.dumps(row)); c.check('result' in row, 'RPC returned error')
+    elif args.cmd == 'capture':
+        live.capture(directory, args.destination.resolve(), args.minimum, args.key, node=node)
+    elif args.cmd == 'proof':
+        proof = node.raw_rpc('state_getReadProof', [args.key], args.block_hash)
+        c.check(proof.get('result', {}).get('at') == args.block_hash, 'proof at mismatch')
+        c.check(not args.output.exists(), 'proof output already exists')
+        live.write_json(args.output, {'key': args.key, **proof})
+        print(json.dumps({'output': str(args.output), 'sha256': digest(args.output), 'verified': False}))
+
+
+if __name__ == '__main__': main()
