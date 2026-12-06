@@ -169,10 +169,12 @@ the proof and pinned spec digest, not an independent reconstruction of this
 cost. The spec must pin `max_function_definitions = 2048` in the effective
 Move verifier configuration for each compiled module; the cost schema alone
 does not enforce it. It does not impose a per-transaction aggregate
-function limit or module-count cap. The signed path has a proposed maximum of
-65,536 transaction bytes, and staged and in-batch bytes are subject to the
-proposed 4 MiB batch witness cap; B and W price these bytes. The representation
-and coverage of in-batch-generated code must be demonstrated, not assumed.
+function limit or module-count cap. Ordinary signed bytes have a proposed
+65,536-byte maximum; forced bytes have their own cap. The canonical whole
+witness has a proposed 4,194,304-byte maximum. B prices signed bytes and W
+prices canonical witness bytes. Before finalization, show that staged and
+in-batch-generated code is counted there or bounded by B or other qualified
+terms; do not assume it appears in the parent witness.
 Proving coefficients and structural limits remain unqualified until calibrated
 and must prevent spec finalization. Carry schema v4's distinct ordinary and
 forced signed-byte and external execution/IO caps and repin the spec digest;
