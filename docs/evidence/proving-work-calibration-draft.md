@@ -20,10 +20,16 @@ not by itself describe a signed transaction or its fees.
 For the proposed model, F denotes batch fixed work, B signed-byte work, A
 authentication-kind work, C_exec and C_io the separately reported external
 execution and IO gas components, W witness-byte work, and D forced-discard work.
-The earlier single-C diagnostic ratios below are historical observations, not
-fitted coefficients for either component. Storage fees and refunds are octas;
-excluding them from the gas terms does not establish that storage work is free. These symbols identify accounting categories, not
-calibrated coefficients. Conceptually the model must also cover module loading,
+The historical single-ratio diagnostics below do not independently fit either
+gas component. Storage fees and refunds are octas; excluding them from gas
+does not establish that storage work is free. These symbols identify accounting
+categories, not qualified coefficients. The owner-selected diagnostic scenarios
+are F = 85,535,726 PGU/batch, A = 85,535,726 PGU per qualifying authentication,
+B = 4,518 PGU/signed byte, W = 119 PGU/witness byte, and C_exec = 1,237,514
+PGU/external execution gas; C_io remains unknown. F and A are not independently
+fitted. B comes from a mixed-ELF composite secant, not an isolated byte price.
+These values do not establish coverage, and must not be installed as policy.
+Conceptually the model must also cover module loading,
 publishing, and commitments. These measurements do not uniquely separate their
 coefficients. In particular, the
 loading samples include witness decoding, module data, and wrapper work: do
@@ -87,17 +93,14 @@ measurements, gas, and actual roots. Fanout 1/100/200 yielded 36,103,892 /
 replay, including the entry module, and 24,074,605 PGU, or **240,746.05
 PGU/added key**. These keys are not all witness keys or load calls. Serialized witness size also increases by 127,976 bytes;
 this slope includes correlated witness, data and wrapper work. Do not add it
-independently to W, C_exec, C_io, or F. A 2× scenario is 481,492.10 PGU/added key.
-If, and only if, a real 768-key cap is specified and enforced, the linear
-slope-only allowance relative to a hypothetical zero-key baseline is
-768 × 240,746.05 × 2 = **369,785,932.8 PGU**, rounded up to 369,785,933.
-This is not a total cost, reservation, or bound. For comparison, anchoring the
-linear continuation at the observed 201-publisher-module-key whole wrapper gives
-83,323,583 + (768 − 201) × 240,746.05 = 219,826,593.35 PGU; doubling that
-whole-wrapper estimate gives 439,653,186.70 PGU. This too is not a bound or
-an independently additive component. The cap is an assumption, not a measured
-or adopted protocol limit. Neither
-the extrapolation nor the 2× margin establishes an upper bound, including for
+independently to W, C_exec, C_io, or F. A 2× scenario is 481,492.10 PGU/added key. As a sensitivity calculation only,
+ceil(481,492.10 / 1.23751388) = 389,081 internal gas per observed key. Both
+numerator and denominator already include a 2× scenario, so their margins cancel;
+the historical composite-loop denominator, witness overlap, and different work
+scopes make this comparison confounded. It is not a dependency gas-price
+recommendation. This scenario does not justify a separate per-transaction
+loading allowance or a dependency gas-price bump. A 768-key
+cap is not validated, and the larger shapes do not establish an upper bound for
 other module sizes, depth, access patterns, or graph structures. The larger
 fixtures were not successfully measured. In the separate staged 767 attempt,
 `/Users/junhoyeo/ranvier-worktrees/loading262-cases-7a86aa2/staged-fanout-767/prepare.log`
@@ -107,6 +110,31 @@ Its cause is unknown, and it is not evidence of a dependency cap. There was no
 final call or guest run, and intermediate BCS was not persisted. The earlier
 unstaged `fanout-767/prepare-status-retry.log` instead records
 `EXCEEDED_MAX_TRANSACTION_SIZE`.
+
+### Preliminary split-model comparison
+
+For the three fanout cases, a preliminary raw-tag scan of each retained
+`diagnostic/outputs.bcs` reports total/execution/IO gas as (3, 3, 1),
+(12, 12, 1), and (21, 21, 1), respectively. **These gas components are pending
+typed extraction and independent review.** The totals are not necessarily the
+sum of rounded component values. Each case's `diagnostic.log` records witness
+sizes 123,180, 241,537, and 369,513 bytes; `pgu.log` records 36,103,892,
+59,248,978, and 83,323,583 PGU. The preliminary comparison uses the provisional
+C_exec = 1,237,514 PGU/external execution gas and W = 119 PGU/serialized byte:
+
+| Range | Δ execution gas | Δ witness bytes | C_exec × Δgas + W × Δbytes | Δ measured PGU |
+| --- | ---: | ---: | ---: | ---: |
+| 1 → 100 | 9 | 118,357 | 25,222,109 | 23,145,086 |
+| 100 → 200 | 9 | 127,976 | 26,366,770 | 24,074,605 |
+
+For example, 9 × 1,237,514 + 118,357 × 119 = 25,222,109. The
+coefficient C_exec rounds up twice the historical vector-loop composite ratio
+0.61875694 × 1,000,000; W rounds up twice 59.392031 PGU/byte. Both originate
+in different guests and imperfect comparisons. Execution gas, module structure,
+and witness size co-vary in the fanout runs, so these are descriptive comparisons,
+not independent component fits, proof of coverage, or a bound for other inputs.
+The near-cap and failure cases remain unmeasured. C_io remains unknown; no zero
+value is implied by the equal sampled IO counters.
 
 ## Publish: measured before and after
 
@@ -129,20 +157,39 @@ Its funded input root is
 `a8634af6b4adf3a82b8265358cd4c712f2a61957bf924078b800718e02f0a855`
 and post-root is
 `0b2db8d3109338cb554d3a152594a414426dee2979974463fc6fe7edd099722e`.
-Twice its measured after value is **370,656,068 PGU** as a whole-wrapper
+The B scenario above is ceil(2 × (185,328,034 − 42,767,863) /
+(63,918 − 801)) = 4,518 PGU per signed byte. This secant mixes the fixed near
+guest with the old baseline guest and changes functions, structure, and output
+size as well as signed bytes; it is not an isolated per-byte coefficient.
+Twice the near measured after value is **370,656,068 PGU** as a whole-wrapper
 scenario for this fixture only, not an incremental publish charge. The samples
 confound bytes, functions, verification structure and wrapper/output size; they
 cannot identify publish per-byte, per-function, per-dependency or fixed terms.
 The verify-once assumptions in the design still require qualification.
+
+## Prepared-profile A/B cross-check
+
+The synthetic prepared-profile execute-only A/B runs at `bb93b22` are retained
+in `/Users/junhoyeo/ranvier-worktrees/ranvier-prepared-batch-5d74518/interpreter-bb93b22/`
+as `issuance-pgu.log` and `signed-pgu.log`. A issuance measured 114,660,034 PGU;
+B, a signed payment plus a withdrawal, measured 128,569,589 PGU. See
+`chain184-unified-native-draft.md` in the publication-withdrawal evidence for
+their roots and synthetic fixture scope. Both use a different ELF and warn about
+insecure RNG. A is an issuance path, not automatically a signed-user-auth case.
+For B, F plus two hypothetical qualifying A charges is 256,607,178 PGU before
+other terms, versus 128,569,589 observed. Whether those authentication charges
+apply and the exact witness, signed-byte and gas inputs require confirmation.
+This arithmetic does not demonstrate policy fit, a signed budget, or safety.
 
 ## Unidentified terms and remaining obligations
 
 The batch fixed F, signed-byte B, authentication-kind A, and forced-discard D
 terms cannot be identified independently from these data. Neither can an
 exclusive witness-byte W, module-access versus first-use, allocation, or
-structural publish coefficient. The composite loop ratios are not fitted C_exec or C_io
-coefficients for the patched full-transaction policy. Leave them unspecified rather than assigning zero or treating the
-whole-wrapper residual as a measured constant. The provisional twofold examples
+structural publish coefficient. The composite loop ratios are not fitted C_exec
+or C_io coefficients for the patched full-transaction policy. Leave qualified policy
+coefficients unspecified rather than assigning zero or treating the whole-wrapper
+residual as a measured constant. The provisional twofold examples
 above are not simultaneously additive coefficients.
 
 Still unbounded or unqualified: input allocation and parsing before caps;
