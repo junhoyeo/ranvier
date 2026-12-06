@@ -561,7 +561,8 @@ mod assumed_parent_output_tests {
         // Its root is a local consistency pin, not accepted-chain authority.
         let snapshot = state.to_btree_map();
         let full_root = *crate::state_commitment(&snapshot).unwrap().as_ref();
-        let full = AuthenticatedFullRecordingView::new(snapshot, 0, full_root).unwrap();
+        let cold_full_view = AuthenticatedFullRecordingView::new(snapshot.clone(), 0, full_root).unwrap();
+        let strict_full_view = AuthenticatedFullRecordingView::new(snapshot, 0, full_root).unwrap();
         let pins = move_vm_runtime::StrictOverridePins {
             enable_enum_option: environment.vm_config().enable_enum_option,
             enable_framework_for_option: environment.vm_config().enable_framework_for_option,
@@ -569,41 +570,54 @@ mod assumed_parent_output_tests {
             mem_builtin_hash: move_vm_types::sha3_256(&environment.runtime_environment().get_mem_module_bytes()),
         };
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
-        let cold_full = executor.execute(&full, txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
+        let cold_full = executor.execute(&cold_full_view, txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
         let mut absences = std::collections::BTreeSet::from([original_id.clone()]);
-        for key in full.accessed_keys().unwrap() {
-            if !full.values.contains_key(&key) {
+        for key in cold_full_view.accessed_keys().unwrap() {
+            if !cold_full_view.values.contains_key(&key) {
                 if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() {
                     absences.insert(id);
                 }
             }
         }
-        let full_parent = AuthenticatedParent::from_full_recording(&full, absences.into_iter().collect()).unwrap();
+        let full_parent = AuthenticatedParent::from_full_recording(&strict_full_view, absences.into_iter().collect()).unwrap();
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let strict_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(original_id.clone(), original_hash));
         let qualification = AssumedVerifiedParentModules::new(identity.clone(), full_parent.present_modules.clone())
             .with_authenticated_parent(full_parent.root, full_parent.absent_modules.clone(), full_parent.module_metadata.clone(), pins)
-            .require_matching_config().reject_unqualified_modules();
+            .require_matching_config().reject_unqualified_modules().with_test_observer(Arc::clone(&strict_observer));
         let verified = txns.iter().cloned().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
-        let strict = executor.execute_verified(&full, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(qualification)).unwrap();
+        let strict = executor.execute_verified(&strict_full_view, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(qualification)).unwrap();
         assert_eq!(strict, cold_full);
+        assert_eq!(strict_observer.observations(), vec![(0, true), (1, true), (2, false), (3, false)]);
         assert!(strict.iter().all(|output| output.status() == &TransactionStatus::Keep(ExecutionStatus::Success)), "{strict:?}");
-        assert!(!full.accessed_keys().unwrap().is_empty());
-        let mut expected_state = full.values.clone();
-        let mut strict_state = full.values.clone();
+        assert!(!strict_full_view.accessed_keys().unwrap().is_empty());
+        let mut expected_state = cold_full_view.values.clone();
+        let mut strict_state = strict_full_view.values.clone();
         for (expected, actual) in cold_full.iter().zip(&strict) {
             crate::apply_outputs(&mut expected_state, std::slice::from_ref(expected));
             crate::apply_outputs(&mut strict_state, std::slice::from_ref(actual));
             assert_eq!(crate::state_commitment(&expected_state).unwrap(), crate::state_commitment(&strict_state).unwrap());
         }
+        // Withhold a required parent module from the same signed batch: strict
+        // execution must reject, even if a loader error could become a VM status.
+        let required: ModuleId = "0x1::code".parse().unwrap();
+        assert!(full_parent.present_modules.iter().any(|(id, _)| id == &required));
+        let withheld = full_parent.present_modules.iter().filter(|(id, _)| id != &required).cloned().collect::<Vec<_>>();
+        let withheld_metadata = full_parent.module_metadata.iter().filter(|(id, _)| id != &required).cloned().collect::<Vec<_>>();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let qualification = AssumedVerifiedParentModules::new(identity.clone(), withheld)
+            .with_authenticated_parent(full_parent.root, full_parent.absent_modules.clone(), withheld_metadata, pins)
+            .require_matching_config().reject_unqualified_modules();
+        let verified = txns.iter().cloned().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        assert!(executor.execute_verified(&strict_full_view, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(qualification)).is_err());
         // All existing public diagnostic wrappers remain closed to module writes.
         assert!(reject_module_and_verifier_config_writes(&strict).is_err());
 
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let aborted_bytes = module("aborted_fixture", true, false);
+        let aborted_hash = move_vm_types::sha3_256(&aborted_bytes);
         let aborted_id = ModuleId::new(*sender.address(), Identifier::new("aborted_fixture").unwrap());
-        let observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(
-            aborted_id.clone(), move_vm_types::sha3_256(&aborted_bytes),
-        ));
+        let observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(aborted_id.clone(), aborted_hash));
         let abort_txns = vec![
             publish(0, "aborted_fixture", aborted_bytes),
             call(1, "aborted_fixture"),
@@ -612,8 +626,8 @@ mod assumed_parent_output_tests {
         ];
         let cold_aborted = executor.execute(&state, abort_txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
-        let verified = abort_txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
-        let assumed = AssumedVerifiedParentModules::new(identity, []).with_test_observer(Arc::clone(&observer));
+        let verified = abort_txns.iter().cloned().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        let assumed = AssumedVerifiedParentModules::new(identity.clone(), []).with_test_observer(Arc::clone(&observer));
         let aborted = executor.execute_verified(&state, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
         assert_eq!(aborted, cold_aborted);
         assert_eq!(observer.observations(), vec![(0, false), (1, false), (2, false), (3, false)]);
@@ -622,5 +636,28 @@ mod assumed_parent_output_tests {
         assert_eq!(aborted[1].status(), &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(move_core_types::vm_status::StatusCode::LINKER_ERROR))));
         assert_eq!(aborted[2].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
         assert_eq!(aborted[3].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+
+        // Strict scope also checks that the exact aborted hash never becomes
+        // authorized, including after a later successful same-ID publish.
+        let cold_abort_view = AuthenticatedFullRecordingView::new(cold_full_view.values.clone(), 0, full_root).unwrap();
+        let strict_abort_view = AuthenticatedFullRecordingView::new(cold_full_view.values.clone(), 0, full_root).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let expected_abort = executor.execute(&cold_abort_view, abort_txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
+        let mut absences = std::collections::BTreeSet::from([aborted_id.clone()]);
+        for key in cold_abort_view.accessed_keys().unwrap() {
+            if !cold_abort_view.values.contains_key(&key) {
+                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() { absences.insert(id); }
+            }
+        }
+        let abort_parent = AuthenticatedParent::from_full_recording(&strict_abort_view, absences.into_iter().collect()).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let strict_abort_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(aborted_id, aborted_hash));
+        let qualification = AssumedVerifiedParentModules::new(identity, abort_parent.present_modules.clone())
+            .with_authenticated_parent(abort_parent.root, abort_parent.absent_modules.clone(), abort_parent.module_metadata.clone(), pins)
+            .require_matching_config().reject_unqualified_modules().with_test_observer(Arc::clone(&strict_abort_observer));
+        let verified = abort_txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        let strict_abort = executor.execute_verified(&strict_abort_view, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(qualification)).unwrap();
+        assert_eq!(strict_abort, expected_abort);
+        assert_eq!(strict_abort_observer.observations(), vec![(0, false), (1, false), (2, false), (3, false)]);
     }
 }
