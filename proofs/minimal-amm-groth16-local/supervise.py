@@ -6,6 +6,7 @@ assert cfg["memory_limit"] == 50 * 2**30, "expected 50 GiB tree cap"
 assert Path(cfg["output"]).is_absolute(), "output must be absolute"
 root = Path(sys.argv[1]).parent
 assert set(cfg["pins"]) == {"binary", "elf", "expected", "witness", "signed"}
+assert cfg["pins"]["elf"]["sha256"] == "faf62b1fa22b897f2a2e5453064d0f1bb51d60b4deee622d92dbfd15cf70c837"
 assert cfg["pins"]["expected"]["size"] == 88230
 assert cfg["pins"]["signed"]["size"] == 9359
 assert 0 < cfg["pins"]["witness"]["size"] <= 8 * 1024 * 1024

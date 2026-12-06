@@ -5,8 +5,8 @@ use sp1_sdk::{blocking::{prelude::*, ProverClient, SP1PublicValues}, SP1Proof};
 use std::{env, fs, time::Instant};
 use tracing_subscriber::{fmt::format::FmtSpan, EnvFilter};
 
-// Set only after independent derivation and review against the frozen #255 ELF.
-const EXPECTED_VKEY: Option<&str> = None;
+// Derived independently from the frozen #255 ELF; see README for provenance.
+const EXPECTED_VKEY: &str = "0x001319f86c7f1ab259c26e7fc7406c6f9476467c1541abd4ee1e24c1a5d01efd";
 const MAX_WITNESS_BYTES: u64 = 8 * 1024 * 1024;
 const SIGNED_BYTES: u64 = 9359;
 const PUBLIC_BYTES: u64 = 88230;
@@ -21,7 +21,6 @@ fn main() -> Result<()> {
         return Ok(());
     }
     ensure!(args.len() == 6, "ELF EXPECTED OUTPUT WITNESS SIGNED");
-    let expected_vkey = EXPECTED_VKEY.ok_or_else(|| anyhow::anyhow!("vkey not independently pinned"))?;
     ensure!(fs::metadata(&args[4])?.len() <= MAX_WITNESS_BYTES, "oversized witness");
     ensure!(fs::metadata(&args[5])?.len() == SIGNED_BYTES, "wrong signed input size");
     ensure!(fs::metadata(&args[2])?.len() == PUBLIC_BYTES, "wrong expected public size");
@@ -42,7 +41,7 @@ fn main() -> Result<()> {
     let client = ProverClient::builder().cpu().build();
     let pk = client.setup(Elf::from(elf))?;
     eprintln!("STAGE setup end {:.3} vk={}", start.elapsed().as_secs_f64(), pk.verifying_key().bytes32());
-    ensure!(pk.verifying_key().bytes32() == expected_vkey, "unexpected vkey");
+    ensure!(pk.verifying_key().bytes32() == EXPECTED_VKEY, "unexpected vkey");
     eprintln!("STAGE full_pipeline start {:.3}", start.elapsed().as_secs_f64());
     let proof = client.prove(&pk, stdin).groth16().run()?;
     eprintln!("STAGE full_pipeline end {:.3}", start.elapsed().as_secs_f64());

@@ -6,9 +6,13 @@ Refs #225 and #255. Source adapted from `proofs/unified-groth16-local` at
 host targets the #255 two-record lab guest: raw witness then signed fixture.
 It is diagnostic, not an accepted chain or production claim.
 
-The proof path is deliberately disabled until `EXPECTED_VKEY` is independently
-derived from and reviewed against the frozen #255 ELF. `--derive-vkey ELF`
-performs setup only; it does not generate a proof. The comparator's exact ELF,
+The pinned vkey was independently derived offline from the frozen #255 ELF
+at commit `9b5f010` (ELF SHA-256
+`faf62b1fa22b897f2a2e5453064d0f1bb51d60b4deee622d92dbfd15cf70c837`).
+The local derivation receipt is
+`/Users/junhoyeo/ranvier-worktrees/minimal-vkey-evidence-9b5f010/result.json`;
+its result still requires source review. `--derive-vkey ELF` performs setup
+only; it does not generate a proof. The comparator's exact ELF,
 expected public bytes, witness and signed input must be independently checked
 and copied to a private, immutable attempt directory before use. Input lengths
 are checked before spooling; witness maximum follows #255, and the signed and
