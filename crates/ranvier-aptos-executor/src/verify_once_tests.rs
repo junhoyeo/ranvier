@@ -405,12 +405,14 @@ fn scoped_strict_cache_hits_flush_absence_and_malformed_rows() {
     let unknown: ModuleId = "0x10::unknown".parse().unwrap();
     let qualification = strict_qualification(&env, vec![], vec![missing.clone()]);
     assert!(env.install_assumed_verified_parent(qualification));
+    let cached = storage.as_unsync_module_storage();
     assert!(!cached.unmetered_check_module_exists(missing.address(), missing.name()).unwrap());
     assert!(!env.has_scoped_provenance_violation());
     assert!(cached.unmetered_check_module_exists(unknown.address(), unknown.name()).is_err());
     assert!(env.has_scoped_provenance_violation());
     let qualification = strict_qualification(&env, vec![(missing.clone(), [1; 32])], vec![]);
     assert!(env.install_assumed_verified_parent(qualification));
+    let cached = storage.as_unsync_module_storage();
     assert!(cached.unmetered_check_module_exists(missing.address(), missing.name()).is_err());
     assert!(env.has_scoped_provenance_violation());
 
@@ -443,10 +445,10 @@ fn scoped_staged_parent_dependency_violation_latches_outer_scope() {
         let mut bytes = Vec::new();
         dependency.serialize(&mut bytes).unwrap();
         let storage = SingleStorage { environment: &env, key: id, bytes: bytes.into() };
-        let parent = storage.as_unsync_module_storage();
         let child_id = ModuleId::new(address, Identifier::new("child").unwrap());
         let qualification = strict_qualification(&env, vec![], vec![child_id]);
         assert!(env.install_assumed_verified_parent(qualification));
+        let parent = storage.as_unsync_module_storage();
         let staged = empty_module_with_dependencies_and_friends_at_addr(address, "child", ["dep"], []);
         let mut staged_bytes = Vec::new();
         staged.serialize(&mut staged_bytes).unwrap();
@@ -460,7 +462,7 @@ fn scoped_module_metadata_enforces_existing_absent_and_malformed_rows() {
     use aptos_types::state_store::state_value::StateValue;
     use aptos_vm_types::module_and_script_storage::{
         module_storage::AptosModuleStorage,
-        state_view_adapter::AsAptosCodeStorage,
+        AsAptosCodeStorage,
     };
     struct OneState { key: StateKey, bytes: Bytes }
     impl TStateView for OneState {
@@ -479,9 +481,9 @@ fn scoped_module_metadata_enforces_existing_absent_and_malformed_rows() {
     let state = OneState { key: StateKey::module_id(&id), bytes };
     let env = AptosEnvironment::new(&state);
     let runtime = env.runtime_environment();
-    let storage = state.as_aptos_code_storage(&env);
     let qualification = strict_qualification(runtime, vec![], vec![]);
     assert!(runtime.install_assumed_verified_parent(qualification));
+    let storage = state.as_aptos_code_storage(&env);
     assert!(storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).is_err());
     assert!(runtime.has_scoped_provenance_violation());
 
@@ -489,6 +491,7 @@ fn scoped_module_metadata_enforces_existing_absent_and_malformed_rows() {
     let absent: ModuleId = "0x10::absent".parse().unwrap();
     let qualification = strict_qualification(runtime, vec![(id.clone(), hash)], vec![absent.clone()]);
     assert!(runtime.install_assumed_verified_parent(qualification));
+    let storage = state.as_aptos_code_storage(&env);
     assert!(storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).unwrap().is_some());
     assert!(storage.unmetered_get_module_state_value_metadata(absent.address(), absent.name()).unwrap().is_none());
     assert!(!runtime.has_scoped_provenance_violation());
@@ -499,10 +502,10 @@ fn scoped_module_metadata_enforces_existing_absent_and_malformed_rows() {
     let bad_state = OneState { key: StateKey::module_id(&id), bytes: vec![0xff].into() };
     let bad_env = AptosEnvironment::new(&bad_state);
     let bad_runtime = bad_env.runtime_environment();
-    let bad_storage = bad_state.as_aptos_code_storage(&bad_env);
     let bad_hash = sha3_256(&[0xff]);
     let qualification = strict_qualification(bad_runtime, vec![(id.clone(), bad_hash)], vec![]);
     assert!(bad_runtime.install_assumed_verified_parent(qualification));
+    let bad_storage = bad_state.as_aptos_code_storage(&bad_env);
     assert!(bad_storage.unmetered_get_module_state_value_metadata(id.address(), id.name()).is_err());
     assert!(bad_runtime.has_scoped_provenance_violation());
 
@@ -529,9 +532,18 @@ fn scoped_module_metadata_enforces_existing_absent_and_malformed_rows() {
         }
         let raw_hash = sha3_256(&raw);
         let state = OneState { key: StateKey::module_id(&option), bytes: raw.into() };
-        let storage = state.as_aptos_code_storage(&runtime);
+        if enabled {
+            // Populate an effective-builtin cache before a strict scope exists.
+            let before_scope = state.as_aptos_code_storage(&runtime);
+            assert!(before_scope.unmetered_get_deserialized_module(option.address(), option.name()).unwrap().is_some());
+            assert!(runtime.install_assumed_verified_parent(strict_qualification(&runtime, vec![(option.clone(), raw_hash)], vec![])));
+            assert!(before_scope.unmetered_get_deserialized_module(option.address(), option.name()).is_err());
+            assert!(runtime.has_scoped_provenance_violation());
+            clear();
+        }
         let qualification = strict_qualification(&runtime, vec![(option.clone(), raw_hash)], vec![]);
         assert!(runtime.install_assumed_verified_parent(qualification));
+        let storage = state.as_aptos_code_storage(&runtime);
         assert!(storage.unmetered_get_module_state_value_metadata(option.address(), option.name()).unwrap().is_some());
         assert!(storage.unmetered_get_deserialized_module(option.address(), option.name()).unwrap().is_some());
         assert!(!runtime.has_scoped_provenance_violation());
@@ -611,4 +623,110 @@ fn scoped_index_rejects_duplicate_and_conflicting_rows() {
         .with_authenticated_parent([0; 32], [], [], pins)
         .require_matching_config().reject_unqualified_modules();
     assert!(!env.install_assumed_verified_parent(missing_metadata));
+}
+
+#[test]
+fn scoped_parent_only_storage_cannot_share_committed_overlay() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    let empty_value = aptos_types::state_store::state_value::StateValue::new_legacy(Bytes::new());
+    let metadata = bcs::to_bytes(&empty_value.metadata().clone().into_persistable()).unwrap();
+
+    clear();
+    let env = fresh_environment(true);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    assert!(env.record_assumed_verified_publish_with_metadata(0, &[(id.clone(), hash, metadata.clone())]));
+    // The standalone cache lacks an overlay version even when its bytes match.
+    assert!(load(&env, &id, &bytes).is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let env = fresh_environment(true);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    let state = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+    let cached = state.as_unsync_module_storage();
+    assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+    // A short-lived parent view must not prevent a later valid commit.
+    assert!(env.record_assumed_verified_publish_with_metadata(0, &[(id.clone(), hash, metadata)]));
+    // But the retained parent-only cache cannot be read after that commit.
+    assert!(cached.unmetered_get_lazily_verified_module(&id).is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let env = fresh_environment(true);
+    let state = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+    let before_scope = state.as_unsync_module_storage();
+    assert!(before_scope.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    // A previously populated cache is not bound to the newly installed scope.
+    assert!(before_scope.unmetered_get_lazily_verified_module(&id).is_err());
+    assert!(env.has_scoped_provenance_violation());
+}
+
+#[test]
+fn scoped_parent_view_rejects_scope_downgrade_and_cache_drain() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (module, bytes, hash) = module_bytes();
+    let id = module.self_id();
+    for replace_with_legacy in [false, true] {
+        clear();
+        let env = fresh_environment(true);
+        assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+        let state = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+        let cached = state.as_unsync_module_storage();
+        assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+        if replace_with_legacy {
+            assert!(env.install_assumed_verified_parent(AssumedVerifiedParentModules::new(identity(&env), [])));
+        } else {
+            env.clear_assumed_verified_parent();
+        }
+        assert!(cached.unmetered_get_lazily_verified_module(&id).is_err(), "replace_with_legacy={replace_with_legacy}");
+    }
+    clear();
+    let env = fresh_environment(true);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    let state = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+    let cached = state.as_unsync_module_storage();
+    assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+    assert!(cached.unpack_into_verified_modules_iter().is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let env = fresh_environment(true);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(id.clone(), hash)], vec![])));
+    let state = SingleStorage { environment: &env, key: id.clone(), bytes: bytes.clone() };
+    let cached = state.as_unsync_module_storage();
+    assert!(cached.unmetered_get_lazily_verified_module(&id).unwrap().is_some());
+    env.clear_assumed_verified_parent();
+    // A retained token is sufficient to forbid draining after scope removal.
+    assert!(cached.unpack_into_verified_modules_iter().is_err());
+}
+
+#[test]
+fn scoped_generic_storage_checks_raw_before_builtin_override() {
+    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear();
+    let mut config = VMConfig::default();
+    config.enable_enum_option = true;
+    config.enable_framework_for_option = false;
+    let env = RuntimeEnvironment::new_with_config(Vec::new(), config);
+    let option: ModuleId = "0x1::option".parse().unwrap();
+    assert!(env.get_module_bytes_override(option.address(), option.name()).is_some());
+    let malformed: Bytes = vec![0xff, 0x00].into();
+    let malformed_hash = sha3_256(&malformed);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(option.clone(), malformed_hash)], vec![])));
+    assert!(load(&env, &option, &malformed).is_err());
+    assert!(env.has_scoped_provenance_violation());
+
+    clear();
+    let mut wrong_module = move_binary_format::file_format::empty_module();
+    wrong_module.address_identifiers[0] = *option.address();
+    wrong_module.identifiers[0] = Identifier::new("other").unwrap();
+    let mut raw = Vec::new();
+    wrong_module.serialize(&mut raw).unwrap();
+    let hash = sha3_256(&raw);
+    assert!(env.install_assumed_verified_parent(strict_qualification(&env, vec![(option.clone(), hash)], vec![])));
+    assert!(load(&env, &option, &raw.into()).is_err());
+    assert!(env.has_scoped_provenance_violation());
 }

@@ -44,7 +44,7 @@ pub use storage::{
     dependencies_gas_charging::check_dependencies_and_charge_gas,
     environment::{
         ambassador_impl_WithRuntimeEnvironment, AssumedVerifiedParentModules, RuntimeEnvironment,
-        StrictOverridePins, VerifierIdentity, WithRuntimeEnvironment,
+        StrictOverridePins, StrictParentViewToken, VerifierIdentity, WithRuntimeEnvironment,
     },
     implementations::{
         unsync_code_storage::{AsUnsyncCodeStorage, UnsyncCodeStorage},

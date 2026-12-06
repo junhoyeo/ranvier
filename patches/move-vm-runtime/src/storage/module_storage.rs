@@ -43,6 +43,7 @@ where
     V: Clone + Default + Ord,
 {
     let runtime = storage.runtime_environment();
+    storage.validate_strict_module_view()?;
     let found = storage.get_module_or_build_with(id, storage).map_err(|err| {
         runtime.reject_and_record_unqualified_module();
         err

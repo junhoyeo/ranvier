@@ -51,6 +51,185 @@ pub(crate) fn reject_module_and_verifier_config_writes(outputs: &[TransactionOut
     Ok(())
 }
 
+/// A lab parent whose state rows and inventory are derived together.
+/// The expected root/version must come from an independent trusted lab pin;
+/// this wrapper alone does not prove accepted-chain or genesis provenance.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub(crate) struct AuthenticatedParent<'a, S: StateView + Sync> {
+    state: &'a S,
+    root: [u8; 32],
+    present_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
+    absent_modules: Vec<move_core_types::language_storage::ModuleId>,
+    module_metadata: Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>,
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+impl<'a> AuthenticatedParent<'a, WitnessState> {
+    pub(crate) fn from_witness(
+        state: &'a WitnessState,
+        expected_root: [u8; 32],
+        expected_version: u64,
+    ) -> Result<Self> {
+        ensure!(state.root().as_ref() == &expected_root && state.version() == expected_version,
+            "authenticated parent does not match the independent pin");
+        let (present_modules, absent_modules, module_metadata) = state.strict_module_inventory()?;
+        Ok(Self { state, root: expected_root, present_modules, absent_modules, module_metadata })
+    }
+}
+
+/// Test-only complete parent snapshot which owns the state it records.
+/// Its root must match an independently supplied lab pin.
+#[cfg(test)]
+pub(crate) struct AuthenticatedFullRecordingView {
+    values: crate::StateSnapshot,
+    version: u64,
+    root: [u8; 32],
+    reads: std::sync::Mutex<std::collections::BTreeSet<aptos_types::state_store::state_key::StateKey>>,
+}
+
+#[cfg(test)]
+impl AuthenticatedFullRecordingView {
+    pub(crate) fn new(values: crate::StateSnapshot, version: u64, expected_root: [u8; 32]) -> Result<Self> {
+        ensure!(version < u64::MAX, "parent version exhausted");
+        ensure!(crate::state_commitment(&values)?.as_ref() == &expected_root, "full parent root mismatch");
+        Ok(Self { values, version, root: expected_root, reads: std::sync::Mutex::new(Default::default()) })
+    }
+
+    pub(crate) fn accessed_keys(&self) -> Result<std::collections::BTreeSet<aptos_types::state_store::state_key::StateKey>> {
+        Ok(self.reads.lock().map_err(|_| anyhow::anyhow!("poisoned read set"))?.clone())
+    }
+
+    pub(crate) fn snapshot(&self) -> &crate::StateSnapshot { &self.values }
+
+    fn record_postcheck_reads(&self, keys: std::collections::BTreeSet<aptos_types::state_store::state_key::StateKey>) -> Result<()> {
+        self.reads.lock().map_err(|_| anyhow::anyhow!("poisoned read set"))?.extend(keys);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl aptos_types::state_store::TStateView for AuthenticatedFullRecordingView {
+    type Key = aptos_types::state_store::state_key::StateKey;
+    fn next_version(&self) -> u64 { self.version + 1 }
+    fn get_usage(&self) -> aptos_types::state_store::StateViewResult<aptos_types::state_store::state_storage_usage::StateStorageUsage> {
+        Ok(aptos_types::state_store::state_storage_usage::StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(&self, key: &Self::Key) -> aptos_types::state_store::StateViewResult<aptos_types::state_store::state_slot::StateSlot> {
+        self.reads.lock().map_err(|_| aptos_types::state_store::errors::StateViewError::Other("poisoned read set".into()))?.insert(key.clone());
+        Ok(aptos_types::state_store::state_slot::StateSlot::from_db_get(
+            self.values.get(key).cloned().map(|value| (self.version, value)),
+        ))
+    }
+}
+
+#[cfg(test)]
+impl<'a> AuthenticatedParent<'a, AuthenticatedFullRecordingView> {
+    /// Each requested absence is checked against the same complete owned snapshot.
+    pub(crate) fn from_full_recording(
+        state: &'a AuthenticatedFullRecordingView,
+        absent_modules: Vec<move_core_types::language_storage::ModuleId>,
+    ) -> Result<Self> {
+        use aptos_types::state_store::state_key::StateKey;
+        let mut present_modules = Vec::new();
+        let mut module_metadata = Vec::new();
+        for (key, value) in &state.values {
+            if let Some(id) = crate::authenticated_state::strict_module_id(key)? {
+                present_modules.push((id.clone(), *aptos_crypto::HashValue::sha3_256_of(value.bytes()).as_ref()));
+                module_metadata.push((id, bcs::to_bytes(&value.metadata().clone().into_persistable())?));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for id in &absent_modules {
+            ensure!(seen.insert(id.clone()) && !state.values.contains_key(&StateKey::module_id(id)),
+                "full parent module absence is duplicate or false");
+        }
+        Ok(Self { state, root: state.root, present_modules, absent_modules, module_metadata })
+    }
+}
+
+/// VM-derived laboratory output. This is not a settlement statement.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub(crate) struct LabPublishOutput {
+    pub(crate) outputs: Vec<TransactionOutput>,
+    pub(crate) roots: Vec<aptos_crypto::HashValue>,
+    pub(crate) post_version: u64,
+}
+
+/// A witness execution owns its fresh audit tracker. All later observations
+/// and final witness closure must use this attempt, not the caller's view.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub(crate) struct LabWitnessPublishOutput {
+    pub(crate) execution: LabPublishOutput,
+    pub(crate) witness: WitnessState,
+}
+
+/// Output checks below are not publish authority. They must only be called
+/// after the sequential same-transaction evidence gate.
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+fn lab_protected_keys() -> Result<[aptos_types::state_store::state_key::StateKey; 5]> {
+    use aptos_types::{
+        on_chain_config::{CurrentTimeMicroseconds, Features, GasSchedule, GasScheduleV2},
+        state_store::state_key::StateKey,
+    };
+    use move_core_types::account_address::AccountAddress;
+    Ok([
+        StateKey::on_chain_config::<Features>()?,
+        StateKey::on_chain_config::<GasSchedule>()?,
+        StateKey::on_chain_config::<GasScheduleV2>()?,
+        StateKey::on_chain_config::<CurrentTimeMicroseconds>()?,
+        StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?,
+    ])
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+fn check_lab_output_policy(
+    before: &impl aptos_types::state_store::TStateView<Key = aptos_types::state_store::state_key::StateKey>,
+    output: &TransactionOutput,
+    protected: &[aptos_types::state_store::state_key::StateKey],
+) -> Result<()> {
+    for (key, _) in output.write_set().write_op_iter() {
+        ensure!(!protected.contains(key), "lab profile, clock or deposit cursor write");
+    }
+    crate::wire::general_user_output::check_user_output(before, output, &[])
+}
+
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+fn validate_lab_publish_outputs(state: &WitnessState, outputs: &[TransactionOutput]) -> Result<Vec<aptos_crypto::HashValue>> {
+    let protected = lab_protected_keys()?;
+    let mut overlay = crate::authenticated_state::CumulativeOverlay::new(state);
+    for output in outputs {
+        check_lab_output_policy(&overlay, output, &protected)?;
+        overlay.apply(output)?;
+    }
+    let roots = state.roots_after(outputs)?;
+    ensure!(state.missing_keys()?.is_empty(), "state witness read was missing");
+    Ok(roots)
+}
+
+/// Full parent version of the same per-output laboratory policy.
+#[cfg(test)]
+fn validate_full_lab_publish_outputs(state: &AuthenticatedFullRecordingView, outputs: &[TransactionOutput]) -> Result<Vec<aptos_crypto::HashValue>> {
+    use aptos_types::{transaction::TransactionStatus, write_set::TransactionWrite};
+    let protected = lab_protected_keys()?;
+    let mut overlay = AuthenticatedFullRecordingView::new(state.values.clone(), state.version, state.root)?;
+    let mut roots = Vec::with_capacity(outputs.len());
+    for output in outputs {
+        ensure!(matches!(output.status(), TransactionStatus::Keep(_)) && !output.has_new_epoch_event(), "unsupported output");
+        check_lab_output_policy(&overlay, output, &protected)?;
+        let mut seen = std::collections::BTreeSet::new();
+        for (key, op) in output.write_set().write_op_iter() {
+            ensure!(seen.insert(key.clone()), "duplicate write key");
+            let exists = overlay.values.contains_key(key);
+            ensure!((op.is_creation() && !exists) || ((op.is_modification() || op.is_deletion()) && exists),
+                "write operation disagrees with full parent state");
+        }
+        crate::apply_outputs(&mut overlay.values, std::slice::from_ref(output));
+        roots.push(crate::state_commitment(&overlay.values)?);
+    }
+    state.record_postcheck_reads(overlay.accessed_keys()?)?;
+    Ok(roots)
+}
+
 /// A transaction checked by Ranvier at the qualification boundary.
 /// Unlike the upstream checked type, this cannot be constructed from a signing
 /// helper that accepts an unrelated public key.
@@ -193,20 +372,14 @@ impl AptosExecutor {
         self.execute_verified(state, verified, count, mode, ParentExecution::Cold)
     }
 
-    /// Diagnostic integration seam. The caller must authenticate the parent
-    /// state and module inventory; the inventory alone conveys no authority.
-    /// Parent verification is assumed, not proven. Until strict provenance and
-    /// protected-output policy are implemented, module writes remain rejected.
+    /// Shared strict VM core. Its output is not yet an authorized lab result:
+    /// callers must run the same complete per-output and root validation.
     #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-    pub(crate) fn execute_checked_assuming_verified_publishes(
+    fn execute_lab_publish_core<S: StateView + Sync>(
         &self,
-        state: &(impl StateView + Sync),
+        parent: &AuthenticatedParent<'_, S>,
         transactions: Vec<CheckedForExecution>,
         verifier_identity: VerifierIdentity,
-        parent_root: [u8; 32],
-        assumed_parent_modules: Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
-        authenticated_absent_modules: Vec<move_core_types::language_storage::ModuleId>,
-        authenticated_module_metadata: Vec<(move_core_types::language_storage::ModuleId, Vec<u8>)>,
         override_pins: move_vm_runtime::StrictOverridePins,
     ) -> Result<Vec<TransactionOutput>> {
         ensure!(
@@ -214,16 +387,60 @@ impl AptosExecutor {
             "strict parent execution requires on-demand module loading"
         );
         let count = u32::try_from(transactions.len())?;
+        ensure!(count > 0, "empty lab batch");
         let verified = transactions.into_iter()
             .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
             .collect();
-        let assumption = AssumedVerifiedParentModules::new(verifier_identity, assumed_parent_modules)
-            .with_authenticated_parent(parent_root, authenticated_absent_modules, authenticated_module_metadata, override_pins)
+        let assumption = AssumedVerifiedParentModules::new(verifier_identity, parent.present_modules.clone())
+            .with_authenticated_parent(parent.root, parent.absent_modules.clone(), parent.module_metadata.clone(), override_pins)
             .require_matching_config()
             .reject_unqualified_modules();
-        let outputs = self.execute_verified(state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
-        reject_module_and_verifier_config_writes(&outputs)?;
+        let outputs = self.execute_verified(parent.state, verified, count, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumption))?;
+        ensure!(outputs.len() == usize::try_from(count)?, "VM output count mismatch");
         Ok(outputs)
+    }
+
+    /// Inactive laboratory seam for a root-pinned authenticated witness.
+    /// Parent verification, fixed G and accepted-chain provenance remain
+    /// independent assumptions. This does not establish supply/issuance rules,
+    /// proof eligibility or production admission.
+    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+    pub(crate) fn execute_checked_assuming_verified_publishes(
+        &self,
+        parent: &AuthenticatedParent<'_, WitnessState>,
+        transactions: Vec<CheckedForExecution>,
+        verifier_identity: VerifierIdentity,
+        override_pins: move_vm_runtime::StrictOverridePins,
+    ) -> Result<LabWitnessPublishOutput> {
+        let witness = parent.state.fresh_execution();
+        let attempt_parent = AuthenticatedParent {
+            state: &witness,
+            root: parent.root,
+            present_modules: parent.present_modules.clone(),
+            absent_modules: parent.absent_modules.clone(),
+            module_metadata: parent.module_metadata.clone(),
+        };
+        let outputs = self.execute_lab_publish_core(&attempt_parent, transactions, verifier_identity, override_pins)?;
+        let roots = validate_lab_publish_outputs(&witness, &outputs)?;
+        let post_version = witness.version().checked_add(u64::try_from(outputs.len())?)
+            .ok_or_else(|| anyhow::anyhow!("parent version overflow"))?;
+        Ok(LabWitnessPublishOutput { execution: LabPublishOutput { outputs, roots, post_version }, witness })
+    }
+
+    /// Test-only full-state driver using the same strict VM and output policy.
+    #[cfg(test)]
+    pub(crate) fn execute_checked_full_assuming_verified_publishes(
+        &self,
+        parent: &AuthenticatedParent<'_, AuthenticatedFullRecordingView>,
+        transactions: Vec<CheckedForExecution>,
+        verifier_identity: VerifierIdentity,
+        override_pins: move_vm_runtime::StrictOverridePins,
+    ) -> Result<LabPublishOutput> {
+        let outputs = self.execute_lab_publish_core(parent, transactions, verifier_identity, override_pins)?;
+        let roots = validate_full_lab_publish_outputs(parent.state, &outputs)?;
+        let post_version = parent.state.version.checked_add(u64::try_from(outputs.len())?)
+            .ok_or_else(|| anyhow::anyhow!("parent version overflow"))?;
+        Ok(LabPublishOutput { outputs, roots, post_version })
     }
 
     #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
@@ -333,6 +550,49 @@ mod assumed_parent_output_tests {
     }
 
     #[test]
+    fn authenticated_parent_requires_independent_root_and_version_pin() {
+        let root = aptos_crypto::HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc").unwrap();
+        let witness = WitnessState::new(root, 7, include_bytes!("../fixtures/chain184-batch-warm/witness.bcs")).unwrap();
+        assert!(AuthenticatedParent::from_witness(&witness, *root.as_ref(), 7).is_ok());
+        assert!(AuthenticatedParent::from_witness(&witness, [0; 32], 7).is_err());
+        assert!(AuthenticatedParent::from_witness(&witness, *root.as_ref(), 8).is_err());
+
+        let id: move_core_types::language_storage::ModuleId = "0x10::present".parse().unwrap();
+        let key = StateKey::module_id(&id);
+        let mut values = crate::StateSnapshot::new();
+        values.insert(key, aptos_types::state_store::state_value::StateValue::new_legacy(vec![1].into()));
+        let full_root = *crate::state_commitment(&values).unwrap().as_ref();
+        assert!(AuthenticatedFullRecordingView::new(values.clone(), 0, [0; 32]).is_err());
+        let full = AuthenticatedFullRecordingView::new(values, 0, full_root).unwrap();
+        assert!(AuthenticatedParent::from_full_recording(&full, vec![id]).is_err());
+        let absent: move_core_types::language_storage::ModuleId = "0x10::absent".parse().unwrap();
+        assert!(AuthenticatedParent::from_full_recording(&full, vec![absent.clone()]).is_ok());
+        assert!(AuthenticatedParent::from_full_recording(&full, vec![absent.clone(), absent]).is_err());
+    }
+
+    #[test]
+    fn lab_output_policy_rejects_reserved_config_clock_cursor_and_raw_keys() {
+        use aptos_types::on_chain_config::CurrentTimeMicroseconds;
+        use move_core_types::language_storage::ModuleId;
+        let root = aptos_crypto::HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc").unwrap();
+        let witness = WitnessState::new(root, 7, include_bytes!("../fixtures/chain184-batch-warm/witness.bcs")).unwrap();
+        let cursor = StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse().unwrap()).unwrap();
+        let clock = StateKey::on_chain_config::<CurrentTimeMicroseconds>().unwrap();
+        let features = StateKey::on_chain_config::<Features>().unwrap();
+        let gas_v1 = StateKey::on_chain_config::<GasSchedule>().unwrap();
+        let gas_v2 = StateKey::on_chain_config::<GasScheduleV2>().unwrap();
+        let reserved = ["0x0::m", "0xf::m", "0xa11ce::m"]
+            .map(|id| StateKey::module_id(&id.parse::<ModuleId>().unwrap()));
+        for key in [features, gas_v1, gas_v2, clock, cursor, StateKey::raw(b"unsupported")]
+            .into_iter().chain(reserved)
+        {
+            assert!(validate_lab_publish_outputs(&witness, &[write(key, 1)]).is_err());
+        }
+        let empty = TransactionOutput::new_success_with_write_set(WriteSetMut::new(vec![]).freeze().unwrap());
+        assert_eq!(validate_lab_publish_outputs(&witness, &[empty]).unwrap(), vec![root]);
+    }
+
+    #[test]
     fn rejects_intermediate_module_and_config_writes_even_if_restored() {
         let module_name = Identifier::new("example").unwrap();
         let module = StateKey::module(&AccountAddress::ONE, module_name.as_ident_str());
@@ -359,6 +619,7 @@ mod assumed_parent_output_tests {
             SignatureToken, Visibility,
         };
         use move_core_types::language_storage::ModuleId;
+        use move_vm_runtime::WithRuntimeEnvironment;
 
         let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let state = InMemoryStateStore::from_head_genesis();
@@ -435,9 +696,9 @@ mod assumed_parent_output_tests {
         let cold = executor.execute(&state, txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
         let cold_misses = move_vm_runtime::take_verified_module_cache_misses();
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
-        let verified = txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        let verified = txns.iter().cloned().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
         let original_id = ModuleId::new(*sender.address(), Identifier::new("scoped_fixture").unwrap());
-        let positive_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(original_id, original_hash));
+        let positive_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(original_id.clone(), original_hash));
         let assumed = AssumedVerifiedParentModules::new(identity.clone(), []).with_test_observer(Arc::clone(&positive_observer));
         let warm = executor.execute_verified(&state, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
         let warm_misses = move_vm_runtime::take_verified_module_cache_misses();
@@ -449,15 +710,137 @@ mod assumed_parent_output_tests {
             assert!(warm_misses.iter().filter(|miss| **miss == hash).count()
                 < cold_misses.iter().filter(|miss| **miss == hash).count(), "hash={hash:?}, warm={warm_misses:?}, cold={cold_misses:?}");
         }
-        // The diagnostic wrapper remains closed to module writes until production induction is proven.
-        assert!(reject_module_and_verifier_config_writes(&warm).is_err());
+        // Exercise the same strict scoped core on an owned full-parent view.
+        // Its root is a local consistency pin, not accepted-chain authority.
+        let snapshot = state.to_btree_map();
+        let full_root = *crate::state_commitment(&snapshot).unwrap().as_ref();
+        let cold_full_view = AuthenticatedFullRecordingView::new(snapshot.clone(), 0, full_root).unwrap();
+        let strict_full_view = AuthenticatedFullRecordingView::new(snapshot, 0, full_root).unwrap();
+        let pins = move_vm_runtime::StrictOverridePins {
+            enable_enum_option: environment.vm_config().enable_enum_option,
+            enable_framework_for_option: environment.vm_config().enable_framework_for_option,
+            option_builtin_hash: move_vm_types::sha3_256(&environment.runtime_environment().get_option_module_bytes()),
+            mem_builtin_hash: move_vm_types::sha3_256(&environment.runtime_environment().get_mem_module_bytes()),
+        };
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let cold_full = executor.execute(&cold_full_view, txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
+        let mut absences = std::collections::BTreeSet::from([original_id.clone()]);
+        for key in cold_full_view.accessed_keys().unwrap() {
+            if !cold_full_view.values.contains_key(&key) {
+                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() {
+                    absences.insert(id);
+                }
+            }
+        }
+        let full_parent = AuthenticatedParent::from_full_recording(&strict_full_view, absences.into_iter().collect()).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let strict_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(original_id.clone(), original_hash));
+        let qualification = AssumedVerifiedParentModules::new(identity.clone(), full_parent.present_modules.clone())
+            .with_authenticated_parent(full_parent.root, full_parent.absent_modules.clone(), full_parent.module_metadata.clone(), pins)
+            .require_matching_config().reject_unqualified_modules().with_test_observer(Arc::clone(&strict_observer));
+        let verified = txns.iter().cloned().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        let strict = executor.execute_verified(&strict_full_view, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(qualification)).unwrap();
+        assert_eq!(strict, cold_full);
+        assert_eq!(strict_observer.observations(), vec![(0, true), (1, true), (2, false), (3, false)]);
+        assert!(strict.iter().all(|output| output.status() == &TransactionStatus::Keep(ExecutionStatus::Success)), "{strict:?}");
+        assert!(!strict_full_view.accessed_keys().unwrap().is_empty());
+        let mut expected_state = cold_full_view.values.clone();
+        let mut strict_state = strict_full_view.values.clone();
+        for (expected, actual) in cold_full.iter().zip(&strict) {
+            crate::apply_outputs(&mut expected_state, std::slice::from_ref(expected));
+            crate::apply_outputs(&mut strict_state, std::slice::from_ref(actual));
+            assert_eq!(crate::state_commitment(&expected_state).unwrap(), crate::state_commitment(&strict_state).unwrap());
+        }
+        // Exercise the actual lab seams against the same full parent and an
+        // independently opened sparse witness. This remains local evidence,
+        // not a trusted genesis or settlement statement.
+        let lab_full_view = AuthenticatedFullRecordingView::new(
+            strict_full_view.snapshot().clone(), 0, full_root,
+        ).unwrap();
+        let lab_full_parent = AuthenticatedParent::from_full_recording(
+            &lab_full_view, full_parent.absent_modules.clone(),
+        ).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let full_lab = executor.execute_checked_full_assuming_verified_publishes(
+            &lab_full_parent, checked, identity.clone(), pins,
+        ).unwrap();
+        assert_eq!(full_lab.outputs, strict);
+        assert_eq!(full_lab.post_version, 4);
+        let mut needed = lab_full_view.accessed_keys().unwrap();
+        for output in &full_lab.outputs {
+            needed.extend(output.write_set().write_op_iter().map(|(key, _)| key.clone()));
+        }
+        let root = aptos_crypto::HashValue::new(full_root);
+        let leaves = crate::test_sparse_openings::leaves(lab_full_view.snapshot()).unwrap();
+        let rows = needed.iter().cloned().map(|key| {
+            crate::test_sparse_openings::opening(lab_full_view.snapshot(), &leaves, root, key).unwrap()
+        }).collect::<Vec<_>>();
+        let witness_bytes = bcs::to_bytes(&rows).unwrap();
+        let witness = WitnessState::new(root, 0, &witness_bytes).unwrap();
+        let sparse_parent = AuthenticatedParent::from_witness(&witness, full_root, 0).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let sparse_lab = executor.execute_checked_assuming_verified_publishes(
+            &sparse_parent, checked, identity.clone(), pins,
+        ).unwrap();
+        assert_eq!(sparse_lab.execution.outputs, full_lab.outputs);
+        assert_eq!(sparse_lab.execution.roots, full_lab.roots);
+        assert_eq!(sparse_lab.execution.post_version, full_lab.post_version);
+        sparse_lab.witness.ensure_no_extra().unwrap();
+
+        // Use a separate view for this synthetic denied-output rollback test.
+        let synthetic_witness = WitnessState::new(root, 0, &witness_bytes).unwrap();
+        let clock = StateKey::on_chain_config::<aptos_types::on_chain_config::CurrentTimeMicroseconds>().unwrap();
+        let later_denied = vec![full_lab.outputs[0].clone(), write(clock, 1)];
+        assert!(validate_lab_publish_outputs(&synthetic_witness, &later_denied).is_err());
+        assert_eq!(synthetic_witness.root(), root);
+
+        // A caller pre-read cannot satisfy another attempt's closure. The
+        // independent postcheck below intentionally reads a distinct proven
+        // absent account resource; this is not a supply or settlement check.
+        use aptos_types::state_store::TStateView;
+        let audit_owner: AccountAddress = "0xd00d".parse().unwrap();
+        let audit_key = StateKey::resource(&audit_owner, &"0x1::account::Account".parse().unwrap()).unwrap();
+        assert!(!needed.contains(&audit_key) && !lab_full_view.snapshot().contains_key(&audit_key));
+        let mut extra_rows = rows.clone();
+        extra_rows.push(crate::test_sparse_openings::opening(lab_full_view.snapshot(), &leaves, root, audit_key.clone()).unwrap());
+        extra_rows.sort_by(|a, b| a.key.cmp(&b.key));
+        let extra_bytes = bcs::to_bytes(&extra_rows).unwrap();
+        let pre_read_witness = WitnessState::new(root, 0, &extra_bytes).unwrap();
+        assert!(pre_read_witness.get_state_value(&audit_key).unwrap().is_none());
+        let extra_parent = AuthenticatedParent::from_witness(&pre_read_witness, full_root, 0).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let checked = txns.iter().cloned().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
+        let extra_lab = executor.execute_checked_assuming_verified_publishes(
+            &extra_parent, checked, identity.clone(), pins,
+        ).unwrap();
+        assert_eq!(extra_lab.execution.outputs, full_lab.outputs);
+        assert!(extra_lab.witness.ensure_no_extra().is_err());
+        assert!(extra_lab.witness.get_state_value(&audit_key).unwrap().is_none());
+        assert!(extra_lab.witness.missing_keys().unwrap().is_empty());
+        extra_lab.witness.ensure_no_extra().unwrap();
+
+        // Withhold a required parent module from the same signed batch: strict
+        // execution must reject, even if a loader error could become a VM status.
+        let required: ModuleId = "0x1::code".parse().unwrap();
+        assert!(full_parent.present_modules.iter().any(|(id, _)| id == &required));
+        let withheld = full_parent.present_modules.iter().filter(|(id, _)| id != &required).cloned().collect::<Vec<_>>();
+        let withheld_metadata = full_parent.module_metadata.iter().filter(|(id, _)| id != &required).cloned().collect::<Vec<_>>();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let qualification = AssumedVerifiedParentModules::new(identity.clone(), withheld)
+            .with_authenticated_parent(full_parent.root, full_parent.absent_modules.clone(), withheld_metadata, pins)
+            .require_matching_config().reject_unqualified_modules();
+        let verified = txns.iter().cloned().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        assert!(executor.execute_verified(&strict_full_view, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(qualification)).is_err());
+        // All existing public diagnostic wrappers remain closed to module writes.
+        assert!(reject_module_and_verifier_config_writes(&strict).is_err());
 
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let aborted_bytes = module("aborted_fixture", true, false);
+        let aborted_hash = move_vm_types::sha3_256(&aborted_bytes);
         let aborted_id = ModuleId::new(*sender.address(), Identifier::new("aborted_fixture").unwrap());
-        let observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(
-            aborted_id.clone(), move_vm_types::sha3_256(&aborted_bytes),
-        ));
+        let observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(aborted_id.clone(), aborted_hash));
         let abort_txns = vec![
             publish(0, "aborted_fixture", aborted_bytes),
             call(1, "aborted_fixture"),
@@ -466,8 +849,8 @@ mod assumed_parent_output_tests {
         ];
         let cold_aborted = executor.execute(&state, abort_txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
-        let verified = abort_txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
-        let assumed = AssumedVerifiedParentModules::new(identity, []).with_test_observer(Arc::clone(&observer));
+        let verified = abort_txns.iter().cloned().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        let assumed = AssumedVerifiedParentModules::new(identity.clone(), []).with_test_observer(Arc::clone(&observer));
         let aborted = executor.execute_verified(&state, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(assumed)).unwrap();
         assert_eq!(aborted, cold_aborted);
         assert_eq!(observer.observations(), vec![(0, false), (1, false), (2, false), (3, false)]);
@@ -476,5 +859,33 @@ mod assumed_parent_output_tests {
         assert_eq!(aborted[1].status(), &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(move_core_types::vm_status::StatusCode::LINKER_ERROR))));
         assert_eq!(aborted[2].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
         assert_eq!(aborted[3].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+
+        // Strict scope also checks that the exact aborted hash never becomes
+        // authorized, including after a later successful same-ID publish.
+        let cold_abort_view = AuthenticatedFullRecordingView::new(cold_full_view.values.clone(), 0, full_root).unwrap();
+        let strict_abort_view = AuthenticatedFullRecordingView::new(cold_full_view.values.clone(), 0, full_root).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let expected_abort = executor.execute(&cold_abort_view, abort_txns.clone(), ranvier_core::Mode::SequentialOnly).unwrap();
+        let mut absences = std::collections::BTreeSet::from([aborted_id.clone()]);
+        for key in cold_abort_view.accessed_keys().unwrap() {
+            if !cold_abort_view.values.contains_key(&key) {
+                if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() { absences.insert(id); }
+            }
+        }
+        let abort_parent = AuthenticatedParent::from_full_recording(&strict_abort_view, absences.into_iter().collect()).unwrap();
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let strict_abort_observer = Arc::new(move_vm_runtime::ScopedModuleObserver::new(aborted_id.clone(), aborted_hash));
+        let qualification = AssumedVerifiedParentModules::new(identity, abort_parent.present_modules.clone())
+            .with_authenticated_parent(abort_parent.root, abort_parent.absent_modules.clone(), abort_parent.module_metadata.clone(), pins)
+            .require_matching_config().reject_unqualified_modules().with_test_observer(Arc::clone(&strict_abort_observer));
+        let verified = abort_txns.into_iter().map(Transaction::UserTransaction).map(SignatureVerifiedTransaction::from).collect();
+        let strict_abort = executor.execute_verified(&strict_abort_view, verified, 4, ranvier_core::Mode::SequentialOnly, ParentExecution::Assumed(qualification)).unwrap();
+        assert_eq!(strict_abort, expected_abort);
+        assert!(matches!(expected_abort[0].status(), TransactionStatus::Keep(ExecutionStatus::MoveAbort { location: move_core_types::vm_status::AbortLocation::Module(id), code: 73, .. }) if id == &aborted_id), "{:?}", expected_abort[0].status());
+        assert!(!expected_abort[0].write_set().write_op_iter().any(|(key, _)| matches!(key.inner(), aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some())));
+        assert_eq!(expected_abort[1].status(), &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(move_core_types::vm_status::StatusCode::LINKER_ERROR))));
+        assert_eq!(expected_abort[2].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        assert_eq!(expected_abort[3].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
+        assert_eq!(strict_abort_observer.observations(), vec![(0, false), (1, false), (2, false), (3, false)]);
     }
 }

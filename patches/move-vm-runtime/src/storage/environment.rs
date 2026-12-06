@@ -224,10 +224,20 @@ struct ScopedBytesBinding {
     hash: [u8; 32],
 }
 
+/// Opaque identity for a parent-only view created under one strict scope.
+#[derive(Clone)]
+pub struct StrictParentViewToken {
+    marker: Arc<()>,
+    overlay_epoch: u64,
+}
+
 struct ScopedVerifiedParent {
     qualification: AssumedVerifiedParentModules,
     generation: Option<u64>,
     provenance_violation: bool,
+    view_marker: Arc<()>,
+    overlay_epoch: u64,
+    has_committed_overlay: bool,
     checked_bytes: BTreeMap<ModuleId, BTreeMap<(usize, usize), ScopedBytesBinding>>,
     #[cfg(any(test, feature = "testing"))]
     checked_byte_hashes: u64,
@@ -438,6 +448,9 @@ impl RuntimeEnvironment {
             qualification,
             generation: if eligible { generation } else { None },
             provenance_violation: false,
+            view_marker: Arc::new(()),
+            overlay_epoch: 0,
+            has_committed_overlay: false,
             checked_bytes: BTreeMap::new(),
             #[cfg(any(test, feature = "testing"))]
             checked_byte_hashes: 0,
@@ -473,12 +486,22 @@ impl RuntimeEnvironment {
             return false;
         }
         let mut seen = std::collections::BTreeSet::new();
-        if entries.iter().any(|(id, _, metadata)| {
-            !seen.insert(id.clone()) || (scope.qualification.reject_unqualified_modules
-                && (!scope.qualification.modules.contains_key(id) || metadata.is_none() || overlay_version.is_none()))
-        }) {
+        if scope.provenance_violation
+            || entries.iter().any(|(id, _, metadata)| {
+                !seen.insert(id.clone()) || (scope.qualification.reject_unqualified_modules
+                    && (!scope.qualification.modules.contains_key(id) || metadata.is_none() || overlay_version.is_none()))
+            })
+        {
             scope.provenance_violation = true;
             return false;
+        }
+        if !entries.is_empty() && overlay_version.is_some() {
+            let Some(next_epoch) = scope.overlay_epoch.checked_add(1) else {
+                scope.provenance_violation = true;
+                return false;
+            };
+            scope.overlay_epoch = next_epoch;
+            scope.has_committed_overlay = true;
         }
         for (id, hash, metadata) in entries {
             scope.checked_bytes.remove(&id);
@@ -527,6 +550,41 @@ impl RuntimeEnvironment {
         false
     }
 
+    /// Capture a view-local token without changing the active scope.
+    pub fn strict_parent_view_token(&self) -> Option<StrictParentViewToken> {
+        self.assumed_verified_parent.lock().as_ref().and_then(|scope| {
+            scope.qualification.reject_unqualified_modules.then(|| StrictParentViewToken {
+                marker: Arc::clone(&scope.view_marker),
+                overlay_epoch: scope.overlay_epoch,
+            })
+        })
+    }
+
+    /// Parent-only storage must never serve a strict scope after a committed
+    /// in-block module update, even if the cached bytes happen to match.
+    pub fn validate_strict_parent_view(&self, token: Option<&StrictParentViewToken>) -> VMResult<()> {
+        let mut scope = self.assumed_verified_parent.lock();
+        match scope.as_mut() {
+            Some(scope) if scope.qualification.reject_unqualified_modules => {
+                let valid = token.is_some_and(|token| Arc::ptr_eq(&token.marker, &scope.view_marker)
+                    && token.overlay_epoch == scope.overlay_epoch)
+                    && !scope.has_committed_overlay && !scope.provenance_violation;
+                if valid { return Ok(()); }
+                scope.provenance_violation = true;
+            },
+            Some(scope) if token.is_some() => {
+                // A view previously bound to strict authority cannot become a
+                // non-strict cache merely because the scope was replaced.
+                scope.provenance_violation = true;
+            },
+            None if token.is_some() => {},
+            _ => return Ok(()),
+        }
+        Err(PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
+            .with_message("stale parent-only module view in strict scope".to_string())
+            .finish(Location::Undefined))
+    }
+
     /// Whether this diagnostic execution requires strict parent provenance.
     pub fn strict_parent_scope_active(&self) -> bool {
         self.assumed_verified_parent.lock().as_ref()
@@ -541,7 +599,7 @@ impl RuntimeEnvironment {
         }
         let generation = VERIFIED_MODULES_CACHE.generation();
         let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
-            generation.is_some() && scope.generation == generation
+            !scope.provenance_violation && generation.is_some() && scope.generation == generation
                 && scope.qualification.matches_config(&self.vm_config)
                 && matches!(scope.qualification.modules.get(id), Some(None))
         });
@@ -557,7 +615,7 @@ impl RuntimeEnvironment {
         if !self.strict_parent_scope_active() { return Ok(()); }
         let generation = VERIFIED_MODULES_CACHE.generation();
         let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
-            if generation.is_none() || scope.generation != generation
+            if scope.provenance_violation || generation.is_none() || scope.generation != generation
                 || !scope.qualification.matches_config(&self.vm_config)
             {
                 return false;
@@ -581,7 +639,7 @@ impl RuntimeEnvironment {
         if !self.strict_parent_scope_active() { return Ok(()); }
         let generation = VERIFIED_MODULES_CACHE.generation();
         let valid = self.assumed_verified_parent.lock().as_ref().is_some_and(|scope| {
-            if generation.is_none() || scope.generation != generation
+            if scope.provenance_violation || generation.is_none() || scope.generation != generation
                 || !scope.qualification.matches_config(&self.vm_config)
             {
                 return false;
@@ -636,7 +694,7 @@ impl RuntimeEnvironment {
         let expected = {
             let scope = self.assumed_verified_parent.lock();
             let scope = scope.as_ref()?;
-            if scope.generation != Some(generation)
+            if scope.provenance_violation || scope.generation != Some(generation)
                 || !scope.qualification.matches_config(&self.vm_config)
                 || checked_module_id(module).as_ref() != Some(id)
             {
@@ -679,7 +737,8 @@ impl RuntimeEnvironment {
                     if let Some(scope) = scope.as_mut() {
                         let current = scope.qualification.modules.get(id).and_then(Option::as_ref)
                             .map(|entry| if raw { entry.raw_hash } else { entry.effective_hash });
-                        if scope.generation == generation && scope.qualification.matches_config(&self.vm_config)
+                        if !scope.provenance_violation && scope.generation == generation
+                            && scope.qualification.matches_config(&self.vm_config)
                             && current == Some(expected)
                         {
                             // Keep this immutable allocation alive so pointer
@@ -721,7 +780,7 @@ impl RuntimeEnvironment {
         let qualified = {
             let scope = self.assumed_verified_parent.lock();
             let Some(scope) = scope.as_ref() else { return ParentDecision::NoScope; };
-            if scope.generation != Some(generation)
+            if scope.provenance_violation || scope.generation != Some(generation)
                 || !scope.qualification.matches_config(&self.vm_config)
             {
                 return ParentDecision::Cold;
@@ -1070,6 +1129,9 @@ impl Clone for RuntimeEnvironment {
 #[delegatable_trait]
 pub trait WithRuntimeEnvironment {
     fn runtime_environment(&self) -> &RuntimeEnvironment;
+
+    /// Check view-local validity when this view lacks in-block versions.
+    fn validate_strict_module_view(&self) -> VMResult<()> { Ok(()) }
 }
 
 impl WithRuntimeEnvironment for RuntimeEnvironment {
