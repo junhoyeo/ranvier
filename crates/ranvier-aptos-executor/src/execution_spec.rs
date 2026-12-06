@@ -279,7 +279,11 @@ impl ExecutionSpecV1 {
     ) -> anyhow::Result<()> {
         let verifier = &environment.vm_config().verifier_config;
         anyhow::ensure!(
-            verifier.max_function_definitions == Some(2_048),
+            verifier.max_function_definitions
+                == Some(
+                    crate::proving_cost_policy::PROVISIONAL_COST_ESTIMATES
+                        .max_function_definitions_per_module
+                ),
             "v3 verifier limit mismatch"
         );
         let bytes = bcs::to_bytes(verifier)?;

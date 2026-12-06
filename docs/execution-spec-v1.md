@@ -22,10 +22,12 @@ later than `anchor_block`. The same submission must match the guest's DA
 commitment. The guest does not predict the future acceptance block or time.
 The vault applies the anchor rule at actual acceptance; an invalid or stale
 anchor requires a new proof against an acceptable anchor. This is a design
-requirement, not an implemented or qualified v3 path; `N`, `K`, envelope
-schema, and resource limits are not selected here. The proving-work section
-remains provisional and its uncalibrated fields remain placeholders; do not
-freeze BCS until the reviewed replacement type is integrated.
+requirement, not an implemented or qualified v3 path. The DA queue's `N` and
+`K`, envelope schema, and resource limits are not pinned here. The provisional
+proving-work policy separately selects a forced-item count of 2 and diagnostic
+resource estimates. That count is not an authenticated DA queue `K`; their
+relationship must be resolved before a final spec pin. The v5 wire format and
+values remain provisional and do not authorize finalization.
 
 The draft embeds the v5 `ProvingCostPolicy` as its sole proving-cost section.
 The provisional constructor binds the selected numerical estimates and the two
