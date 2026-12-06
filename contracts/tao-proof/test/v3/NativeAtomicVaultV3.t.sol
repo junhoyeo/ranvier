@@ -30,7 +30,8 @@ contract TestVault is NativeAtomicVaultV3 {
         payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
             bytes32(uint256(2)), bytes32(uint256(3)), verifier, verifier.codehash,
             bytes32(uint256(4)), 1, 10, 2, 1) {}
-    function _resolveExit(bytes32 account, bytes calldata witness) internal pure override returns (bytes32, uint64) {
+    function _resolveExit(bytes32 root, uint64 version, bytes32 account, bytes calldata witness) internal pure override returns (bytes32, uint64) {
+        require(root == bytes32(uint256(2)) && version == 0, "wrong root or version");
         require(keccak256(witness) == keccak256(abi.encode(account, uint64(4))), "invalid proof");
         return (bytes32(uint256(uint160(address(0x555)))), 4);
     }

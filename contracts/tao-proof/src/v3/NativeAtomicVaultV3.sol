@@ -17,6 +17,8 @@ interface TransferV3 { function transferKeepAlive(bytes32, uint256) external; }
 abstract contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
     NativePublicationInboxV3 public immutable INBOX;
     uint64 public frozenInboxTail;
+    bytes32 public frozenRoot;
+    uint64 public frozenVersion;
     uint128 public frozenSupply;
     uint128 public paidEscapes;
     uint64 public immutable ED_RESERVE;
@@ -44,17 +46,20 @@ abstract contract NativeAtomicVaultV3 is AtomicAdmissionV3 {
     function triggerEscape() external { _triggerEscape(); }
     function _freezeInbox() internal override {
         frozenInboxTail = INBOX.count();
+        frozenRoot = acceptedRoot;
+        frozenVersion = acceptedVersion;
         frozenSupply = acceptedBoundary.supply;
         emit InboxFrozen(frozenInboxTail, acceptedBoundary.depositsCount);
     }
     /// Intentionally disabled until the complete frozen-root balance and
     /// recipient resolver is integrated and independently qualified.
-    function _resolveExit(bytes32, bytes calldata) internal view virtual returns (bytes32, uint64);
+    function _resolveExit(bytes32 root, uint64 version, bytes32 account, bytes calldata witness)
+        internal view virtual returns (bytes32, uint64);
 
     function claimEscape(bytes32 account, bytes calldata witness) external {
         if (!escaped || claimingEscape || escapedAccount[account]) revert Invalid();
         claimingEscape = true;
-        (bytes32 recipient, uint64 amount) = _resolveExit(account, witness);
+        (bytes32 recipient, uint64 amount) = _resolveExit(frozenRoot, frozenVersion, account, witness);
         if (recipient == bytes32(0) || amount == 0 || amount > frozenSupply - paidEscapes) revert Invalid();
         bytes32 source = MappingV3(address(0x80c)).addressMapping(address(this));
         if (source == bytes32(0) || source == recipient) revert Invalid();
