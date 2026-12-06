@@ -30,6 +30,9 @@ pub struct ExecutionSpecV1 {
     pub builtins: BuiltinOverridesV1,
     pub gas_schedule_hash: Calibrated<[u8; 32]>,
     pub fee_policy: Calibrated<FeePolicyV1>,
+    /// User transactions below this price are rejected before execution.
+    pub minimum_user_gas_unit_price: Calibrated<u64>,
+    pub system_issuance_gas_policy: Calibrated<SystemIssuanceGasPolicyV1>,
     pub reserved_addresses: Vec<[u8; 32]>,
     pub witness: WitnessLimitsV1,
     pub proving_work: ProvingCostPolicy,
@@ -306,6 +309,12 @@ pub enum FeePolicyV1 {
     TransferToHolder,
 }
 
+/// Applies only to the fixed system issuance transaction, not user slots.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SystemIssuanceGasPolicyV1 {
+    ZeroPriceWithoutUserSlotRefunds,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WitnessLimitsV1 {
     pub max_bytes: Calibrated<u64>,
@@ -316,6 +325,22 @@ pub struct WitnessLimitsV1 {
 }
 
 impl ExecutionSpecV1 {
+    /// Check only the declared gas policy and the given user transaction price.
+    /// Callers must authenticate the spec and transaction and enforce admission.
+    pub fn check_user_gas_price(&self, gas_unit_price: u64) -> anyhow::Result<()> {
+        let minimum = match &self.minimum_user_gas_unit_price {
+            Calibrated::Value(value) if *value >= 1 => *value,
+            _ => anyhow::bail!("invalid or uncalibrated minimum user gas price"),
+        };
+        anyhow::ensure!(gas_unit_price >= minimum, "user gas price below minimum");
+        anyhow::ensure!(
+            self.system_issuance_gas_policy
+                == Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds),
+            "system issuance gas policy missing"
+        );
+        Ok(())
+    }
+
     /// Compare draft declarations with authenticated observations. This checks
     /// only encoded feature controls; effective builtin bytes and runtime
     /// optimization parity remain unverified and cannot authorize finalization.
@@ -460,6 +485,8 @@ mod tests {
             },
             gas_schedule_hash: Calibrated::Placeholder,
             fee_policy: Calibrated::Placeholder,
+            minimum_user_gas_unit_price: Calibrated::Placeholder,
+            system_issuance_gas_policy: Calibrated::Placeholder,
             reserved_addresses: vec![],
             witness: WitnessLimitsV1 {
                 max_bytes: Calibrated::Placeholder,
@@ -561,6 +588,11 @@ mod tests {
         );
         changes_hash!(|s: &mut ExecutionSpecV1| s.gas_schedule_hash = Calibrated::Value([1; 32]));
         changes_hash!(|s: &mut ExecutionSpecV1| s.fee_policy = Calibrated::Value(FeePolicyV1::Burn));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.minimum_user_gas_unit_price = Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds));
         changes_hash!(|s: &mut ExecutionSpecV1| s.reserved_addresses = vec![[1; 32]]);
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_bytes = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_rows = Calibrated::Value(1));
@@ -679,6 +711,9 @@ mod tests {
         spec.builtins.mem_effective_sha3 = Calibrated::Value([0x77; 32]);
         spec.gas_schedule_hash = Calibrated::Value([0x33; 32]);
         spec.fee_policy = Calibrated::Value(FeePolicyV1::TransferToHolder);
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
         spec.reserved_addresses = vec![[0x55; 32]];
         spec.witness.max_bytes = Calibrated::Value(21);
         spec.witness.max_rows = Calibrated::Value(22);
@@ -719,23 +754,23 @@ mod tests {
             119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
             119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51,
             51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
-            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1,
-            21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24,
-            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0,
-            0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0,
-            0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0,
-            0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0,
-            0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0,
-            1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1,
+            23, 0, 0, 0, 0, 0, 0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0,
+            0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            31, 0, 1, 32, 0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0,
+            0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0,
+            0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0,
+            0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0,
+            0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                151, 241, 127, 248, 195, 246, 236, 33, 73, 154, 179, 103, 169, 57, 136, 223, 251,
-                9, 6, 96, 27, 51, 116, 231, 218, 220, 126, 112, 203, 188, 27, 190
+                87, 193, 106, 194, 75, 102, 121, 15, 42, 13, 171, 124, 215, 164, 16, 129, 18, 171,
+                246, 142, 114, 56, 134, 16, 222, 194, 104, 76, 58, 199, 171, 126
             ]
         );
         // Synthetic outer fields with the selected v5 policy. This is a test
@@ -744,8 +779,8 @@ mod tests {
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                39, 105, 251, 111, 122, 35, 139, 93, 75, 125, 112, 60, 251, 130, 1, 223, 131, 65,
-                62, 67, 167, 26, 67, 35, 139, 235, 186, 25, 106, 118, 159, 84
+                186, 207, 205, 99, 92, 134, 49, 112, 139, 221, 120, 182, 10, 116, 18, 174, 116, 72,
+                161, 82, 199, 101, 230, 240, 215, 221, 134, 177, 178, 178, 145, 2
             ]
         );
     }
@@ -931,6 +966,26 @@ mod tests {
             assert_ne!(changed.draft_hash().unwrap(), pin);
         }
         assert!(spec.validate_for_finalization(&pin).is_err());
+    }
+
+    #[test]
+    fn user_gas_price_policy_is_explicit_and_fail_closed() {
+        let mut spec = draft();
+        assert!(spec.check_user_gas_price(1).is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(0);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
+        assert!(spec.check_user_gas_price(0).is_err());
+        assert!(spec.check_user_gas_price(1).is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        assert!(spec.check_user_gas_price(0).is_err());
+        assert!(spec.check_user_gas_price(1).is_ok());
+        assert!(spec.check_user_gas_price(u64::MAX).is_ok());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        assert!(spec.check_user_gas_price(1).is_err());
+        assert!(spec.check_user_gas_price(2).is_ok());
+        spec.system_issuance_gas_policy = Calibrated::Placeholder;
+        assert!(spec.check_user_gas_price(2).is_err());
     }
 
     #[test]
