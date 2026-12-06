@@ -47,15 +47,17 @@ authenticate original fields against the adjacent prefixes. There is no
 qualified escape redemption. Freeze
 protects future intake; escape accounting has no production resolver.
 
-The owner-selected v3 fee policy uses a frozen escrow holder and a
+The owner-selected v3 fee policy targets a frozen escrow holder and a
 TransferRef-only epilogue. `feeAccountTransferred` increases by gross G,
-`escrowDeposited` by gross D, and `escrowRefunded` by gross R. The holder's
-balance H equals cumulative `feeAccountTransferred - escrowRefunded`.
-L1 checks cumulative monotonicity, refund bounds and the nonnegative H bound;
-it cannot derive G, D, R, or verify the holder balance from gas units. The
-guest must authenticate those amounts and the actual balance delta. The #205
-R=0 semantics and #270 boundary byte encoding remain unchanged. A real guest,
-new profile, cross-checked state deltas, and reserve tests remain required.
+`escrowDeposited` by gross D, and `escrowRefunded` by gross R. The intended
+holder invariant is H = cumulative `feeAccountTransferred - escrowRefunded`.
+**The current holder-freezing assumption is disproven:** a public transfer
+path remains. The invariant and native reserves are not established; no funding
+or deployment is permissible until that path is corrected and reviewed. L1's
+nonnegative counter check is only a provisional arithmetic policy, not proof of
+the actual holder balance. Guest enforcement, authenticated G/D/R and balance
+deltas, a new profile, and reserve tests remain required. The #205 R=0
+semantics and #270 boundary byte encoding remain unchanged.
 
 Anchor-based maturity differs from #205 publication-block timing and still
 requires guest interoperability review. The queue is a draft #219 snapshot and must be reconciled with upstream before
