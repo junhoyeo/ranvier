@@ -26,5 +26,6 @@ CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037' \
 # Remove the trailing separator: an empty rustc argument is not a flag.
 CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS%?}
 export CARGO_ENCODED_RUSTFLAGS
+python3 "$HERE/check_graph.py"
 cd "$HERE"
 exec cargo build --release --offline --locked --target riscv64im-succinct-zkvm-elf --bin ranvier-v3-spec-diagnostic

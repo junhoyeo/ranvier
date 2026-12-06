@@ -5,6 +5,7 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "proofs/chain184-settlement-draft/prepare_overlays.py"
@@ -26,17 +27,22 @@ def main():
         raise SystemExit("usage: prepare.py APTOS_CHECKOUT REGISTRY_CACHE [RANVIER_REPO]")
     if OUTPUT.exists():
         raise SystemExit(f"refusing to overwrite {OUTPUT}")
-    baseline = load("settlement_overlay", BASE)
-    baseline.OUTPUT = OUTPUT
-    baseline.main()
-    graph = load("guest_graph", GRAPH)
-    block = OUTPUT / "aptos-block-executor"
-    if graph.tree_digest(block) != BEFORE:
-        raise SystemExit("unexpected v3 overlay input tree")
-    patch = ROOT / "proofs/chain184-settlement-draft/overlays/aptos-block-executor-v3-draft.patch"
-    subprocess.run(["patch", "-d", str(block), "-p1", "--batch", "--forward", "-i", str(patch)], check=True)
-    if graph.tree_digest(block) != AFTER:
-        raise SystemExit("unexpected v3 overlay output tree")
+    with tempfile.TemporaryDirectory(prefix=".v3-spec-prepare-", dir=ROOT) as temp:
+        staged = Path(temp) / "graph"
+        baseline = load("settlement_overlay", BASE)
+        baseline.OUTPUT = staged
+        baseline.main()
+        graph = load("guest_graph", GRAPH)
+        block = staged / "aptos-block-executor"
+        if graph.tree_digest(block) != BEFORE:
+            raise SystemExit("unexpected v3 overlay input tree")
+        patch = ROOT / "proofs/chain184-settlement-draft/overlays/aptos-block-executor-v3-draft.patch"
+        subprocess.run(["patch", "-d", str(block), "-p1", "--batch", "--forward", "-i", str(patch)], check=True)
+        if graph.tree_digest(block) != AFTER:
+            raise SystemExit("unexpected v3 overlay output tree")
+        if OUTPUT.exists():
+            raise SystemExit(f"refusing to overwrite {OUTPUT}")
+        staged.rename(OUTPUT)
     print(f"v3 diagnostic overlay prepared: {OUTPUT}")
 
 
