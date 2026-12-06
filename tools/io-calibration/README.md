@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # I/O calibration fixture — work in progress
 
-This is uncompiled fixture source, not a measurement. It creates small resources
+The local 10/100 diagnostic and its limitations are recorded in [RESULTS.md](RESULTS.md).
+This fixture creates small resources
 at distinct deterministic resource-account addresses in a setup transaction.
 The measured transactions use the same parent, entry function, signer and full
 address vector, changing only the count from N to 10N. The harness must verify
@@ -23,13 +24,11 @@ For the pair, report the W-covarying residual
 `(ΔPGU - 119 * Δwitness_bytes - 1_237_514 * Δexecution_gas) / Δio_gas`
 only when Δio_gas is nonzero. The coefficients are supplied calibration
 assumptions; this residual is not an isolated causal estimate of I/O cost.
-The native setup/capture code is a source-only draft: it prepares a shared
-parent, signs the pair, validates Cell contents and typed fee events, and
-compares full/sparse output and roots with witness closure. It is uncompiled
-and unreviewed. Guest orchestration, pairwise verification, and the frozen
-snapshot run remain to be implemented and independently reviewed. The native
-statement exposes external gas units; the draft does not collect raw internal
-units, and reports those as unavailable.
+The native setup/capture prepares a shared parent, signs the pair, validates
+Cell contents and typed fee events, and compares full/sparse output and roots
+with witness closure. The native statement exposes external gas units; the
+fixture does not collect raw internal units and reports those as unavailable.
+The runbook remains a local research procedure, not a production gate.
 
 `python3 tools/io-calibration/residual.py LOW.json HIGH.json` computes the
 exact rational residual from recorded integer fields `pgu`, `witness_bytes`,
