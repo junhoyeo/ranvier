@@ -12,6 +12,11 @@ class DiagnosticSpecTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_spec(chain_id, b"", b"", b"")
 
+    def test_rejects_invalid_minimum(self):
+        for minimum in (0, -1, 2**64):
+            with self.assertRaises(ValueError):
+                build_spec(184, b"", b"", b"", minimum_user_gas_price=minimum)
+
     def test_matches_independent_chain4_fixture(self):
         fixture = Path(__file__).resolve().parents[2] / "crates/ranvier-aptos-executor/fixtures/v3-diagnostic-spec"
         spec = build_spec(4, *(fixture.joinpath(name).read_bytes() for name in
