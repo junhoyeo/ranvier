@@ -79,6 +79,13 @@ transaction, and dispatch-precompile path also requires review.
 Do not confuse recorded RPC receipts or state reads with independently
 verified inclusion or finality.
 
+An independent focused audit of the pinned source, fresh offline solc output,
+constructor inputs and saved RPC code is retained as `focused-source-audit.md`
+(SHA-256 `d867eb601a86c00bf9fdea8ba5c5c0929d2413679905a798e8a49d5fd0747654`).
+It confirmed the fixed selectors and only constructor-created inbox under its
+compiler/runtime assumptions. It is not an authenticated execution trace or a
+complete deferred-hook audit, and it does not authorize deposits.
+
 The recorded driver checked the pinned initcode and code templates and
 compared immutable values as a multiset. The independent re-review required
 **per-immutable-ID** comparison before deposits; that fix and authenticated
