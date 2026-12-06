@@ -30,7 +30,7 @@ pub struct ExecutionSpecV1 {
     pub builtins: BuiltinOverridesV1,
     pub gas_schedule_hash: Calibrated<[u8; 32]>,
     pub fee_policy: Calibrated<FeePolicyV1>,
-    /// User transactions below this price are rejected before execution.
+    /// User transactions below this price must be rejected before execution.
     pub minimum_user_gas_unit_price: Calibrated<u64>,
     pub system_issuance_gas_policy: Calibrated<SystemIssuanceGasPolicyV1>,
     pub reserved_addresses: Vec<[u8; 32]>,
@@ -337,6 +337,65 @@ impl ExecutionSpecV1 {
             self.system_issuance_gas_policy
                 == Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds),
             "system issuance gas policy missing"
+        );
+        Ok(())
+    }
+
+    /// Compare the spec pin and declared minimum with an authenticated gas
+    /// schedule opening and an actual VM environment's effective gas minimum.
+    /// The caller must authenticate the root/version independently and ensure
+    /// the execution environment uses the same authenticated state. This is
+    /// not a complete runtime gas-schedule parity or admission check.
+    pub fn check_authenticated_gas_minimum(
+        &self,
+        state: &crate::authenticated_state::WitnessState,
+        trusted_root: HashValue,
+        trusted_version: u64,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        use anyhow::Context;
+        use aptos_gas_schedule::{AptosGasParameters, FromOnChainGasSchedule};
+        use aptos_types::{
+            on_chain_config::GasScheduleV2,
+            state_store::{state_key::StateKey, TStateView},
+        };
+        anyhow::ensure!(
+            state.root() == trusted_root && state.version() == trusted_version,
+            "gas schedule state mismatch"
+        );
+        let key = StateKey::on_chain_config::<GasScheduleV2>()?;
+        let value = state
+            .get_state_value(&key)?
+            .context("gas schedule absent")?;
+        let bytes = value.bytes().as_ref();
+        let schedule: GasScheduleV2 = bcs::from_bytes(bytes)?;
+        anyhow::ensure!(
+            bcs::to_bytes(&schedule)? == bytes,
+            "noncanonical gas schedule"
+        );
+        let digest: [u8; 32] = *HashValue::sha3_256_of(bytes).as_ref();
+        anyhow::ensure!(
+            self.gas_schedule_hash == Calibrated::Value(digest),
+            "gas schedule digest mismatch or uncalibrated"
+        );
+        let version = schedule.feature_version;
+        let gas =
+            AptosGasParameters::from_on_chain_gas_schedule(&schedule.into_btree_map(), version)
+                .map_err(|error| anyhow::anyhow!("invalid gas schedule: {error}"))?;
+        let observed_minimum: u64 = gas.vm.txn.min_price_per_gas_unit.into();
+        self.check_user_gas_price(observed_minimum)?;
+        anyhow::ensure!(
+            self.minimum_user_gas_unit_price == Calibrated::Value(observed_minimum),
+            "gas minimum differs from spec"
+        );
+        let runtime = environment
+            .gas_params()
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("runtime gas parameters: {error}"))?;
+        let runtime_minimum: u64 = runtime.vm.txn.min_price_per_gas_unit.into();
+        anyhow::ensure!(
+            runtime_minimum == observed_minimum && environment.gas_feature_version() == version,
+            "runtime gas minimum mismatch"
         );
         Ok(())
     }
@@ -966,6 +1025,70 @@ mod tests {
             assert_ne!(changed.draft_hash().unwrap(), pin);
         }
         assert!(spec.validate_for_finalization(&pin).is_err());
+    }
+
+    #[test]
+    fn authenticated_gas_minimum_matches_runtime_environment() -> anyhow::Result<()> {
+        use crate::authenticated_state::{WitnessRow, WitnessState};
+        use aptos_crypto::hash::CryptoHash;
+        use aptos_gas_schedule::{AptosGasParameters, InitialGasSchedule, ToOnChainGasSchedule};
+        use aptos_types::{
+            on_chain_config::GasScheduleV2,
+            proof::{SparseMerkleLeafNode, SparseMerkleProofExt},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::environment::AptosEnvironment;
+        use std::collections::HashMap;
+
+        let schedule = |minimum: u64| {
+            let mut gas = AptosGasParameters::initial();
+            gas.vm.txn.min_price_per_gas_unit = minimum.into();
+            GasScheduleV2 {
+                feature_version: 0,
+                entries: gas.to_on_chain_gas_schedule(0),
+            }
+        };
+        let key = StateKey::on_chain_config::<GasScheduleV2>()?;
+        let bytes = bcs::to_bytes(&schedule(1))?;
+        let value = StateValue::new_legacy(bytes.clone().into());
+        let leaf = SparseMerkleLeafNode::new(key.hash(), value.hash());
+        let root = leaf.hash();
+        let row = WitnessRow {
+            key: key.clone(),
+            value: Some(value.clone()),
+            proof: SparseMerkleProofExt::new(Some(leaf), vec![]),
+            internal_children: vec![],
+        };
+        let state = WitnessState::new(root, 7, &bcs::to_bytes(&vec![row])?)?;
+        let native = LabState(HashMap::from([(key.clone(), value)]));
+        let environment = AptosEnvironment::new(&native);
+        let mut spec = draft();
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
+        spec.check_authenticated_gas_minimum(&state, root, 7, &environment)?;
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 8, &environment)
+            .is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        let different = LabState(HashMap::from([(
+            key,
+            StateValue::new_legacy(bcs::to_bytes(&schedule(0))?.into()),
+        )]));
+        let wrong_environment = AptosEnvironment::new(&different);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &wrong_environment)
+            .is_err());
+        spec.gas_schedule_hash = Calibrated::Placeholder;
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        Ok(())
     }
 
     #[test]

@@ -5842,6 +5842,7 @@ dependencies = [
  "anyhow",
  "aptos-block-executor",
  "aptos-crypto",
+ "aptos-gas-schedule",
  "aptos-logger",
  "aptos-metrics-core",
  "aptos-scratchpad",
