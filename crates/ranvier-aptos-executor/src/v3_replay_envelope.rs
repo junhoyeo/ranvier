@@ -153,6 +153,19 @@ fn preflight(bytes: &[u8], limits: &Limits) -> Result<()> {
     Ok(())
 }
 
+/// #219 queue genesis checkpoint, using ABI dynamic-string encoding. This is a
+/// candidate identity only; the vault pins chain and queue independently.
+pub fn forced_genesis(chain_id: [u8; 32], queue: [u8; 20]) -> [u8; 32] {
+    const DOMAIN: &[u8] = b"ranvier/forced-queue/v3";
+    let mut abi = [0u8; 160];
+    abi[31] = 96; // ABI offset to the dynamic string tail.
+    abi[32..64].copy_from_slice(&chain_id);
+    abi[76..96].copy_from_slice(&queue);
+    abi[127] = DOMAIN.len() as u8;
+    abi[128..128 + DOMAIN.len()].copy_from_slice(DOMAIN);
+    Keccak256::digest(abi).into()
+}
+
 /// Derive a candidate checkpoint over exactly the envelope's forced bytes. The
 /// vault must compare both `from`/starting checkpoint and the end checkpoint
 /// against its own queue storage. This helper does not authenticate records.
@@ -200,6 +213,16 @@ mod tests {
         let limits = Limits { max_envelope_bytes: 1024, max_deposit_items: 16, max_forced_items: 2,
             max_ordinary_items: 2, max_forced_signed_bytes: 1024, max_ordinary_signed_bytes: 1024 };
         (ReplayEnvelope::decode(&bytes, &limits).unwrap(), bytes, vector)
+    }
+    #[test]
+    fn queue_genesis_matches_independent_abi_vector() {
+        let vector: serde_json::Value = serde_json::from_str(include_str!(
+            "../fixtures/v3-replay-envelope/genesis.json"
+        )).unwrap();
+        let chain: [u8; 32] = decode_hex(vector["chain_id_hex"].as_str().unwrap()).try_into().unwrap();
+        let queue: [u8; 20] = decode_hex(vector["queue_hex"].as_str().unwrap()).try_into().unwrap();
+        assert_eq!(forced_genesis(chain, queue).as_slice(),
+            decode_hex(vector["checkpoint_hex"].as_str().unwrap()));
     }
     #[test]
     fn matches_independent_bcs_and_keccak_vectors() {
