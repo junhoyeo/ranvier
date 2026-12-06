@@ -111,6 +111,45 @@ pub fn holding_fa_balance(state: &impl StateView, holder: AccountAddress) -> Res
     Ok(store.balance)
 }
 
+/// The consumed deposit prefix read from the authenticated Move resource.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ConsumedDeposits {
+    pub count: u64,
+    pub cumulative: u128,
+    pub digest: [u8; 32],
+}
+
+#[derive(serde::Deserialize)]
+struct ConsumedResource {
+    instance: Vec<u8>,
+    next_index: u64,
+    cumulative_rao: u128,
+    prefix_digest: Vec<u8>,
+}
+
+fn decode_consumed(bytes: &[u8], instance: &[u8; 32]) -> Result<ConsumedDeposits> {
+    let cursor: ConsumedResource = bcs::from_bytes(bytes)?;
+    ensure!(
+        cursor.instance.as_slice() == instance,
+        "deposit instance mismatch"
+    );
+    let digest = cursor
+        .prefix_digest
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("invalid deposit prefix digest"))?;
+    Ok(ConsumedDeposits {
+        count: cursor.next_index,
+        cumulative: cursor.cumulative_rao,
+        digest,
+    })
+}
+
+/// Read the actual consumed prefix, not the visible deposit queue tail.
+pub fn consumed_deposits(state: &impl StateView, instance: &[u8; 32]) -> Result<ConsumedDeposits> {
+    let key = StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?;
+    decode_consumed(&read(state, &key)?, instance)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +162,24 @@ mod tests {
         };
         assert!(supply(&state).is_err());
         assert!(holding_fa_balance(&state, AccountAddress::ONE).is_err());
+        assert!(consumed_deposits(&state, &[1; 32]).is_err());
+    }
+    #[test]
+    fn consumed_rejects_wrong_instance_digest_and_trailing_bytes() {
+        let bytes = bcs::to_bytes(&(vec![1u8; 32], 3u64, 7u128, vec![2u8; 32])).unwrap();
+        assert_eq!(
+            decode_consumed(&bytes, &[1; 32]).unwrap(),
+            ConsumedDeposits {
+                count: 3,
+                cumulative: 7,
+                digest: [2; 32]
+            }
+        );
+        assert!(decode_consumed(&bytes, &[3; 32]).is_err());
+        let short = bcs::to_bytes(&(vec![1u8; 32], 3u64, 7u128, vec![2u8; 31])).unwrap();
+        assert!(decode_consumed(&short, &[1; 32]).is_err());
+        let mut trailing = bytes;
+        trailing.push(0);
+        assert!(decode_consumed(&trailing, &[1; 32]).is_err());
     }
 }
