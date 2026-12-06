@@ -9,8 +9,8 @@ sp1_zkvm::entrypoint!(main);
 // Synthetic wire vector from execution_spec.rs, not a qualified profile.
 static SPEC: &[u8] = include_bytes!("../../fixtures/v3-spec-synthetic.bcs");
 static DIGEST: [u8; 32] = [
-    151, 241, 127, 248, 195, 246, 236, 33, 73, 154, 179, 103, 169, 57, 136, 223,
-    251, 9, 6, 96, 27, 51, 116, 231, 218, 220, 126, 112, 203, 188, 27, 190,
+    127, 190, 63, 191, 189, 172, 83, 19, 188, 131, 224, 225, 187, 1, 15, 143,
+    138, 19, 90, 170, 208, 18, 110, 4, 162, 62, 50, 121, 89, 210, 190, 65,
 ];
 
 pub fn main() {
