@@ -13,6 +13,7 @@ def main():
     parser.add_argument("--padding-bytes", type=int, default=0, help="zero bytes retained in a vector constant")
     parser.add_argument("--linear-ops", type=int, default=0, help="add operations to the last function")
     parser.add_argument("--void-first", action="store_true", help="make the first function a void return")
+    parser.add_argument("--signature-pattern", choices=("shared", "distinct"), help="use nine shared or varying parameter types")
     args = parser.parse_args()
     if not args.address.startswith("0x") or not 1 <= len(args.address[2:]) <= 64:
         parser.error("address must be a 0x-prefixed hex account address")
@@ -22,6 +23,8 @@ def main():
         parser.error("function count must be positive")
     if not 0 <= args.padding_bytes <= 65535 or args.linear_ops < 0:
         parser.error("padding must be 0..65535 bytes and operations nonnegative")
+    if args.signature_pattern and (args.functions > 512 or args.padding_bytes or args.linear_ops or args.void_first):
+        parser.error("signature fixtures allow at most 512 functions and no other shaping options")
     args.output.mkdir()  # Do not overwrite an existing fixture.
     (args.output / "sources").mkdir()
     (args.output / "Move.toml").write_text(
@@ -36,7 +39,11 @@ def main():
         if args.padding_bytes:
             source.write(f'    const PADDING: vector<u8> = x"{"00" * args.padding_bytes}";\n')
         for i in range(args.functions):
-            if i == args.functions - 1 and args.linear_ops:
+            if args.signature_pattern:
+                value = i if args.signature_pattern == "distinct" else 0
+                params = ", ".join(f"_p{j}: {'u64' if value & (1 << j) else 'u8'}" for j in range(9))
+                source.write(f"    public fun f{i}({params}) {{}}\n")
+            elif i == args.functions - 1 and args.linear_ops:
                 has_padding = i == 0 and args.padding_bytes > 0
                 result = "(u64, vector<u8>)" if has_padding else "u64"
                 source.write(f"    public fun f{i}(x: u64): {result} {{\n")
