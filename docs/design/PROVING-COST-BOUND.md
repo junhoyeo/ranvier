@@ -63,17 +63,20 @@ fields remain `Placeholder` and finalization fails closed until qualification.
   prover-supplied estimate. Validate output/transaction correspondence. The C
   coefficient is an upper-bound hypothesis; measured examples do not prove it.
 
-Before ordinary transactions, the selected model reserves for a FIFO forced
-prefix of at most K items. Early consumption is allowed; the required minimum
-is `min(K, max(0, due_at_anchor - from))`, where `from` is the current cursor
-and `due_at_anchor` is the authenticated due cutoff. The vault must check
-`from` against its current cursor, the anchor against its last accepted anchor,
-and that the anchor is not in the future or older than the pinned age limit N.
-The guest verifies the authenticated prefix and cutoff against the proof-bound
-inputs; it cannot independently check live L1 freshness or the vault's current
-state. Whether optional post-anchor items are allowed and whether K caps the
-entire prefix remain cross-workstream decisions; this model must be reconciled
-with the queue design before integration. Neither is implemented or qualified.
+Before ordinary transactions, the sequencer consumes a FIFO forced prefix.
+For zero-based entries, `due_at_anchor` counts entries whose enqueue block plus
+delay is at most the anchor. With current cursor `from`, the minimum is
+`m = min(K, max(0, due_at_anchor - from))`. The cursor advances from `from` to
+`to`, consuming entries `from..to-1`, with `m <= to - from <= K`. Early entries
+are allowed only if their enqueue block is at most the anchor; post-anchor
+entries are excluded. `acc[j]` is the accumulator after j enqueues; the proof
+commits `acc[to]`, which the vault compares with its stored accumulator.
+The vault checks `from` against its current cursor, the anchor against its last
+accepted anchor, and that the anchor is not in the future or older than the
+pinned age limit N. The guest verifies the prefix and cutoff against the
+anchored snapshot and proof-bound inputs; it cannot independently check live
+L1 freshness or the vault's current state. This queue design is not implemented
+or qualified.
 The sequencer executes natively before sealing, and admits ordinary transactions
 only while the same checked sum including the final canonical witness fits.
 The guest recomputes that one sum and enforces the forced prefix: no skipping,
