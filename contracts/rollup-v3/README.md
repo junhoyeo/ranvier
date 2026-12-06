@@ -113,9 +113,11 @@ secondary signers** is ordinary-only. It has at most two signers but up to
 three signature-verification attempts, so its fixed allowance is `3A`. Reject
 all other authenticator shapes from ordinary batches; on the forced path they
 are a proof-bound Discard. This primitive does not implement or verify these
-semantics. The owner-selected `3A` rule is not yet synchronized into the
-pending #218 v5 or current spec draft, which still says `2A`; neither this note
-nor the current draft establishes a finalized or deployed cost policy.
+semantics. The draft #218 schema v5 at `fec8a3e` assigns `SingleEd25519 = 0`
+and `FeePayerEd25519 = 1`, with provisional fixed allowances `A` and `3A`.
+The prior v4 digest is retired; this v5 policy remains `NotQualified`, not a
+finalized or deployed policy. Classification checks shape only: it does not
+verify a signature or authenticate a queue item.
 
 The owner-selected cost proposal in [#218](https://github.com/junhoyeo/ranvier/pull/218)
 is uncalibrated and unenforced. The batch cost is `F + D_issue_batch *
