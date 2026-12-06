@@ -131,6 +131,14 @@ contract NativeAtomicVaultV3Test {
         (bool early,) = address(vault).call(abi.encodeCall(vault.triggerEscape,()));
         require(!early && !vault.escaped());
         vm.roll(block.number + 1);
+        address queue = address(vault.QUEUE());
+        vm.deal(depositor, 2e9);
+        vm.prank(depositor);
+        (bool blocked,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(!blocked && vault.INBOX().count() == 1 && depositor.balance == 2e9);
+        uint256 beforeEnqueue = address(this).balance;
+        (blocked,) = queue.call{value: 3}(abi.encodeWithSignature("enqueue(bytes)", hex"13"));
+        require(!blocked && vault.QUEUE().tail() == 2 && address(this).balance == beforeEnqueue);
         t = transition(e); t.postRoot = bytes32(uint256(99)); t.forcedFrom = 1; t.forcedTo = 2;
         (t.forcedAccTo,,,) = vault.QUEUE().checkpoints(2);
         t.newBoundary.depositsCount = 1;
@@ -140,6 +148,11 @@ contract NativeAtomicVaultV3Test {
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         vault.triggerEscape();
         require(vault.escaped() && vault.QUEUE().closed() && vault.frozenInboxTail() == 1);
+        vm.prank(depositor);
+        (blocked,) = inbox.call{value: 2e9}(abi.encodeWithSignature("append(bytes32)", bytes32(uint256(7))));
+        require(!blocked && vault.INBOX().count() == 1 && depositor.balance == 2e9);
+        (blocked,) = queue.call{value: 3}(abi.encodeWithSignature("enqueue(bytes)", hex"13"));
+        require(!blocked && vault.QUEUE().tail() == 2 && address(this).balance == beforeEnqueue);
         require(vault.QUEUE().feeCredit(address(123)) == 3);
         vault.QUEUE().claimEscapedFee(1);
         require(vault.QUEUE().feeCredit(address(this)) == 3 && vault.QUEUE().feeBalance() == 6);
@@ -148,7 +161,9 @@ contract NativeAtomicVaultV3Test {
         uint256 beforePayer = address(this).balance;
         vault.QUEUE().withdrawFeeCredit();
         require(address(this).balance == beforePayer + 3 && vault.QUEUE().feeBalance() == 3);
-        vm.prank(address(123)); vault.QUEUE().withdrawFeeCredit();
+        vm.prank(address(123));
+        (bool withdrawn,) = queue.call(abi.encodeWithSignature("withdrawFeeCredit()"));
+        require(withdrawn);
         require(vault.QUEUE().feeBalance() == 0 && vault.QUEUE().feeCredit(address(123)) == 0);
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
