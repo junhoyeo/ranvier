@@ -4,7 +4,7 @@
 use super::{Parent, PARENT_V1};
 use crate::{
     apply_outputs,
-    sparse_openings::{export, CaptureLimits, RecordingView},
+    sparse_openings::{export, CaptureLimits},
     state_commitment,
 };
 use anyhow::{ensure, Result};
@@ -17,20 +17,19 @@ use aptos_types::{
     transaction::{TransactionOutput, TransactionStatus},
 };
 
-/// Complete snapshot pinned by the diagnostic caller. The root must come from
-/// an independently trusted input, not from the exported fixture manifest.
-pub struct DiagnosticParentView(Parent);
-impl TStateView for DiagnosticParentView {
-    type Key = StateKey;
-    fn next_version(&self) -> u64 {
-        self.0.next_version()
-    }
-    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
-        self.0.get_usage()
-    }
-    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
-        self.0.get_state_slot(key)
-    }
+/// Decode a canonical complete parent and independently pin its root/version.
+fn pinned_full(
+    parent_bytes: &[u8],
+    root: HashValue,
+    version: u64,
+) -> Result<crate::vm::AuthenticatedFullRecordingView> {
+    ensure!(parent_bytes.starts_with(&PARENT_V1), "not a native parent");
+    let parent: Parent = bcs::from_bytes(parent_bytes)?;
+    ensure!(
+        bcs::to_bytes(&parent)? == parent_bytes && parent.version == version,
+        "invalid parent bytes or version"
+    );
+    crate::vm::AuthenticatedFullRecordingView::new(parent.values, version, *root.as_ref())
 }
 
 pub struct CapturedDiagnostic {
@@ -39,11 +38,8 @@ pub struct CapturedDiagnostic {
     pub roots: Vec<HashValue>,
 }
 
-/// Run the caller's shared execution and postchecks over a recording view.
-/// The closure must include all preflight/config/VM/observation reads that the
-/// sparse replay performs. Writes are opened against the original parent.
-/// Callers must replay through that same entry, compare outputs and roots, and
-/// check witness closure *after* every replay postcheck; this does not do so.
+/// Trace a fresh sealed full-parent execution, including its policy and caller
+/// postchecks. The closure must call the same gated VM used by sparse replay.
 pub fn capture<F>(
     parent_bytes: &[u8],
     expected_root: HashValue,
@@ -53,43 +49,13 @@ pub fn capture<F>(
 ) -> Result<CapturedDiagnostic>
 where
     F: FnOnce(
-        &RecordingView<'_, DiagnosticParentView>,
-        Vec<(move_core_types::language_storage::ModuleId, [u8; 32])>,
-    ) -> Result<Vec<TransactionOutput>>,
+        &crate::vm::AuthenticatedFullRecordingView,
+    ) -> Result<(Vec<TransactionOutput>, Vec<HashValue>)>,
 {
-    ensure!(parent_bytes.starts_with(&PARENT_V1), "not a native parent");
-    let parent: Parent = bcs::from_bytes(parent_bytes)?;
-    ensure!(
-        bcs::to_bytes(&parent)? == parent_bytes
-            && parent.version == expected_version
-            && parent.version < u64::MAX,
-        "invalid parent bytes or version"
-    );
-    ensure!(
-        state_commitment(&parent.values)? == expected_root,
-        "parent root mismatch"
-    );
-    let full = DiagnosticParentView(parent);
-    // This inventory is authenticated by the full parent root, but the root
-    // does not establish prior bytecode verification under the assumed config.
-    let inventory = full
-        .0
-        .values
-        .iter()
-        .filter_map(|(key, value)| {
-            use aptos_types::state_store::state_key::inner::StateKeyInner;
-            match key.inner() {
-                StateKeyInner::AccessPath(path) => path
-                    .try_get_module_id()
-                    .map(|id| (id, *HashValue::sha3_256_of(value.bytes()).as_ref())),
-                _ => None,
-            }
-        })
-        .collect();
-    let trace = RecordingView::new(&full);
-    let outputs = run_and_postcheck(&trace, inventory)?;
+    let full = pinned_full(parent_bytes, expected_root, expected_version)?;
+    let (outputs, gated_roots) = run_and_postcheck(&full)?;
     ensure!(!outputs.is_empty(), "empty diagnostic outputs");
-    let mut state = full.0.values.clone();
+    let mut state = full.snapshot().clone();
     let mut roots = Vec::with_capacity(outputs.len());
     for output in &outputs {
         ensure!(
@@ -99,10 +65,11 @@ where
         apply_outputs(&mut state, std::slice::from_ref(output));
         roots.push(state_commitment(&state)?);
     }
+    ensure!(roots == gated_roots, "gated/full root mismatch");
     let witness = export(
-        &full.0.values,
+        full.snapshot(),
         expected_root,
-        trace.accessed_keys()?,
+        full.accessed_keys()?,
         &outputs,
         limits,
     )?;
@@ -384,9 +351,13 @@ mod tests {
     /// fixture manifest is used only to compare the oracle's per-tx roots.
     fn run_amm_diagnostic(run: DiagnosticRun) -> Result<()> {
         use crate::lab_publish_batch::{
-            execute_on_assumed_parent, execute_on_assumed_witness, LabBatchContext,
+            execute_on_assumed_full, execute_on_assumed_witness, LabBatchContext,
+            StrictOverridePins,
         };
+        use crate::{AptosExecutor, ExecutionSettings};
         use anyhow::{ensure, Context};
+        use aptos_types::transaction::SignedTransaction;
+        use ranvier_core::Mode;
         use std::{env, fs, path::PathBuf};
 
         let dir = PathBuf::from(env::var("RANVIER_AMM_FIXTURE")?);
@@ -396,6 +367,7 @@ mod tests {
         let max_gas: u64 = env::var("RANVIER_AMM_BLOCK_GAS")?.parse()?;
         let view_gas = AMM_FIXTURE_VIEW_GAS;
         let max_transactions: usize = env::var("RANVIER_AMM_MAX_TRANSACTIONS")?.parse()?;
+        let max_signed_bytes: usize = env::var("RANVIER_AMM_MAX_SIGNED_BYTES")?.parse()?;
         let count: usize = env::var("RANVIER_AMM_TRANSACTION_COUNT")?.parse()?;
         let publisher: AccountAddress = env::var("RANVIER_AMM_PUBLISHER")?.parse()?;
         let caller: AccountAddress = env::var("RANVIER_AMM_CALLER")?.parse()?;
@@ -431,7 +403,20 @@ mod tests {
             fixed_features_bcs: features_bytes,
             fixed_gas_v2_bcs: gas_bytes,
             fixed_gas_v1_bcs: gas_v1_bytes,
+            override_pins: StrictOverridePins {
+                enable_enum_option: true,
+                enable_framework_for_option: true,
+                option_builtin_hash: *HashValue::from_hex(
+                    "4ce5980ecbbb1c3e6e791609dac6d37f4cca1dbe2d9a1b00b517dcd095a12aae",
+                )?
+                .as_ref(),
+                mem_builtin_hash: *HashValue::from_hex(
+                    "2bfb709b92928d7749b65e6f62e2203f51599bb51fdc97340907d9c3a18be2ea",
+                )?
+                .as_ref(),
+            },
             max_transactions,
+            max_signed_bytes,
             max_gas_per_block: max_gas,
         };
         let parent = fs::read(dir.join("parent.bcs"))?;
@@ -444,6 +429,10 @@ mod tests {
             Ok(bytes)
         };
         let signed = read_pinned("transactions.bcs", "RANVIER_AMM_TRANSACTIONS_SHA3")?;
+        ensure!(
+            signed.len() <= max_signed_bytes,
+            "signed corpus exceeds pinned limit"
+        );
         let expected_outputs = read_pinned("outputs.bcs", "RANVIER_AMM_OUTPUTS_SHA3")?;
         let manifest_bytes = read_pinned("manifest.json", "RANVIER_AMM_MANIFEST_SHA3")?;
         let (swaps, version_calls) =
@@ -490,13 +479,51 @@ mod tests {
                 HashValue::from_hex(v.as_str().context("invalid oracle root")?).map_err(Into::into)
             })
             .collect::<Result<_>>()?;
+        // Cold execution discovers candidate keys only. Neither its outputs nor
+        // a missing cold read is authority for the strict gated run.
+        let txns: Vec<SignedTransaction> = bcs::from_bytes(&signed)?;
+        ensure!(
+            txns.len() == count && txns.iter().all(|tx| tx.chain_id().id() == chain),
+            "signed corpus chain/count mismatch"
+        );
+        let cold_view = pinned_full(&parent, root, version)?;
+        let cold_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+            concurrency_level: 1,
+            max_gas_per_block: max_gas,
+        })?;
+        let cold_outputs = cold_executor.execute(&cold_view, txns, Mode::SequentialOnly)?;
+        ensure!(
+            bcs::to_bytes(&cold_outputs)? == expected_outputs,
+            "cold discovery differs from oracle"
+        );
+        let mut hints = cold_view.accessed_keys()?;
+        for out in &cold_outputs {
+            hints.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone()));
+        }
+        let mut absent = std::collections::BTreeSet::new();
+        for key in hints {
+            if !cold_view.snapshot().contains_key(&key) {
+                if let Some(id) = crate::authenticated_state::strict_module_id(&key)? {
+                    absent.insert(id);
+                }
+            }
+        }
+        let absent: Vec<_> = absent.into_iter().collect();
         let limits = CaptureLimits {
             max_rows: crate::authenticated_state::MAX_WITNESS_ROWS,
             max_bytes: crate::authenticated_state::MAX_WITNESS_BYTES,
         };
         let mut full_observations = None;
-        let captured = capture(&parent, root, version, limits, |view, inventory| {
-            let outputs = execute_on_assumed_parent(&context, view, inventory, &signed)?;
+        let captured = capture(&parent, root, version, limits, |view| {
+            let gated = execute_on_assumed_full(&context, root, version, view, absent, &signed)?;
+            ensure!(
+                gated.post_version
+                    == version
+                        .checked_add(count.try_into()?)
+                        .context("version overflow")?,
+                "full post version mismatch"
+            );
+            let outputs = gated.outputs;
             ensure!(
                 bcs::to_bytes(&outputs)? == expected_outputs,
                 "full outputs differ from oracle"
@@ -518,7 +545,7 @@ mod tests {
                     Ok(())
                 },
             )?);
-            Ok(outputs)
+            Ok((outputs, gated.roots))
         })?;
         ensure!(
             bcs::to_bytes(&captured.outputs)? == expected_outputs,
@@ -528,8 +555,16 @@ mod tests {
             captured.roots == oracle_roots,
             "full roots differ from oracle"
         );
-        let witness = WitnessState::new(root, version, &captured.witness)?;
-        let replay = execute_on_assumed_witness(&context, root, version, &witness, &signed)?;
+        let input_witness = WitnessState::new(root, version, &captured.witness)?;
+        let replay = execute_on_assumed_witness(&context, root, version, &input_witness, &signed)?;
+        ensure!(
+            replay.post_version
+                == version
+                    .checked_add(count.try_into()?)
+                    .context("version overflow")?,
+            "sparse post version mismatch"
+        );
+        let witness = &replay.witness;
         ensure!(
             bcs::to_bytes(&replay.outputs)? == expected_outputs,
             "sparse outputs differ from oracle"
@@ -542,7 +577,7 @@ mod tests {
             captured.roots.last().map(|root| format!("{root:x}")) == Some(final_rows.root),
             "oracle final state root mismatch"
         );
-        let mut sparse_overlay = crate::authenticated_state::CumulativeOverlay::new(&witness);
+        let mut sparse_overlay = crate::authenticated_state::CumulativeOverlay::new(witness);
         let sparse_observations = observe(
             &mut sparse_overlay,
             &replay.outputs,
@@ -716,19 +751,20 @@ mod tests {
         let output = TransactionOutput::new_success_with_write_set(
             WriteSetMut::new(vec![(created, WriteOp::legacy_creation(vec![4].into()))]).freeze()?,
         );
-        let captured = capture(&parent, root, 2, limits, |view, inventory| {
-            assert_eq!(inventory.len(), 1);
+        let captured = capture(&parent, root, 2, limits, |view| {
             assert!(view.get_state_value(&present)?.is_some());
             assert!(view.get_state_value(&absent)?.is_none());
-            Ok(vec![output.clone()])
+            let mut state = view.snapshot().clone();
+            apply_outputs(&mut state, std::slice::from_ref(&output));
+            Ok((vec![output.clone()], vec![state_commitment(&state)?]))
         })?;
         let witness = WitnessState::new(root, 2, &captured.witness)?;
         assert!(witness.get_state_value(&present)?.is_some());
         assert!(witness.get_state_value(&absent)?.is_none());
         assert_eq!(witness.roots_after(&captured.outputs)?, captured.roots);
         witness.ensure_no_extra()?;
-        assert!(capture(&parent, HashValue::zero(), 2, limits, |_, _| unreachable!()).is_err());
-        assert!(capture(&parent, root, 3, limits, |_, _| unreachable!()).is_err());
+        assert!(capture(&parent, HashValue::zero(), 2, limits, |_| unreachable!()).is_err());
+        assert!(capture(&parent, root, 3, limits, |_| unreachable!()).is_err());
         Ok(())
     }
 }
