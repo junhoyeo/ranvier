@@ -215,17 +215,97 @@ def deployment(node, vkey, destination):
     write_new(destination / "deployment.json",result)
 
 
+def byte32(value):
+    raw = bytes.fromhex(value.removeprefix("0x"))
+    run.check(len(raw) == 32, "wrong bytes32")
+    return raw
+
+
+def deposit_input(records):
+    """Encode the exact DepositWitness consumed by A; no L1 auth occurs here."""
+    run.check(len(records) == 2, "closed profile requires two deposits")
+    digest = bytes(32)
+    total = 0
+    for index, row in enumerate(records):
+        receiver, refund, amount = row
+        run.check(len(receiver) == len(refund) == 32 and receiver != bytes(32)
+            and refund != bytes(32) and 0 < amount < 2**64, "invalid record")
+        digest = hashlib.sha256(b"ranvier/tao-deposit/v1\0" + INSTANCE + digest
+            + index.to_bytes(8,"big") + receiver + refund + amount.to_bytes(8,"big")).digest()
+        total += amount
+    run.check(total < 2**128, "deposit total overflow")
+    out = INSTANCE + (0).to_bytes(8,"little") + GENESIS
+    out += (0).to_bytes(8,"little") + bytes(32) + (0).to_bytes(16,"little")
+    out += len(records).to_bytes(8,"little") + digest + total.to_bytes(16,"little")
+    out += bytes([len(records)])  # canonical ULEB128 for this two-record fixture
+    for receiver, refund, amount in records:
+        out += receiver + refund + amount.to_bytes(8,"little")
+    return out, digest, total
+
+
+def load_deployment(node, directory):
+    dep = json.loads((directory / "deployment.json").read_text())
+    vault, inbox = dep["vault"], dep["inbox"]
+    account = byte32(dep["vault_native"])
+    run.check(byte32(dep["vkey"]) == VKEY and byte32(dep["genesis_root"]) == GENESIS
+        and byte32(dep["execution_spec"]) == unified_context.execution_spec(account.hex())
+        and mapped(node,vault) == account and account == legacy_account(vault), "deployment pins changed")
+    run.check(call(node,vault,"vkey()",(),["bytes32"])[0] == VKEY
+        and call(node,vault,"executionSpec()",(),["bytes32"])[0] == byte32(dep["execution_spec"])
+        and to_checksum_address(call(node,vault,"verifier()",(),["address"])[0]) == dep["verifier"]
+        and to_checksum_address(call(node,vault,"publications()",(),["address"])[0]) == inbox,
+        "live vault pins changed")
+    return dep
+
+
+def deposit_phase(node, directory):
+    dep = load_deployment(node, directory)
+    vault, inbox = dep["vault"], dep["inbox"]
+    run.check(call(node,vault,"acceptedHeight()",(),["uint64"])[0] == 0
+        and call(node,inbox,"count()",(),["uint64"])[0] == 0, "deposit phase requires fresh pair")
+    vault_account = byte32(dep["vault_native"])
+    expected_refund = mapped(node,run.ALITH.address)
+    prefix = bytes(32)
+    rows = []
+    for index,(receiver, amount) in enumerate([(OWNER,100_000),(SPONSOR,1_000_000_000)]):
+        before = native_balance(node,vault_account)
+        result = tx(node,inbox,run.data("append(bytes32)", receiver),value=amount*WEI_PER_RAO)
+        write_new(directory / f"deposit-{index}-tx.json", result)
+        expect_success(result,f"deposit {index}")
+        after = native_balance(node,vault_account)
+        run.check(after-before == amount, "vault native deposit delta mismatch")
+        rows.append((receiver,expected_refund,amount))
+        prefix = hashlib.sha256(b"ranvier/tao-deposit/v1\0" + INSTANCE + prefix + index.to_bytes(8,"big")
+            + receiver + expected_refund + amount.to_bytes(8,"big")).digest()
+        observed = call(node,inbox,"prefix(uint64)",(index+1,),["bytes32","uint128"])
+        run.check(observed == (prefix,sum(row[2] for row in rows)), "recorded prefix mismatch")
+    payload, digest, total = deposit_input(rows)
+    run.check(digest == prefix and total == 1_000_100_000, "deposit witness mismatch")
+    with (directory / "issuance-input.bcs").open("xb") as f: f.write(payload)
+    write_new(directory / "deposits.json", {"scope":"RPC observation; not finalized", "records":[
+        {"receiver":r, "refund":a, "amount":n} for r,a,n in rows],
+        "prefix_digest":digest, "cumulative_rao":total, "input_sha256":hashlib.sha256(payload).hexdigest(),
+        "input_sha3":hashlib.sha3_256(payload).hexdigest()})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("chain_dir",type=Path)
-    parser.add_argument("elf",type=Path,help="exact locally qualified guest ELF")
-    parser.add_argument("output",type=Path,help="new evidence directory")
+    sub = parser.add_subparsers(dest="phase",required=True)
+    d = sub.add_parser("deploy")
+    d.add_argument("elf",type=Path,help="exact locally qualified guest ELF")
+    d.add_argument("output",type=Path,help="new evidence directory")
+    d = sub.add_parser("deposit")
+    d.add_argument("output",type=Path,help="existing deployment evidence directory")
     args = parser.parse_args()
-    run.check(not args.output.exists(), "output already exists")
-    run.check(hashlib.sha256(args.elf.read_bytes()).hexdigest() == ELF_SHA256, "wrong guest ELF")
     node = check_chain(args.chain_dir.resolve())
-    args.output.mkdir(parents=True)
-    deployment(node,VKEY,args.output)
+    if args.phase == "deploy":
+        run.check(not args.output.exists(), "output already exists")
+        run.check(hashlib.sha256(args.elf.read_bytes()).hexdigest() == ELF_SHA256, "wrong guest ELF")
+        args.output.mkdir(parents=True)
+        deployment(node,VKEY,args.output)
+    else:
+        deposit_phase(node,args.output.resolve())
 
 if __name__ == "__main__":
     main()
