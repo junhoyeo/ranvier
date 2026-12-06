@@ -74,8 +74,8 @@ pub fn main() {
         Calibrated::Value(*HashValue::sha3_256_of(gas_value.bytes()).as_ref()), "gas hash mismatch");
     let chain_id = ChainId::fetch_config(&state).expect("chain id");
     assert_eq!(spec.spec().chain_id, Calibrated::Value(chain_id.id()), "chain id mismatch");
-    assert!(input.chain_id[..31].iter().all(|byte| *byte == 0) && input.chain_id[31] == chain_id.id(),
-        "envelope chain id mismatch");
+    // input.chain_id is the L1 EVM U256, not this L2 ChainId. It remains
+    // untrusted here and must be checked against the vault deployment on L1.
     let mut transactions = Vec::new();
     for bytes in &input.ordinary {
         let transaction: SignedTransaction = bcs::from_bytes(bytes).expect("signed transaction");

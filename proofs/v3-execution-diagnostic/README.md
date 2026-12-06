@@ -19,8 +19,9 @@ the envelope commitment against the same compiled spec, hashes the exact decoded
 envelope bytes, and executes the ordered ordinary bytes from that envelope.
 
 The caller-supplied root authenticates openings only relative to itself; it does
-not establish genesis, queue, or L1 history. The guest does not authenticate
-vault/head context. The code compares the witness's chain ID, full Features
+not establish genesis, queue, or L1 history. The envelope chain ID is the L1
+EVM U256, distinct from the L2 ChainId checked against the spec and witness.
+The guest does not authenticate L1 chain, vault or head context. The code compares the witness's chain ID, full Features
 bytes and gas-schedule hash to the compiled spec, requires two successful kept
 outputs, derives fee/authenticator cost inputs from each actual output and signed
 transaction, compares output BCS hash and sparse post root, and emits no public
