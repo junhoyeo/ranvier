@@ -369,6 +369,10 @@ fn replay_only_capture() -> Result<()> {
         "large_packages",
         "stage_code_chunk_and_publish_to_account",
     )?;
+    let TransactionPayload::EntryFunction(publish) = txs[0].payload() else {
+        unreachable!()
+    };
+    ensure!(*publish.module().address() == publisher, "wrong publish target");
     check_entry(&txs[1], caller, "pool", "record_tick_zero")?;
     let TransactionPayload::EntryFunction(entry) = txs[1].payload() else {
         unreachable!()
