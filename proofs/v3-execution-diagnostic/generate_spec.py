@@ -6,6 +6,7 @@ Hashes are explicit provenance checks, not authentication of the source state.
 """
 import argparse
 import hashlib
+import json
 from pathlib import Path
 
 DOMAIN = b"ranvier/canonical-execution-spec/v1\0"
@@ -23,9 +24,11 @@ def value(data):
     return b"\x01" + data
 
 
-def build_spec(chain_id, verifier, features, gas):
+def build_spec(chain_id, verifier, features, gas, exit_policy=None):
     if not 1 <= chain_id <= 255:
         raise ValueError("chain id must be between 1 and 255")
+    if exit_policy is not None and len(exit_policy) != 39:
+        raise ValueError("exit policy must be exactly 39 bytes")
     # ExecutionSpecV1 declaration order. VerifierConfigV1 was explicitly
     # designed to serialize identically to the runtime verifier config.
     # All unmeasured fields, policy limits and coefficients remain Placeholder.
@@ -38,7 +41,7 @@ def build_spec(chain_id, verifier, features, gas):
         b"\x00" * 4, value(hashlib.sha3_256(gas).digest()), b"\x00" * 3,
         b"\x00", b"\x00" * 5,
         (5).to_bytes(4, "little"), b"\x00" * 18,
-        b"\x00" * 16,
+        b"\x00" * 16, b"\x00" if exit_policy is None else value(exit_policy),
     ])
 
 
@@ -59,7 +62,9 @@ def main():
     args = parser.parse_args()
     data = [read_checked(getattr(args, n), getattr(args, n + "_sha256"))
             for n in ("verifier", "features", "gas")]
-    spec = build_spec(args.chain_id, *data)
+    vector = Path(__file__).resolve().parents[2] / "crates/ranvier-aptos-executor/fixtures/v3-diagnostic-spec/v3-spec-commitment.json"
+    policy = bytes.fromhex(json.loads(vector.read_text())["exit_policy_bcs_hex"])
+    spec = build_spec(args.chain_id, *data, exit_policy=policy)
     digest = hashlib.sha3_256(DOMAIN + spec).digest()
     args.output_dir.mkdir(mode=0o700)
     for name, content in (("spec.bcs", spec), ("spec-digest.bin", digest)):
