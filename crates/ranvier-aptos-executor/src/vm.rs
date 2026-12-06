@@ -356,6 +356,7 @@ mod assumed_parent_output_tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "zkvm"))]
     fn v3_draft_sparse_uses_spec_verifier_and_disables_prefetch() {
         let compiled = crate::execution_spec::CompiledExecutionSpecV1::from_embedded(
             include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
