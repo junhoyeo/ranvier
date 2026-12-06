@@ -3,6 +3,20 @@ pragma solidity 0.8.30;
 import {WitnessBoundsV3} from "../src/WitnessBoundsV3.sol";
 import {TaoExitBalance as B} from "aptos-jmt/src/TaoExitBalance.sol";
 import {AptosSparseMerkle as J} from "aptos-jmt/src/AptosSparseMerkle.sol";
+import {JmtEscapeAdapterV3} from "../src/JmtEscapeAdapterV3.sol";
+import {NativeAtomicVaultV3} from "../src/NativeAtomicVaultV3.sol";
+import {AtomicAdmissionV3} from "../src/AtomicAdmissionV3.sol";
+interface TestVm { function chainId(uint256) external; function deal(address,uint256) external; }
+contract BoundsVerifier { function verifyProof(bytes32,bytes calldata,bytes calldata) external pure {} }
+contract ActualAdapterHarness is JmtEscapeAdapterV3 {
+    error ProfileReached();
+    constructor(QueueConfig memory c, address verifier, uint32 cap)
+        payable NativeAtomicVaultV3(c, 2, 100, 1, 1000, bytes32(uint256(1)), 0,
+            bytes32(uint256(2)), verifier, verifier.codehash, bytes32(uint256(4)), 10, 2, 1)
+        JmtEscapeAdapterV3(cap, 8, 256, 4096) {}
+    function freezeForTest() external { escaped = true; }
+    function _assertPinnedEscapeProfile(bytes32, uint64) internal pure override { revert ProfileReached(); }
+}
 
 contract BoundsHarness {
     uint256 immutable maxCall;
@@ -16,6 +30,7 @@ contract BoundsHarness {
 }
 contract WitnessBoundsV3Test {
     BoundsHarness h;
+    TestVm constant vm = TestVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     // Hypothetical future seven-balance-row ABI plus recipient = eight proofs.
     // The current wire format has five balance rows plus recipient, exactly six.
     struct SevenRows { B.Row a; B.Row b; B.Row c; B.Row d; B.Row e; B.Row f; B.Row g; }
@@ -71,6 +86,31 @@ contract WitnessBoundsV3Test {
         require(!callCheck(b));
         b = bytes.concat(witness(0,0), hex"00");
         require(!callCheck(b));
+    }
+    function testActualAdapterChecksBeforeDecodeAndProfile() public {
+        vm.chainId(42); vm.deal(address(this), 3e9);
+        BoundsVerifier verifier = new BoundsVerifier();
+        AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
+        bytes memory b = witness(0,1);
+        bytes memory full = abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b);
+        ActualAdapterHarness adapter = new ActualAdapterHarness{value: 1e9}(c, address(verifier), uint32(full.length));
+        adapter.freezeForTest();
+        (bool ok, bytes memory err) = address(adapter).call(full);
+        require(!ok && bytes4(err) == ActualAdapterHarness.ProfileReached.selector);
+        (ok,err) = address(adapter).call(bytes.concat(full,hex"00"));
+        require(!ok && bytes4(err) == AtomicAdmissionV3.Invalid.selector);
+        // A malformed boolean must not reach the profile or dynamic decoder.
+        b = witness(0,1); assembly ("memory-safe") { mstore(add(b, 288), 2) }
+        (ok,err) = address(adapter).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
+        require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
+        // Nonzero padding within the first row value is noncanonical.
+        b = witness(0,1); b[385] = 0x01;
+        (ok,err) = address(adapter).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
+        require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
+        b = witness(0,1); assembly ("memory-safe") { mstore(add(b, 320), not(0)) }
+        (ok,err) = address(adapter).call(abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b));
+        require(!ok && bytes4(err) == WitnessBoundsV3.InvalidWitness.selector);
+        require(!adapter.escapedAccount(bytes32(uint256(9))) && adapter.paidEscapes() == 0);
     }
     function testCallLengthCapAndPlusOne() public {
         bytes memory b = witness(0,0);

@@ -18,7 +18,7 @@ abstract contract JmtEscapeAdapterV3 is NativeAtomicVaultV3 {
 
     /// Limits are deployment placeholders until authenticated against the spec.
     constructor(uint32 maxCalldata, uint16 maxRows, uint16 maxSiblings, uint16 maxValueBytes) {
-        if (maxCalldata == 0 || maxCalldata > 131_072 || maxRows < 6 || maxRows > 8
+        if (maxCalldata < 1988 || maxCalldata > 131_072 || maxRows < 6 || maxRows > 8
             || maxSiblings == 0 || maxSiblings > 256 || maxValueBytes == 0 || maxValueBytes > 4096) revert Invalid();
         MAX_EXIT_CALLDATA = maxCalldata;
         MAX_EXIT_ROWS = maxRows;
