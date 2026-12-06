@@ -28,14 +28,14 @@ struct DiagnosticExpected {
 
 pub fn main() {
     let spec = CompiledExecutionSpecV1::from_embedded(
-        include_bytes!("../fixtures/synthetic-spec.bcs"),
-        include_bytes!("../fixtures/synthetic-spec-digest.bin"),
+        include_bytes!("../fixtures/chain184-v5-spec.bcs"),
+        include_bytes!("../fixtures/chain184-v5-spec-digest.bin"),
     ).expect("invalid compiled diagnostic spec");
     spec.spec().check_v3_execution_mode(ranvier_core::Mode::SequentialOnly).expect("execution mode");
     // Computed from the same compiled spec object; not yet emitted as a PV.
     let spec_commitment = spec.spec().v3_spec_commitment().expect("spec component commitment");
     assert_eq!(&spec_commitment,
-        include_bytes!("../fixtures/synthetic-spec-commitment.bin"), "diagnostic spec commitment mismatch");
+        include_bytes!("../fixtures/chain184-v5-spec-commitment.bin"), "diagnostic spec commitment mismatch");
     // Diagnostic only: read_vec allocates before these limits can be checked.
     let envelope_bytes = sp1_zkvm::io::read_vec();
     let witness_bytes = sp1_zkvm::io::read_vec();
