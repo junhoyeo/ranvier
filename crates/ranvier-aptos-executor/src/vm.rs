@@ -705,8 +705,7 @@ mod assumed_parent_output_tests {
         reserved_profile_strict_gate_diagnostic(&output);
     }
 
-    // Provisional lab test: config and override bytes below are derived from
-    // the separately root-pinned parent. They still need independent pins.
+    // Test-only profile pins are local diagnostic observations, not production authority.
     fn reserved_profile_strict_gate_diagnostic(output: &std::path::Path) {
         use aptos_crypto::{ed25519::Ed25519PrivateKey, PrivateKey};
         use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
@@ -733,6 +732,10 @@ mod assumed_parent_output_tests {
         let gas2_key = StateKey::on_chain_config::<GasScheduleV2>().unwrap();
         let value = |key: &StateKey| parent.values.get(key).map(|v| v.bytes().to_vec());
         let feature_bytes = value(&feature_key).unwrap();
+        assert_eq!(format!("{:x}", aptos_crypto::HashValue::sha3_256_of(&feature_bytes)), "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316");
+        assert!(value(&gas1_key).is_none(), "gas v1 presence differs from independent pin");
+        let gas_v2 = value(&gas2_key).unwrap();
+        assert_eq!(format!("{:x}", aptos_crypto::HashValue::sha3_256_of(&gas_v2)), "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc");
         let features: Features = bcs::from_bytes(&feature_bytes).unwrap();
         assert!(!features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS));
         assert!(features.is_enabled(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET));
@@ -744,7 +747,10 @@ mod assumed_parent_output_tests {
             option_builtin_hash: move_vm_types::sha3_256(&env.runtime_environment().get_option_module_bytes()),
             mem_builtin_hash: move_vm_types::sha3_256(&env.runtime_environment().get_mem_module_bytes()),
         };
-        let pins = LabPinnedConfig::new(full_root, 1, 79, feature_bytes, value(&gas1_key), value(&gas2_key).unwrap(), overrides).unwrap();
+        assert!(overrides.enable_enum_option && overrides.enable_framework_for_option);
+        assert_eq!(format!("{:x}", aptos_crypto::HashValue::new(overrides.option_builtin_hash)), "4ce5980ecbbb1c3e6e791609dac6d37f4cca1dbe2d9a1b00b517dcd095a12aae");
+        assert_eq!(format!("{:x}", aptos_crypto::HashValue::new(overrides.mem_builtin_hash)), "2bfb709b92928d7749b65e6f62e2203f51599bb51fdc97340907d9c3a18be2ea");
+        let pins = LabPinnedConfig::new(full_root, 1, 79, feature_bytes, None, gas_v2, overrides).unwrap();
         let publish: SignedTransaction = bcs::from_bytes(&fs::read(output.join("publish.bcs")).unwrap()).unwrap();
         let expected: Vec<TransactionOutput> = bcs::from_bytes(&fs::read(output.join("raw-outputs.bcs")).unwrap()).unwrap();
         let key = Ed25519PrivateKey::try_from(&[157u8; 32][..]).unwrap();
@@ -761,6 +767,7 @@ mod assumed_parent_output_tests {
                 vec!["0x1::tao_coin::TaoCoin".parse().unwrap()],
                 vec![bcs::to_bytes(sponsor.address()).unwrap(), bcs::to_bytes(&1u64).unwrap()])).sign();
         sentinel.verify_signature().unwrap();
+        assert_eq!(format!("{:x}", aptos_crypto::HashValue::sha3_256_of(&bcs::to_bytes(&sentinel).unwrap())), "f56e9af0a24fb5477d8060ff1ea9f1137a83fb050d4315bfa821418d42dd9023");
         let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings { concurrency_level: 1, max_gas_per_block: 8_000_000 }).unwrap();
         let cold = AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
         let raw = executor.execute(&cold, vec![publish.clone(), sentinel.clone()], ranvier_core::Mode::SequentialOnly).unwrap();
@@ -816,6 +823,10 @@ mod assumed_parent_output_tests {
         let function_index = module.function_handles.iter().position(|handle| {
             module.identifiers[handle.name.0 as usize].as_str() == "value"
         }).expect("missing public value function");
+        let value_handle = &module.function_handles[function_index];
+        assert_eq!(value_handle.module, module.self_module_handle_idx);
+        assert!(module.signatures[value_handle.parameters.0 as usize].0.is_empty());
+        assert_eq!(module.signatures[value_handle.return_.0 as usize].0, vec![move_binary_format::file_format::SignatureToken::U64]);
         let mut module_bytes = Vec::new();
         module.serialize(&mut module_bytes).unwrap();
         modules[0] = module_bytes;
@@ -848,6 +859,7 @@ mod assumed_parent_output_tests {
         let writes: Vec<_> = positive_raw[0].write_set().write_op_iter().filter(|(key, _)| *key == &positive_key).collect();
         assert_eq!(writes.len(), 1, "positive publish must write the exact module key");
         assert!(writes[0].1.is_creation(), "positive module write must be a creation");
+        assert_eq!(writes[0].1.bytes().unwrap().as_ref(), modules[0].as_slice(), "positive module bytes differ");
         let mut positive_keys = positive_cold.accessed_keys().unwrap();
         for out in &positive_raw { positive_keys.extend(out.write_set().write_op_iter().map(|(key, _)| key.clone())); }
         let mut positive_absent = BTreeSet::new();
@@ -856,11 +868,19 @@ mod assumed_parent_output_tests {
                 if let Some(id) = crate::authenticated_state::strict_module_id(&key).unwrap() { positive_absent.insert(id); }
             }
         }
+        let mut cold_state = parent.values.clone();
+        let mut cold_roots = Vec::new();
+        for out in &positive_raw {
+            crate::apply_outputs(&mut cold_state, std::slice::from_ref(out));
+            cold_roots.push(crate::state_commitment(&cold_state).unwrap());
+        }
         let positive_view = AuthenticatedFullRecordingView::new(parent.values, 1, full_root).unwrap();
         let positive_parent = AuthenticatedParent::from_full_recording(&positive_view, positive_absent.into_iter().collect()).unwrap();
         let checked = vec![positive_publish, call].into_iter().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
         let positive = executor.execute_checked_full_assuming_verified_publishes(&positive_parent, checked, &pins).unwrap();
         assert_eq!(positive.outputs, positive_raw);
+        assert_eq!(positive.roots, cold_roots);
+        assert_eq!(positive.post_version, 3);
     }
 
     #[test]
