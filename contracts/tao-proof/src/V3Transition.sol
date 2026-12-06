@@ -53,8 +53,16 @@ library V3Transition {
         bytes memory encoded = S.encode(legacy);
         assert(encoded.length == 808);
         out = new bytes(304);
-        for (uint256 i; i < 304; ++i) {
-            out[i] = encoded[464 + i];
+        // The allocation has 320 bytes of padded data. Copy nine full words,
+        // then the last 16 bytes, clearing the remaining padding in that word.
+        // The final 32-byte read remains within the 808-byte legacy payload.
+        assembly ("memory-safe") {
+            let src := add(add(encoded, 32), 464)
+            let dst := add(out, 32)
+            for { let i := 0 } lt(i, 288) { i := add(i, 32) } {
+                mstore(add(dst, i), mload(add(src, i)))
+            }
+            mstore(add(dst, 288), and(mload(add(src, 288)), shl(128, not(0))))
         }
     }
 

@@ -142,6 +142,24 @@ contract V3TransitionTest {
         }
     }
 
+    function testFuzzLegacyBoundaryExtraction(S.TaoBoundary memory a, S.TaoBoundary memory b) public pure {
+        S.Statement memory legacy;
+        legacy.oldState = a;
+        legacy.newState = b;
+        bytes memory expected = S.encode(legacy);
+        bytes memory guard = new bytes(32);
+        guard[0] = 0x7a;
+        bytes memory actual = V.boundaries(a, b);
+        require(actual.length == 304, "length");
+        for (uint256 i; i < actual.length; ++i) {
+            require(actual[i] == expected[464 + i], "boundary");
+        }
+        require(guard[0] == 0x7a, "overwrote previous allocation");
+        uint256 lastWord;
+        assembly ("memory-safe") { lastWord := mload(add(add(actual, 32), 288)) }
+        require(uint128(lastWord) == 0, "nonzero padding");
+    }
+
     function testIndependentPythonVector() public view {
         V.Transition memory t = fixture();
         bytes memory data = V.encode(t);
