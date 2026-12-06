@@ -51,8 +51,9 @@ been compiled, so commands and feasibility are not yet validated.
    `public_hex` to those same expected bytes.
 7. Generate each operator receipt using `make_receipt.py --help`, giving the
    actual host binaries, ELF, exact ordered inputs, public bytes, both logs,
-   commands and exit codes. This records operator-supplied evidence; it cannot
-   attest which executable ran or prove a clock log is fresh for the input.
+   commands and exit codes. These are operator attestations, not independent
+   attestations. Preserve exact live commands, exit codes and distinct fresh
+   logs. Receipts cannot prove which executable ran or that a clock log is fresh.
    Use `check_pair.py --help` to pass both cases, the separately recorded
    manifest pins and receipts, and a new output path. It checks input hashes,
    same ELF/host identities, same parent and transaction skeleton, equal

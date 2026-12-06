@@ -121,6 +121,10 @@ def main():
     parser.add_argument("--high-manifest-pin", required=True)
     parser.add_argument("--out", type=Path, required=True, help="new pair completion JSON")
     a = parser.parse_args()
+    if os.path.samefile(a.low_clock_log, a.high_clock_log):
+        raise ValueError("clock logs must be distinct files")
+    if os.path.samefile(a.low_gas_log, a.high_gas_log):
+        raise ValueError("proving-gas logs must be distinct files")
     rows = []
     for side in ("low", "high"):
         rows.append(read_case(*(getattr(a, f"{side}_{name}") for name in
