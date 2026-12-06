@@ -467,6 +467,7 @@ mod assumed_parent_output_tests {
             SignatureToken, Visibility,
         };
         use move_core_types::language_storage::ModuleId;
+        use move_vm_runtime::WithRuntimeEnvironment;
 
         let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let state = InMemoryStateStore::from_head_genesis();
