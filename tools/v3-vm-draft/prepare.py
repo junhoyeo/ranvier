@@ -12,7 +12,7 @@ from pathlib import Path
 REV = "e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 TREE = "63dc7e1c797ee4adb8c7ca0dd395622ee5f87c4a"
 ROOT_SHA256 = "1fc2c2658c9007e77bda301505353c455c2f43e707b1b3c2d2817197ce8b809e"
-OUTPUT_SHA256 = "388591147fc53199ac0152103a40bf3d9fc1004d4f1f03e7afd5eaac7febbb40"
+OUTPUT_SHA256 = "c45e73d66e72b798e349a953f27cf38147e1ecc3d6a2e88a71efcc43fd3361f8"
 HERE = Path(__file__).resolve().parent
 
 

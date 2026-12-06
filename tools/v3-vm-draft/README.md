@@ -20,7 +20,8 @@ The patch also copies the tested per-key metadata observer into the VM as an
 uncalled private module. It adds uncalled helpers for native metadata reads,
 checked fee bounds and comparison of charged and final footprints. Their
 readers still require authenticated prestate. Aggregator-v1 writes and deltas
-are rejected until their dedicated resolver read is integrated. Nothing is connected to
-transaction execution: D/R derivation in the VM flow, failure cleanup, actual
-post-squash enforcement, native graph selection, and authenticated admission
-remain unimplemented. This patched VM has not been compiled or tested.
+are rejected until their dedicated resolver read is integrated. An optional
+post-squash check is present, but no execution path sets its charged snapshot,
+so it does not activate. D/R derivation in the VM flow, failure cleanup, native
+graph selection, and authenticated admission remain unimplemented. This patched
+VM has not been compiled or tested.

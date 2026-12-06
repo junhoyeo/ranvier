@@ -85,9 +85,77 @@
      }
  
      pub(crate) fn unpack(self) -> (VMChangeSet, ModuleWriteSet) {
+--- a/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
+@@ -11,6 +11,7 @@
+         },
+         AptosMoveResolver, SessionId,
+     },
++    storage_footprint::{self, ChargedStorage},
+     transaction_metadata::TransactionMetadata,
+     AptosVM,
+ };
+@@ -34,6 +35,8 @@
+     session: RespawnedSession<'r>,
+     storage_refund: Fee,
+     module_write_set: ModuleWriteSet,
++    base_executor_view: &'r dyn aptos_vm_types::resolver::ExecutorView,
++    charged_storage: Option<ChargedStorage>,
+ }
+ 
+ impl<'r> EpilogueSession<'r> {
+@@ -92,7 +95,20 @@
+             session,
+             storage_refund,
+             module_write_set,
++            base_executor_view: resolver.as_executor_view(),
++            charged_storage: None,
+         }
++    }
++
++    // No caller exists until a qualified v3 admission and selector are wired.
++    #[allow(dead_code)]
++    pub(crate) fn set_charged_storage(&mut self, charged: ChargedStorage) -> anyhow::Result<()> {
++        anyhow::ensure!(
++            self.charged_storage.is_none(),
++            "charged storage already set"
++        );
++        self.charged_storage = Some(charged);
++        Ok(())
+     }
+ 
+     pub fn get_storage_fee_refund(&self) -> Fee {
+@@ -110,6 +126,8 @@
+             session,
+             storage_refund: _,
+             module_write_set,
++            base_executor_view,
++            charged_storage,
+         } = self;
+ 
+         let change_set =
+@@ -118,6 +136,18 @@
+             UserSessionChangeSet::new(change_set, module_write_set, change_set_configs)?;
+ 
+         let (change_set, module_write_set) = epilogue_session_change_set.unpack();
++        if let Some(charged) = charged_storage {
++            let final_footprint = storage_footprint::from_native_views(
++                &change_set,
++                &module_write_set,
++                base_executor_view,
++                module_storage,
++            )
++            .map_err(storage_footprint::into_vm_status)?;
++            charged
++                .ensure_final(&final_footprint)
++                .map_err(storage_footprint::into_vm_status)?;
++        }
+         Ok(VMOutput::new(
+             change_set,
+             module_write_set,
 --- /dev/null
 +++ b/src/storage_footprint.rs
-@@ -0,0 +1,565 @@
+@@ -0,0 +1,597 @@
 +//! Inert metadata observer for VM change sets. This does not authorize refunds.
 +//! Callers must supply metadata from the authenticated transaction prestate.
 +
@@ -276,6 +344,19 @@
 +                .map_err(anyhow::Error::new)
 +        },
 +    )
++}
++
++/// Preserve native speculative errors; other accounting failures are invariant violations.
++pub(crate) fn into_vm_status(error: anyhow::Error) -> move_core_types::vm_status::VMStatus {
++    use move_binary_format::errors::{Location, PartialVMError};
++    use move_core_types::vm_status::{err_msg, StatusCode, VMStatus};
++    match error.downcast::<PartialVMError>() {
++        Ok(error) => error.finish(Location::Undefined).into_vm_status(),
++        Err(error) => VMStatus::error(
++            StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++            err_msg(&format!("storage footprint: {error:#}")),
++        ),
++    }
 +}
 +
 +/// Inert bookkeeping for a future qualified v3 execution path.
@@ -598,13 +679,32 @@
 +    }
 +
 +    #[test]
-+    fn native_error_type_is_preserved() {
++    fn native_error_survives_footprint_and_status_mapping() {
 +        use move_binary_format::errors::PartialVMError;
 +        use move_core_types::vm_status::StatusCode;
-+        let error = anyhow::Error::new(PartialVMError::new(
-+            StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
-+        ));
-+        assert!(error.downcast_ref::<PartialVMError>().is_some());
++        let key = StateKey::raw(b"resource");
++        let set = changes(
++            BTreeMap::from([(
++                key,
++                AbstractResourceWriteOp::Write(WriteOp::legacy_modification(vec![].into())),
++            )]),
++            BTreeMap::new(),
++        );
++        let error = storage_footprint(
++            &set,
++            &ModuleWriteSet::empty(),
++            |_| {
++                Err(anyhow::Error::new(PartialVMError::new(
++                    StatusCode::SPECULATIVE_EXECUTION_ABORT_ERROR,
++                )))
++            },
++            |_, _| unreachable!(),
++        )
++        .unwrap_err();
++        assert_eq!(
++            into_vm_status(error).status_code(),
++            StatusCode::SPECULATIVE_EXECUTION_ABORT_ERROR
++        );
 +    }
 +
 +    #[test]
