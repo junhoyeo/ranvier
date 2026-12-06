@@ -15,7 +15,7 @@ instance is claimed.
 
 ## Local replay
 
-The two absolute paths in the commands are machine-local, unpublished evidence; not in this repository; `identity-target` no longer existed on the originating machine on 2026-12-06 and any `CARGO_TARGET_DIR` works. Of the three `$P` inputs, `payment-outputs.bcs` and `parent.bcs` are tracked as [`fixtures/taocoin-combined-local-observations/alpha-payment-outputs.bcs`](../../fixtures/taocoin-combined-local-observations/alpha-payment-outputs.bcs) and [`fixtures/tao-withdraw-linear/parent.bcs`](../../fixtures/tao-withdraw-linear/parent.bcs) (same SHA-256, compared on 2026-12-06). `payment-parent.bcs` is not tracked.
+The commands below retain historical machine-local paths. All three `$P` inputs are tracked under [`qualification/delayed-field-replay/fixtures/chain83-payment/`](../../qualification/delayed-field-replay/fixtures/chain83-payment/): `parent.bcs`, `outputs.bcs`, and `poststate.bcs` correspond respectively to `payment-parent.bcs`, `payment-outputs.bcs`, and `parent.bcs` below. Their SHA-256 values match the [native bridge](chain83-alpha-native-bridge.md) input table (checked 2026-12-06). Any `CARGO_TARGET_DIR` works.
 
 With the existing fixture and pinned native cache, from
 `crates/ranvier-aptos-executor`:

@@ -13,17 +13,7 @@ VK, accepted predecessor or cumulative history from this example.
 
 ## Reproduce on the local fixture
 
-The fixture is not committed. From the executor directory, with its pinned
-Aptos dependency cache already available:
-
-*Checked at `63def1e`:* the two absolute paths below are machine-local, unpublished evidence; not in this repository, and
-`identity-target` no longer existed on the originating machine on 2026-12-06.
-Three of the four inputs have since been tracked with the SHA-256 values in
-the table below: `payment-transactions.bcs` and `payment-outputs.bcs` as
-`fixtures/taocoin-combined-local-observations/alpha-payment-{transactions,outputs}.bcs`,
-and `parent.bcs` as `fixtures/tao-withdraw-linear/parent.bcs`.
-`payment-parent.bcs` is still not tracked.
-
+The four input files are tracked under [`qualification/delayed-field-replay/fixtures/chain83-payment/`](../../qualification/delayed-field-replay/fixtures/chain83-payment/). Their SHA-256 values match the table below: `parent.bcs` corresponds to `payment-parent.bcs` in the command, and `poststate.bcs` to `parent.bcs`. The commands below retain the historical machine-local paths; `identity-target` was a warm Cargo target directory. From the executor directory, with the pinned Aptos dependency cache available:
 ```sh
 export RUSTUP_TOOLCHAIN=1.90.0 CARGO_NET_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2
 export CARGO_TARGET_DIR=/Users/junhoyeo/ranvier-worktrees/taocoin-qualification-9hlr9jb9/identity-target

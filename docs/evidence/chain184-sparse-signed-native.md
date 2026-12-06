@@ -19,7 +19,7 @@ The host exporter rejects wrong parent roots, altered values, missing opened row
 
 ## Reproduce
 
-Use the retained independent `delayed-field-payment-artifacts/{parent,transactions,outputs,poststate}.bcs` (machine-local, unpublished evidence; not in this repository; [the projection note](chain184-alpha-native-projection.md#reproduce) lists the three of these files that are tracked under `fixtures/`) and a new output path. From `crates/ranvier-aptos-executor` with the pinned native dependencies cached:
+Use the retained independent [`qualification/delayed-field-replay/fixtures/payment-artifacts/{parent,transactions,outputs,poststate}.bcs`](../../qualification/delayed-field-replay/fixtures/payment-artifacts/) (hashes in [the projection note](chain184-alpha-native-projection.md#reproduce)) and a new output path. From `crates/ranvier-aptos-executor` with the pinned native dependencies cached:
 
 ```sh
 cargo +1.90.0 test --locked --offline --test sparse_differential

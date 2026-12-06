@@ -56,7 +56,7 @@ outbox root; this says nothing about other kinds of input.
 
 ## Reproduce
 
-The two absolute paths in the commands are machine-local, unpublished evidence; not in this repository. `identity-target` was only a warm cargo target directory and no longer existed on the originating machine on 2026-12-06; any `CARGO_TARGET_DIR` works. Three of the four inputs are tracked, with SHA-256 values equal to the table above (compared on 2026-12-06): `parent.bcs` is [`fixtures/chain184-payment-envelope/parent.bcs`](../../fixtures/chain184-payment-envelope/parent.bcs), `transactions.bcs` is [`fixtures/chain184-payment-envelope/signed.bcs`](../../fixtures/chain184-payment-envelope/signed.bcs), and `outputs.bcs` is [`fixtures/taocoin-combined-local-observations/alpha-payment-outputs.bcs`](../../fixtures/taocoin-combined-local-observations/alpha-payment-outputs.bcs). `poststate.bcs` is not tracked.
+The absolute paths in the commands are machine-local. All four recorded inputs are tracked under [`qualification/delayed-field-replay/fixtures/payment-artifacts/`](../../qualification/delayed-field-replay/fixtures/payment-artifacts/), and their SHA-256 values match the table above (checked 2026-12-06). `identity-target` was a warm Cargo target directory; any `CARGO_TARGET_DIR` works.
 
 From `crates/ranvier-aptos-executor`, with the pinned native cache already local:
 
