@@ -1,8 +1,6 @@
 [profile.default]
 solc_version = "0.8.30"
 evm_version = "paris"
-remappings = ["aptos-jmt/=../aptos-jmt/"]
-allow_paths = ["../aptos-jmt"]
 # NativePublicationRedemption's constructor-deployed inbox pass-through exceeds
 # the legacy pipeline's stack budget; the IR pipeline compiles it unchanged.
 # The historical stock-pin pair exceeded the target chain EIP-3860 initcode

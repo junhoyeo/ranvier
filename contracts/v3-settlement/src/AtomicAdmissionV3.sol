@@ -3,9 +3,9 @@ pragma solidity 0.8.30;
 
 import {ForcedQueueV3} from "./ForcedQueueV3.sol";
 import {DAEnvelopeCommitment} from "./DAEnvelopeCommitment.sol";
-import {V3Transition as V} from "../V3Transition.sol";
-import {TaoProofStatement as S} from "../TaoProofStatement.sol";
-import {ISP1Verifier} from "../ISP1Verifier.sol";
+import {V3Transition as V} from "tao-proof/src/V3Transition.sol";
+import {TaoProofStatement as S} from "tao-proof/src/TaoProofStatement.sol";
+import {ISP1Verifier} from "tao-proof/src/ISP1Verifier.sol";
 
 /// Incomplete internal integration, not a deployable vault. A derived vault
 /// must authenticate deposits through its own immutable inbox, establish real
