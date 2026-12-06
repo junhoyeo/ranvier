@@ -578,7 +578,8 @@ pub enum ExitCallEncodingV1 {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExitSpecV1 {
     pub encoding: ExitCallEncodingV1,
-    pub rows: [ExitRowKindV1; 6],
+    /// Five balance Row tuples, followed by separate recipient bytes and proof.
+    pub openings: [ExitRowKindV1; 6],
     pub max_rows: u64,
     pub max_calldata_bytes: u64,
     pub max_value_bytes: u64,
@@ -589,7 +590,7 @@ pub struct ExitSpecV1 {
 pub fn provisional_exit_spec() -> ExitSpecV1 {
     ExitSpecV1 {
         encoding: ExitCallEncodingV1::ClaimEscapeBytes32BytesCanonicalAbi,
-        rows: [
+        openings: [
             ExitRowKindV1::LegacyCoinStore,
             ExitRowKindV1::ConversionMap,
             ExitRowKindV1::ConversionTableItem,
@@ -1199,11 +1200,18 @@ mod tests {
         let Calibrated::Value(exit) = &spec.exit else {
             unreachable!()
         };
-        assert_eq!(exit.rows.len(), 6);
+        assert_eq!(exit.openings.len(), 6);
         assert_eq!(exit.max_rows, 8);
         assert_eq!(exit.max_calldata_bytes, 81_920);
         assert_eq!(exit.max_value_bytes, 4_096);
         assert_eq!(exit.max_siblings_per_proof, 256);
+        // Enum discriminants, six fixed openings, then four little-endian u64s.
+        let expected: &[u8] = &[
+            0, 0, 1, 2, 3, 4, 5, 8, 0, 0, 0, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0,
+            0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(bcs::to_bytes(exit).unwrap(), expected);
+        assert_eq!(bcs::from_bytes::<ExitSpecV1>(expected).unwrap(), *exit);
         macro_rules! reject_change {
             ($change:expr) => {{
                 let mut altered = spec.clone();
@@ -1215,7 +1223,7 @@ mod tests {
                 assert_ne!(altered.draft_hash().unwrap(), pin);
             }};
         }
-        reject_change!(|e: &mut ExitSpecV1| e.rows.swap(0, 1));
+        reject_change!(|e: &mut ExitSpecV1| e.openings.swap(0, 1));
         reject_change!(|e: &mut ExitSpecV1| e.max_rows = 6);
         reject_change!(|e: &mut ExitSpecV1| e.max_calldata_bytes += 1);
         reject_change!(|e: &mut ExitSpecV1| e.max_value_bytes += 1);

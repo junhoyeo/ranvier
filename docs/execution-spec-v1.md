@@ -68,8 +68,10 @@ is not per-environment integration and must not be treated as one.
 The provisional exit section commits to `claimEscape(bytes32,bytes)` with a
 fixed six-opening ABI: legacy CoinStore, conversion-map resource, conversion
 table item, primary ObjectGroup, metadata ObjectGroup, and the persisted
-ExitRecipient value and JMT proof. Eight rows is only an upper ceiling; it does
-not permit a variable-row ABI. The candidate caps total `msg.data` at 81,920
+ExitRecipient value and JMT proof. The inner ABI is the fixed tuple of five
+balance `Row` values, followed by separate persisted-recipient bytes and proof;
+it is not six interchangeable `Row` tuples. Eight rows is only an upper
+ceiling; it does not permit a variable-row ABI. The candidate caps total `msg.data` at 81,920
 bytes including the four-byte selector, each value at 4,096 bytes, and each
 proof at 256 siblings. Canonical calldata has length 4 modulo 32. Bounds,
 offsets, lengths, order and padding must be checked before `abi.decode`. These
