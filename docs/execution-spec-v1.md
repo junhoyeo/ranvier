@@ -29,6 +29,10 @@ resource estimates. That count is not an authenticated DA queue `K`; their
 relationship must be resolved before a final spec pin. The v5 wire format and
 values remain provisional and do not authorize finalization.
 
+The draft binds v3 to sequential-only execution. Block-STM execution is not
+allowed for v3 until separately proven and selected. A diagnostic check rejects
+parallel and comparison modes; it is not wired into the native or guest runtime.
+
 The draft embeds the v5 `ProvingCostPolicy` as its sole proving-cost section.
 The provisional constructor binds the selected numerical estimates and the two
 protocol authenticator kinds: legacy or SingleSender Ed25519 at A, and an
@@ -39,15 +43,27 @@ for a forced Keep. Unsupported forced shapes require an authenticated Discard;
 unsupported ordinary shapes are rejected. The shape classifier itself does not
 verify signatures or authenticate a transaction or queue item. The reservation
 is 1,350,406,078 against a 1,500,000,000 budget, but this arithmetic does not
-establish liveness or cost coverage. A v3 genesis
-feature check requires flags 36, 50, 67, and 68 off. The proposed verifier limit
-is 2,048 function definitions. A fail-closed observer compares the actual
-runtime verifier bytes and limit with the spec, but it does not configure or
-select the runtime. The upstream environment currently has no such limit, so
-v3 execution cannot be authorized until a v3-specific constructor receives
-and applies the spec-derived configuration and both native and guest execution
-are wired to that environment. The #273 global research overlay is not that
-per-environment integration and must not be treated as one.
+establish liveness or cost coverage. The spec binds a minimum user gas-unit
+price of at least 1; a zero-price user transaction must be rejected at
+admission. Only fixed system issuance uses zero price, without user-slot
+refunds. A draft observer checks the SHA3-256 of the authenticated canonical
+GasScheduleV2 bytes, compares its effective minimum with the declared minimum,
+and checks the VM environment's effective minimum. Callers must independently
+pin the state root and version and bind that same state to execution. This does
+not establish full gas-schedule parity or implement transaction admission,
+issuance, or refunds. A v3 genesis
+feature check requires flags 36, 50, 67, and 68 off and `DEFAULT_ACCOUNT_RESOURCE`
+(flag 91 in the pinned Aptos source) on. This is a requirement, not evidence
+that the candidate genesis satisfies it. The spec binds a complete typed verifier configuration, including the selected
+limit of 2,048 function definitions. The native draft constructor converts the
+full spec-owned configuration and checks it against a verifier config derived
+from the same state's Features and GasScheduleV2, with only the function limit
+replaced by the spec value. It then compares the runtime's effective config and
+canonical bytes before execution. Authentication of that state remains a caller
+responsibility. The observer compares the effective runtime config and bytes.
+The upstream default remains unchanged. Native draft execution is unqualified;
+the guest path and finalization are not wired. The #273 global research overlay
+is not per-environment integration and must not be treated as one.
 
 Its staged-module `S` term, total-item and admission bounds, and outcome
 policies are not yet represented. The relationship between its limits and the

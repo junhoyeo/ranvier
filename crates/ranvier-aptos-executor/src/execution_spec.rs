@@ -3,19 +3,17 @@
 
 use crate::{proving_cost_policy::ProvingCostPolicy, proving_work_spec::Calibrated};
 use aptos_crypto::HashValue;
-#[cfg(test)]
-use serde::Deserialize;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Separate from all legacy profile identity domains.
 pub const EXECUTION_SPEC_V1_DOMAIN: &[u8] = b"ranvier/canonical-execution-spec/v1\0";
 
 /// Draft wire representation. This type does not authorize finalization.
 /// No deployment address is included: those are pinned by the instance domain.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecutionSpecV1 {
     pub version: u32,
+    pub execution_mode: Calibrated<ExecutionModeV1>,
     pub chain_id: Calibrated<u8>,
     pub genesis_profile_id: Calibrated<[u8; 32]>,
     pub genesis_state_root: Calibrated<[u8; 32]>,
@@ -25,18 +23,27 @@ pub struct ExecutionSpecV1 {
     pub verifier_implementation_hash: Calibrated<[u8; 32]>,
     pub deserializer_implementation_hash: Calibrated<[u8; 32]>,
     pub native_struct_implementation_hash: Calibrated<[u8; 32]>,
-    /// Exact canonical encoding of the effective verifier configuration.
-    pub verifier_config_bcs: Calibrated<Vec<u8>>,
+    /// Complete canonical verifier configuration, including all effective limits.
+    pub verifier_config: Calibrated<crate::verifier_spec::VerifierConfigV1>,
     /// Exact canonical BCS of the full effective upstream Features value.
     pub features_bcs: Calibrated<Vec<u8>>,
     pub delayed_field_optimization: Calibrated<DelayedFieldOptimizationV1>,
     pub builtins: BuiltinOverridesV1,
     pub gas_schedule_hash: Calibrated<[u8; 32]>,
     pub fee_policy: Calibrated<FeePolicyV1>,
+    /// User transactions below this price must be rejected before execution.
+    pub minimum_user_gas_unit_price: Calibrated<u64>,
+    pub system_issuance_gas_policy: Calibrated<SystemIssuanceGasPolicyV1>,
     pub reserved_addresses: Vec<[u8; 32]>,
     pub witness: WitnessLimitsV1,
     pub proving_work: ProvingCostPolicy,
     pub data_availability: DataAvailabilitySpecV1,
+}
+
+/// Block-STM is not permitted by the draft v3 execution profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExecutionModeV1 {
+    SequentialOnly,
 }
 
 /// Owner-selected diagnostic policy, not qualified for finalization. The
@@ -81,10 +88,85 @@ pub fn provisional_proving_cost_policy() -> ProvingCostPolicy {
     }
 }
 
+/// Maximum encoded size of an embedded spec in this draft. This is not an
+/// allocation bound for decoding untrusted BCS; this API accepts only bytes
+/// compiled into the guest and a digest independently fixed in the same build.
+pub const MAX_EMBEDDED_EXECUTION_SPEC_BYTES: usize = 65_536;
+
+/// A canonical spec decoded from build-owned static bytes after checking its
+/// build-owned digest. Static lifetime alone does not establish provenance:
+/// callers must never derive either input from a host or witness.
+pub struct CompiledExecutionSpecV1 {
+    spec: ExecutionSpecV1,
+    digest: [u8; 32],
+}
+
+/// A spec that passed all finalization checks. No current draft can construct
+/// this type: finalization deliberately remains unimplemented.
+pub struct QualifiedExecutionSpecV1(CompiledExecutionSpecV1);
+
+impl CompiledExecutionSpecV1 {
+    pub fn from_embedded(
+        bytes: &'static [u8],
+        expected_digest: &'static [u8; 32],
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            bytes.len() <= MAX_EMBEDDED_EXECUTION_SPEC_BYTES,
+            "embedded spec too large"
+        );
+        anyhow::ensure!(
+            &hash_canonical_bytes(bytes) == expected_digest,
+            "embedded spec digest mismatch"
+        );
+        let spec: ExecutionSpecV1 = bcs::from_bytes(bytes)?;
+        anyhow::ensure!(spec.version == 1, "unsupported execution spec version");
+        anyhow::ensure!(
+            spec.proving_work.schema_version == 5,
+            "unsupported proving policy schema"
+        );
+        anyhow::ensure!(
+            spec.canonical_bytes()? == bytes,
+            "noncanonical execution spec"
+        );
+        Ok(Self {
+            spec,
+            digest: *expected_digest,
+        })
+    }
+
+    /// Diagnostic inspection only; this does not qualify or authorize the spec.
+    pub fn spec(&self) -> &ExecutionSpecV1 {
+        &self.spec
+    }
+    pub fn digest(&self) -> &[u8; 32] {
+        &self.digest
+    }
+
+    pub(crate) fn qualify_for_finalization(self) -> anyhow::Result<QualifiedExecutionSpecV1> {
+        self.spec.validate_for_finalization(&self.digest)?;
+        Ok(QualifiedExecutionSpecV1(self))
+    }
+}
+
+impl QualifiedExecutionSpecV1 {
+    /// VM, transaction admission, and cost code must all use this same value.
+    pub fn spec(&self) -> &ExecutionSpecV1 {
+        self.0.spec()
+    }
+    pub fn digest(&self) -> &[u8; 32] {
+        self.0.digest()
+    }
+    pub fn check_runtime_verifier(
+        &self,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        self.spec().check_v3_runtime_verifier(environment)
+    }
+}
+
 /// Declared policy must eventually be checked against the pinned Features and
 /// the native and guest implementations. This draft performs no such check.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DelayedFieldOptimizationV1 {
     Disabled,
     Enabled,
@@ -92,8 +174,7 @@ pub enum DelayedFieldOptimizationV1 {
 
 /// Effective builtin overrides and their upstream feature controls. Hashes bind
 /// the exact effective bytes, not bytes supplied by a runtime witness.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuiltinOverridesV1 {
     pub enum_option: Calibrated<bool>,
     pub framework_for_option: Calibrated<bool>,
@@ -142,6 +223,10 @@ impl DraftFeaturesObservation {
                 "v3 genesis requires feature {flag:?} disabled"
             );
         }
+        anyhow::ensure!(
+            features.is_enabled(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE),
+            "v3 genesis requires DEFAULT_ACCOUNT_RESOURCE enabled"
+        );
         Ok(())
     }
 
@@ -225,15 +310,19 @@ pub fn observe_draft_features(
 
 /// Fee semantics must be explicitly selected; unresolved semantics cannot be
 /// treated as a deployed fee policy.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FeePolicyV1 {
     Burn,
     TransferToHolder,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+/// Applies only to the fixed system issuance transaction, not user slots.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SystemIssuanceGasPolicyV1 {
+    ZeroPriceWithoutUserSlotRefunds,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WitnessLimitsV1 {
     pub max_bytes: Calibrated<u64>,
     pub max_rows: Calibrated<u64>,
@@ -243,6 +332,95 @@ pub struct WitnessLimitsV1 {
 }
 
 impl ExecutionSpecV1 {
+    /// Check the declared mode and requested execution mode. This does not
+    /// route execution or authorize a profile.
+    pub fn check_v3_execution_mode(&self, requested: ranvier_core::Mode) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.execution_mode == Calibrated::Value(ExecutionModeV1::SequentialOnly),
+            "v3 execution mode missing or unsupported"
+        );
+        anyhow::ensure!(
+            requested == ranvier_core::Mode::SequentialOnly,
+            "v3 requires sequential execution"
+        );
+        Ok(())
+    }
+
+    /// Check only the declared gas policy and the given user transaction price.
+    /// Callers must authenticate the spec and transaction and enforce admission.
+    pub fn check_user_gas_price(&self, gas_unit_price: u64) -> anyhow::Result<()> {
+        let minimum = match &self.minimum_user_gas_unit_price {
+            Calibrated::Value(value) if *value >= 1 => *value,
+            _ => anyhow::bail!("invalid or uncalibrated minimum user gas price"),
+        };
+        anyhow::ensure!(gas_unit_price >= minimum, "user gas price below minimum");
+        anyhow::ensure!(
+            self.system_issuance_gas_policy
+                == Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds),
+            "system issuance gas policy missing"
+        );
+        Ok(())
+    }
+
+    /// Compare the spec pin and declared minimum with an authenticated gas
+    /// schedule opening and an actual VM environment's effective gas minimum.
+    /// The caller must authenticate the root/version independently and ensure
+    /// the execution environment uses the same authenticated state. This is
+    /// not a complete runtime gas-schedule parity or admission check.
+    pub fn check_authenticated_gas_minimum(
+        &self,
+        state: &crate::authenticated_state::WitnessState,
+        trusted_root: HashValue,
+        trusted_version: u64,
+        environment: &aptos_vm_environment::environment::AptosEnvironment,
+    ) -> anyhow::Result<()> {
+        use anyhow::Context;
+        use aptos_gas_schedule::{AptosGasParameters, FromOnChainGasSchedule};
+        use aptos_types::{
+            on_chain_config::GasScheduleV2,
+            state_store::{state_key::StateKey, TStateView},
+        };
+        anyhow::ensure!(
+            state.root() == trusted_root && state.version() == trusted_version,
+            "gas schedule state mismatch"
+        );
+        let key = StateKey::on_chain_config::<GasScheduleV2>()?;
+        let value = state
+            .get_state_value(&key)?
+            .context("gas schedule absent")?;
+        let bytes = value.bytes().as_ref();
+        let schedule: GasScheduleV2 = bcs::from_bytes(bytes)?;
+        anyhow::ensure!(
+            bcs::to_bytes(&schedule)? == bytes,
+            "noncanonical gas schedule"
+        );
+        let digest: [u8; 32] = *HashValue::sha3_256_of(bytes).as_ref();
+        anyhow::ensure!(
+            self.gas_schedule_hash == Calibrated::Value(digest),
+            "gas schedule digest mismatch or uncalibrated"
+        );
+        let version = schedule.feature_version;
+        let gas =
+            AptosGasParameters::from_on_chain_gas_schedule(&schedule.into_btree_map(), version)
+                .map_err(|error| anyhow::anyhow!("invalid gas schedule: {error}"))?;
+        let observed_minimum: u64 = gas.vm.txn.min_price_per_gas_unit.into();
+        self.check_user_gas_price(observed_minimum)?;
+        anyhow::ensure!(
+            self.minimum_user_gas_unit_price == Calibrated::Value(observed_minimum),
+            "gas minimum differs from spec"
+        );
+        let runtime = environment
+            .gas_params()
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("runtime gas parameters: {error}"))?;
+        let runtime_minimum: u64 = runtime.vm.txn.min_price_per_gas_unit.into();
+        anyhow::ensure!(
+            runtime_minimum == observed_minimum && environment.gas_feature_version() == version,
+            "runtime gas minimum mismatch"
+        );
+        Ok(())
+    }
+
     /// Compare draft declarations with authenticated observations. This checks
     /// only encoded feature controls; effective builtin bytes and runtime
     /// optimization parity remain unverified and cannot authorize finalization.
@@ -270,30 +448,33 @@ impl ExecutionSpecV1 {
         Ok(())
     }
 
-    /// Compare the actual runtime verifier with the pinned draft bytes and the
-    /// proposed v3 limit. This check does not alter the environment or establish
-    /// that execution uses it; callers must enforce that binding themselves.
+    /// Build the full verifier config from this spec, failing on placeholders,
+    /// unsupported scope and fields that do not fit the runtime's integer width.
+    pub fn v3_verifier_config(
+        &self,
+    ) -> anyhow::Result<move_bytecode_verifier::verifier::VerifierConfig> {
+        match &self.verifier_config {
+            Calibrated::Value(config) => config.to_move(),
+            Calibrated::Placeholder => anyhow::bail!("verifier configuration uncalibrated"),
+        }
+    }
+
+    /// Compare an actual environment against the entire spec-derived config.
+    /// This does not establish that execution used the environment.
     pub fn check_v3_runtime_verifier(
         &self,
         environment: &aptos_vm_environment::environment::AptosEnvironment,
     ) -> anyhow::Result<()> {
-        let verifier = &environment.vm_config().verifier_config;
+        let expected = self.v3_verifier_config()?;
+        let actual = &environment.vm_config().verifier_config;
         anyhow::ensure!(
-            verifier.max_function_definitions
-                == Some(
-                    crate::proving_cost_policy::PROVISIONAL_COST_ESTIMATES
-                        .max_function_definitions_per_module
-                ),
-            "v3 verifier limit mismatch"
+            actual == &expected,
+            "runtime verifier configuration mismatch"
         );
-        let bytes = bcs::to_bytes(verifier)?;
+        let bytes = bcs::to_bytes(&expected)?;
         anyhow::ensure!(
             &bytes == environment.verifier_config_bytes(),
             "runtime verifier bytes mismatch"
-        );
-        anyhow::ensure!(
-            self.verifier_config_bcs == Calibrated::Value(bytes),
-            "spec verifier bytes mismatch or uncalibrated"
         );
         Ok(())
     }
@@ -341,8 +522,7 @@ fn hash_canonical_bytes(bytes: &[u8]) -> [u8; 32] {
 /// explicitly calibrated; proposals do not qualify as approved values.
 /// Fee units are L1 native smallest units per proving-work unit. The encoded
 /// transaction length is the exact signed transaction byte length.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataAvailabilitySpecV1 {
     pub envelope_codec: Calibrated<u16>,
     pub commitment_algorithm: Calibrated<u16>,
@@ -366,9 +546,17 @@ pub struct DataAvailabilitySpecV1 {
 mod tests {
     use super::*;
 
+    fn synthetic_verifier() -> crate::verifier_spec::VerifierConfigV1 {
+        bcs::from_bytes(include_bytes!(
+            "../fixtures/v3-diagnostic-spec/verifier.bcs"
+        ))
+        .unwrap()
+    }
+
     fn draft() -> ExecutionSpecV1 {
         ExecutionSpecV1 {
             version: 1,
+            execution_mode: Calibrated::Placeholder,
             chain_id: Calibrated::Placeholder,
             genesis_profile_id: Calibrated::Placeholder,
             genesis_state_root: Calibrated::Placeholder,
@@ -377,7 +565,7 @@ mod tests {
             verifier_implementation_hash: Calibrated::Placeholder,
             deserializer_implementation_hash: Calibrated::Placeholder,
             native_struct_implementation_hash: Calibrated::Placeholder,
-            verifier_config_bcs: Calibrated::Placeholder,
+            verifier_config: Calibrated::Placeholder,
             features_bcs: Calibrated::Placeholder,
             delayed_field_optimization: Calibrated::Placeholder,
             builtins: BuiltinOverridesV1 {
@@ -388,6 +576,8 @@ mod tests {
             },
             gas_schedule_hash: Calibrated::Placeholder,
             fee_policy: Calibrated::Placeholder,
+            minimum_user_gas_unit_price: Calibrated::Placeholder,
+            system_issuance_gas_policy: Calibrated::Placeholder,
             reserved_addresses: vec![],
             witness: WitnessLimitsV1 {
                 max_bytes: Calibrated::Placeholder,
@@ -455,6 +645,8 @@ mod tests {
             }};
         }
         changes_hash!(|s: &mut ExecutionSpecV1| s.version = 2);
+        changes_hash!(|s: &mut ExecutionSpecV1| s.execution_mode =
+            Calibrated::Value(ExecutionModeV1::SequentialOnly));
         changes_hash!(|s: &mut ExecutionSpecV1| s.chain_id = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_profile_id = Calibrated::Value([1; 32]));
         changes_hash!(|s: &mut ExecutionSpecV1| s.genesis_state_root = Calibrated::Value([1; 32]));
@@ -473,7 +665,9 @@ mod tests {
             |s: &mut ExecutionSpecV1| s.native_struct_implementation_hash =
                 Calibrated::Value([1; 32])
         );
-        changes_hash!(|s: &mut ExecutionSpecV1| s.verifier_config_bcs = Calibrated::Value(vec![1]));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.verifier_config = Calibrated::Value(synthetic_verifier())
+        );
         changes_hash!(|s: &mut ExecutionSpecV1| s.features_bcs = Calibrated::Value(vec![1]));
         changes_hash!(|s: &mut ExecutionSpecV1| s.delayed_field_optimization =
             Calibrated::Value(DelayedFieldOptimizationV1::Disabled));
@@ -489,6 +683,11 @@ mod tests {
         );
         changes_hash!(|s: &mut ExecutionSpecV1| s.gas_schedule_hash = Calibrated::Value([1; 32]));
         changes_hash!(|s: &mut ExecutionSpecV1| s.fee_policy = Calibrated::Value(FeePolicyV1::Burn));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.minimum_user_gas_unit_price = Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds));
         changes_hash!(|s: &mut ExecutionSpecV1| s.reserved_addresses = vec![[1; 32]]);
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_bytes = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_rows = Calibrated::Value(1));
@@ -589,6 +788,7 @@ mod tests {
     fn representative_wire_and_digest_vector() {
         // Synthetic test values only; none qualify a production profile.
         let mut spec = draft();
+        spec.execution_mode = Calibrated::Value(ExecutionModeV1::SequentialOnly);
         spec.chain_id = Calibrated::Value(7);
         spec.genesis_profile_id = Calibrated::Value([0x11; 32]);
         spec.genesis_state_root = Calibrated::Value([0x22; 32]);
@@ -597,7 +797,7 @@ mod tests {
         spec.verifier_implementation_hash = Calibrated::Value([0x42; 32]);
         spec.deserializer_implementation_hash = Calibrated::Value([0x43; 32]);
         spec.native_struct_implementation_hash = Calibrated::Value([0x44; 32]);
-        spec.verifier_config_bcs = Calibrated::Value(vec![0xaa, 0xbb]);
+        spec.verifier_config = Calibrated::Value(synthetic_verifier());
         // Arbitrary bytes for wire testing only, not an upstream Features value.
         spec.features_bcs = Calibrated::Value(vec![0x24, 0x29]);
         spec.delayed_field_optimization = Calibrated::Value(DelayedFieldOptimizationV1::Disabled);
@@ -607,6 +807,9 @@ mod tests {
         spec.builtins.mem_effective_sha3 = Calibrated::Value([0x77; 32]);
         spec.gas_schedule_hash = Calibrated::Value([0x33; 32]);
         spec.fee_policy = Calibrated::Value(FeePolicyV1::TransferToHolder);
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
         spec.reserved_addresses = vec![[0x55; 32]];
         spec.witness.max_bytes = Calibrated::Value(21);
         spec.witness.max_rows = Calibrated::Value(22);
@@ -632,38 +835,43 @@ mod tests {
         spec.data_availability.forced_fee_per_work = Calibrated::Value(46);
         // Independently assembled from BCS primitives in field order.
         let expected: &[u8] = &[
-            1, 0, 0, 0, 1, 7, 1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-            17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 1, 34, 34, 34, 34, 34,
+            1, 0, 0, 0, 1, 0, 1, 7, 1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+            17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 1, 34, 34, 34, 34,
             34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34,
-            34, 34, 34, 34, 34, 1, 8, 7, 6, 5, 4, 3, 2, 1, 1, 65, 65, 65, 65, 65, 65, 65, 65, 65,
+            34, 34, 34, 34, 34, 34, 1, 8, 7, 6, 5, 4, 3, 2, 1, 1, 65, 65, 65, 65, 65, 65, 65, 65,
             65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65,
-            65, 1, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66,
-            66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67, 67,
+            65, 65, 1, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66,
+            66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 1, 67, 67, 67, 67, 67, 67, 67, 67,
             67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67,
-            67, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
-            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 2, 170, 187, 1, 2, 36, 41, 1, 0, 1,
-            1, 1, 0, 1, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
-            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 1,
+            67, 67, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
+            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 1, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 1,
+            128, 0, 0, 0, 0, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 4, 0, 0, 0, 0, 0, 0, 0, 4,
+            0, 0, 0, 0, 0, 0, 1, 128, 0, 0, 0, 0, 0, 0, 0, 1, 16, 39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 180, 196, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            1, 0, 180, 196, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 128, 0, 0, 0,
+            0, 0, 0, 0, 1, 20, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 36, 41, 1, 0, 1, 1, 1, 0, 1, 102, 102,
+            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102,
+            102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102, 1, 119, 119, 119, 119,
             119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119,
-            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51,
+            119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 1, 51, 51, 51, 51, 51, 51, 51,
             51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
-            51, 51, 51, 51, 51, 51, 51, 51, 1, 1, 1, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
-            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 1,
-            21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0, 1, 24,
-            0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0, 1, 33, 0, 0, 0,
-            0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1, 36, 0, 0, 0, 0,
-            0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39, 0, 0, 0, 0, 0,
-            0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 0, 0, 0,
-            0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0, 0, 0, 0, 0, 0,
-            1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85, 85, 85, 85, 85, 85, 85,
+            85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
+            85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0,
+            0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0,
+            1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1,
+            36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39,
+            0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0,
+            0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0,
+            0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                151, 241, 127, 248, 195, 246, 236, 33, 73, 154, 179, 103, 169, 57, 136, 223, 251,
-                9, 6, 96, 27, 51, 116, 231, 218, 220, 126, 112, 203, 188, 27, 190
+                43, 107, 46, 145, 90, 200, 78, 164, 44, 4, 83, 24, 163, 189, 237, 158, 113, 191,
+                13, 27, 17, 30, 37, 70, 248, 102, 42, 141, 157, 208, 147, 176
             ]
         );
         // Synthetic outer fields with the selected v5 policy. This is a test
@@ -672,8 +880,8 @@ mod tests {
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                39, 105, 251, 111, 122, 35, 139, 93, 75, 125, 112, 60, 251, 130, 1, 223, 131, 65,
-                62, 67, 167, 26, 67, 35, 139, 235, 186, 25, 106, 118, 159, 84
+                165, 150, 60, 136, 157, 184, 43, 130, 214, 154, 237, 27, 77, 34, 235, 224, 168, 83,
+                234, 63, 232, 2, 223, 148, 188, 159, 47, 213, 143, 78, 109, 50
             ]
         );
     }
@@ -754,7 +962,10 @@ mod tests {
         assert!(!runtime.vm_config().delayed_field_optimization_enabled);
         observed.check_runtime(&runtime)?;
         let mut spec = draft();
-        spec.verifier_config_bcs = Calibrated::Value(runtime.verifier_config_bytes().clone());
+        spec.verifier_config =
+            Calibrated::Value(crate::verifier_spec::VerifierConfigV1::from_move(
+                &runtime.vm_config().verifier_config,
+            )?);
         // The upstream runtime has no function-definition limit. Matching its
         // bytes is insufficient: v3 must fail closed until its runtime is wired.
         assert_eq!(
@@ -862,6 +1073,338 @@ mod tests {
     }
 
     #[test]
+    fn synthetic_verifier_fixture_matches_actual_runtime() -> anyhow::Result<()> {
+        use crate::authenticated_state::WitnessState;
+        use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
+        use aptos_vm_environment::{
+            environment::AptosEnvironment, prod_configs::aptos_prod_verifier_config,
+        };
+        let root = HashValue::from_hex(
+            "a0b492e09410f2cd7b00eb8ac33176caa672b6321ddfe9da3f1900dff5fd3841",
+        )?;
+        let state = WitnessState::new(
+            root,
+            0,
+            include_bytes!("../fixtures/v3-diagnostic-spec/witness.bcs"),
+        )?;
+        let embedded = CompiledExecutionSpecV1::from_embedded(
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec-digest.bin"),
+        )?;
+        let config = embedded.spec().v3_verifier_config()?;
+        let raw = include_bytes!("../fixtures/v3-diagnostic-spec/verifier.bcs");
+        assert_eq!(bcs::to_bytes(&config)?.as_slice(), raw);
+        assert_eq!(config.max_function_definitions, Some(2_048));
+        let features = Features::fetch_config(&state)
+            .ok_or_else(|| anyhow::anyhow!("fixture Features absent"))?;
+        let gas = GasScheduleV2::fetch_config(&state)
+            .ok_or_else(|| anyhow::anyhow!("fixture GasScheduleV2 absent"))?;
+        let mut production = aptos_prod_verifier_config(gas.feature_version, &features);
+        production.max_function_definitions = Some(2_048);
+        assert_eq!(config, production);
+        let environment = AptosEnvironment::new_with_verifier_config(&state, config);
+        embedded.spec().check_v3_runtime_verifier(&environment)?;
+        assert!(embedded.qualify_for_finalization().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn verifier_config_requires_explicit_safe_scope_and_limit() {
+        use crate::verifier_spec::VerificationScopeV1;
+        let mut spec = draft();
+        assert!(spec.v3_verifier_config().is_err());
+        let mut verifier = synthetic_verifier();
+        assert_eq!(verifier.max_function_definitions, Some(2_048));
+        verifier.max_function_definitions = None;
+        spec.verifier_config = Calibrated::Value(verifier.clone());
+        assert!(spec.v3_verifier_config().is_err());
+        verifier.max_function_definitions = Some(2_048);
+        verifier.scope = VerificationScopeV1::Nothing;
+        spec.verifier_config = Calibrated::Value(verifier);
+        assert!(spec.v3_verifier_config().is_err());
+    }
+
+    #[test]
+    fn v3_execution_mode_requires_explicit_sequential_policy() {
+        let mut spec = draft();
+        assert!(spec
+            .check_v3_execution_mode(ranvier_core::Mode::SequentialOnly)
+            .is_err());
+        spec.execution_mode = Calibrated::Value(ExecutionModeV1::SequentialOnly);
+        assert!(spec
+            .check_v3_execution_mode(ranvier_core::Mode::SequentialOnly)
+            .is_ok());
+        assert!(spec
+            .check_v3_execution_mode(ranvier_core::Mode::ParallelOnly)
+            .is_err());
+        assert!(spec
+            .check_v3_execution_mode(ranvier_core::Mode::BothComparison)
+            .is_err());
+    }
+
+    #[test]
+    fn authenticated_gas_minimum_matches_runtime_environment() -> anyhow::Result<()> {
+        use crate::authenticated_state::{WitnessRow, WitnessState};
+        use aptos_crypto::hash::CryptoHash;
+        use aptos_gas_schedule::{AptosGasParameters, InitialGasSchedule, ToOnChainGasSchedule};
+        use aptos_types::{
+            on_chain_config::GasScheduleV2,
+            proof::{SparseMerkleLeafNode, SparseMerkleProofExt},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::environment::AptosEnvironment;
+        use std::collections::HashMap;
+
+        let schedule = |minimum: u64| {
+            let mut gas = AptosGasParameters::initial();
+            gas.vm.txn.min_price_per_gas_unit = minimum.into();
+            GasScheduleV2 {
+                feature_version: 0,
+                entries: gas.to_on_chain_gas_schedule(0),
+            }
+        };
+        let key = StateKey::on_chain_config::<GasScheduleV2>()?;
+        let bytes = bcs::to_bytes(&schedule(1))?;
+        let value = StateValue::new_legacy(bytes.clone().into());
+        let leaf = SparseMerkleLeafNode::new(key.hash(), value.hash());
+        let root = leaf.hash();
+        let row = WitnessRow {
+            key: key.clone(),
+            value: Some(value.clone()),
+            proof: SparseMerkleProofExt::new(Some(leaf), vec![]),
+            internal_children: vec![],
+        };
+        let state = WitnessState::new(root, 7, &bcs::to_bytes(&vec![row])?)?;
+        let native = LabState(HashMap::from([(key.clone(), value)]));
+        let environment = AptosEnvironment::new(&native);
+        let mut spec = draft();
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
+        spec.check_authenticated_gas_minimum(&state, root, 7, &environment)?;
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, HashValue::zero(), 7, &environment)
+            .is_err());
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 8, &environment)
+            .is_err());
+        spec.gas_schedule_hash = Calibrated::Value([0; 32]);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
+        let bytes_two = bcs::to_bytes(&schedule(2))?;
+        let value_two = StateValue::new_legacy(bytes_two.clone().into());
+        let leaf_two = SparseMerkleLeafNode::new(key.hash(), value_two.hash());
+        let root_two = leaf_two.hash();
+        let row_two = WitnessRow {
+            key: key.clone(),
+            value: Some(value_two.clone()),
+            proof: SparseMerkleProofExt::new(Some(leaf_two), vec![]),
+            internal_children: vec![],
+        };
+        let state_two = WitnessState::new(root_two, 7, &bcs::to_bytes(&vec![row_two])?)?;
+        let native_two = LabState(HashMap::from([(key.clone(), value_two)]));
+        let environment_two = AptosEnvironment::new(&native_two);
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes_two).as_ref());
+        assert!(spec
+            .check_authenticated_gas_minimum(&state_two, root_two, 7, &environment_two)
+            .is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        spec.check_authenticated_gas_minimum(&state_two, root_two, 7, &environment_two)?;
+        spec.gas_schedule_hash = Calibrated::Value(*HashValue::sha3_256_of(&bytes).as_ref());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        let different = LabState(HashMap::from([(
+            key,
+            StateValue::new_legacy(bcs::to_bytes(&schedule(0))?.into()),
+        )]));
+        let wrong_environment = AptosEnvironment::new(&different);
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &wrong_environment)
+            .is_err());
+        spec.gas_schedule_hash = Calibrated::Placeholder;
+        assert!(spec
+            .check_authenticated_gas_minimum(&state, root, 7, &environment)
+            .is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn user_gas_price_policy_is_explicit_and_fail_closed() {
+        let mut spec = draft();
+        assert!(spec.check_user_gas_price(1).is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(0);
+        spec.system_issuance_gas_policy =
+            Calibrated::Value(SystemIssuanceGasPolicyV1::ZeroPriceWithoutUserSlotRefunds);
+        assert!(spec.check_user_gas_price(0).is_err());
+        assert!(spec.check_user_gas_price(1).is_err());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(1);
+        assert!(spec.check_user_gas_price(0).is_err());
+        assert!(spec.check_user_gas_price(1).is_ok());
+        assert!(spec.check_user_gas_price(u64::MAX).is_ok());
+        spec.minimum_user_gas_unit_price = Calibrated::Value(2);
+        assert!(spec.check_user_gas_price(1).is_err());
+        assert!(spec.check_user_gas_price(2).is_ok());
+        spec.system_issuance_gas_policy = Calibrated::Placeholder;
+        assert!(spec.check_user_gas_price(2).is_err());
+    }
+
+    #[test]
+    fn embedded_spec_authentication_and_qualification_fail_closed() {
+        let spec = draft();
+        let bytes: &'static [u8] = Box::leak(spec.canonical_bytes().unwrap().into_boxed_slice());
+        let digest: &'static [u8; 32] = Box::leak(Box::new(spec.draft_hash().unwrap()));
+        let compiled = CompiledExecutionSpecV1::from_embedded(bytes, digest).unwrap();
+        assert_eq!(compiled.spec(), &spec);
+        assert_eq!(compiled.digest(), digest);
+        assert!(compiled.qualify_for_finalization().is_err());
+        assert!(CompiledExecutionSpecV1::from_embedded(bytes, &[0; 32]).is_err());
+        let mut unsupported = spec.clone();
+        unsupported.proving_work.schema_version = 4;
+        let unsupported_bytes: &'static [u8] =
+            Box::leak(unsupported.canonical_bytes().unwrap().into_boxed_slice());
+        let unsupported_pin: &'static [u8; 32] =
+            Box::leak(Box::new(unsupported.draft_hash().unwrap()));
+        assert!(
+            CompiledExecutionSpecV1::from_embedded(unsupported_bytes, unsupported_pin).is_err()
+        );
+        let oversized: &'static [u8] =
+            Box::leak(vec![0; MAX_EMBEDDED_EXECUTION_SPEC_BYTES + 1].into_boxed_slice());
+        assert!(CompiledExecutionSpecV1::from_embedded(oversized, &[0; 32]).is_err());
+    }
+
+    #[test]
+    fn v3_manager_observes_effective_runtime_and_rejects_mismatch() -> anyhow::Result<()> {
+        use aptos_block_executor::code_cache_global_manager::AptosModuleCacheManager;
+        use aptos_types::block_executor::{
+            config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata,
+        };
+        use aptos_vm_environment::environment::AptosEnvironment;
+        let root = HashValue::from_hex(
+            "a0b492e09410f2cd7b00eb8ac33176caa672b6321ddfe9da3f1900dff5fd3841",
+        )?;
+        let state = crate::authenticated_state::WitnessState::new(
+            root,
+            0,
+            include_bytes!("../fixtures/v3-diagnostic-spec/witness.bcs"),
+        )?;
+        let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None)
+            .local
+            .module_cache_config;
+        config.prefetch_framework_code = false;
+        let metadata = TransactionSliceMetadata::unknown();
+        let mut actual = AptosEnvironment::new(&state)
+            .vm_config()
+            .verifier_config
+            .clone();
+        // This intentionally differs from the selected 2,048 profile to show
+        // that the per-environment runtime uses the spec value, not a constant.
+        actual.max_function_definitions = Some(17);
+        let environment = AptosEnvironment::new_with_verifier_config(&state, actual.clone());
+        let mut spec = draft();
+        spec.verifier_config =
+            Calibrated::Value(crate::verifier_spec::VerifierConfigV1::from_move(&actual)?);
+        let pin = spec.draft_hash()?;
+        let settings = || crate::ExecutionSettings {
+            concurrency_level: 1,
+            max_gas_per_block: 1,
+        };
+        assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &[0; 32]).is_err());
+        assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &pin).is_ok());
+        let manager = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
+        let guard = manager
+            .try_lock(&state, &config, metadata.clone())
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        spec.check_v3_runtime_verifier(guard.environment())?;
+        assert_eq!(guard.environment().vm_config().verifier_config, actual);
+        assert_eq!(
+            guard.environment().verifier_config_bytes(),
+            environment.verifier_config_bytes()
+        );
+        let mut altered = spec.clone();
+        if let Calibrated::Value(ref mut verifier) = altered.verifier_config {
+            verifier.max_loop_depth = Some(1);
+        }
+        assert!(altered
+            .check_v3_runtime_verifier(guard.environment())
+            .is_err());
+        drop(guard);
+        let drift = AptosModuleCacheManager::new_with_spec_verifier(altered.v3_verifier_config()?);
+        assert!(drift.try_lock(&state, &config, metadata.clone()).is_err());
+        let missing = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
+        assert!(missing
+            .try_lock(
+                &LabState(std::collections::HashMap::new()),
+                &config,
+                metadata.clone()
+            )
+            .is_err());
+        let legacy = AptosModuleCacheManager::new();
+        let legacy_guard = legacy
+            .try_lock(&state, &config, metadata)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        assert_eq!(
+            legacy_guard
+                .environment()
+                .vm_config()
+                .verifier_config
+                .max_function_definitions,
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn v3_manager_rejects_missing_invalid_or_unusable_gas_schedule() -> anyhow::Result<()> {
+        use aptos_block_executor::code_cache_global_manager::AptosModuleCacheManager;
+        use aptos_types::{
+            block_executor::{
+                config::BlockExecutorConfig, transaction_slice_metadata::TransactionSliceMetadata,
+            },
+            on_chain_config::{Features, GasScheduleV2},
+            state_store::{state_key::StateKey, state_value::StateValue},
+        };
+        use aptos_vm_environment::prod_configs::aptos_prod_verifier_config;
+        use std::collections::HashMap;
+        let features_bytes = include_bytes!("../fixtures/v3-diagnostic-spec/features.bcs");
+        let features: Features = bcs::from_bytes(features_bytes)?;
+        let mut expected = aptos_prod_verifier_config(0, &features);
+        expected.max_function_definitions = Some(17);
+        let features_key = StateKey::on_chain_config::<Features>()?;
+        let gas_key = StateKey::on_chain_config::<GasScheduleV2>()?;
+        let mut config = BlockExecutorConfig::new_maybe_block_limit(1, None)
+            .local
+            .module_cache_config;
+        config.prefetch_framework_code = false;
+        let metadata = TransactionSliceMetadata::unknown();
+        let check = |gas: Option<Vec<u8>>| {
+            let mut rows = HashMap::from([(
+                features_key.clone(),
+                StateValue::new_legacy(features_bytes.to_vec().into()),
+            )]);
+            if let Some(bytes) = gas {
+                rows.insert(gas_key.clone(), StateValue::new_legacy(bytes.into()));
+            }
+            let state = LabState(rows);
+            let manager = AptosModuleCacheManager::new_with_spec_verifier(expected.clone());
+            let rejected = manager.try_lock(&state, &config, metadata.clone()).is_err();
+            rejected
+        };
+        assert!(check(None));
+        assert!(check(Some(vec![0x80])));
+        assert!(check(Some(bcs::to_bytes(&GasScheduleV2 {
+            feature_version: 0,
+            entries: vec![]
+        })?)));
+        Ok(())
+    }
+
+    #[test]
     fn v3_genesis_feature_requirements() -> anyhow::Result<()> {
         use aptos_types::on_chain_config::{FeatureFlag, Features};
         let flags = [
@@ -874,6 +1417,7 @@ mod tests {
         for flag in flags {
             features.disable(flag);
         }
+        features.enable(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE);
         let observation = |features: &Features| DraftFeaturesObservation {
             features_bcs: bcs::to_bytes(features).unwrap(),
             resource_groups_split: false,
@@ -886,6 +1430,8 @@ mod tests {
             changed.enable(flag);
             assert!(observation(&changed).check_v3_genesis_features().is_err());
         }
+        features.disable(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE);
+        assert!(observation(&features).check_v3_genesis_features().is_err());
         Ok(())
     }
 
