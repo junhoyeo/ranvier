@@ -384,14 +384,14 @@ mod tests {
             logs_bloom: Default::default(),
             logs: vec![],
         });
+        let receipt_value = vec![other_receipt, receipt].encode();
         let key = [twox_128(b"Ethereum"), twox_128(b"CurrentReceipts")].concat();
         let mut db = StorageProof::new(Vec::<Vec<u8>>::new()).into_memory_db::<Blake2Hasher>();
         let mut state_root = H256::default();
         {
             let mut trie =
                 TrieDBMutBuilder::<LayoutV1<Blake2Hasher>>::new(&mut db, &mut state_root).build();
-            trie.insert(&key, &vec![other_receipt, receipt].encode())
-                .unwrap();
+            trie.insert(&key, &receipt_value).unwrap();
             trie.insert(
                 b":code",
                 include_bytes!("../../subtensor-grandpa-finality/fixtures/subtensor.wasm"),
@@ -612,6 +612,34 @@ mod tests {
         let mut bad_xt = xt.clone();
         *bad_xt.last_mut().unwrap() ^= 1;
         assert!(verify_it(&export, &header, &bad_xt, proof.clone(), hash, 3).is_err());
+        // Corrupt only the receipt value node; all code and counter proofs remain intact.
+        let mut altered_receipt_proof = proof.clone();
+        let value_node = altered_receipt_proof
+            .iter_mut()
+            .find(|node| **node == receipt_value)
+            .expect("fixture receipt value is an external trie node");
+        *value_node.last_mut().unwrap() ^= 1;
+        let receipt_error = verify(Evidence {
+            export: &export,
+            finalized_hash: block_hash,
+            block_hash,
+            header: &header,
+            extrinsic_index: 3,
+            extrinsic: &xt,
+            receipt_proof: altered_receipt_proof,
+            parent_code_proof: parent_proof.clone(),
+            target_code_proof: proof.clone(),
+            parent_pending_proof: parent_proof.clone(),
+            target_pending_proof: proof.clone(),
+            allowed_transaction_hashes: vec![other_hash, hash],
+            expected_transaction_hash: hash,
+        })
+        .err()
+        .expect("altered receipt value must fail");
+        assert!(
+            receipt_error.starts_with("receipt trie proof:"),
+            "{receipt_error}"
+        );
         let mut bad_proof = proof.clone();
         for node in &mut bad_proof {
             node[0] ^= 1;
