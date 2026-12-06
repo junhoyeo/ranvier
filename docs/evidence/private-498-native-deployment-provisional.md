@@ -44,18 +44,22 @@ three extrinsics, but neither the header's ordered extrinsics root nor the
 candidate Ethereum transaction/receipt is authenticated by this observation.
 The raw #63 proofs under `deployment-strict-proofs/` additionally cover the
 vault's mapped native `System.Account`, acceptedHead slot, and inbox records
-length. They are **not verified** until the #63 root is authenticated by a
-later GRANDPA justification. The adjacent `account-info-layout-audit.md`
-records the pinned metadata-derived SCALE layout and its limitations; the
-metadata association is not a source-to-Wasm reproducibility proof.
+length. An independent Astra review at `272dfdf` verified these trie values
+against the pinned #63 SCALE header: free 500 rao (providers 1, reserved 0,
+frozen 0), acceptedHead slot absent (zero), and inbox records length 1 (the
+sentinel). Review `strict-inspection-review-272dfdf.md` has SHA-256
+`2e54d0c5725aa8ca46773d8f8177ddb8ac96c9f9414e1f4490b702e037dbc307`.
+The #63 header has **not yet been verified final** by GRANDPA. The adjacent
+`account-info-layout-audit.md` records the metadata-derived SCALE layout and
+its limitations; metadata association is not a source-to-Wasm build proof.
 
 The block-1 preflight GRANDPA export and alias / runtime proofs were verified
 before CREATE. Snapshot-safe verifier `7e58f32` independently rechecked those
 same historical inputs; its result is retained as
 `native-plan-finality/preflight-snapshot-7e58f32.json` (SHA-256
-`c59dcf347efed87ffe4b7ede42b785bf84babd1883b12f9dafa735d8e5fb360b`). The exact deployment-block proofs have only been collected;
-they must be authenticated against a later independently verified GRANDPA
-justification, with transaction/receipt inclusion, exact parent linkage and
-complete deferred-execution checks. Deposits remain fail-closed until that
+`c59dcf347efed87ffe4b7ede42b785bf84babd1883b12f9dafa735d8e5fb360b`).
+The #62/#63 headers and proofs must be linked to a later independently
+verified GRANDPA justification. Transaction/receipt inclusion, exact parent
+linkage and complete deferred-execution checks remain open. Deposits remain fail-closed until that
 gate and a fresh independent review pass. The older Docker-chain evidence is
 historical and must not be substituted for this run.

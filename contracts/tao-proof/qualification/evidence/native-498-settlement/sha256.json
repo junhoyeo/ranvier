@@ -250,5 +250,11 @@
     "sha256": "aaf41fabe0464fbf5aac8e274643ac006683dfd26b4ddf5c2b758084a15fafad",
     "stored_as": "run/native-chain.json",
     "stored_sha256": "aaf41fabe0464fbf5aac8e274643ac006683dfd26b4ddf5c2b758084a15fafad"
+  },
+  "strict-inspection-review-272dfdf.md": {
+    "bytes": 2518,
+    "sha256": "2e54d0c5725aa8ca46773d8f8177ddb8ac96c9f9414e1f4490b702e037dbc307",
+    "stored_as": "strict-inspection-review-272dfdf.md",
+    "stored_sha256": "2e54d0c5725aa8ca46773d8f8177ddb8ac96c9f9414e1f4490b702e037dbc307"
   }
 }
