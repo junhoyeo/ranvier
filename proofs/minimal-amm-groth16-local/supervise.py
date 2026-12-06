@@ -26,7 +26,7 @@ def new_file(path, mode=0o600):
 
 def snapshot(pin, target, executable=False):
     size = pin["size"]
-    require(type(size) is int and size > 0, "invalid input size")
+    require(type(size) is int and size >= 0, "invalid input size")
     require(isinstance(pin["sha256"], str) and len(pin["sha256"]) == 64, "invalid digest")
     source = Path(pin["path"])
     require(source.is_absolute(), "input path must be absolute")
@@ -60,6 +60,27 @@ def proof_env(root):
     return env
 
 
+def process_tree(rows, root):
+    ids = {root} | {pid for pid, _, session, _ in rows if session == root}
+    while True:
+        found = ids | {pid for pid, ppid, _, _ in rows if ppid in ids}
+        if found == ids:
+            return ids
+        ids = found
+
+
+def kill_tree(root, ids):
+    for pid in ids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        os.killpg(root, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def main():
     require(len(sys.argv) == 3, "usage: supervise.py REVIEWED_CONFIG NEW_ATTEMPT_DIRECTORY")
     cfg = json.loads(Path(sys.argv[1]).read_text())
@@ -74,15 +95,6 @@ def main():
     require(set(circuits) == {".complete", "groth16_vk.bin", "groth16_circuit.bin", "groth16_pk.bin"}, "incomplete circuit pins")
     require(circuits["groth16_vk.bin"]["sha256"] == "4388a21c687fdd5f218d7e3d13190cac4c5355818d3605fd5fb811df468ee696", "wrong SDK circuit verifier key")
     require(circuits[".complete"]["size"] == 0, "invalid circuit marker")
-    for name, pin in circuits.items():
-        fd = os.open(circuit_dir / name, os.O_RDONLY | os.O_NOFOLLOW)
-        with os.fdopen(fd, "rb") as f:
-            info = os.fstat(f.fileno())
-            require(stat.S_ISREG(info.st_mode) and info.st_size == pin["size"], "circuit file size mismatch")
-            h = hashlib.sha256()
-            for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                h.update(chunk)
-            require(h.hexdigest() == pin["sha256"], "circuit hash mismatch")
     root = Path(sys.argv[2])
     require(root.is_absolute(), "attempt directory must be absolute")
     parent = root.parent
@@ -94,6 +106,15 @@ def main():
     (root / "tmp").mkdir(mode=0o700)
     for name in ("binary", "elf", "expected", "witness", "signed"):
         snapshot(pins[name], root / name, executable=name == "binary")
+    for name, pin in circuits.items():
+        fd = os.open(circuit_dir / name, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as f:
+            info = os.fstat(f.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_size == pin["size"], "circuit file size mismatch")
+            h = hashlib.sha256()
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+            require(h.hexdigest() == pin["sha256"], "circuit hash mismatch")
     env = proof_env(root)
     output = root / "proof"
     cmd = ["/usr/bin/caffeinate", "-i", "/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
@@ -111,24 +132,21 @@ def main():
     reason = None
     peaks = {"rss": 0, "footprint": 0}
     samples = 0
+    ids = set()
     start = time.monotonic()
     with new_file(root / "pipeline.log") as log, new_file(root / "telemetry.jsonl") as telemetry:
         try:
             signal.pthread_sigmask(signal.SIG_BLOCK, signals)
             try:
-                p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+                p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True,
+                                     preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, signals))
             finally:
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
             print(f"supervisor started PID {p.pid}", flush=True)
             while p.poll() is None:
-                rows = [list(map(int, line.split())) for line in subprocess.check_output(["/bin/ps", "-axo", "pid=,ppid=,rss="], text=True).splitlines() if len(line.split()) == 3]
-                ids = {p.pid}
-                while True:
-                    found = ids | {pid for pid, ppid, _ in rows if ppid in ids}
-                    if found == ids:
-                        break
-                    ids = found
-                rss = sum(rss for pid, _, rss in rows if pid in ids) * 1024
+                rows = [list(map(int, line.split())) for line in subprocess.check_output(["/bin/ps", "-axo", "pid=,ppid=,sess=,rss="], text=True).splitlines() if len(line.split()) == 4]
+                ids = process_tree(rows, p.pid)
+                rss = sum(rss for pid, _, _, rss in rows if pid in ids) * 1024
                 footprint = 0
                 for pid in ids:
                     ru = (ctypes.c_uint64 * 20)()
@@ -142,10 +160,11 @@ def main():
                 peaks["rss"] = max(peaks["rss"], rss)
                 peaks["footprint"] = max(peaks["footprint"], footprint)
                 samples += 1
+                if max(rss, footprint) > LIMIT:
+                    kill_tree(p.pid, ids)
+                    raise RuntimeError("memory limit")
                 telemetry.write((json.dumps({"unix_s": time.time(), "elapsed_s": time.monotonic()-start, "rss": rss, "footprint": footprint, "pids": sorted(ids)}) + "\n").encode())
                 telemetry.flush()
-                if max(rss, footprint) > LIMIT:
-                    raise RuntimeError("memory limit")
                 time.sleep(0.5)
         except BaseException as error:
             reason = repr(error)
@@ -153,10 +172,7 @@ def main():
             for sig in signals:
                 signal.signal(sig, signal.SIG_IGN)
             if p is not None:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                kill_tree(p.pid, ids)
                 p.wait()
     success = p is not None and p.returncode == 0 and reason is None and output.is_file() and (root / "proof.solidity").is_file()
     result = {"pid": p.pid if p else None, "exit": p.returncode if p else None, "reason": reason,

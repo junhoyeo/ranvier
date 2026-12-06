@@ -27,7 +27,9 @@ supervisor checks a separately reviewed circuit manifest before launching;
 `groth16_vk.bin` must hash to the SDK embedded verifier key SHA-256
 `4388a21c687fdd5f218d7e3d13190cac4c5355818d3605fd5fb811df468ee696`.
 The circuit and proving-key self-hashes are baseline identifiers, not
-independently authenticated provenance. Verify the pinned on-chain adapted
+independently authenticated provenance. The SDK reopens the shared cache after
+preflight, so the operator must ensure no concurrent mutation; hashing it once
+does not freeze it. Verify the pinned on-chain adapted
 verifier constants link separately. No successful local or on-chain proof is
 claimed here. Network is denied; missing artifacts cannot download at runtime.
 
@@ -43,10 +45,15 @@ files without overwriting. Other processes running under the same account can
 still mutate these files; isolation from concurrent same-user processes is an
 operator requirement, not guaranteed by file permissions or hashes alone.
 
-The supervisor runs `caffeinate -i` and a network-denying macOS sandbox, disables
-Go module network access, and samples process-tree RSS and physical footprint
-every 0.5 seconds, killing its process group above 50 GiB or on monitor failure.
-The sampled limit is not a hard kernel limit and can overshoot between samples.
+At authorized proof start, launch the supervisor in a persistent shell, not a
+normal short-lived shell. It runs `caffeinate -i` and a network-denying macOS
+sandbox, disables Go module network access, and samples descendants and session
+members' total RSS and physical footprint every 0.5 seconds. It kills the
+observed set and process group immediately above 50 GiB or on monitor failure.
+This is not a kernel limit: memory can overshoot between samples, and a process
+that reparents and leaves the session between samples may evade observation.
+If the supervisor dies, inspect and stop any remaining workload before a fresh
+attempt. There is no independent guardian.
 Core, splice, prepare-reduce, recursion executor/prover, setup, deferred, and
 gas executor worker counts and per-worker buffers are one. The global memory
 buffer is two as approved because upstream notes one may block. Rayon, Tokio,
