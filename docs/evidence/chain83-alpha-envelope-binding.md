@@ -1,5 +1,7 @@
 # Chain83 Alpha envelope composition: local native evidence
 
+**In short.** This note asks whether the chain-83 payment window can be executed from its canonical batch envelope, so that the Alpha-effects digest is bound to the exact ordered inputs. It can, natively: the envelope is checked against an explicit anchor and the real parent, execution reaches the expected v9 root, and the digest is computed. Mismatched parent and envelope pairs are rejected. The instance, epoch and height are illustrative inputs, so no settlement statement is built and nothing is proven. *Last checked against commit `63def1e` (2026-12-06).*
+
 This stacks the #152 native Alpha adapter with the #158 chain83 local envelope.
 `wire::chain83_alpha_envelope::execute` independently checks the envelope
 against an explicit `LocalBatchAnchor` and the actual parent snapshot, matches
@@ -12,6 +14,8 @@ statement or authenticate any of that external context. No proof or funded
 instance is claimed.
 
 ## Local replay
+
+The two absolute paths in the commands are machine-local, unpublished evidence; not in this repository; `identity-target` no longer existed on the originating machine on 2026-12-06 and any `CARGO_TARGET_DIR` works. Of the three `$P` inputs, `payment-outputs.bcs` and `parent.bcs` are tracked as [`fixtures/taocoin-combined-local-observations/alpha-payment-outputs.bcs`](../../fixtures/taocoin-combined-local-observations/alpha-payment-outputs.bcs) and [`fixtures/tao-withdraw-linear/parent.bcs`](../../fixtures/tao-withdraw-linear/parent.bcs) (same SHA-256, compared on 2026-12-06). `payment-parent.bcs` is not tracked.
 
 With the existing fixture and pinned native cache, from
 `crates/ranvier-aptos-executor`:
