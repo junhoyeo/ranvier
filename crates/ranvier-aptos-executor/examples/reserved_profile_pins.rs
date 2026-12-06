@@ -18,12 +18,47 @@ use move_core_types::identifier::Identifier;
 use move_vm_runtime::WithRuntimeEnvironment;
 use ranvier_aptos_executor::{state_commitment, wire, AptosExecutor, ExecutionSettings};
 use ranvier_core::Mode;
-use std::{fs, path::PathBuf};
+use std::{collections::BTreeSet, fs, path::PathBuf, sync::Mutex};
+
+struct RecordingView {
+    rows: ranvier_aptos_executor::StateSnapshot,
+    reads: Mutex<BTreeSet<StateKey>>,
+}
+impl TStateView for RecordingView {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 {
+        2
+    }
+    fn get_usage(
+        &self,
+    ) -> aptos_types::state_store::StateViewResult<
+        aptos_types::state_store::state_storage_usage::StateStorageUsage,
+    > {
+        Ok(aptos_types::state_store::state_storage_usage::StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(
+        &self,
+        key: &StateKey,
+    ) -> aptos_types::state_store::StateViewResult<aptos_types::state_store::state_slot::StateSlot>
+    {
+        self.reads
+            .lock()
+            .map_err(|_| {
+                aptos_types::state_store::errors::StateViewError::Other("poisoned reads".into())
+            })?
+            .insert(key.clone());
+        Ok(
+            aptos_types::state_store::state_slot::StateSlot::from_db_get(
+                self.rows.get(key).cloned().map(|v| (1, v)),
+            ),
+        )
+    }
+}
 
 fn main() -> Result<()> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
-    let [parent_file, out] = args.as_slice() else {
-        anyhow::bail!("usage: reserved_profile_pins PINNED_PARENT NEW_OUTPUT_DIR");
+    let [parent_file, signed_file, raw_file, out] = args.as_slice() else {
+        anyhow::bail!("usage: reserved_profile_pins PINNED_PARENT PINNED_SIGNED PINNED_RAW_OUTPUT NEW_OUTPUT_DIR");
     };
     let bytes = fs::read(parent_file)?;
     ensure!(
@@ -108,7 +143,54 @@ fn main() -> Result<()> {
         "sentinel failed on original parent: {:?}",
         sentinel_outputs.first().map(|o| o.status())
     );
+    let signed_bytes = fs::read(signed_file)?;
+    let raw_bytes = fs::read(raw_file)?;
+    ensure!(
+        hash(&signed_bytes) == "92641817088787741b88b4294e188977070e9ce89d846e9fcc1a43d56bcc779b",
+        "wrong signed publication"
+    );
+    ensure!(
+        hash(&raw_bytes) == "541c22e578f48ab41bd442df64b81a297f58e8d5462b2dba92f92d66350e1682",
+        "wrong raw output"
+    );
+    let signed: aptos_types::transaction::SignedTransaction = bcs::from_bytes(&signed_bytes)?;
+    signed.verify_signature()?;
+    let raw: Vec<aptos_types::transaction::TransactionOutput> = bcs::from_bytes(&raw_bytes)?;
+    let recording = RecordingView {
+        rows: state.to_btree_map(),
+        reads: Mutex::new(BTreeSet::new()),
+    };
+    // Record preflight config lookups plus the cold VM reads on the same parent.
+    for key in [
+        StateKey::on_chain_config::<aptos_types::chain_id::ChainId>()?,
+        StateKey::on_chain_config::<Features>()?,
+        StateKey::on_chain_config::<GasSchedule>()?,
+        StateKey::on_chain_config::<GasScheduleV2>()?,
+    ] {
+        recording.get_state_value(&key)?;
+    }
+    let replay = vm.execute(&recording, vec![signed], Mode::SequentialOnly)?;
+    ensure!(
+        replay == raw,
+        "cold replay differs from retained raw output"
+    );
+    let mut reads = recording
+        .reads
+        .into_inner()
+        .map_err(|_| anyhow::anyhow!("poisoned reads"))?;
+    let cold_reads = reads.len();
+    for output in &raw {
+        reads.extend(
+            output
+                .write_set()
+                .write_op_iter()
+                .map(|(key, _)| key.clone()),
+        );
+    }
+    let reads_bytes = bcs::to_bytes(&reads.into_iter().collect::<Vec<_>>())?;
     let report = serde_json::json!({
+        "cold_reads": cold_reads,
+        "reads_union_output_writes_sha3": hash(&reads_bytes),
         "scope": "local test parent config; not production authority or gate verdict",
         "chain_id": state.get_chain_id()?.id(),
         "sentinel_sender": sponsor.address().to_hex_literal(),
@@ -127,6 +209,7 @@ fn main() -> Result<()> {
         "mem_builtin_sha3": hash(&mem),
     });
     fs::create_dir(out)?;
+    fs::write(out.join("reads-union-writes.bcs"), reads_bytes)?;
     fs::write(out.join("sentinel.bcs"), bcs::to_bytes(&sentinel)?)?;
     fs::write(
         out.join("sentinel-outputs.bcs"),
