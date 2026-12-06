@@ -807,7 +807,10 @@ mod assumed_parent_output_tests {
         let strict = AuthenticatedFullRecordingView::new(parent.values.clone(), 1, full_root).unwrap();
         let authenticated = AuthenticatedParent::from_full_recording(&strict, absent.into_iter().collect()).unwrap();
         let checked = vec![publish.clone(), sentinel.clone()].into_iter().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
-        let err = match executor.execute_checked_full_assuming_verified_publishes(&authenticated, checked, &pins) {
+        let reserved_starts = Arc::new(move_vm_runtime::ScopedTxnStartObserver::new());
+        let reserved_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings { concurrency_level: 1, max_gas_per_block: 8_000_000 }).unwrap()
+            .with_test_txn_start_observer(Arc::clone(&reserved_starts));
+        let err = match reserved_executor.execute_checked_full_assuming_verified_publishes(&authenticated, checked, &pins) {
             Err(err) => err,
             Ok(_) => panic!("reserved publish unexpectedly passed strict gate"),
         };
@@ -818,12 +821,10 @@ mod assumed_parent_output_tests {
             }
             _ => panic!("unexpected strict gate error: {err:?}"),
         }
+        assert_eq!(reserved_starts.starts(), vec![0], "reserved failure must precede transaction N+1");
         assert_eq!(crate::state_commitment(strict.snapshot()).unwrap(), root);
         let after = executor.execute(&strict, vec![sentinel], ranvier_core::Mode::SequentialOnly).unwrap();
         assert_eq!(after[0].status(), &TransactionStatus::Keep(ExecutionStatus::Success));
-        // This asserts later usability, not that N+1 was never attempted in the
-        // failed block. That requires an attempt-owned execution observer.
-
         // Same signed package-publish shape, metadata and module bytecode as
         // the reserved case, relocated only to the genuine sponsor address.
         // The second signed transaction calls its public function via a Move
@@ -900,7 +901,11 @@ mod assumed_parent_output_tests {
         let positive_view = AuthenticatedFullRecordingView::new(parent.values, 1, full_root).unwrap();
         let positive_parent = AuthenticatedParent::from_full_recording(&positive_view, positive_absent.into_iter().collect()).unwrap();
         let checked = vec![positive_publish, call].into_iter().map(CheckedForExecution::check).collect::<Result<Vec<_>>>().unwrap();
-        let positive = executor.execute_checked_full_assuming_verified_publishes(&positive_parent, checked, &pins).unwrap();
+        let positive_starts = Arc::new(move_vm_runtime::ScopedTxnStartObserver::new());
+        let positive_executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings { concurrency_level: 1, max_gas_per_block: 8_000_000 }).unwrap()
+            .with_test_txn_start_observer(Arc::clone(&positive_starts));
+        let positive = positive_executor.execute_checked_full_assuming_verified_publishes(&positive_parent, checked, &pins).unwrap();
+        assert_eq!(positive_starts.starts(), vec![0, 1]);
         assert_eq!(positive.outputs, positive_raw);
         assert_eq!(positive.roots, cold_roots);
         assert_eq!(positive.post_version, 3);
