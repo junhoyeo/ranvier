@@ -7,12 +7,14 @@ use aptos_crypto::HashValue;
 use ranvier_aptos_executor::{execution_spec::ExecutionSpecV1, proving_work_spec::Calibrated, AptosExecutor, ExecutionSettings};
 use std::{ffi::OsStr, fs};
 
-pub fn executor(spec_path: &OsStr, pin_path: &OsStr, features: &[u8], gas: &[u8]) -> Result<AptosExecutor> {
+pub fn executor(spec_path: &OsStr, pin_path: &OsStr, chain_id: u8, features: &[u8], gas: &[u8]) -> Result<AptosExecutor> {
     let bytes = fs::read(spec_path)?;
+    ensure!(bytes.len() <= ranvier_aptos_executor::execution_spec::MAX_EMBEDDED_EXECUTION_SPEC_BYTES, "spec too large");
     let spec: ExecutionSpecV1 = bcs::from_bytes(&bytes)?;
     ensure!(bcs::to_bytes(&spec)? == bytes, "noncanonical execution spec");
     let pin: [u8; 32] = fs::read(pin_path)?.try_into().map_err(|_| anyhow::anyhow!("expected 32-byte spec pin"))?;
     spec.check_v3_execution_mode(ranvier_core::Mode::SequentialOnly)?;
+    ensure!(chain_id == 184 && spec.chain_id == Calibrated::Value(chain_id), "chain ID differs from #222 parent or spec");
     ensure!(spec.features_bcs == Calibrated::Value(features.to_vec()), "spec features differ from parent");
     let gas_digest: [u8; 32] = *HashValue::sha3_256_of(gas).as_ref();
     ensure!(spec.gas_schedule_hash == Calibrated::Value(gas_digest), "spec gas differs from parent");

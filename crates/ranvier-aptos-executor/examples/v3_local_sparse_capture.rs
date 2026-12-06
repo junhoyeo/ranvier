@@ -10,6 +10,7 @@ mod v3_draft_executor;
 use anyhow::{ensure, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
+    on_chain_config::OnChainConfig,
     state_store::{state_key::StateKey, state_slot::StateSlot,
         state_storage_usage::StateStorageUsage, StateViewResult, TStateView},
     transaction::{SignedTransaction, TransactionStatus},
@@ -59,7 +60,9 @@ fn main() -> Result<()> {
     let chain_key = StateKey::on_chain_config::<aptos_types::chain_id::ChainId>()?;
     let features = parent.values.get(&feature_key).ok_or_else(|| anyhow::anyhow!("missing features"))?.bytes();
     let gas = parent.values.get(&gas_key).ok_or_else(|| anyhow::anyhow!("missing gas"))?.bytes();
-    let vm = v3_draft_executor::executor(spec_path, pin_path, features.as_ref(), gas.as_ref())?;
+    let chain_id = aptos_types::chain_id::ChainId::fetch_config(&view)
+        .ok_or_else(|| anyhow::anyhow!("missing chain ID"))?.id();
+    let vm = v3_draft_executor::executor(spec_path, pin_path, chain_id, features.as_ref(), gas.as_ref())?;
     let outputs = vm.execute(&view, txs.clone(), Mode::SequentialOnly)?;
     ensure!(outputs.len() == txs.len(), "output count mismatch");
     ensure!(outputs.iter().all(|out| matches!(out.status(), TransactionStatus::Keep(_))),

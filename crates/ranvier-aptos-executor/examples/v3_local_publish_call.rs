@@ -7,7 +7,7 @@ mod v3_draft_executor;
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::{ed25519::{Ed25519PrivateKey, Ed25519PublicKey}, HashValue};
 use aptos_transaction_simulation::Account;
-use aptos_types::{chain_id::ChainId, state_store::{state_key::StateKey, state_slot::StateSlot,
+use aptos_types::{chain_id::ChainId, on_chain_config::OnChainConfig, state_store::{state_key::StateKey, state_slot::StateSlot,
     state_storage_usage::StateStorageUsage, StateViewResult, TStateView},
     transaction::{EntryFunction, ExecutionStatus, TransactionStatus}};
 use ranvier_aptos_executor::{apply_outputs, state_commitment, strict_fee_statement,
@@ -124,7 +124,8 @@ fn main() -> Result<()> {
     ensure!(start_balance >= 2 * MAX_GAS * GAS_PRICE, "publisher lacks maximum gas budget");
     let features_key = StateKey::on_chain_config::<aptos_types::on_chain_config::Features>()?;
     let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
-    let vm = v3_draft_executor::executor(spec_path, pin_path,
+    let chain_id = ChainId::fetch_config(&View(&parent)).context("missing chain ID")?.id();
+    let vm = v3_draft_executor::executor(spec_path, pin_path, chain_id,
         parent.values.get(&features_key).context("missing features")?.bytes().as_ref(),
         parent.values.get(&gas_key).context("missing gas schedule")?.bytes().as_ref())?;
     let outputs = vm.execute(&View(&parent), txs.clone(), ranvier_core::Mode::SequentialOnly)?;

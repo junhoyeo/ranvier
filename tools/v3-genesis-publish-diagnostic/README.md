@@ -17,7 +17,9 @@ both steps for debugging only. Capture the entire ordered batch against the
 pre-publish parent for the guest; never concatenate step witnesses. The resulting
 inputs have not yet been verified by a guest. Serialized output comparison covers
 statuses, gas, writes and events, not serde-skipped TransactionAuxiliaryData. Do not use this draft as proof,
-authorization, production evidence, or a claim of parity.
+authorization, production evidence, or a claim of parity. The caller-supplied
+spec and pin are not intrinsically build-owned; tie their exact bytes to the
+reviewed guest ELF build before comparing results. No chain-4 spec can be used.
 
 Genesis handoff: local evidence directory `v3-genesis-evidence-800842e`,
 parent SHA3-256 `35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e`;
