@@ -30,13 +30,19 @@ the only package-source change is `aptos-vm-environment` from git to this local
 overlay. Metadata is not a build or a runtime observation. The direct
 fixture preparation and capture tests, and separate `verifier_boundary` guest
 entrypoint, are source-only and unvalidated. The upgrade setup records the
-base publication status and stops if it is not successful. The capture writes a
-cold status and only exports a witness if strict full and sparse replay agree;
-a non-Keep or gate error is a blocked capture, not a verifier classification.
-The separate guest reads profile, witness, signed transaction and native verifier
-BCS in that order, compares the complete configuration bytes and commits them
-in its boundary-domain public tuple. Use `proving_calibration.py prepare` with
-`--verifier-config` and separately pin the resulting manifest, capture files,
+base publication status and stops if it is not successful. The capture checks
+that the installed base bytes and removed public function match the candidate.
+It writes a cold status and only exports a witness if strict full and sparse
+replay agree; a non-Keep or gate error is a blocked capture, not a verifier
+classification. Keep failures remain unattributed without direct status evidence.
+The guest reads profile, witness, signed transaction and native verifier BCS in
+that order. It observes the full verifier bytes in a separately constructed
+`AptosEnvironment` over the replay witness, compares them with native bytes, and
+commits them in its boundary-domain public tuple. This is not the same instance
+as the block execution environment; the strict executor separately requires the
+runtime verifier identity to match its feature/gas-derived identity. These
+checks remain untested. Use `proving_calibration.py prepare` with
+`--family verifier-boundary --verifier-config` and separately pin the resulting manifest, capture files,
 feature/gas inputs, new ELF and build revision. Native fixture setup uses a
 2,000,000 transaction gas cap and a 100,000,000 block gas cap. Transaction
 size, gas, and package policy may block before the verifier or compatibility

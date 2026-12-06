@@ -13,9 +13,17 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_types::transaction::{SignedTransaction, TransactionPayload, TransactionStatus};
-use move_binary_format::CompiledModule;
+use move_binary_format::{access::ModuleAccess, file_format::Visibility, CompiledModule};
 use ranvier_core::Mode;
 use std::{collections::BTreeSet, env, fs, path::Path};
+
+fn has_public_f2047(module: &CompiledModule) -> bool {
+    module.function_defs.iter().any(|def| {
+        let handle = module.function_handle_at(def.function);
+        def.visibility == Visibility::Public
+            && module.identifier_at(handle.name).as_str() == "f2047"
+    })
+}
 
 fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
@@ -62,11 +70,20 @@ fn capture_direct_boundary() -> Result<()> {
         entry.module().address() == &move_core_types::account_address::AccountAddress::ONE
             && entry.module().name().as_str() == "code"
             && entry.function().as_str() == "publish_package_txn"
+            && entry.ty_args().is_empty()
             && entry.args().len() == 2,
         "not a direct package publication"
     );
+    let metadata: Vec<u8> = bcs::from_bytes(&entry.args()[0])?;
     let modules: Vec<Vec<u8>> = bcs::from_bytes(&entry.args()[1])?;
-    ensure!(modules.len() == 1, "expected one submitted module");
+    ensure!(
+        bcs::to_bytes(&metadata)? == entry.args()[0] && bcs::to_bytes(&modules)? == entry.args()[1],
+        "noncanonical publication arguments"
+    );
+    ensure!(
+        modules.len() == 1 && !txns[0].sender().is_special(),
+        "expected one module and non-special publisher"
+    );
     let module = CompiledModule::deserialize(&modules[0])?;
     ensure!(
         module.self_id().address() == &txns[0].sender(),
@@ -77,9 +94,35 @@ fn capture_direct_boundary() -> Result<()> {
         module.function_defs.len() == expected_count,
         "compiled function count mismatch"
     );
+    let module_key = aptos_types::state_store::state_key::StateKey::module_id(&module.self_id());
+    let base_bytes = if case == "upgrade-incompatible" {
+        let bytes = fs::read(input.join("base-module.mv"))?;
+        let base = CompiledModule::deserialize(&bytes)?;
+        ensure!(
+            base.self_id() == module.self_id()
+                && base.function_defs.len() == 2048
+                && has_public_f2047(&base)
+                && !has_public_f2047(&module),
+            "invalid upgrade pair"
+        );
+        let installed = parent
+            .values
+            .get(&module_key)
+            .context("base module absent from parent")?;
+        ensure!(
+            installed.bytes().as_ref() == bytes.as_slice(),
+            "base module bytes not installed in parent"
+        );
+        Some(bytes)
+    } else {
+        ensure!(
+            !parent.values.contains_key(&module_key),
+            "fresh candidate exists in parent"
+        );
+        None
+    };
     let features = fs::read(input.join("features.bcs"))?;
     let gas = fs::read(input.join("gas-v2.bcs"))?;
-    let verifier = boundary_verifier_config_bcs(&features, &gas)?;
     let root = expected_root;
     let context = LabBatchContext {
         expected_chain_id: txns[0].chain_id().id(),
@@ -103,6 +146,7 @@ fn capture_direct_boundary() -> Result<()> {
         max_gas_per_block: 100_000_000,
     };
     let cold = pinned_full(&parent_bytes, root, version)?;
+    let verifier = boundary_verifier_config_bcs(&cold)?;
     let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
         concurrency_level: 1,
         max_gas_per_block: context.max_gas_per_block,
@@ -111,16 +155,21 @@ fn capture_direct_boundary() -> Result<()> {
     write_new(&output, "parent.bcs", &parent_bytes)?;
     write_new(&output, "transactions.bcs", &signed)?;
     write_new(&output, "module.mv", &modules[0])?;
+    if let Some(bytes) = &base_bytes {
+        write_new(&output, "base-module.mv", bytes)?;
+    }
     write_new(&output, "features.bcs", &features)?;
     write_new(&output, "gas-v2.bcs", &gas)?;
     write_new(&output, "verifier.bcs", &verifier)?;
     let mut report = serde_json::json!({
         "case": case, "phase": "cold",
         "module_id": module.self_id().to_string(), "function_definitions": module.function_defs.len(),
-        "module_bytes": modules[0].len(), "module_sha3": HashValue::sha3_256_of(&modules[0]).to_string(),
-        "signed_sha3": HashValue::sha3_256_of(&signed).to_string(),
-        "parent_root": root.to_string(), "parent_version": version,
-        "verifier_config_sha3": HashValue::sha3_256_of(&verifier).to_string(),
+        "module_bytes": modules[0].len(), "module_sha3": format!("{:x}", HashValue::sha3_256_of(&modules[0])),
+        "base_module_sha3": base_bytes.as_ref().map(|bytes| format!("{:x}", HashValue::sha3_256_of(bytes))),
+        "signed_sha3": format!("{:x}", HashValue::sha3_256_of(&signed)),
+        "parent_root": format!("{:x}", root), "parent_version": version,
+        "verifier_config_sha3": format!("{:x}", HashValue::sha3_256_of(&verifier)),
+        "classification": "unattributed",
         "max_function_definitions": 2048, "max_gas_per_block": context.max_gas_per_block,
         "staged": "untested", "in_batch": "untested",
     });
@@ -170,6 +219,14 @@ fn capture_direct_boundary() -> Result<()> {
                     module_writes.len() == 1,
                     "successful publish did not write exactly one target module"
                 );
+                ensure!(
+                    if case == "upgrade-incompatible" {
+                        module_writes[0].1.is_modification()
+                    } else {
+                        module_writes[0].1.is_creation()
+                    },
+                    "wrong target module write kind"
+                );
                 let written = module_writes[0]
                     .1
                     .as_state_value()
@@ -178,6 +235,7 @@ fn capture_direct_boundary() -> Result<()> {
                     written.bytes().as_ref() == modules[0].as_slice(),
                     "target module bytes differ"
                 );
+                report["classification"] = "installed-exact-module".into();
             } else {
                 ensure!(
                     module_writes.is_empty(),
@@ -208,6 +266,10 @@ fn capture_direct_boundary() -> Result<()> {
                     max_bytes: MAX_WITNESS_BYTES,
                 },
                 |full| {
+                    ensure!(
+                        boundary_verifier_config_bcs(full)? == verifier,
+                        "strict-full environment verifier mismatch"
+                    );
                     let run = execute_on_assumed_full(
                         &context,
                         root,
@@ -227,6 +289,14 @@ fn capture_direct_boundary() -> Result<()> {
             let witness = WitnessState::new(root, version, &captured.witness)?;
             let replay = execute_on_assumed_witness(&context, root, version, &witness, &signed)?;
             ensure!(
+                boundary_verifier_config_bcs(&replay.witness)? == verifier,
+                "sparse environment verifier mismatch"
+            );
+            ensure!(
+                replay.witness.missing_keys()?.is_empty(),
+                "sparse environment observation missed keys"
+            );
+            ensure!(
                 bcs::to_bytes(&replay.outputs)? == output_bytes && replay.roots == captured.roots,
                 "full/sparse output or root mismatch"
             );
@@ -236,7 +306,8 @@ fn capture_direct_boundary() -> Result<()> {
             );
             replay.witness.ensure_no_extra()?;
             report["witness_bytes"] = captured.witness.len().into();
-            report["witness_sha3"] = HashValue::sha3_256_of(&captured.witness).to_string().into();
+            report["witness_sha3"] =
+                format!("{:x}", HashValue::sha3_256_of(&captured.witness)).into();
             write_new(&output, "witness.bcs", &captured.witness)?;
             write_new(&output, "outputs.bcs", &output_bytes)?;
             write_new(&output, "roots.bcs", &bcs::to_bytes(&captured.roots)?)?;
@@ -262,7 +333,6 @@ fn prepare_boundary_fixture() -> Result<()> {
         state_store::{state_key::StateKey, state_value::StateValue},
         transaction::{EntryFunction, ExecutionStatus},
     };
-    use move_binary_format::{access::ModuleAccess, file_format::Visibility};
     use move_core_types::identifier::Identifier;
     let build = std::path::PathBuf::from(env::var("RANVIER_BOUNDARY_BUILD")?);
     let output = std::path::PathBuf::from(env::var("RANVIER_BOUNDARY_PREPARE_OUTPUT")?);
@@ -346,13 +416,6 @@ fn prepare_boundary_fixture() -> Result<()> {
             candidate.self_id() == original.self_id(),
             "upgrade module identity mismatch"
         );
-        let has_public_f2047 = |module: &CompiledModule| {
-            module.function_defs.iter().any(|def| {
-                let handle = module.function_handle_at(def.function);
-                def.visibility == Visibility::Public
-                    && module.identifier_at(handle.name).as_str() == "f2047"
-            })
-        };
         ensure!(
             has_public_f2047(&original) && !has_public_f2047(&candidate),
             "upgrade candidate did not remove the base public function"
@@ -405,7 +468,7 @@ fn prepare_boundary_fixture() -> Result<()> {
     write_new(&output, "parent-root.bcs", &bcs::to_bytes(&root)?)?;
     write_new(&output, "COMPLETE", b"local boundary fixture\n")?;
     println!(
-        "publisher={} parent_root={} version={} max_transaction_gas=2000000",
+        "publisher={} parent_root={:x} version={} max_transaction_gas=2000000",
         publisher.address().to_hex_literal(),
         root,
         version

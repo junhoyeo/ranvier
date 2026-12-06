@@ -56,9 +56,10 @@ pub fn main() {
         "noncanonical profile"
     );
     assert_eq!(profile.schema_version, 1, "profile schema");
+    assert_eq!(profile.family, "verifier-boundary", "boundary family");
     assert!(
-        !profile.family.is_empty() && !profile.case.is_empty(),
-        "case identity"
+        ["limit", "over", "upgrade-incompatible"].contains(&profile.case.as_str()),
+        "boundary case"
     );
     assert_eq!(
         *HashValue::sha3_256_of(&witness_bcs).as_ref(),
@@ -72,14 +73,8 @@ pub fn main() {
     );
     let count = usize::try_from(profile.transaction_count).expect("transaction count");
     assert!(
-        count > 0 && profile.expected_roots.len() == count,
+        count == 1 && profile.expected_roots.len() == count,
         "fixture count"
-    );
-    let verifier_bcs = boundary_verifier_config_bcs(&profile.features_bcs, &profile.gas_v2_bcs)
-        .expect("boundary verifier config");
-    assert_eq!(
-        verifier_bcs, expected_verifier_bcs,
-        "native verifier configuration mismatch"
     );
     let root = HashValue::new(profile.parent_root);
     let context = LabBatchContext {
@@ -106,6 +101,20 @@ pub fn main() {
         &signed_bcs,
     )
     .expect("strict sparse replay");
+    let verifier_bcs =
+        boundary_verifier_config_bcs(&result.witness).expect("boundary verifier config");
+    assert!(
+        result
+            .witness
+            .missing_keys()
+            .expect("config missing-key audit")
+            .is_empty(),
+        "environment observation read a missing key"
+    );
+    assert_eq!(
+        verifier_bcs, expected_verifier_bcs,
+        "native verifier configuration mismatch"
+    );
     assert_eq!(result.outputs.len(), count, "output count");
     let output_bcs = bcs::to_bytes(&result.outputs).expect("output BCS");
     assert_eq!(

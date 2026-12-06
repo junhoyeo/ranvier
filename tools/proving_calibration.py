@@ -61,6 +61,11 @@ def write_new(path, data):
 
 
 def prepare(a):
+    if a.family == "verifier-boundary":
+        if not a.verifier_config or a.case not in ("limit", "over", "upgrade-incompatible"):
+            raise ValueError("boundary family requires its verifier BCS and a boundary case")
+    elif a.verifier_config:
+        raise ValueError("verifier BCS is restricted to the boundary family")
     inputs = {name: Path(getattr(a, name)).resolve() for name in
               ("witness", "signed", "outputs", "features", "gas_v2")}
     root_source = "roots" if a.roots else "roots_manifest"
@@ -198,7 +203,7 @@ def main():
     for name in ("witness", "signed", "outputs", "features", "gas-v2", "out",
                  "parent-root", "option-builtin-hash", "mem-builtin-hash", "case"):
         prep.add_argument("--" + name, required=True)
-    prep.add_argument("--family", choices=("260", "262", "263"), required=True)
+    prep.add_argument("--family", choices=("260", "262", "263", "verifier-boundary"), required=True)
     root_args = prep.add_mutually_exclusive_group(required=True)
     root_args.add_argument("--roots", help="native canonical BCS roots vector")
     root_args.add_argument("--roots-manifest", help="native JSON manifest with ordered roots_after")
