@@ -61,8 +61,14 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   Integration must pin units, caps and checked overflow behavior and account
   for mandatory deposits and system work. All bounds and coefficients need
   calibration. This prototype's reservation is not established sound.
-- The guest must prove the successor cursor as part of the transition. Only the
-  paired vault may update the L1 cursor after verifying that proof; the guest
-  does not update L1 state directly.
+- The guest must prove the DA digest, forced range `(from, to]`, accumulator at
+  `to`, and the L1 snapshot/block anchor. The vault independently checks the
+  anchor is no more than `N` L1 blocks old, that the accumulator equals its
+  stored value at `to`, that the accepted cursor continues from `from`, and
+  that every entry due at the actual L1 block has index at most `to`. `N` is an
+  uncalibrated placeholder. Only the paired vault advances the L1 cursor after
+  proof admission; the guest does not update L1 state directly. The mapping
+  between this boundary notation and the queue's exclusive `end` must be pinned
+  at integration. None of these anchor checks is implemented here.
 
 No guest, vault, or v2 behavior is modified by this component.
