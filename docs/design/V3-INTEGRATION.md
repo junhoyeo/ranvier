@@ -101,8 +101,10 @@ prior #225 requirement conflict in favor of this policy; #221's inactivity timer
 must be superseded. Triggering escape snapshots the last proof-admitted root,
 version, boundary and cursors atomically, permanently stops proof admission,
 new deposits and new forced items, and preserves pending accepted outbox claims
-with the same cross-freeze nullifiers. Refund only L1 deposits beyond the frozen
-consumed cursor, exactly once to their recorded depositors. Escape claims must
+with the same cross-freeze nullifiers. Freeze the independently recorded inbox
+tail as well as the consumed-deposit count. Refund each zero-based deposit index
+`i` with `frozenConsumedCount <= i < frozenInboxTail` exactly once to its
+recorded depositor; test both endpoints, including index zero. Escape claims must
 prove every supported balance location and the registered native recipient
 against the frozen root, with account-level nullification and aggregate escape
 amount bounded by frozen supply. Preserve the separate existential-deposit
@@ -130,9 +132,13 @@ caps and commit the checked result as `proving_cost_total`. The vault relies on
 the proof and pinned spec digest, not an independent reconstruction of this
 cost. The spec also pins maximum functions per module and per transaction;
 these limits and proving coefficients remain placeholders until calibrated and
-must prevent spec finalization. Forced Discard is an independently verified
+must prevent spec finalization. The guest executes and proves the entire selected authenticated FIFO forced
+prefix before ordinary items. Forced Discard is an independently verified
 consumed-item outcome with unchanged root, not an ordinary included Discard;
-ordinary Discards are invalid. The guest does not claim host-provided roots,
+ordinary Discards and Retry are invalid. Before spec finalization, establish
+that the checked worst-case K-prefix cost and shape fit the batch budget and
+pinned witness, signed-byte, gas and mandatory-system-work caps. A per-batch
+cost inequality alone does not establish reservation capacity or liveness. The guest does not claim host-provided roots,
 queue accumulators, lengths, fee figures or outputs as facts. Anchor and L1
 context are guest-bound inputs checked by vault, not externally trusted witness.
 
