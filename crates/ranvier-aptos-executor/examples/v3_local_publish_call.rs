@@ -153,6 +153,11 @@ fn main() -> Result<()> {
     let mut verifier = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas.feature_version, &features);
     verifier.max_function_definitions = Some(2048);
     let verifier_bytes = bcs::to_bytes(&verifier)?;
+    use aptos_gas_schedule::{AptosGasParameters, FromOnChainGasSchedule};
+    let gas_params = AptosGasParameters::from_on_chain_gas_schedule(&gas.clone().into_btree_map(), gas.feature_version)
+        .map_err(|error| anyhow::anyhow!("invalid gas schedule: {error}"))?;
+    let min_gas_price: u64 = gas_params.vm.txn.min_price_per_gas_unit.into();
+    ensure!(min_gas_price >= 1 && GAS_PRICE >= min_gas_price, "invalid gas minimum or diagnostic price");
     ensure!(parent.values.get(&module_key).context("published module missing")?.bytes().as_ref() == module.as_slice(), "published module differs");
     ensure!(parent.values.get(&marker_key).context("marker missing")?.bytes().as_ref() == 1u64.to_le_bytes().as_slice(), "incorrect marker value");
     let observation = serde_json::json!({"synthetic":true,"l1_authenticated":false,
@@ -168,7 +173,7 @@ fn main() -> Result<()> {
         "features_sha3":format!("{:x}",HashValue::sha3_256_of(&steps[0].3)),
         "gas_schedule_sha3":format!("{:x}",HashValue::sha3_256_of(&steps[0].4)),
         "verifier_config_sha3":format!("{:x}",HashValue::sha3_256_of(&verifier_bytes)),
-        "verifier_max_function_definitions":2048,
+        "verifier_max_function_definitions":2048,"minimum_gas_unit_price":min_gas_price,
         "gas_unit_price":GAS_PRICE,"gas_units":fees.iter().map(|f|f.gas_used()).collect::<Vec<_>>(),
         "storage_refund_rao":fees.iter().map(|f|f.storage_fee_refund()).collect::<Vec<_>>()});
     let out = Path::new(out_dir);

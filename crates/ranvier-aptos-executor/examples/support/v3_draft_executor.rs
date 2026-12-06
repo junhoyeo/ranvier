@@ -21,6 +21,11 @@ pub fn executor(spec_path: &OsStr, pin_path: &OsStr, chain_id: u8, features: &[u
     ensure!(spec.gas_schedule_hash == Calibrated::Value(gas_digest), "spec gas differs from parent");
     let feature_config: Features = bcs::from_bytes(features).context("invalid parent features")?;
     let gas_config: GasScheduleV2 = bcs::from_bytes(gas).context("invalid parent gas schedule")?;
+    use aptos_gas_schedule::{AptosGasParameters, FromOnChainGasSchedule};
+    let gas_params = AptosGasParameters::from_on_chain_gas_schedule(&gas_config.clone().into_btree_map(), gas_config.feature_version)
+        .map_err(|error| anyhow::anyhow!("invalid gas schedule: {error}"))?;
+    let minimum: u64 = gas_params.vm.txn.min_price_per_gas_unit.into();
+    ensure!(minimum >= 1 && spec.minimum_user_gas_unit_price == Calibrated::Value(minimum), "spec minimum gas price differs from parent");
     let mut verifier = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas_config.feature_version, &feature_config);
     verifier.max_function_definitions = Some(2048);
     ensure!(spec.v3_verifier_config()? == verifier, "spec verifier differs from parent-derived draft config");

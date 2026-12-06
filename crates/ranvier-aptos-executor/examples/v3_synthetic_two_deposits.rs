@@ -218,11 +218,16 @@ fn main() -> Result<()> {
     let mut verifier = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas.feature_version, &features);
     verifier.max_function_definitions = Some(2048);
     let verifier_bytes = bcs::to_bytes(&verifier)?;
+    use aptos_gas_schedule::{AptosGasParameters, FromOnChainGasSchedule};
+    let gas_params = AptosGasParameters::from_on_chain_gas_schedule(&gas.clone().into_btree_map(), gas.feature_version)
+        .map_err(|error| anyhow::anyhow!("invalid gas schedule: {error}"))?;
+    let min_gas_price: u64 = gas_params.vm.txn.min_price_per_gas_unit.into();
+    ensure!(min_gas_price >= 1, "zero minimum gas price");
     let config_report = serde_json::json!({"post_root":roots.last().context("missing deposit root")?,
         "post_version":parent.version,"features_sha3":format!("{:x}",HashValue::sha3_256_of(features_bytes)),
         "gas_schedule_sha3":format!("{:x}",HashValue::sha3_256_of(gas_bytes)),
         "verifier_config_sha3":format!("{:x}",HashValue::sha3_256_of(&verifier_bytes)),
-        "verifier_max_function_definitions":2048});
+        "verifier_max_function_definitions":2048,"minimum_gas_unit_price":min_gas_price});
     let dir = Path::new(output_dir);
     ensure!(dir.is_dir() && fs::read_dir(dir)?.next().is_none(), "output directory must be empty");
     write_new(dir, "features.bcs", features_bytes)?;
