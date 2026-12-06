@@ -380,19 +380,22 @@ contract NativeAtomicVaultV3Test {
         bytes memory e = hex"01"; V.Transition memory t = transition(e);
         t.newBoundary.depositsCount = 1;
         (t.newBoundary.depositsDigest, t.newBoundary.depositsCumulative) = vault.INBOX().prefix(1);
-        t.newBoundary.supply = 6; t.newBoundary.issuedWithdrawals = 4;
+        t.newBoundary.supply = 4; t.newBoundary.issuedWithdrawals = 6;
         S.Obligation memory leaf = S.Obligation(vault.instance(), 0, 1, 0, bytes32(uint256(9)), 0, 4, bytes32(uint256(0x777)));
-        S.Obligation[] memory leaves = new S.Obligation[](1); leaves[0] = leaf;
-        t.outboxCount = 1; t.outboxRoot = S.outboxRoot(leaves);
+        S.Obligation memory historical = S.Obligation(vault.instance(), 0, 1, 1, bytes32(uint256(10)), 0, 2, bytes32(uint256(0xaaa)));
+        S.Obligation[] memory leaves = new S.Obligation[](2); leaves[0] = leaf; leaves[1] = historical;
+        t.outboxCount = 2; t.outboxRoot = S.outboxRoot(leaves);
+        bytes32[] memory proof = S.siblingsOf(leaves, 0);
+        bytes32[] memory historicalProof = S.siblingsOf(leaves, 1);
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         V.Transition memory next = transition(e); next.postRoot = bytes32(uint256(3));
         next.oldBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
         next.newBoundary = abi.decode(abi.encode(t.newBoundary), (S.TaoBoundary));
-        next.newBoundary.supply = 4; next.newBoundary.issuedWithdrawals = 6;
+        next.newBoundary.supply = 2; next.newBoundary.issuedWithdrawals = 8;
         S.Obligation memory second = S.Obligation(vault.instance(), 0, 2, 0, leaf.intent, 0, 2, bytes32(uint256(0x888)));
-        leaves[0] = second; next.outboxCount = 1; next.outboxRoot = S.outboxRoot(leaves);
+        leaves = new S.Obligation[](1); leaves[0] = second; next.outboxCount = 1; next.outboxRoot = S.outboxRoot(leaves);
         vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
-        bytes32[] memory proof = new bytes32[](0);
+        bytes32[] memory emptyProof = new bytes32[](0);
         leaf.beneficiary = bytes32(uint256(0x999));
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(leaf, proof);
         leaf.beneficiary = bytes32(uint256(0x777));
@@ -402,12 +405,15 @@ contract NativeAtomicVaultV3Test {
         vm.etch(address(0x800), address(new TransferMock()).code);
         vault.claimOutbox(leaf, proof);
         require(vault.paidWithdrawals() == 4 && address(0x777).balance == 4e9);
+        require(vault.spentPosition(1, 0) && vault.spentIntent(leaf.intent));
         vm.deal(address(this), 3); vault.QUEUE().enqueue{value: 3}(hex"11");
         vm.roll(block.number + vault.EXPIRY_WINDOW() + 1); vault.triggerEscape();
         bytes32 frozen = vault.frozenRoot();
         vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(leaf, proof);
-        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(second, proof);
-        require(vault.frozenRoot() == frozen && vault.paidWithdrawals() == 4 && address(vault).balance == 7e9);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector); vault.claimOutbox(second, emptyProof);
+        vault.claimOutbox(historical, historicalProof);
+        require(vault.frozenRoot() == frozen && vault.paidWithdrawals() == 6 && address(vault).balance == 5e9);
+        require(address(0xaaa).balance == 2e9 && vault.spentPosition(1, 1));
     }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;
