@@ -62,15 +62,17 @@ use `(from, to]`; the corresponding entry indices are `from` through `to - 1`.
 Let `m = min(K, max(0, due_at_anchor - from))` and `n = to - from`. Require a
 contiguous FIFO prefix with `m <= n <= K`, using checked, underflow-safe
 arithmetic. Optional early entries with `i >= due_at_anchor` are permitted only
-when `enqueue_block[i] <= anchor`; no post-anchor entry may appear, and the
-guest sees only the anchored snapshot. `acc[j]` is the accumulator after `j`
-enqueues: the guest commits `acc[to]`, and the vault compares it to storage.
+when `enqueue_block[i] <= anchor`; no post-anchor entry may appear. The anchored
+snapshot includes all entries enqueued in blocks up to and including the anchor,
+ordered within each block by queue index. The guest sees only that anchored
+snapshot. `acc[j]` is the accumulator after `j` enqueues: the guest commits
+`acc[to]`, and the vault compares it to storage.
 
 Items that first become due after the anchor are not required in this batch;
 if already enqueued by the anchor they may be consumed early, otherwise they
 wait for a later batch. The prover does not need to predict a future L1 block. If the oldest item remains
-unconsumed beyond `enqueue_height + delay + N + grace`, anyone may trigger
-objective escape. `N` must cover qualified proving latency. `N` and the grace
+unconsumed when `current_block > enqueue_height + delay + N + grace`, anyone
+may trigger objective escape. Equality is not yet eligible. `N` must cover qualified proving latency. `N` and the grace
 period are uncalibrated placeholders; liveness is not unconditional when a batch
 or prover is unavailable. Future tests must cover due exactly at and one block
 before the anchor, accepted early entries, rejected post-anchor entries, `n > K`,
