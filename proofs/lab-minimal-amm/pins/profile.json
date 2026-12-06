@@ -1,0 +1,33 @@
+{
+  "spdx_license_identifier": "AGPL-3.0-or-later",
+  "scope": "local-diagnostic-minimal-initial-clmm-no-delayed-fields",
+  "oracle_commit": "4c84a7a",
+  "aptos_pin": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+  "chain_id": 4,
+  "parent_root": "e02732facb80ae76b71db22689fdb4e35a5633d112e24d4204941ec7f0806c67",
+  "parent_version": 9,
+  "publisher": "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042",
+  "caller": "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718",
+  "tx_count": 2,
+  "signed_length": 9359,
+  "signed_sha3": "9f3def65a481abef4b756da6318809ae45cdd15dd106378a8c8e6b8fd071fc0c",
+  "output_length": 87933,
+  "outputs_sha3": "4c415e42f9f3428500de46954683c6972c236ab6b8e5040d477b2b9940667684",
+  "roots_after": [
+    "710374fd3a170799d7787716e80f518e05ad4097c05e88677d5674adecf2be07",
+    "4d4560e048f7c3916ee70fcab80c2a9cbfb0e51032021ed54a09a270cc241432"
+  ],
+  "final_version": 11,
+  "result_struct": "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042::pool::TickDiagnostic",
+  "result_key_bcs_hex": "00bc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c27183601ad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f598404204706f6f6c0e5469636b446961676e6f7374696300",
+  "result_bcs_hex": "00000000000000000100000000000000",
+  "block_gas_cap": 100000000,
+  "transaction_max_gas": 2000000,
+  "features_sha3": "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316",
+  "gas_v1": "absent",
+  "gas_v2_sha3": "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc",
+  "enum_option": true,
+  "framework_option": true,
+  "option_builtin_sha3": "4ce5980ecbbb1c3e6e791609dac6d37f4cca1dbe2d9a1b00b517dcd095a12aae",
+  "mem_builtin_sha3": "2bfb709b92928d7749b65e6f62e2203f51599bb51fdc97340907d9c3a18be2ea"
+}
