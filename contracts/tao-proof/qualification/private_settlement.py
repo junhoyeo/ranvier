@@ -87,6 +87,21 @@ def evm_storage_key(address, slot):
         + hashlib.blake2b(word,digest_size=16).digest() + word).hex()
 
 
+def inbox_deposit_keys(inbox):
+    # records is at slot 0; Prefix occupies three slots: digest,total,height.
+    base = int.from_bytes(keccak(bytes(32)),"big")
+    return {"length":evm_storage_key(inbox,0), **{
+        f"prefix_{index}_{field}":evm_storage_key(inbox,(base+3*index+offset) % 2**256)
+        for index in (1,2) for offset,field in enumerate(("digest","total","height"))}}
+
+
+def inbox_publication_keys(inbox, publication_id):
+    # publications mapping at slot 1; Publication occupies seven slots.
+    identifier = byte32(publication_id)
+    base = int.from_bytes(keccak(identifier+(1).to_bytes(32,"big")),"big")
+    return [evm_storage_key(inbox,(base+i) % 2**256) for i in range(7)]
+
+
 def scale_vec(data):
     """Decode a canonical SCALE Vec<u8> as stored in EVM.AccountCodes."""
     run.check(data, "empty SCALE vector")

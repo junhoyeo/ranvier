@@ -117,6 +117,24 @@ class PrivateSettlementTest(unittest.TestCase):
                 p.tx(node,None,"0x6001",0,0,journal)
             self.assertEqual(len(node.sent),2)
 
+    def test_inbox_storage_layout_and_keys(self):
+        artifact_path = p.run.ROOT / "out/NativePublicationInbox.sol/NativePublicationInbox.json"
+        if not artifact_path.exists(): self.skipTest("forge build required for storage layout")
+        import json
+        layout = json.loads(artifact_path.read_text())["storageLayout"]
+        records = next(s for s in layout["storage"] if s["label"] == "records")
+        pubs = next(s for s in layout["storage"] if s["label"] == "publications")
+        self.assertEqual((records["slot"],pubs["slot"]),("0","1"))
+        prefix_type = layout["types"][records["type"]]["base"]
+        self.assertEqual([(m["label"],m["slot"]) for m in layout["types"][prefix_type]["members"]],
+            [("digest","0"),("total","1"),("height","2")])
+        address = "0x"+"11"*20
+        keys = p.inbox_deposit_keys(address)
+        self.assertEqual(len(keys),7)
+        self.assertEqual(len(set(keys.values())),7)
+        self.assertNotEqual(p.inbox_publication_keys(address,"0x"+"22"*32),
+            p.inbox_publication_keys(address,"0x"+"23"*32))
+
     def test_create_and_legacy_mapping(self):
         # Alith nonce zero is the first deployed address observed in the private 498 verifier control.
         address = p.predicted_create(p.run.ALITH.address, 0)
