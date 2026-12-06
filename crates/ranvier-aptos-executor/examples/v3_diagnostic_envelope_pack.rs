@@ -38,11 +38,11 @@ fn main() -> Result<()> {
         anyhow::bail!("usage: v3_diagnostic_envelope_pack PARENT SIGNED OUTPUTS POST_ROOT CONTEXT_JSON EMPTY_OUTPUT_DIR");
     };
     let compiled = CompiledExecutionSpecV1::from_embedded(
-        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v5-spec.bcs"),
-        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v5-spec-digest.bin"),
+        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-spec.bcs"),
+        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-spec-digest.bin"),
     )?;
     let commitment = compiled.spec().v3_spec_commitment()?;
-    ensure!(&commitment == include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v5-spec-commitment.bin"),
+    ensure!(&commitment == include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-spec-commitment.bin"),
         "compiled spec commitment mismatch");
     let parent_bytes = fs::read(parent_path)?;
     let parent: Parent = bcs::from_bytes(&parent_bytes)?;

@@ -12,6 +12,7 @@ use aptos_types::{account_address::AccountAddress,
         ExecutionStatus, PersistedAuxiliaryInfo, SignedTransaction, Transaction, TransactionStatus},
     vm_status::VMStatus};
 use aptos_vm::block_executor::AptosVMBlockExecutorWrapper;
+use aptos_vm_environment::environment::AptosEnvironment;
 use ranvier_aptos_executor::{authenticated_state::{CumulativeOverlay, WitnessState},
     execution_spec::{CompiledExecutionSpecV1, DelayedFieldOptimizationV1},
     proving_work_spec::Calibrated, v3_cost_facts,
@@ -31,14 +32,14 @@ struct DiagnosticExpected {
 
 pub fn main() {
     let spec = CompiledExecutionSpecV1::from_embedded(
-        include_bytes!("../fixtures/chain184-v5-spec.bcs"),
-        include_bytes!("../fixtures/chain184-v5-spec-digest.bin"),
+        include_bytes!("../fixtures/chain184-v6-spec.bcs"),
+        include_bytes!("../fixtures/chain184-v6-spec-digest.bin"),
     ).expect("invalid compiled diagnostic spec");
     spec.spec().check_v3_execution_mode(ranvier_core::Mode::SequentialOnly).expect("execution mode");
     // Computed from the same compiled spec object; not yet emitted as a PV.
     let spec_commitment = spec.spec().v3_spec_commitment().expect("spec component commitment");
     assert_eq!(&spec_commitment,
-        include_bytes!("../fixtures/chain184-v5-spec-commitment.bin"), "diagnostic spec commitment mismatch");
+        include_bytes!("../fixtures/chain184-v6-spec-commitment.bin"), "diagnostic spec commitment mismatch");
     // Diagnostic only: read_vec allocates before these limits can be checked.
     let envelope_bytes = sp1_zkvm::io::read_vec();
     let witness_bytes = sp1_zkvm::io::read_vec();
@@ -75,6 +76,15 @@ pub fn main() {
     assert_eq!(bcs::to_bytes(&gas).expect("gas encoding"), gas_value.bytes().to_vec());
     assert_eq!(spec.spec().gas_schedule_hash,
         Calibrated::Value(*HashValue::sha3_256_of(gas_value.bytes()).as_ref()), "gas hash mismatch");
+    {
+        // This candidate root is still caller-bound in the diagnostic. The
+        // vault must authenticate it before any use as accepted state.
+        let environment = AptosEnvironment::new_with_verifier_config(
+            &state, spec.spec().v3_verifier_config().expect("spec verifier"));
+        spec.spec().check_authenticated_gas_minimum(
+            &state, HashValue::new(input.parent_root), input.parent_version, &environment,
+        ).expect("gas minimum mismatch");
+    }
     let chain_id = ChainId::fetch_config(&state).expect("chain id");
     assert_eq!(spec.spec().chain_id, Calibrated::Value(chain_id.id()), "chain id mismatch");
     // input.chain_id is the L1 EVM U256, not this L2 ChainId. It remains
@@ -83,6 +93,7 @@ pub fn main() {
     for bytes in &input.ordinary {
         let transaction: SignedTransaction = bcs::from_bytes(bytes).expect("signed transaction");
         assert_eq!(&bcs::to_bytes(&transaction).expect("signed encoding"), bytes);
+        spec.spec().check_user_gas_price(transaction.gas_unit_price()).expect("gas price");
         transactions.push(SignatureVerifiedTransaction::from(Transaction::UserTransaction(transaction)));
     }
     let info = (0..transactions.len()).map(|i| AuxiliaryInfo::new(

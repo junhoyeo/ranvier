@@ -44,7 +44,7 @@ def build_spec(chain_id, verifier, features, gas, exit_policy=None, minimum_user
         value(verifier), value(uleb(len(features)) + features), value(b"\x00"),
         b"\x00" * 4, value(hashlib.sha3_256(gas).digest()), b"\x00", gas_policy,
         b"\x00", b"\x00" * 5,
-        (5).to_bytes(4, "little"), b"\x00" * 18,
+        (6).to_bytes(4, "little"), b"\x00" * 19,
         b"\x00" * 16, b"\x00" if exit_policy is None else value(exit_policy),
     ])
 

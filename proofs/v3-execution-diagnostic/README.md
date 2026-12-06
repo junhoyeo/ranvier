@@ -9,8 +9,8 @@ thin adapter duplicates the block-executor setup because the shared executor's
 v3 constructor is native-only and legacy guest overlays do not contain that
 manager API. Parity with the shared native executor is not established.
 
-The embedded chain-184 v5 spec is synthetic, unqualified and superseded by the
-planned v6 work schema. It is not an approved genesis or deployment pin. Input is three SP1
+The embedded chain-184 v6 spec is synthetic and unqualified. Its work policy
+remains placeholder; it is not an approved genesis or deployment pin. Input is three SP1
 records: (1) provisional canonical BCS ReplayEnvelope::V1, (2) sparse witness,
 and (3) exactly 96 bytes of BCS `(outputs_sha3: [u8;32], post_root: [u8;32],
 da_commitment: [u8;32])`. Expected values are host comparisons, not authority.
@@ -23,8 +23,9 @@ The caller-supplied root authenticates openings only relative to itself; it does
 not establish genesis, queue, or L1 history. The envelope chain ID is the L1
 EVM U256, distinct from the L2 ChainId checked against the spec and witness.
 The guest does not authenticate L1 chain, vault or head context. The code compares the witness's chain ID, full Features
-bytes and gas-schedule hash to the compiled spec, requires two successful kept
-outputs, derives fee/authenticator cost inputs from each actual output and signed
+bytes and gas-schedule hash to the compiled spec, checks its observed gas minimum using
+a diagnostic environment over the same candidate state and checks each signed
+user price, requires two successful kept outputs, derives fee/authenticator cost inputs from each actual output and signed
 transaction, applies #282's shared per-output guards against each immediate
 prestate, compares output BCS hash and sparse post root, and emits no public
 values. Those guards alone do not authenticate publication or establish a
