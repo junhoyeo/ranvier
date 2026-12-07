@@ -13,9 +13,9 @@ const EXPECTED_BYTECODE_SHA3: &str =
 
 fn main() -> Result<()> {
     let args = env::args().skip(1).map(PathBuf::from).collect::<Vec<_>>();
-    let [framework, expected_file, output] = args.as_slice() else {
+    let [framework, expected_file, expected_metadata_file, output] = args.as_slice() else {
         anyhow::bail!(
-            "usage: v3_refund_compile_check ISOLATED_FRAMEWORK_DIR CLI_BYTECODE NEW_OUTPUT_DIR"
+            "usage: v3_refund_compile_check ISOLATED_FRAMEWORK_DIR CLI_BYTECODE CLI_METADATA NEW_OUTPUT_DIR"
         );
     };
     for (name, expected) in [
@@ -44,6 +44,13 @@ fn main() -> Result<()> {
         format!("{:x}", HashValue::sha3_256_of(&expected)) == EXPECTED_BYTECODE_SHA3,
         "unexpected CLI bytecode"
     );
+    let expected_metadata = fs::read(expected_metadata_file)?;
+    let parsed: aptos_framework::natives::code::PackageMetadata =
+        bcs::from_bytes(&expected_metadata)?;
+    ensure!(
+        bcs::to_bytes(&parsed)? == expected_metadata,
+        "noncanonical CLI metadata"
+    );
     let package = framework.join("v3-refund-diagnostic-package");
     fs::create_dir(&package)?;
     fs::create_dir(package.join("sources"))?;
@@ -65,8 +72,10 @@ fn main() -> Result<()> {
             && built.modules().next().context("missing module")?.self_id() == module,
         "unexpected module set"
     );
+    let metadata = bcs::to_bytes(&built.extract_metadata()?)?;
     fs::create_dir(output)?;
     fs::write(output.join("refund_slot-unverified.mv"), &code[0])?;
+    fs::write(output.join("package-metadata-unverified.bcs"), &metadata)?;
     let digest = format!("{:x}", HashValue::sha3_256_of(&code[0]));
     println!("fixture source sha3={SOURCE_SHA3}");
     println!("Rust BuiltPackage module sha3={digest}");
@@ -75,7 +84,20 @@ fn main() -> Result<()> {
         code[0] == expected,
         "Rust BuiltPackage and CLI bytecode differ"
     );
+    println!(
+        "Rust BuiltPackage metadata sha3={:x}",
+        HashValue::sha3_256_of(&metadata)
+    );
+    println!(
+        "CLI metadata sha3={:x}",
+        HashValue::sha3_256_of(&expected_metadata)
+    );
+    ensure!(
+        metadata == expected_metadata,
+        "Rust BuiltPackage and CLI package metadata differ"
+    );
     fs::write(output.join("refund_slot.mv"), &code[0])?;
-    println!("bytecode equality verified; no runtime executed");
+    fs::write(output.join("package-metadata.bcs"), &metadata)?;
+    println!("bytecode and package metadata equality verified; no runtime executed");
     Ok(())
 }
