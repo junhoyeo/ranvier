@@ -12,7 +12,7 @@ from pathlib import Path
 REV = "e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 TREE = "63dc7e1c797ee4adb8c7ca0dd395622ee5f87c4a"
 ROOT_SHA256 = "1fc2c2658c9007e77bda301505353c455c2f43e707b1b3c2d2817197ce8b809e"
-OUTPUT_SHA256 = "5eb83528ff7a211282c45a216b4875d3e7798ad14a7d74f321fd342d6741aef7"
+OUTPUT_SHA256 = "63584accef0615bd33c3b1de7c3a5fda5c54899763e01b46b33af1b6c5554130"
 HERE = Path(__file__).resolve().parent
 
 
@@ -72,7 +72,7 @@ def main():
         print(f"draft output tree sha256: {digest}")
         shutil.copytree(src, out)
     print(f"inert VM draft prepared: {out}")
-    print("Synthetic fixed diagnostic issuance only; signed steps deny-all. No production admission.")
+    print("Synthetic diagnostic issuance/publication only; refund steps deny-all. No production admission.")
 
 
 if __name__ == "__main__":

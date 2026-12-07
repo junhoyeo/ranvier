@@ -4,9 +4,10 @@ This is **not an executable refund integration**. The diagnostic opener pins
 the exact local `144082c3` secondary-holder genesis bytes and checks its
 module/config hashes. The VM does not independently recompute the genesis
 sparse-Merkle root; the adapter checks it separately. Public preview and commit
-methods are explicitly non-authoritative and accept no transactions while their
-fixed signed-hash allowlist is empty. Only a future root-checked diagnostic
-harness may qualify a diagnostic sequence. No production profile is admitted.
+methods are explicitly non-authoritative. The normal signed gate admits only
+the owner-approved, byte-audited synthetic publication; all refund transactions
+remain deny-all. Only the root-checked diagnostic harness can check this local
+sequence. No production profile is admitted.
 Generic legacy VM construction retains the upstream path.
 
 `python3 tools/v3-vm-draft/prepare.py <aptos-checkout-at-e33e3c1> <new-output-dir>`
@@ -46,8 +47,8 @@ state. Draft success and failure
 cleanup paths capture metadata, call the v3 ABI, and check the post-squash map;
 diagnostic invariant failures are discarded rather than reentering kept cleanup.
 The state-owning single-transaction preview is non-authoritative. Its exact
-parent/signed-hash/step allowlist is empty, so no signed transaction is accepted;
-step-specific actor pairs, positive gas price, expected outcomes and Ed25519
+parent/signed-hash/step allowlist contains the reviewed publication only; refund
+transactions remain denied. Step-specific actor pairs, positive gas price, expected outcomes and Ed25519
 fee-payer authenticators are checked separately. Future approved steps also
 require exact expected module/registry or slot operations and nonzero deposit,
 refund or control effects. These are diagnostic assumptions, not exact fixture
@@ -78,11 +79,10 @@ the independently computed Consumed prefix before and after each record, plus
 earlier actor store stability. `capture_issuance` is a non-authoritative raw
 preview; its `issuance-N.post-parent.bcs` files are poststates. Output encoding
 rejects in-memory auxiliary data or write-set hotness because upstream BCS omits
-those fields. A fixed-input, non-authoritative publication capture stages
-without committing and requires the audited issuance parent plus exact metadata
-and module digests; it has not been compiled or run. The capture driver comes
-from `5809e07b:fixtures/v3-storage-refund/capture_publication_candidate.rs`.
-It creates its output directory only after preview succeeds, so an earlier error
-produces no artifacts; preserve the separately captured stderr log. Reviewed
-signed transaction pins and real failure-flow tests remain pending. The prior locked genesis-only
-test does not qualify those paths.
+those fields. A fixed-input publication candidate ran at `499bbe92`, and its
+bytes were independently audited; the owner approved its diagnostic pins. This
+is not independent VM execution, an L1 claim or production authority. The
+capture driver creates its output directory only after preview succeeds, so an
+earlier error produces no artifacts; preserve the separate stderr log. Reviewed
+refund transaction pins and real failure-flow tests remain pending. The prior
+locked issuance test does not qualify those paths.

@@ -58,6 +58,18 @@ fn issuance_is_reviewed(pins: &[IssuancePin<'_>], actual: IssuancePin<'_>) -> bo
     pins.iter().filter(|pin| **pin == actual).count() == 1
 }
 
+// Owner-approved same-host synthetic publication, independently byte-audited.
+// Audit SHA-256: c6f33aa16fe7b60a5c945dfd19e924fd81220c441d2a56ba8023dda60c9e6dca.
+// These values do not confer L1 or production authority.
+const PUBLICATION: (&str, &str, &str, &str, &str, &str) = (
+    "6d53511ec5dc12f1b34c215ed031da431b37fbb3bc10644be11bf50b81ea2982",
+    "cc0262be5ebc2b07f12a463e0e009cb202eb44761c6650fd183159b3b1856092",
+    "30fb99de78197fcbda2735430f77bccac6d4a8a5651e4bc4c066decff4f3cff7",
+    "7e428250ade66c9a286e6f86d0669bef8fa12f7088c8bbcf34e6bab48cdd2235",
+    "4d32c9d87d7bdd93ad2d965586f1c430a4298e0914297e97f996cc54707f6a6d",
+    "b9725635677dd03f37152fca85a0afbeb49e27bc8b6137b941237338214f4bfd",
+);
+
 /// The VM is private, so callers cannot bypass this runner's root check through it.
 pub struct RootCheckedDiagnostic {
     vm: DiagnosticExecutor,
@@ -188,6 +200,14 @@ impl RootCheckedDiagnostic {
             format!("{:x}", snapshot_root(&before)?) == self.root,
             "diagnostic current root changed"
         );
+        // Only the reviewed publication is admitted here. Later fixture steps
+        // require their own independently audited exact pins and outcomes.
+        ensure!(
+            batch_digest(&before) == PUBLICATION.0
+                && batch_digest(signed_bytes) == PUBLICATION.1
+                && self.root == PUBLICATION.4,
+            "unreviewed diagnostic signed step"
+        );
         let (status, output) = self.vm.preview(signed_bytes)?;
         let checked = (|| -> Result<String> {
             let pending = self
@@ -196,8 +216,21 @@ impl RootCheckedDiagnostic {
                 .context("diagnostic step did not stage a kept successor")?;
             let (before_root, after_root) = check_successor(&before, &output, &pending)?;
             ensure!(
-                format!("{before_root:x}") == self.root,
-                "diagnostic parent root mismatch"
+                matches!(&status, VMStatus::Executed)
+                    && matches!(
+                        output.status(),
+                        aptos_types::transaction::TransactionStatus::Keep(
+                            aptos_types::transaction::ExecutionStatus::Success
+                        )
+                    ),
+                "unexpected publication outcome"
+            );
+            ensure!(
+                output_digest(&output)? == PUBLICATION.2
+                    && batch_digest(&pending) == PUBLICATION.3
+                    && format!("{before_root:x}") == PUBLICATION.4
+                    && format!("{after_root:x}") == PUBLICATION.5,
+                "publication transcript mismatch"
             );
             Ok(format!("{after_root:x}"))
         })();
@@ -259,6 +292,33 @@ mod tests {
         assert_eq!(batch_digest(&final_parent), REVIEWED_ISSUANCE[3].2);
         assert!(runner.issue_next_batch().is_err());
         assert_eq!(runner.parent_bcs()?, final_parent);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires fixed diagnostic genesis and audited publication bytes"]
+    fn reviewed_publication_commits_and_rejects_mutation_and_replay() -> Result<()> {
+        let genesis = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_V3_PARENT")?)?;
+        let signed = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_PUBLICATION_SIGNED")?)?;
+        let mut runner = RootCheckedDiagnostic::open(&genesis)?;
+        runner.issue_next_batch()?;
+        runner.issue_next_batch()?;
+        let before = runner.parent_bcs()?;
+        let old_root = runner.root().to_string();
+        let mut tampered = signed.clone();
+        *tampered.last_mut().context("empty signed transaction")? ^= 1;
+        assert!(runner.step(&tampered).is_err());
+        assert_eq!(runner.parent_bcs()?, before);
+        assert_eq!(runner.root(), old_root);
+        let (status, output, root) = runner.step(&signed)?;
+        assert!(matches!(status, VMStatus::Executed));
+        assert_eq!(output_digest(&output)?, PUBLICATION.2);
+        assert_eq!(root, PUBLICATION.5);
+        assert_eq!(batch_digest(&runner.parent_bcs()?), PUBLICATION.3);
+        let committed = runner.parent_bcs()?;
+        assert!(runner.step(&signed).is_err());
+        assert_eq!(runner.parent_bcs()?, committed);
+        assert_eq!(runner.root(), root);
         Ok(())
     }
 

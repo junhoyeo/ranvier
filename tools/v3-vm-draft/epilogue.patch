@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1391 @@
+@@ -0,0 +1,1396 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1175,7 +1175,7 @@
 +use serde::{Deserialize, Serialize};
 +use std::collections::BTreeMap;
 +
-+// Empty until independently captured parent+signed-byte pairs are reviewed.
++// Only independently reviewed parent+signed-byte pairs may be listed here.
 +// Neither the pairs nor the expected step kinds are caller-supplied.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +#[allow(dead_code)]
@@ -1188,7 +1188,12 @@
 +    OutOfGas,
 +    Control,
 +}
-+const PINNED_STEPS: &[(&str, &str, StepKind)] = &[];
++// Owner-approved same-host synthetic publication candidate; not L1 authority.
++const PINNED_STEPS: &[(&str, &str, StepKind)] = &[(
++    "6d53511ec5dc12f1b34c215ed031da431b37fbb3bc10644be11bf50b81ea2982",
++    "cc0262be5ebc2b07f12a463e0e009cb202eb44761c6650fd183159b3b1856092",
++    StepKind::Publish,
++)];
 +// Owner-approved synthetic, nonredeemable diagnostic issuance per actor.
 +const FIXED_ISSUANCE_RAO: u64 = 1_000_000_000;
 +// Independently computed SHA-256 prefixes for the four fixed synthetic records.
