@@ -316,6 +316,10 @@ mod tests {
             bcs::to_bytes(&group).unwrap(),
         );
         assert_eq!(tao_balance(&state, owner).unwrap(), 40);
+        state.values.remove(&coin_key);
+        assert_eq!(tao_balance(&state, owner).unwrap(), 23);
+        put(&mut state, coin_key.clone(), vec![255]);
+        assert!(tao_balance(&state, owner).is_err());
         put(
             &mut state,
             coin_key.clone(),
@@ -351,6 +355,36 @@ mod tests {
         assert!(tao_balance(&state, owner).is_err());
         put(&mut state, group_key, vec![255]);
         assert!(tao_balance(&state, owner).is_err());
+    }
+    #[test]
+    fn receiver_sparse_requires_openings_for_absent_stores() {
+        use crate::authenticated_state::{WitnessRow, WitnessState};
+        use aptos_crypto::hash::SPARSE_MERKLE_PLACEHOLDER_HASH;
+        use aptos_types::proof::SparseMerkleProofExt;
+        let owner = AccountAddress::ONE;
+        let coin_key = StateKey::resource_typed::<CoinStoreResource<TaoCoinType>>(&owner).unwrap();
+        let group_key = group_key(create_derived_object_address(owner, AccountAddress::TEN));
+        let row = |key| WitnessRow {
+            key,
+            value: None,
+            proof: SparseMerkleProofExt::new(None, vec![]),
+            internal_children: vec![],
+        };
+        let partial = WitnessState::new(
+            *SPARSE_MERKLE_PLACEHOLDER_HASH,
+            0,
+            &bcs::to_bytes(&vec![row(coin_key.clone())]).unwrap(),
+        )
+        .unwrap();
+        assert!(tao_balance(&partial, owner).is_err());
+        let complete = WitnessState::new(
+            *SPARSE_MERKLE_PLACEHOLDER_HASH,
+            0,
+            &bcs::to_bytes(&vec![row(coin_key), row(group_key)]).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(tao_balance(&complete, owner).unwrap(), 0);
+        complete.ensure_no_extra().unwrap();
     }
     #[test]
     fn holding_requires_the_correct_plain_fa_store() {
