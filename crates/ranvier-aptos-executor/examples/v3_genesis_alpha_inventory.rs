@@ -130,7 +130,10 @@ fn main() -> Result<()> {
                             ap.address, tag, key_hash, value_hash
                         );
                         if tag == conversion_tag {
-                            ensure!(conversion_handle.is_none(), "multiple conversion maps");
+                            ensure!(
+                                ap.address == AccountAddress::ONE && conversion_handle.is_none(),
+                                "invalid conversion map owner or duplicate"
+                            );
                             conversion_handle = Some(bcs::from_bytes(value.bytes())?);
                         }
                         if tag.address == AccountAddress::ONE
@@ -144,9 +147,18 @@ fn main() -> Result<()> {
                                     aggregator: Some(a),
                                     integer: None,
                                 }) => {
+                                    let state_key = StateKey::table_item(
+                                        &TableHandle(a.handle),
+                                        a.key.as_ref(),
+                                    );
+                                    let cell = rows
+                                        .get(&state_key)
+                                        .context("missing aggregator supply cell")?;
+                                    let supply: u128 = bcs::from_bytes(cell.bytes())?;
+                                    ensure!(supply <= a.limit, "aggregator exceeds limit");
                                     println!(
-                                        "coin_aggregator handle={} key={} limit={}",
-                                        a.handle, a.key, a.limit
+                                        "coin_aggregator handle={} key={} limit={} value={}",
+                                        a.handle, a.key, a.limit, supply
                                     );
                                     "aggregator"
                                 }
@@ -164,7 +176,13 @@ fn main() -> Result<()> {
                     }
                     AccessPathKind::ResourceGroup(tag) => {
                         counts[2] += 1;
-                        ensure!(tag == group_tag, "unrecognized group type {tag}");
+                        if tag != group_tag {
+                            println!(
+                                "opaque_group address={} tag={} key_sha3={} value_sha3={}",
+                                ap.address, tag, key_hash, value_hash
+                            );
+                            continue;
+                        }
                         let group: ObjectGroupResource = bcs::from_bytes(value.bytes())?;
                         println!(
                             "group address={} tag={} members={} key_sha3={} value_sha3={}",
@@ -227,6 +245,7 @@ fn main() -> Result<()> {
         }
     }
     let handle = conversion_handle.context("missing conversion map")?;
+    let mut forward_pairs = Vec::new();
     for (key, value) in &rows {
         if let StateKeyInner::TableItem {
             handle: h,
@@ -249,9 +268,14 @@ fn main() -> Result<()> {
                         .any(|(addr, reverse)| *addr == metadata && *reverse == coin),
                     "unmatched reverse pairing"
                 );
+                forward_pairs.push((metadata, coin));
             }
         }
     }
+    ensure!(
+        pairs.iter().all(|pair| forward_pairs.contains(pair)),
+        "unmatched forward pairing"
+    );
     println!(
         "counts modules={} resources={} groups={} table_items={} raw={}",
         counts[0], counts[1], counts[2], counts[3], counts[4]
