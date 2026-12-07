@@ -72,6 +72,47 @@ fn fee_holding_address() -> Result<AccountAddress> {
     let digest = HashValue::sha3_256_of(&preimage);
     Ok(AccountAddress::new(digest.to_vec().try_into()?))
 }
+
+/// Domain-separated canonical BCS tuple (issuance vector, ordinary signed
+/// byte vector); vector lengths make counts and byte counts unambiguous.
+fn batch_pin(issuance: &[DepositV1], ordinary: &[Vec<u8>]) -> Result<[u8; 32]> {
+    let mut preimage = Vec::new();
+    preimage.extend_from_slice(b"ranvier/v3-diagnostic-batch/v1\0");
+    preimage.extend_from_slice(&bcs::to_bytes(&(issuance, ordinary))?);
+    Ok(*HashValue::sha3_256_of(&preimage).as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(b: u8) -> DepositV1 {
+        DepositV1 { receiver: [b; 32], refund: [b.wrapping_add(1); 32], amount_rao: u64::from(b) }
+    }
+
+    #[test]
+    fn pin_is_domain_length_and_content_sensitive() {
+        let records = vec![record(1), record(2)];
+        let ordinary = vec![vec![3u8; 10], vec![4u8; 12]];
+        let pin = batch_pin(&records, &ordinary).unwrap();
+        // Deterministic.
+        assert_eq!(pin, batch_pin(&records, &ordinary).unwrap());
+        // Count sensitivity (independent vectors).
+        assert_ne!(pin, batch_pin(&records[..1], &ordinary).unwrap());
+        assert_ne!(pin, batch_pin(&records, &ordinary[..1]).unwrap());
+        // Content sensitivity in both vectors.
+        let mut other_records = records.clone();
+        other_records[0].amount_rao += 1;
+        assert_ne!(pin, batch_pin(&other_records, &ordinary).unwrap());
+        let mut other_ordinary = ordinary.clone();
+        other_ordinary[1][0] ^= 1;
+        assert_ne!(pin, batch_pin(&records, &other_ordinary).unwrap());
+        // An extra ordinary item changes the pin.
+        let mut longer = ordinary.clone();
+        longer.push(vec![5u8; 1]);
+        assert_ne!(pin, batch_pin(&records, &longer).unwrap());
+    }
+}
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [parent_path, signed_path, outputs_path, post_root_path, context_path, out_dir] = args.as_slice() else {
@@ -88,6 +129,9 @@ fn main() -> Result<()> {
     let mut parent: Parent = bcs::from_bytes(&parent_bytes)?;
     ensure!(parent.tag == *b"RVAPAR01" && bcs::to_bytes(&parent)? == parent_bytes,
         "noncanonical parent");
+    // The genesis version is preserved verbatim for the envelope and report;
+    // the per-dispatch version bumps below only model the advancing view.
+    let genesis_version = parent.version;
     let root = state_commitment(&parent.values)?;
     ensure!(compiled.spec().genesis_state_root == ranvier_aptos_executor::proving_work_spec::Calibrated::Value(*root.as_ref())
         && compiled.spec().genesis_version == ranvier_aptos_executor::proving_work_spec::Calibrated::Value(parent.version),
@@ -162,12 +206,13 @@ fn main() -> Result<()> {
     // The parent already carries the applied system outputs; the user outputs
     // complete the combined post state the capture's post root was taken over.
     let system_len = system_outputs.len();
+    let user_len = user_outputs.len();
     apply_outputs(&mut parent.values, &user_outputs);
     let mut outputs = system_outputs;
     outputs.extend(user_outputs);
     let output_bytes = bcs::to_bytes(&outputs)?;
     let post_root: [u8; 32] = fs::read(post_root_path)?.try_into().map_err(|_| anyhow::anyhow!("post root length"))?;
-    let post_version = parent.version.checked_add(u64::try_from(user_outputs.len())?)
+    let post_version = parent.version.checked_add(u64::try_from(user_len)?)
         .context("post version overflow")?;
     ensure!(state_commitment(&parent.values)?.as_ref() == &post_root,
         "supplied post root differs from the combined dispatch+user writes");
@@ -185,33 +230,34 @@ fn main() -> Result<()> {
         "post supply does not conserve the minted issuance");
     // Fee reconciliation against the actual fee holder flow (pre-#276 primary
     // holding reader; refunds are disabled at this profile).
-    let mut fee_gross = fee_pre;
+    // Storage fees are already included in the total gas charge; refunds are
+    // disabled at this profile. The holder's actual attributed flow must
+    // equal the checked gross sum exactly.
+    let mut fee_gross = 0u128;
     for signed_index in 0..signed.len() {
         let fee = strict_fee_statement::extract(&outputs[system_len + signed_index])?;
         ensure!(fee.storage_fee_refund() == 0, "storage refund at a refund-disabled profile");
-        fee_gross += u128::from(fee.gas_used()) * u128::from(signed[signed_index].gas_unit_price())
-            + u128::from(fee.storage_fee_used());
+        fee_gross = fee_gross.checked_add(
+            u128::from(fee.gas_used()).checked_mul(u128::from(signed[signed_index].gas_unit_price()))
+                .context("fee gross overflow")?,
+        ).context("fee gross overflow")?;
     }
-    ensure!(u128::from(holding_fa_balance(&parent, fee_holder)?) == fee_gross,
+    let fee_post = u128::from(holding_fa_balance(&parent, fee_holder)?);
+    ensure!(fee_post.checked_sub(fee_pre) == Some(fee_gross),
         "fee holder balance does not reconcile with the per-output statements");
     let deposits_count = issuance.len();
-    // The build-owned batch pin the guest embeds: sha3-256 over the canonical
-    // issuance records followed by the exact signed user bytes.
+    // The build-owned batch pin the guest embeds: domain-separated canonical
+    // BCS tuple (issuance vector, ordinary byte vector), so lengths and
+    // counts are unambiguous. Diagnostic fixture identity only; never
+    // authenticated vault context.
     let ordinary_bytes = signed.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()?;
-    let mut batch_preimage = Vec::new();
-    for record in &issuance {
-        batch_preimage.extend_from_slice(&bcs::to_bytes(record)?);
-    }
-    for bytes in &ordinary_bytes {
-        batch_preimage.extend_from_slice(bytes);
-    }
-    let batch_pin = *HashValue::sha3_256_of(&batch_preimage).as_ref();
+    let batch_pin = batch_pin(&issuance, &ordinary_bytes)?;
     ensure!(batch_pin != [0u8; 32], "unset batch pin");
     let body = ReplayEnvelopeV1 {
         domain: ENVELOPE_DOMAIN, chain_id: fixed(&context.chain_id)?, vault: fixed(&context.vault)?,
         queue: fixed(&context.queue)?, instance: fixed(&context.instance)?, spec_commitment: commitment,
         predecessor: fixed(&context.predecessor)?, height: context.height, epoch: context.epoch, mode: context.mode,
-        parent_root: *root.as_ref(), parent_version: parent.version,
+        parent_root: *root.as_ref(), parent_version: genesis_version,
         forced_from: fixed(&context.forced_from)?, forced_acc_from: fixed(&context.forced_acc_from)?,
         anchor_block: fixed(&context.anchor_block)?, issuance, forced: vec![],
         ordinary: ordinary_bytes,
@@ -227,7 +273,7 @@ fn main() -> Result<()> {
     let expected_bytes = bcs::to_bytes(&expected)?;
     ensure!(expected_bytes.len() == 96, "unexpected expected-value encoding");
     let report = serde_json::json!({"diagnostic_only":true,"context_authenticated":false,
-        "parent_root":format!("{root:x}"),"parent_version":parent.version,"post_version":post_version,
+        "parent_root":format!("{root:x}"),"parent_version":genesis_version,"post_version":post_version,
         "spec_digest":format!("{:x}",HashValue::new(*compiled.digest())),
         "spec_commitment":format!("{:x}",HashValue::new(commitment)),
         "envelope_sha3":format!("{:x}",HashValue::sha3_256_of(&envelope_bytes)),

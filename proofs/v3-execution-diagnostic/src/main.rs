@@ -79,13 +79,14 @@ pub fn main() {
     let batch_pin: [u8; 32] = include_bytes!("../fixtures/chain184-v6-diagnostic-batch-pin.bin")
         .try_into().expect("batch pin width");
     assert_ne!(batch_pin, [0u8; 32], "diagnostic batch pin is not yet populated");
+    // Domain-separated canonical BCS tuple (issuance vector, ordinary byte
+    // vector), so lengths and counts are unambiguous. The pin is a diagnostic
+    // fixture identity, not authenticated vault context.
+    const BATCH_PIN_DOMAIN: &[u8] = b"ranvier/v3-diagnostic-batch/v1\0";
     let mut batch_preimage = Vec::new();
-    for record in &input.issuance {
-        batch_preimage.extend_from_slice(&bcs::to_bytes(record).expect("record encoding"));
-    }
-    for bytes in &input.ordinary {
-        batch_preimage.extend_from_slice(bytes);
-    }
+    batch_preimage.extend_from_slice(BATCH_PIN_DOMAIN);
+    batch_preimage.extend_from_slice(&bcs::to_bytes(&(&input.issuance, &input.ordinary))
+        .expect("canonical batch encoding"));
     assert_eq!(HashValue::sha3_256_of(&batch_preimage).as_ref(), &batch_pin,
         "batch bytes differ from the pinned diagnostic publish+call");
     let batch_items = u64::try_from(input.issuance.len()).expect("issuance count")
@@ -227,17 +228,20 @@ pub fn main() {
             .expect("user output guard");
         overlay.apply(output).expect("output overlay");
     }
-    // Fee reconciliation: the gross charged per the unique per-output fee
-    // statement (total gas × signed price plus storage charge; the #222
-    // profile aborts net refunds) must equal the fee holder's actual
-    // attributed pre/post flow. Any divergence fails the run.
-    let mut fee_gross = fee_pre;
+    // Fee reconciliation: storage fees are already included in the total gas
+    // charge, so the gross is exactly total gas × signed price; the #222
+    // profile aborts net refunds (refund fields must be zero). The holder's
+    // actual attributed pre/post flow must equal the checked sum; donations
+    // or unrelated writes break the equality and fail the run.
+    let mut fee_gross = 0u128;
     for (bytes, output) in input.ordinary.iter().zip(user_outputs.iter()) {
         let transaction: SignedTransaction = bcs::from_bytes(bytes).expect("signed transaction");
         let fee = strict_fee_statement::extract(output).expect("fee statement");
         assert_eq!(fee.storage_fee_refund(), 0, "storage refund at a refund-disabled profile");
-        fee_gross += u128::from(fee.gas_used()) * u128::from(transaction.gas_unit_price())
-            + u128::from(fee.storage_fee_used());
+        fee_gross = fee_gross.checked_add(
+            u128::from(fee.gas_used()).checked_mul(u128::from(transaction.gas_unit_price()))
+                .expect("fee gross overflow"),
+        ).expect("fee gross overflow");
     }
     let fee_post = u128::from(v3_boundary_state::holding_fa_balance(&overlay, fee_holder)
         .expect("post fee holder balance read"));
@@ -264,7 +268,12 @@ pub fn main() {
     let cost = v3_cost_facts::evaluate_replay_without_forced(
         &spec, &replay, &witness_bytes, &outputs,
     ).expect("provisional proving cost rejected");
-    assert!(spec.spec().validate_for_finalization(spec.digest()).is_err());
+    // Typed NotQualified: the pinned policy's own finalization check must
+    // fail with exactly PolicyError::NotQualified (structure valid, policy
+    // deliberately unqualified), not with any unrelated error.
+    assert_eq!(spec.spec().proving_work.validate_for_finalization(),
+        Err(ranvier_aptos_executor::proving_cost_policy::PolicyError::NotQualified),
+        "pinned policy is not the typed NotQualified draft");
     // Fail-closed sanity over the actual outputs: these effects must not
     // occur in this batch. Each check is necessary, none is sufficient for a
     // settled claim, and none stands in for a reviewed identity closure.
@@ -302,8 +311,9 @@ pub fn main() {
     ];
     println!("unqualified_v3_cost_diagnostic gas_used_total={} proving_cost_total={} \
         deposits={} prefix_count={} supply_after={} fee_in={} pv=gated",
-        cost.gas_used_total, cost.proving_cost_total, prefix.count, post_supply_now,
-        fee_post - fee_pre);
+        cost.gas_used_total, cost.proving_cost_total,
+        u64::try_from(input.issuance.len()).expect("issuance count"), prefix.count,
+        post_supply_now, fee_post - fee_pre);
     panic!("provisional PV gated: {}", gated.join("; "));
 }
 
