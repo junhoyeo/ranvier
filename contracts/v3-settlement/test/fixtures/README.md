@@ -21,11 +21,17 @@ The manifest `status` string is a label, not provenance. The harness requires
 `status == "synthetic"` and rejects anything else; a `real-guest` label on
 unchanged bytes does not make an artifact real. An independently sourced
 real-execution artifact requires its own fixture directory, its own test, and
-out-of-band provenance/verification with the guest lead — including the
-pre-bound diagnostic instance question (#222 `888aae…` is not derivable from
-the harness deployment formula `keccak256(abi.encode(keccak256(
-"ranvier/v3-instance/v1"), chainId, vault, vkey, genesisRoot))`, so admission
-of such an artifact is a #272 contract decision, not a fixture relabel).
+out-of-band provenance/verification with the guest lead. The pre-bound
+diagnostic instance (#222 `888aae…`) is committed by the diagnostic genesis
+itself: its raw bytes are embedded in the published `tao_deposit` module data
+inside the genesis payload (verified in the #276 genesis evidence, e.g.
+`parent-b.bcs` offset 91953 behind a BCS 32-byte length prefix), so the state
+root that feeds the vault's `keccak256(abi.encode(keccak256(
+"ranvier/v3-instance/v1"), chainId, vault, vkey, genesisRoot))` already
+depends on the instance — a fixed-point cycle. Regenerating the fixture or
+the genesis cannot resolve it; it needs the noncircular one-time init being
+drafted by the DA team. Until then this harness stays synthetic-only and no
+vault or PV bytes change.
 
 ## What the harness enforces
 
