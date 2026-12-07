@@ -6,7 +6,7 @@ use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
     access_path::Path as AccessPathKind,
-    account_config::ObjectGroupResource,
+    account_config::{AccountResource, ObjectGroupResource},
     chain_id::ChainId,
     state_store::state_key::{inner::StateKeyInner, StateKey},
 };
@@ -15,6 +15,7 @@ use move_bytecode_utils::compiled_module_viewer::CompiledModuleView;
 use move_core_types::{
     account_address::AccountAddress,
     language_storage::{ModuleId, TypeTag},
+    move_resource::MoveStructType,
 };
 use move_resource_viewer::{AnnotatedMoveValue, MoveTableInfo, MoveValueAnnotator};
 use ranvier_aptos_executor::{state_commitment, StateSnapshot};
@@ -248,6 +249,25 @@ fn main() -> Result<()> {
         parent.values.len(),
         modules.len()
     );
+    // Addresses in this report are private evidence. This independent typed
+    // AccountResource read reports addresses, never authentication key bytes.
+    let mut active_offers = 0usize;
+    for (key, val) in &parent.values {
+        if let StateKeyInner::AccessPath(ap) = key.inner() {
+            if let AccessPathKind::Resource(tag) = bcs::from_bytes::<AccessPathKind>(&ap.path)? {
+                if tag == AccountResource::struct_tag() {
+                    let account: AccountResource = bcs::from_bytes(val.bytes())?;
+                    if let Some(recipient) = account.signer_capability_offer() {
+                        active_offers += 1;
+                        println!("active_signer_offer offerer={} recipient={} self_offer={} offerer_framework_reserved={} recipient_framework_reserved={} offerer_auth_key_all_zero={}",
+                            ap.address, recipient, ap.address == recipient, ap.address.is_special(), recipient.is_special(),
+                            account.authentication_key().iter().all(|v| *v == 0));
+                    }
+                }
+            }
+        }
+    }
+    println!("active_signer_offers={active_offers}");
     let annotator = MoveValueAnnotator::new(Modules(modules));
     let mut types = BTreeMap::new();
     let mut unknown = 0;
