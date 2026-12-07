@@ -260,7 +260,7 @@ was classified.
 | `MintCapability<TaoCoin>` | field of `0x1::tao_deposit::Mint` at `0x1` (custody:9) | `0x1::tao_deposit` | private `consume` lines 47-67 (host dispatch only); friend `initialize` lines 33-39 |
 | `BurnCapability<TaoCoin>` | field of `0x1::tao_withdraw::Authority` at `0x1` (custody:10) | `0x1::tao_withdraw` | `withdraw` entry lines 53-65 (burns caller-own funds) |
 | `BurnRef` | field of `0x1::transaction_fee::AptosFABurnCapabilities` at `0x1` (custody:11) | `0x1::transaction_fee` | stored/converted at genesis (`store_aptos_coin_burn_cap` lines 94-110); no observed public consumer; fee flows transfer to the holding address (`burn_fee` lines 85-87) rather than burn |
-| `MintRef` (Some) / `TransferRef` (Some) | `ObjectGroup` member `PairedFungibleAssetRefs` at `0xa` (custody:49-50) | `0x1::coin` / `0x1::fungible_asset` paired-FA paths | field order `mint_ref_opt, transfer_ref_opt, burn_ref_opt` (`FW/coin.move` lines 269-273); at this root both `.e` candidates are inhabited and `burn_ref_opt` is `None`; the reviewer reproduced the BCS triple `(Some(0xa), Some(0xa), None)` matching alpha:236. Presence is not any user's control. The `#276` root alone has `(Some, None, Some)` with its captured TransferRef held privately elsewhere |
+| `MintRef` (Some) / `TransferRef` (Some) | `ObjectGroup` member `PairedFungibleAssetRefs` at `0xa` (custody:49-50) | `0x1::coin` (defines `PairedFungibleAssetRefs`) | field order `mint_ref_opt, transfer_ref_opt, burn_ref_opt` (`FW/coin.move` lines 269-273); at this root both `.e` candidates are inhabited and `burn_ref_opt` is `None`; the reviewer reproduced the BCS triple `(Some(0xa), Some(0xa), None)` matching alpha:236. Presence is not any user's control. The `#276` root alone has `(Some, None, Some)` with its captured TransferRef held privately elsewhere |
 | `DeriveRef` | `ObjectGroup` member `DeriveRefPod` at `0xa` (custody:51) | `0x1::primary_fungible_store` | store derivation under metadata `0xa` |
 | `ExtendRef` | field of `0x7::confidential_asset::FAController` at `0x7` (custody:36) | `0x7::confidential_asset` | module-private signers `get_fa_store_signer` (lines 1066-1070) and `get_fa_config_signer` (lines 1092-1099) in `FW/../../aptos-experimental/sources/confidential_asset/confidential_asset.move` derive signers for the extended FA-store/FAConfig objects, not for arbitrary addresses |
 
@@ -282,15 +282,16 @@ instantiation would be new state to classify.
 
 ## 6. Signer authority at the Move layer: named paths only
 
-No row in the typed readback provides a `SignerCapability` value: the
-typed inventory lists no `SignerCapability`/`RotationCapability`
-resource anywhere (grep over observed typed candidates: 0 hits), and the
-named state paths that would return a signer from an existing stored
-`SignerCapability` - governance resolution and the testnet helper -
-cannot complete at this root (sections 2, 4). These paths do not mint a
-capability; they would only hand out one already stored. Genesis also
-drops the framework and reserved account capabilities by construction
-(`FW/genesis.move` lines 87-108).
+No concrete `SignerCapability` or `RotationCapability` value is
+reported by either readback: the offer-wrapper type names do appear
+(12 `CapabilityOffer<SignerCapability>` wrappers in the custody output),
+but no capability value is stored. The named state paths that would
+return a signer from an existing stored `SignerCapability` - governance
+resolution and the testnet helper - cannot complete at this root
+(sections 2, 4). These paths do not mint a capability; they would borrow
+the stored capability to return a signer; the capability stays stored.
+Genesis also drops the framework and reserved account capabilities by
+construction (`FW/genesis.move` lines 87-108).
 
 The self-offer adds no new or cross-address authority by itself:
 `create_authorized_signer` (lines 987-999) checks an existing eligible
