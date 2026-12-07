@@ -5,10 +5,12 @@ the exact local `144082c3` secondary-holder genesis bytes and checks its
 module/config hashes. The VM does not independently recompute the genesis
 sparse-Merkle root; the adapter checks it separately. Public preview and commit
 methods are explicitly non-authoritative. The normal diagnostic gate pins the
-owner-approved synthetic publication and five byte-audited refund cases. The
-control is available only through a fork at the post-abort parent; the original
-runner stays there for a later independently audited OOG case. No production
-profile is admitted.
+owner-approved synthetic publication and five byte-audited refund cases. Within
+`RootCheckedDiagnostic`, control is available only through a post-abort fork,
+so the original runner stays there for a later independently audited OOG case.
+This fork isolation does not apply to raw `DiagnosticExecutor`: direct use is
+non-authoritative and can advance its own state with the pinned control. No
+production profile is admitted.
 Generic legacy VM construction retains the upstream path.
 
 `python3 tools/v3-vm-draft/prepare.py <aptos-checkout-at-e33e3c1> <new-output-dir>`
