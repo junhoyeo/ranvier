@@ -44,6 +44,8 @@ const FIXTURE_SOURCE_SHA3: &str =
     "f277259465ddc45d944acd8b8c4982b5531de11c84ab4882ced1ef4aad703790";
 const FIXTURE_MODULE_SHA3: &str =
     "f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50";
+const FIXTURE_METADATA_SHA3: &str =
+    "0290fe888e1f7f1447aaf78d5197b5625f7ee1ae466cdc014eaafddf083152bd";
 const FIXTURE_PUBLISHER: &str =
     "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
 const FEE_MODULE_SHA3: &str = "b8afc7e4667acecebc530b89c7e87ea4555b5c1064c9e1386208cd620ee447f3";
@@ -514,14 +516,17 @@ fn main() -> Result<()> {
         module_hash == FIXTURE_MODULE_SHA3,
         "compiled fixture differs from independently compared bytecode"
     );
+    let metadata_bytes = bcs::to_bytes(&built.extract_metadata()?)?;
+    ensure!(
+        format!("{:x}", HashValue::sha3_256_of(&metadata_bytes)) == FIXTURE_METADATA_SHA3,
+        "compiled fixture package metadata differs from compared BCS"
+    );
+    fs::write(output_dir.join("package-metadata.bcs"), &metadata_bytes)?;
     let publish = EntryFunction::new(
         "0x1::code".parse()?,
         Identifier::new("publish_package_txn")?,
         vec![],
-        vec![
-            bcs::to_bytes(&bcs::to_bytes(&built.extract_metadata()?)?)?,
-            bcs::to_bytes(&compiled)?,
-        ],
+        vec![bcs::to_bytes(&metadata_bytes)?, bcs::to_bytes(&compiled)?],
     );
     let chain = ChainId::new(184);
     let publisher_sequence = account_sequence(&state, &publisher)?;
