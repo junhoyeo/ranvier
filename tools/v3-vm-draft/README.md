@@ -80,6 +80,9 @@ preview; its `issuance-N.post-parent.bcs` files are poststates. Output encoding
 rejects in-memory auxiliary data or write-set hotness because upstream BCS omits
 those fields. A fixed-input, non-authoritative publication capture stages
 without committing and requires the audited issuance parent plus exact metadata
-and module digests; it has not been compiled or run. Reviewed signed transaction
-pins and real failure-flow tests remain pending. The prior locked genesis-only
+and module digests; it has not been compiled or run. The capture driver comes
+from `5809e07b:fixtures/v3-storage-refund/capture_publication_candidate.rs`.
+It creates its output directory only after preview succeeds, so an earlier error
+produces no artifacts; preserve the separately captured stderr log. Reviewed
+signed transaction pins and real failure-flow tests remain pending. The prior locked genesis-only
 test does not qualify those paths.

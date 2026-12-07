@@ -7205,9 +7205,15 @@ name = "ranvier-v3-native-diagnostic"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aptos-crypto",
+ "aptos-keygen",
+ "aptos-transaction-simulation",
  "aptos-types",
  "aptos-vm",
+ "bcs 0.1.4",
+ "move-core-types",
  "ranvier-aptos-executor",
+ "serde_json",
 ]
 
 [[package]]
