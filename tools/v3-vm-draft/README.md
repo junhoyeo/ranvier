@@ -4,10 +4,11 @@ This is **not an executable refund integration**. The diagnostic opener pins
 the exact local `144082c3` secondary-holder genesis bytes and checks its
 module/config hashes. The VM does not independently recompute the genesis
 sparse-Merkle root; the adapter checks it separately. Public preview and commit
-methods are explicitly non-authoritative. The normal signed gate admits only
-the owner-approved, byte-audited synthetic publication; all refund transactions
-remain deny-all. Only the root-checked diagnostic harness can check this local
-sequence. No production profile is admitted.
+methods are explicitly non-authoritative. The normal diagnostic gate pins the
+owner-approved synthetic publication and five byte-audited refund cases. The
+control is available only through a fork at the post-abort parent; the original
+runner stays there for a later independently audited OOG case. No production
+profile is admitted.
 Generic legacy VM construction retains the upstream path.
 
 `python3 tools/v3-vm-draft/prepare.py <aptos-checkout-at-e33e3c1> <new-output-dir>`
@@ -47,8 +48,9 @@ state. Draft success and failure
 cleanup paths capture metadata, call the v3 ABI, and check the post-squash map;
 diagnostic invariant failures are discarded rather than reentering kept cleanup.
 The state-owning single-transaction preview is non-authoritative. Its exact
-parent/signed-hash/step allowlist contains the reviewed publication only; refund
-transactions remain denied. Step-specific actor pairs, positive gas price, expected outcomes and Ed25519
+parent/signed-hash/step allowlist contains the reviewed publication and five
+reviewed refund cases; no OOG or execution-limit transaction is pinned yet.
+Step-specific actor pairs, positive gas price, expected outcomes and Ed25519
 fee-payer authenticators are checked separately. Future approved steps also
 require exact expected module/registry or slot operations and nonzero deposit,
 refund or control effects. These are diagnostic assumptions, not exact fixture
@@ -84,8 +86,7 @@ those fields. A fixed-input publication candidate ran at `499bbe92`, and its
 bytes were independently audited; the owner approved its diagnostic pins. This
 is not independent VM execution, an L1 claim or production authority. The
 capture driver creates its output directory only after preview succeeds, so an
-earlier error produces no artifacts; preserve the separate stderr log. Reviewed
-refund transaction pins and real failure-flow tests remain pending. A separate
+earlier error produces no artifacts; preserve the separate stderr log. A separate
 private candidate clone may stage the six fixed fixture cases, root-check each
 output before advancing only that clone, and fork OOG/control from one post-abort
 parent. The current max-iteration branch is a separate execution-limit case:
@@ -96,5 +97,10 @@ execution does not authorize or mutate the approved runner;
 each result needs independent audit and owner approval before normal-step pins.
 The source-only fixed-case driver and adjacent signing helper are copied from
 `331d2dd6`; a failed run may leave a partial output directory, so preserve the
-separate logs and never infer success from directory existence. The prior locked
-issuance test does not qualify those paths.
+separate logs and never infer success from directory existence. The five-case
+pins use the independent byte audit `refund-dc929b27-a-partial-independent-audit/
+audit.json` (SHA-256 `414b2a18fa44eba6421b8a0d6824557170f12333919bfbb3844c1c79eb283177`).
+The audit's per-row `supply` value is constant, not a measurement: the separate
+supply evidence comprises an unchanged 0xa supply key and two direct reads at
+4,000,000,000 rao. The pins are not independent VM execution, L1 evidence, or
+production authority; replay and negative tests of this exact tip are pending.

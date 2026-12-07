@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1653 @@
+@@ -0,0 +1,1704 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1190,11 +1190,38 @@
 +    Control,
 +}
 +// Owner-approved same-host synthetic publication candidate; not L1 authority.
-+const PINNED_STEPS: &[(&str, &str, StepKind)] = &[(
-+    "6d53511ec5dc12f1b34c215ed031da431b37fbb3bc10644be11bf50b81ea2982",
-+    "cc0262be5ebc2b07f12a463e0e009cb202eb44761c6650fd183159b3b1856092",
-+    StepKind::Publish,
-+)];
++const PINNED_STEPS: &[(&str, &str, StepKind)] = &[
++    (
++        "6d53511ec5dc12f1b34c215ed031da431b37fbb3bc10644be11bf50b81ea2982",
++        "cc0262be5ebc2b07f12a463e0e009cb202eb44761c6650fd183159b3b1856092",
++        StepKind::Publish,
++    ),
++    (
++        "7e428250ade66c9a286e6f86d0669bef8fa12f7088c8bbcf34e6bab48cdd2235",
++        "da7aae40c490d004606458c9859d24ba580880b2cefc00d941fc6e872db72f83",
++        StepKind::Create,
++    ),
++    (
++        "d0d0b31355718a963282f458029a7587f382bd12f1120cc51e18eed966611580",
++        "3f58ea22f8a900728e1dfd379b45a71b6faa5f3c39ec118288d6c7f04f9e3357",
++        StepKind::Delete,
++    ),
++    (
++        "a6c748453638a629b8e08d7beffbcf3fbf1650969b2f7e50cb0c23ed3b49555e",
++        "03716d13cf6bc5856e90bca4f718548a705acaf04e21436a8a5e8caa5df0ab7a",
++        StepKind::Recreate,
++    ),
++    (
++        "710c053ab28e54f85d1aba302deb40ed883ef67cd2f80a42aecb3e2fe2f7f479",
++        "eab6dbb6d00cb00bf88e9c6ad8362ae13bef203dd60208a880c5e8b39b3dde51",
++        StepKind::Abort,
++    ),
++    (
++        "bae9ec19fbf973b0a12b1b255437bc88d9a62cf1f21ccaba0294e8fa50c73752",
++        "6e62f04af2042f5a19004b9e3ef865d297a8a74413dd1df2268c83494ff77851",
++        StepKind::Control,
++    ),
++];
 +// Owner-approved synthetic, nonredeemable diagnostic issuance per actor.
 +const FIXED_ISSUANCE_RAO: u64 = 1_000_000_000;
 +// Independently computed SHA-256 prefixes for the four fixed synthetic records.
@@ -1890,6 +1917,30 @@
 +            "reviewed execution unavailable on candidate clone"
 +        );
 +        self.preview_impl(signed_bytes, None)
++    }
++
++    /// Clone the approved post-abort diagnostic state for the control branch.
++    /// This is a local synthetic fork, not production authority.
++    pub fn fork_reviewed_control(&self) -> Result<Self> {
++        const POST_ABORT: &str = "bae9ec19fbf973b0a12b1b255437bc88d9a62cf1f21ccaba0294e8fa50c73752";
++        ensure!(
++            self.pending.is_none() && self.candidate_stage.is_none() && self.issuance_cursor == 4,
++            "invalid reviewed control fork state"
++        );
++        ensure!(
++            format!("{:x}", HashValue::sha3_256_of(&self.parent_bcs()?)) == POST_ABORT,
++            "wrong reviewed control fork parent"
++        );
++        Ok(Self {
++            parent: self.parent.clone(),
++            pending: None,
++            issuance_cursor: 4,
++            pending_issuance_count: 0,
++            candidate_stage: None,
++            candidate_control: false,
++            pending_candidate_advance: false,
++            capability: DiagnosticCapability { _private: () },
++        })
 +    }
 +
 +    /// Fork a separate, non-authoritative candidate VM only from the exact

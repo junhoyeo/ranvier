@@ -72,10 +72,85 @@ const PUBLICATION: (&str, &str, &str, &str, &str, &str) = (
     "b9725635677dd03f37152fca85a0afbeb49e27bc8b6137b941237338214f4bfd",
 );
 
+// Five owner-approved, same-host synthetic cases. Independent byte audit:
+// refund-dc929b27-a-partial-independent-audit/audit.json SHA-256
+// 414b2a18fa44eba6421b8a0d6824557170f12333919bfbb3844c1c79eb283177.
+// This is not L1 evidence, independent VM execution, or production authority.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SignedOutcome {
+    Success,
+    Abort17,
+}
+
+#[derive(Clone, Copy)]
+struct SignedPin {
+    parent: &'static str,
+    signed: &'static str,
+    output: &'static str,
+    successor: &'static str,
+    parent_root: &'static str,
+    successor_root: &'static str,
+    outcome: SignedOutcome,
+    control: bool,
+}
+const REFUND_PINS: &[SignedPin] = &[
+    SignedPin {
+        parent: "7e428250ade66c9a286e6f86d0669bef8fa12f7088c8bbcf34e6bab48cdd2235",
+        signed: "da7aae40c490d004606458c9859d24ba580880b2cefc00d941fc6e872db72f83",
+        output: "0f6c5f14fc9bbac44109eabe8a4d08907845569ddcfe0eba9b8a6b41e8159276",
+        successor: "d0d0b31355718a963282f458029a7587f382bd12f1120cc51e18eed966611580",
+        parent_root: "b9725635677dd03f37152fca85a0afbeb49e27bc8b6137b941237338214f4bfd",
+        successor_root: "8f0193ee453acc4d8a3cd8c2fa040f6d9ea59fa19509d7baf674e0fd2d8407e1",
+        outcome: SignedOutcome::Success,
+        control: false,
+    },
+    SignedPin {
+        parent: "d0d0b31355718a963282f458029a7587f382bd12f1120cc51e18eed966611580",
+        signed: "3f58ea22f8a900728e1dfd379b45a71b6faa5f3c39ec118288d6c7f04f9e3357",
+        output: "bfb1f8a2c5bf7d505b0413214a34e3df034d93e2c98648e982f2e853f57be64c",
+        successor: "a6c748453638a629b8e08d7beffbcf3fbf1650969b2f7e50cb0c23ed3b49555e",
+        parent_root: "8f0193ee453acc4d8a3cd8c2fa040f6d9ea59fa19509d7baf674e0fd2d8407e1",
+        successor_root: "ef189baf24488fb62a3f1d4f34b39349c43c5e1a453e10956d8418338aeddb3f",
+        outcome: SignedOutcome::Success,
+        control: false,
+    },
+    SignedPin {
+        parent: "a6c748453638a629b8e08d7beffbcf3fbf1650969b2f7e50cb0c23ed3b49555e",
+        signed: "03716d13cf6bc5856e90bca4f718548a705acaf04e21436a8a5e8caa5df0ab7a",
+        output: "1f136bd9d8d0724384ec4acacbc051e99631c44bd67abab08a2e22974800bf96",
+        successor: "710c053ab28e54f85d1aba302deb40ed883ef67cd2f80a42aecb3e2fe2f7f479",
+        parent_root: "ef189baf24488fb62a3f1d4f34b39349c43c5e1a453e10956d8418338aeddb3f",
+        successor_root: "9dc3e8bad8dd32538bdbda37e4191aa2a57ee2b474e3e51fec12112df5816d4f",
+        outcome: SignedOutcome::Success,
+        control: false,
+    },
+    SignedPin {
+        parent: "710c053ab28e54f85d1aba302deb40ed883ef67cd2f80a42aecb3e2fe2f7f479",
+        signed: "eab6dbb6d00cb00bf88e9c6ad8362ae13bef203dd60208a880c5e8b39b3dde51",
+        output: "991a0ef804b20f1f7472e6973c18056226161f54daaf06500808080177b80489",
+        successor: "bae9ec19fbf973b0a12b1b255437bc88d9a62cf1f21ccaba0294e8fa50c73752",
+        parent_root: "9dc3e8bad8dd32538bdbda37e4191aa2a57ee2b474e3e51fec12112df5816d4f",
+        successor_root: "b52ca72b27c091ce1ebdba41a3fc613637554e88b90ef24dfff4294e7ca64fa8",
+        outcome: SignedOutcome::Abort17,
+        control: false,
+    },
+    SignedPin {
+        parent: "bae9ec19fbf973b0a12b1b255437bc88d9a62cf1f21ccaba0294e8fa50c73752",
+        signed: "6e62f04af2042f5a19004b9e3ef865d297a8a74413dd1df2268c83494ff77851",
+        output: "81b35cebd70eb13e320e120e639cba72eb355e886987fd0c6b2efa9bcbe740b1",
+        successor: "5aad4180193ab39fbf01c359cbd7e81f77121118e30ef272c2e7766b7b122867",
+        parent_root: "b52ca72b27c091ce1ebdba41a3fc613637554e88b90ef24dfff4294e7ca64fa8",
+        successor_root: "12f24748a02381706aa12fef44bccf0b849796ef13a5ca097ff5d0ca0a545505",
+        outcome: SignedOutcome::Success,
+        control: true,
+    },
+];
+
 /// The VM is private, so callers cannot bypass this runner's root check through it.
 pub struct RootCheckedDiagnostic {
     vm: DiagnosticExecutor,
     root: String,
+    reviewed_control: bool,
 }
 
 impl RootCheckedDiagnostic {
@@ -86,6 +161,7 @@ impl RootCheckedDiagnostic {
         Ok(Self {
             vm: DiagnosticExecutor::open(genesis)?,
             root,
+            reviewed_control: false,
         })
     }
 
@@ -210,6 +286,28 @@ impl RootCheckedDiagnostic {
         })
     }
 
+    /// Fork the reviewed control from the fixed post-abort parent. The
+    /// original runner remains at that parent for a future OOG branch.
+    pub fn fork_control(&self) -> Result<Self> {
+        let parent = self.vm.parent_bcs()?;
+        let control = REFUND_PINS
+            .iter()
+            .find(|pin| pin.control)
+            .context("missing reviewed control")?;
+        ensure!(
+            !self.reviewed_control
+                && batch_digest(&parent) == control.parent
+                && self.root == control.parent_root
+                && format!("{:x}", snapshot_root(&parent)?) == control.parent_root,
+            "wrong reviewed control fork parent"
+        );
+        Ok(Self {
+            vm: self.vm.fork_reviewed_control()?,
+            root: self.root.clone(),
+            reviewed_control: true,
+        })
+    }
+
     /// Execute one fixed diagnostic transaction and atomically commit only
     /// after independently replaying its output and recomputing both roots.
     pub fn step(&mut self, signed_bytes: &[u8]) -> Result<(VMStatus, TransactionOutput, String)> {
@@ -218,14 +316,30 @@ impl RootCheckedDiagnostic {
             format!("{:x}", snapshot_root(&before)?) == self.root,
             "diagnostic current root changed"
         );
-        // Only the reviewed publication is admitted here. Later fixture steps
-        // require their own independently audited exact pins and outcomes.
-        ensure!(
-            batch_digest(&before) == PUBLICATION.0
-                && batch_digest(signed_bytes) == PUBLICATION.1
-                && self.root == PUBLICATION.4,
-            "unreviewed diagnostic signed step"
-        );
+        let parent_hash = batch_digest(&before);
+        let signed_hash = batch_digest(signed_bytes);
+        let publication = SignedPin {
+            parent: PUBLICATION.0,
+            signed: PUBLICATION.1,
+            output: PUBLICATION.2,
+            successor: PUBLICATION.3,
+            parent_root: PUBLICATION.4,
+            successor_root: PUBLICATION.5,
+            outcome: SignedOutcome::Success,
+            control: false,
+        };
+        let mut matches = std::iter::once(&publication)
+            .chain(REFUND_PINS.iter())
+            .filter(|pin| {
+                pin.parent == parent_hash
+                    && pin.signed == signed_hash
+                    && pin.parent_root == self.root
+                    && pin.control == self.reviewed_control
+            });
+        let pin = *matches
+            .next()
+            .context("unreviewed diagnostic signed step")?;
+        ensure!(matches.next().is_none(), "ambiguous diagnostic signed step");
         let (status, output) = self.vm.preview(signed_bytes)?;
         let checked = (|| -> Result<String> {
             let pending = self
@@ -233,22 +347,36 @@ impl RootCheckedDiagnostic {
                 .pending_parent_bcs()?
                 .context("diagnostic step did not stage a kept successor")?;
             let (before_root, after_root) = check_successor(&before, &output, &pending)?;
+            use aptos_types::transaction::{ExecutionStatus, TransactionStatus};
+            use move_core_types::vm_status::AbortLocation;
+            let outcome_matches =
+                match (pin.outcome, &status, output.status()) {
+                    (
+                        SignedOutcome::Success,
+                        VMStatus::Executed,
+                        TransactionStatus::Keep(ExecutionStatus::Success),
+                    ) => true,
+                    (
+                        SignedOutcome::Abort17,
+                        VMStatus::MoveAbort(AbortLocation::Module(module), 17),
+                        TransactionStatus::Keep(ExecutionStatus::MoveAbort {
+                            location: AbortLocation::Module(output_module),
+                            code: 17,
+                            ..
+                        }),
+                    ) => module == output_module
+                        && module.address().to_hex_literal()
+                            == "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042"
+                        && module.name().as_str() == "refund_slot",
+                    _ => false,
+                };
+            ensure!(outcome_matches, "unexpected diagnostic outcome");
             ensure!(
-                matches!(&status, VMStatus::Executed)
-                    && matches!(
-                        output.status(),
-                        aptos_types::transaction::TransactionStatus::Keep(
-                            aptos_types::transaction::ExecutionStatus::Success
-                        )
-                    ),
-                "unexpected publication outcome"
-            );
-            ensure!(
-                output_digest(&output)? == PUBLICATION.2
-                    && batch_digest(&pending) == PUBLICATION.3
-                    && format!("{before_root:x}") == PUBLICATION.4
-                    && format!("{after_root:x}") == PUBLICATION.5,
-                "publication transcript mismatch"
+                output_digest(&output)? == pin.output
+                    && batch_digest(&pending) == pin.successor
+                    && format!("{before_root:x}") == pin.parent_root
+                    && format!("{after_root:x}") == pin.successor_root,
+                "diagnostic signed transcript mismatch"
             );
             Ok(format!("{after_root:x}"))
         })();
@@ -410,6 +538,49 @@ mod tests {
         assert!(runner.step(&signed).is_err());
         assert_eq!(runner.parent_bcs()?, committed);
         assert_eq!(runner.root(), root);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires fixed genesis, reviewed publication and five audited refund artifacts"]
+    fn reviewed_refund_sequence_and_control_fork_are_exact() -> Result<()> {
+        let genesis = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_V3_PARENT")?)?;
+        let publication = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_PUBLICATION_SIGNED")?)?;
+        let dir = std::path::PathBuf::from(std::env::var("RANVIER_DIAGNOSTIC_REFUND_DIR")?);
+        let mut runner = RootCheckedDiagnostic::open(&genesis)?;
+        runner.issue_next_batch()?;
+        runner.issue_next_batch()?;
+        runner.step(&publication)?;
+        assert!(runner.fork_control().is_err());
+        for (index, case) in ["create", "delete", "recreate", "abort"].iter().enumerate() {
+            let signed = std::fs::read(dir.join(format!("{case}.signed.bcs")))?;
+            let before = runner.parent_bcs()?;
+            let root = runner.root().to_owned();
+            let mut mutated = signed.clone();
+            *mutated.last_mut().context("empty signed transaction")? ^= 1;
+            assert!(runner.step(&mutated).is_err());
+            assert_eq!(runner.parent_bcs()?, before);
+            assert_eq!(runner.root(), root);
+            let (_, output, post_root) = runner.step(&signed)?;
+            assert_eq!(output_digest(&output)?, REFUND_PINS[index].output);
+            assert_eq!(post_root, REFUND_PINS[index].successor_root);
+            assert_eq!(
+                batch_digest(&runner.parent_bcs()?),
+                REFUND_PINS[index].successor
+            );
+            assert!(runner.step(&signed).is_err());
+        }
+        let before_control = runner.parent_bcs()?;
+        let root_before_control = runner.root().to_string();
+        let signed_control = std::fs::read(dir.join("oog_control.signed.bcs"))?;
+        assert!(runner.step(&signed_control).is_err());
+        let mut fork = runner.fork_control()?;
+        let (_, output, root) = fork.step(&signed_control)?;
+        assert_eq!(output_digest(&output)?, REFUND_PINS[4].output);
+        assert_eq!(root, REFUND_PINS[4].successor_root);
+        assert_eq!(runner.parent_bcs()?, before_control);
+        assert_eq!(runner.root(), root_before_control);
+        assert!(fork.step(&signed_control).is_err());
         Ok(())
     }
 
