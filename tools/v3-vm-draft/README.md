@@ -1,16 +1,12 @@
 # Inert v3 VM ABI draft
 
-This is **not an executable refund integration**. The pinned `8a6d2b9`
-genesis and primary-holder framework predate the reviewed `0d00843a`
-secondary-store design and cannot qualify that design. Fresh framework, genesis,
-host and guest artifacts and pins are required before any activation.
-
-The diagnostic opener pins
-the exact local genesis bytes and checks its module/config hashes; it exposes no
-execution method. Its byte hash authenticates all state and metadata but the VM
-does not independently recompute the sparse-Merkle root. The adapter separately
-checks the root. The internal v3 VM call sites are reachable only from the
-uncalled crate-private diagnostic step; no v3 profile is qualified by this patch.
+This is **not an executable refund integration**. The diagnostic opener pins
+the exact local `144082c3` secondary-holder genesis bytes and checks its
+module/config hashes. The VM does not independently recompute the genesis
+sparse-Merkle root; the adapter checks it separately. Public preview and commit
+methods are explicitly non-authoritative and accept no transactions while their
+fixed signed-hash allowlist is empty. Only a future root-checked diagnostic
+harness may qualify a diagnostic sequence. No production profile is admitted.
 Generic legacy VM construction retains the upstream path.
 
 `python3 tools/v3-vm-draft/prepare.py <aptos-checkout-at-e33e3c1> <new-output-dir>`
@@ -33,8 +29,9 @@ lock has 124 package names absent from the standalone lock; the added graph
 includes the VM's dev dependencies, notably `aptos-language-e2e-tests`. There is one
 path-sourced `aptos-vm`, and the Aptos Git dependencies remain at e33e3c1.
 `cargo metadata --locked` resolved successfully. At commit `5d92356`, the
-patched VM compiled and the fixed genesis passed both diagnostic checkers in a
-locked test. That test did not exercise refund execution or VM unit tests.
+patched VM compiled and the older primary-holder genesis passed both diagnostic
+checkers in a locked test. That result does not test the new secondary pins,
+refund execution or VM unit tests.
 Prepare the generated VM at the manifest's relative path and run tests at the
 exact pushed tip with `--locked`.
 
@@ -47,15 +44,16 @@ currently uncalled diagnostic VM constructor requires a private capability and
 marks all epilogue sessions as requiring charged state. Draft success and failure
 cleanup paths capture metadata, call the v3 ABI, and check the post-squash map;
 diagnostic invariant failures are discarded rather than reentering kept cleanup.
-A state-owning single-transaction preview remains crate-private and uncalled.
-The exact-signed-transaction hash allowlist is empty, so no signed transaction
-is accepted; candidate actor pairs and Ed25519 fee-payer authenticators are
-checked separately. A kept output stages a private successor without advancing
-current state; no commit API exists until a root-checking harness is wired.
-The draft also rejects table/raw writes, multisig, lazy-account abort hooks and
-writes outside a narrow diagnostic key allowlist, and checks escrow deltas. It
-checks the fixture bytecode against the same-host CLI/Rust BuiltPackage match;
-this is diagnostic evidence, not independent compiler or production authority.
+The state-owning single-transaction preview is non-authoritative. Its exact
+signed-hash allowlist is empty, so no signed transaction is accepted; candidate
+actor pairs and Ed25519 fee-payer authenticators are checked separately. A kept
+output stages a private successor without advancing current state. Direct commit
+does not validate its root; the root-checked diagnostic harness is not wired.
+The draft rejects table/raw writes, multisig, lazy-account abort hooks and writes
+outside a narrow key allowlist. It checks full typed escrow authority fields,
+raw secondary-holder and payer flows, and exact escrow deltas. The secondary
+fixture bytecode is not pinned yet. These checks are untested and do not audit
+capability confinement or authorize production execution.
 These restrictions may block valid diagnostics. Successor-root validation,
 fixed issuance setup and real failure-flow tests remain unimplemented. The
 locked genesis-only test does not qualify those paths.

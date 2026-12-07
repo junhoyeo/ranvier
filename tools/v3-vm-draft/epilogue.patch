@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,461 @@
+@@ -0,0 +1,717 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1159,7 +1159,7 @@
 +        state_slot::StateSlot,
 +        state_storage_usage::StateStorageUsage,
 +        state_value::StateValue,
-+        StateView, StateViewResult, TStateView,
++        StateViewResult, TStateView,
 +    },
 +    transaction::{
 +        authenticator::{AccountAuthenticator, TransactionAuthenticator},
@@ -1183,12 +1183,16 @@
 +const CREATE_SPONSOR: &str = "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685";
 +const DELETE_SPONSOR: &str = "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60";
 +
-+// Same-host CLI and Rust BuiltPackage produced these exact fixture bytes.
-+const FIXTURE_MODULE: &str = "f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50";
++// The old primary-holder fixture build does not pin the secondary framework.
++// No fixture publication is accepted until its secondary build is reviewed.
++const FIXTURE_MODULE: Option<&str> = None;
 +
-+const PARENT: &str = "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
-+const FEE: &str = "e88c4a5f186d0833ac39c1811f0f8d76878dbe2abc375ff413ede9fd8c5f347c";
-+const VALIDATION: &str = "2d93ff2ae2809c6dc3f3b9f4edcb36f2228d80d50572ffeb7e9fe8ffbd13141b";
++const HOLDER: &str = "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d";
++const HOLDER_PRIMARY: &str = "0x1df853292f5aa893ea455455b411651cd57243ca21a6efa94dd3e2f25f7c1835";
++
++const PARENT: &str = "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c";
++const FEE: &str = "b8afc7e4667acecebc530b89c7e87ea4555b5c1064c9e1386208cd620ee447f3";
++const VALIDATION: &str = "3f63ddbd4cb805c6930ce1b028b92edc62725c841448ee777f5d9f50912d5fac";
 +const FEATURES: &str = "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0";
 +const GAS: &str = "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc";
 +
@@ -1212,6 +1216,45 @@
 +            self.values.get(key).cloned().map(|v| (self.version, v)),
 +        ))
 +    }
++}
++
++// Exact pinned Move layout: Object<T> wraps one address, and a fungible-asset
++// TransferRef wraps Object<Metadata>. Full BCS decoding rejects trailing data.
++#[derive(Deserialize, Serialize, PartialEq, Eq)]
++struct MoveObject {
++    inner: AccountAddress,
++}
++#[derive(Deserialize, Serialize, PartialEq, Eq)]
++struct TransferRef {
++    metadata: MoveObject,
++}
++#[derive(Deserialize, Serialize)]
++struct Escrow {
++    reserved: u64,
++    earned: u64,
++    holder: MoveObject,
++    transfer_ref: TransferRef,
++}
++
++fn read_escrow(values: &BTreeMap<StateKey, StateValue>, holding: AccountAddress) -> Result<Escrow> {
++    let key = StateKey::resource(
++        &AccountAddress::ONE,
++        &"0x1::transaction_fee::StorageEscrow".parse()?,
++    )?;
++    let bytes = values
++        .get(&key)
++        .context("missing diagnostic escrow")?
++        .bytes();
++    let escrow: Escrow = bcs::from_bytes(bytes)?;
++    ensure!(
++        bcs::to_bytes(&escrow)?.as_slice() == bytes.as_ref(),
++        "noncanonical diagnostic escrow"
++    );
++    ensure!(
++        escrow.holder.inner == holding && escrow.transfer_ref.metadata.inner == AccountAddress::TEN,
++        "wrong escrow authority target"
++    );
++    Ok(escrow)
 +}
 +
 +// Only this module can construct the capability, after fixed-genesis checks.
@@ -1264,6 +1307,79 @@
 +        )?;
 +        check(StateKey::on_chain_config::<Features>()?, FEATURES)?;
 +        check(StateKey::on_chain_config::<GasScheduleV2>()?, GAS)?;
++        use aptos_types::account_config::{
++            primary_apt_store, FungibleStoreResource, ObjectCoreResource, ObjectGroupResource,
++        };
++        use move_core_types::move_resource::MoveStructType;
++        let holder: AccountAddress = HOLDER.parse()?;
++        let primary: AccountAddress = HOLDER_PRIMARY.parse()?;
++        ensure!(
++            primary_apt_store(holder) == primary,
++            "wrong holder primary derivation"
++        );
++        let primary_key = StateKey::resource_group(&primary, &ObjectGroupResource::struct_tag());
++        ensure!(
++            !parent.values.contains_key(&primary_key),
++            "holder primary store must be absent"
++        );
++        let holder_key = StateKey::resource_group(&holder, &ObjectGroupResource::struct_tag());
++        let holder_bytes = parent
++            .values
++            .get(&holder_key)
++            .context("missing secondary holder")?
++            .bytes();
++        let group: ObjectGroupResource = bcs::from_bytes(holder_bytes)?;
++        ensure!(
++            bcs::to_bytes(&group)?.as_slice() == holder_bytes.as_ref(),
++            "noncanonical holder group"
++        );
++        let store_bytes = group
++            .group
++            .get(&FungibleStoreResource::struct_tag())
++            .context("missing holder fungible store")?;
++        let store: FungibleStoreResource = bcs::from_bytes(store_bytes)?;
++        ensure!(
++            bcs::to_bytes(&store)?.as_slice() == store_bytes.as_slice()
++                && store.metadata() == AccountAddress::TEN
++                && store.frozen()
++                && store.balance() == 0,
++            "wrong initial secondary holder"
++        );
++        let object_bytes = group
++            .group
++            .get(&ObjectCoreResource::struct_tag())
++            .context("missing holder object core")?;
++        let object: ObjectCoreResource = bcs::from_bytes(object_bytes)?;
++        ensure!(
++            object.owner == AccountAddress::ONE && !object.allow_ungated_transfer,
++            "wrong holder object authority"
++        );
++        ensure!(
++            group
++                .group
++                .contains_key(&"0x1::object::Untransferable".parse()?),
++            "holder lacks untransferable marker"
++        );
++        ensure!(
++            !group
++                .group
++                .contains_key(&"0x1::fungible_asset::ConcurrentFungibleBalance".parse()?),
++            "concurrent holder unsupported"
++        );
++        let escrow = read_escrow(&parent.values, holder)?;
++        ensure!(
++            escrow.reserved == 0 && escrow.earned == 0,
++            "nonzero initial allocation"
++        );
++        let total = parent
++            .values
++            .values()
++            .try_fold(0u128, |acc, value| {
++                acc.checked_add(u128::from(value.metadata().slot_deposit()))?
++                    .checked_add(u128::from(value.metadata().bytes_deposit()))
++            })
++            .context("genesis principal overflow")?;
++        ensure!(total == 0, "nonzero genesis storage principal");
 +        Ok(Self {
 +            parent,
 +            pending: None,
@@ -1271,13 +1387,13 @@
 +        })
 +    }
 +
-+    /// Diagnostic-only state observation. A caller cannot install it as a successor.
-+    pub(crate) fn parent_bcs(&self) -> Result<Vec<u8>> {
++    /// Non-authoritative diagnostic state observation.
++    pub fn parent_bcs(&self) -> Result<Vec<u8>> {
 +        Ok(bcs::to_bytes(&self.parent)?)
 +    }
 +
-+    /// Preview only. No caller can install this state as current yet.
-+    pub(crate) fn pending_parent_bcs(&self) -> Result<Option<Vec<u8>>> {
++    /// Observe the pending diagnostic successor before committing it.
++    pub fn pending_parent_bcs(&self) -> Result<Option<Vec<u8>>> {
 +        self.pending
 +            .as_ref()
 +            .map(bcs::to_bytes)
@@ -1285,11 +1401,9 @@
 +            .map_err(Into::into)
 +    }
 +
-+    /// Apply one verified signed user transaction. The diagnostic harness must
-+    /// independently recompute and compare the resulting sparse-Merkle root
-+    /// from this staged write set and parent bytes before accepting a successor.
-+    /// This interface does not authorize production state or funds.
-+    pub(crate) fn step(
++    /// Stage one signed diagnostic transaction. This API is non-authoritative.
++    /// Only the root-checked adapter harness is a qualified diagnostic path.
++    pub fn preview(
 +        &mut self,
 +        signed_bytes: &[u8],
 +    ) -> Result<(
@@ -1319,7 +1433,7 @@
 +        let publisher: AccountAddress = PUBLISHER.parse()?;
 +        let create_sponsor: AccountAddress = CREATE_SPONSOR.parse()?;
 +        let delete_sponsor: AccountAddress = DELETE_SPONSOR.parse()?;
-+        match txn.authenticator_ref() {
++        let payer = match txn.authenticator_ref() {
 +            TransactionAuthenticator::FeePayer {
 +                sender: AccountAuthenticator::Ed25519 { .. },
 +                secondary_signer_addresses,
@@ -1338,9 +1452,10 @@
 +                        || (txn.sender() == publisher && *fee_payer_address == create_sponsor),
 +                    "unapproved actor pair"
 +                );
++                *fee_payer_address
 +            }
 +            _ => anyhow::bail!("unsupported diagnostic authenticator"),
-+        }
++        };
 +        let gas_price = txn.gas_unit_price();
 +        let verified = SignatureVerifiedTransaction::from(Transaction::UserTransaction(txn));
 +        ensure!(verified.is_valid(), "invalid transaction signature");
@@ -1413,8 +1528,12 @@
 +            primary_apt_store, AccountResource, ObjectGroupResource,
 +        };
 +        use move_core_types::move_resource::MoveStructType;
-+        let holding: AccountAddress =
-+            "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
++        let holding: AccountAddress = HOLDER.parse()?;
++        let holder_primary: AccountAddress = HOLDER_PRIMARY.parse()?;
++        ensure!(
++            primary_apt_store(holding) == holder_primary,
++            "wrong holder primary derivation"
++        );
 +        let escrow_key = StateKey::resource(
 +            &AccountAddress::ONE,
 +            &"0x1::transaction_fee::StorageEscrow".parse()?,
@@ -1429,7 +1548,7 @@
 +            ));
 +        }
 +        allowed.insert(StateKey::resource_group(
-+            &primary_apt_store(holding),
++            &holding,
 +            &ObjectGroupResource::struct_tag(),
 +        ));
 +        let fixture_module = StateKey::module(&publisher, ident_str!("refund_slot"));
@@ -1473,7 +1592,10 @@
 +                    .as_ref()
 +                    .context("fixture module deletion unsupported")?;
 +                ensure!(
-+                    HashValue::sha3_256_of(value.bytes()) == HashValue::from_hex(FIXTURE_MODULE)?,
++                    HashValue::sha3_256_of(value.bytes())
++                        == HashValue::from_hex(
++                            FIXTURE_MODULE.context("secondary fixture is not pinned")?
++                        )?,
 +                    "unapproved fixture bytecode"
 +                );
 +            }
@@ -1504,21 +1626,13 @@
 +                }
 +            }
 +        }
-+        #[derive(Deserialize)]
-+        struct Escrow {
-+            reserved: u64,
-+            earned: u64,
-+        }
-+        let read_escrow = |values: &BTreeMap<StateKey, StateValue>| -> Result<Escrow> {
-+            Ok(bcs::from_bytes(
-+                values
-+                    .get(&escrow_key)
-+                    .context("missing diagnostic escrow")?
-+                    .bytes(),
-+            )?)
-+        };
-+        let old_escrow = read_escrow(&self.parent.values)?;
-+        let new_escrow = read_escrow(&next)?;
++        let old_escrow = read_escrow(&self.parent.values, holding)?;
++        let new_escrow = read_escrow(&next, holding)?;
++        ensure!(
++            old_escrow.holder == new_escrow.holder
++                && old_escrow.transfer_ref == new_escrow.transfer_ref,
++            "escrow authority changed"
++        );
 +        ensure!(
 +            successful || (added == 0 && removed == 0),
 +            "failed transaction changed storage principal"
@@ -1557,9 +1671,92 @@
 +            new_escrow.reserved == reserved && new_escrow.earned == earned,
 +            "diagnostic escrow allocation mismatch"
 +        );
++        // Read the actual frozen secondary store, not its distinct primary.
++        use aptos_types::account_config::FungibleStoreResource;
++        let read_store = |values: &BTreeMap<StateKey, StateValue>,
++                          address: AccountAddress|
++         -> Result<(
++            FungibleStoreResource,
++            BTreeMap<move_core_types::language_storage::StructTag, Vec<u8>>,
++        )> {
++            let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
++            let bytes = values
++                .get(&key)
++                .context("missing diagnostic fungible store group")?
++                .bytes();
++            let mut group: ObjectGroupResource = bcs::from_bytes(bytes)?;
++            ensure!(
++                bcs::to_bytes(&group)?.as_slice() == bytes.as_ref(),
++                "noncanonical store group"
++            );
++            let raw = group
++                .group
++                .remove(&FungibleStoreResource::struct_tag())
++                .context("missing fungible store")?;
++            let store: FungibleStoreResource = bcs::from_bytes(&raw)?;
++            ensure!(
++                bcs::to_bytes(&store)? == raw && store.metadata() == AccountAddress::TEN,
++                "wrong fungible store metadata"
++            );
++            ensure!(
++                !group
++                    .group
++                    .contains_key(&"0x1::fungible_asset::ConcurrentFungibleBalance".parse()?),
++                "concurrent fungible balance unsupported"
++            );
++            Ok((store, group.group))
++        };
++        let holder_primary_key =
++            StateKey::resource_group(&holder_primary, &ObjectGroupResource::struct_tag());
++        ensure!(
++            !self.parent.values.contains_key(&holder_primary_key)
++                && !next.contains_key(&holder_primary_key),
++            "holder primary store must remain absent"
++        );
++        let (old_holder, old_holder_other) = read_store(&self.parent.values, holding)?;
++        let (new_holder, new_holder_other) = read_store(&next, holding)?;
++        ensure!(
++            old_holder.frozen() && new_holder.frozen() && old_holder_other == new_holder_other,
++            "holder structure changed"
++        );
++        ensure!(
++            u128::from(old_holder.balance())
++                == u128::from(old_escrow.reserved) + u128::from(old_escrow.earned)
++                && u128::from(new_holder.balance())
++                    == u128::from(new_escrow.reserved) + u128::from(new_escrow.earned),
++            "holder backing mismatch"
++        );
++        ensure!(
++            u128::from(new_holder.balance()) + u128::from(removed)
++                == u128::from(old_holder.balance()) + u128::from(gross),
++            "holder flow mismatch"
++        );
++        let payer_store = primary_apt_store(payer);
++        ensure!(
++            payer != holding && payer_store != holding,
++            "payer aliases holder"
++        );
++        let (old_payer, old_payer_other) = read_store(&self.parent.values, payer_store)?;
++        let (new_payer, new_payer_other) = read_store(&next, payer_store)?;
++        ensure!(
++            !old_payer.frozen() && !new_payer.frozen() && old_payer_other == new_payer_other,
++            "payer store structure changed"
++        );
++        ensure!(
++            old_payer.balance() >= gross,
++            "payer cannot afford gross fee"
++        );
++        ensure!(
++            u128::from(old_payer.balance()) + u128::from(removed)
++                == u128::from(new_payer.balance()) + u128::from(gross),
++            "payer fee flow mismatch"
++        );
 +        if let Some(value) = next.get(&fixture_module) {
 +            ensure!(
-+                HashValue::sha3_256_of(value.bytes()) == HashValue::from_hex(FIXTURE_MODULE)?,
++                HashValue::sha3_256_of(value.bytes())
++                    == HashValue::from_hex(
++                        FIXTURE_MODULE.context("secondary fixture is not pinned")?
++                    )?,
 +                "fixture bytecode changed"
 +            );
 +        }
@@ -1573,9 +1770,23 @@
 +            version: next_version,
 +            values: next,
 +        });
-+        // No commit API is exposed yet. A future harness must verify the root
-+        // against the write set before it can make this successor current.
 +        Ok((status, output))
++    }
++
++    /// Commit the staged candidate without validating its root. Direct callers
++    /// are non-authoritative; the diagnostic harness must independently verify
++    /// the candidate against the output and complete parent before calling.
++    pub fn commit_pending(&mut self) -> Result<()> {
++        self.parent = self
++            .pending
++            .take()
++            .context("no diagnostic successor pending")?;
++        Ok(())
++    }
++
++    /// Drop an uncommitted candidate; the current parent remains unchanged.
++    pub fn discard_pending(&mut self) {
++        self.pending = None;
 +    }
 +}
 +
@@ -1588,7 +1799,7 @@
 +    fn accepts_saved_genesis_and_rejects_changes() -> Result<()> {
 +        let bytes = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_V3_PARENT")?)?;
 +        let mut executor = DiagnosticExecutor::open(&bytes)?;
-+        assert!(executor.step(&[]).is_err());
++        assert!(executor.preview(&[]).is_err());
 +        assert_eq!(executor.parent_bcs()?, bytes);
 +        let mut parent: Parent = bcs::from_bytes(&bytes)?;
 +        parent.values.remove(&StateKey::module(
@@ -1596,6 +1807,51 @@
 +            ident_str!("transaction_fee"),
 +        ));
 +        assert!(DiagnosticExecutor::open(&bcs::to_bytes(&parent)?).is_err());
++        Ok(())
++    }
++
++    #[test]
++    fn escrow_layout_requires_full_bcs_and_exact_authority() -> Result<()> {
++        let holder: AccountAddress = HOLDER.parse()?;
++        let key = StateKey::resource(
++            &AccountAddress::ONE,
++            &"0x1::transaction_fee::StorageEscrow".parse()?,
++        )?;
++        let escrow = Escrow {
++            reserved: 4,
++            earned: 5,
++            holder: MoveObject { inner: holder },
++            transfer_ref: TransferRef {
++                metadata: MoveObject {
++                    inner: AccountAddress::TEN,
++                },
++            },
++        };
++        let bytes = bcs::to_bytes(&escrow)?;
++        let mut values = BTreeMap::new();
++        values.insert(key.clone(), StateValue::new_legacy(bytes.clone().into()));
++        let parsed = read_escrow(&values, holder)?;
++        assert_eq!((parsed.reserved, parsed.earned), (4, 5));
++        let mut trailing = bytes;
++        trailing.push(0);
++        values.insert(key.clone(), StateValue::new_legacy(trailing.into()));
++        assert!(read_escrow(&values, holder).is_err());
++        let mut wrong = escrow;
++        wrong.transfer_ref.metadata.inner = AccountAddress::ONE;
++        values.insert(key, StateValue::new_legacy(bcs::to_bytes(&wrong)?.into()));
++        assert!(read_escrow(&values, holder).is_err());
++        let mut wrong_holder = wrong;
++        wrong_holder.transfer_ref.metadata.inner = AccountAddress::TEN;
++        wrong_holder.holder.inner = AccountAddress::ONE;
++        let key = StateKey::resource(
++            &AccountAddress::ONE,
++            &"0x1::transaction_fee::StorageEscrow".parse()?,
++        )?;
++        values.insert(
++            key,
++            StateValue::new_legacy(bcs::to_bytes(&wrong_holder)?.into()),
++        );
++        assert!(read_escrow(&values, holder).is_err());
 +        Ok(())
 +    }
 +
