@@ -12,14 +12,19 @@ v3 constructor is native-only and legacy guest overlays do not contain that
 manager API. Parity with the shared native executor is not established.
 
 The embedded chain-184 v6 spec is synthetic and unqualified. It contains the
-explicit provisional work policy; it is not an approved genesis or deployment pin. Input is three SP1
+explicit provisional work policy and local #222 genesis root/version; it is not
+an approved production genesis or deployment pin. Input is three SP1
 records: (1) provisional canonical BCS ReplayEnvelope::V1, (2) sparse witness,
 and (3) exactly 96 bytes of BCS `(outputs_sha3: [u8;32], post_root: [u8;32],
 da_commitment: [u8;32])`. Expected values are host comparisons, not authority.
 For this narrow diagnostic, issuance and forced vectors must be empty and the
-ordinary vector must contain exactly two transactions; mode must be 0. It checks
-the envelope commitment against the same compiled spec, hashes the exact decoded
-envelope bytes, and executes the ordered ordinary bytes from that envelope.
+ordinary vector must contain exactly two transactions; mode must be 0. The
+current source still rejects all issuance, so it cannot yet run the funded
+publish/call fixture from the newly pinned zero genesis; two-dispatch integration
+and a new genesis-root union witness are outstanding. It checks parent root and
+version against the compiled diagnostic genesis, checks the envelope commitment
+against that same spec, hashes the exact decoded envelope bytes, and executes
+the ordered ordinary bytes from that envelope.
 
 The caller-supplied root authenticates openings only relative to itself; it does
 not establish genesis, queue, or L1 history. The envelope chain ID is the L1

@@ -32,14 +32,14 @@ struct DiagnosticExpected {
 
 pub fn main() {
     let spec = CompiledExecutionSpecV1::from_embedded(
-        include_bytes!("../fixtures/chain184-v6-provisional-spec.bcs"),
-        include_bytes!("../fixtures/chain184-v6-provisional-spec-digest.bin"),
+        include_bytes!("../fixtures/chain184-v6-genesis-spec.bcs"),
+        include_bytes!("../fixtures/chain184-v6-genesis-spec-digest.bin"),
     ).expect("invalid compiled diagnostic spec");
     spec.spec().check_v3_execution_mode(ranvier_core::Mode::SequentialOnly).expect("execution mode");
     // Computed from the same compiled spec object; not yet emitted as a PV.
     let spec_commitment = spec.spec().v3_spec_commitment().expect("spec component commitment");
     assert_eq!(&spec_commitment,
-        include_bytes!("../fixtures/chain184-v6-provisional-spec-commitment.bin"), "diagnostic spec commitment mismatch");
+        include_bytes!("../fixtures/chain184-v6-genesis-spec-commitment.bin"), "diagnostic spec commitment mismatch");
     // Diagnostic only: read_vec allocates before these limits can be checked.
     let envelope_bytes = sp1_zkvm::io::read_vec();
     let witness_bytes = sp1_zkvm::io::read_vec();
@@ -55,6 +55,10 @@ pub fn main() {
     assert_eq!(bcs::to_bytes(&expected).expect("expected encoding"), expected_bytes);
     assert_eq!(replay.da_commitment().expect("DA hash"), expected.da_commitment);
     assert_eq!(input.spec_commitment, spec_commitment, "envelope spec commitment mismatch");
+    assert_eq!(spec.spec().genesis_state_root, Calibrated::Value(input.parent_root),
+        "diagnostic parent is not compiled genesis");
+    assert_eq!(spec.spec().genesis_version, Calibrated::Value(input.parent_version),
+        "diagnostic parent version is not compiled genesis");
     assert_eq!(input.mode, 0, "diagnostic requires normal mode");
     assert_eq!(input.ordinary.len(), 2);
     let post_version = input.parent_version.checked_add(2).expect("version overflow");

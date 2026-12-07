@@ -38,17 +38,20 @@ fn main() -> Result<()> {
         anyhow::bail!("usage: v3_diagnostic_envelope_pack PARENT SIGNED OUTPUTS POST_ROOT CONTEXT_JSON EMPTY_OUTPUT_DIR");
     };
     let compiled = CompiledExecutionSpecV1::from_embedded(
-        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-provisional-spec.bcs"),
-        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-provisional-spec-digest.bin"),
+        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-genesis-spec.bcs"),
+        include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-genesis-spec-digest.bin"),
     )?;
     let commitment = compiled.spec().v3_spec_commitment()?;
-    ensure!(&commitment == include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-provisional-spec-commitment.bin"),
+    ensure!(&commitment == include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-genesis-spec-commitment.bin"),
         "compiled spec commitment mismatch");
     let parent_bytes = fs::read(parent_path)?;
     let parent: Parent = bcs::from_bytes(&parent_bytes)?;
     ensure!(parent.tag == *b"RVAPAR01" && bcs::to_bytes(&parent)? == parent_bytes,
         "noncanonical parent");
     let root = state_commitment(&parent.values)?;
+    ensure!(compiled.spec().genesis_state_root == ranvier_aptos_executor::proving_work_spec::Calibrated::Value(*root.as_ref())
+        && compiled.spec().genesis_version == ranvier_aptos_executor::proving_work_spec::Calibrated::Value(parent.version),
+        "diagnostic parent does not match compiled genesis");
     let signed_bytes = fs::read(signed_path)?;
     let signed: Vec<SignedTransaction> = bcs::from_bytes(&signed_bytes)?;
     ensure!(signed.len() == 2 && bcs::to_bytes(&signed)? == signed_bytes,
