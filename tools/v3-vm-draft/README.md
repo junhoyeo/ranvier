@@ -39,14 +39,16 @@ The patch also copies the tested per-key metadata observer into the VM as a
 private module. The draft diagnostic cleanup path calls its helpers for native
 metadata reads, checked fee bounds and charged/final footprint comparison. Their
 readers still require authenticated prestate. Aggregator-v1 writes and deltas
-are rejected until their dedicated resolver read is integrated. A private,
-currently uncalled diagnostic VM constructor requires a private capability and
-marks all epilogue sessions as requiring charged state. Draft success and failure
+are rejected until their dedicated resolver read is integrated. The preview
+contains a private diagnostic VM constructor call after the empty allowlist check;
+it requires a private capability and marks epilogue sessions as requiring charged
+state. Draft success and failure
 cleanup paths capture metadata, call the v3 ABI, and check the post-squash map;
 diagnostic invariant failures are discarded rather than reentering kept cleanup.
 The state-owning single-transaction preview is non-authoritative. Its exact
-signed-hash allowlist is empty, so no signed transaction is accepted; candidate
-actor pairs and Ed25519 fee-payer authenticators are checked separately. A kept
+parent/signed-hash/step allowlist is empty, so no signed transaction is accepted;
+step-specific actor pairs, positive gas price, expected outcomes and Ed25519
+fee-payer authenticators are checked separately. A kept
 output stages a private successor without advancing current state. Direct commit
 does not validate its root; the root-checked diagnostic harness is not wired.
 The draft rejects table/raw writes, multisig, lazy-account abort hooks and writes

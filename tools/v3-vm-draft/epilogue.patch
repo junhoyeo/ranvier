@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,717 @@
+@@ -0,0 +1,768 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1175,9 +1175,20 @@
 +use serde::{Deserialize, Serialize};
 +use std::collections::BTreeMap;
 +
-+// No transaction is accepted until the independently built signed fixture
-+// bytes are pinned here. The list is not caller-supplied.
-+const PINNED_SIGNED_SHA3: &[&str] = &[];
++// Empty until independently captured parent+signed-byte pairs are reviewed.
++// Neither the pairs nor the expected step kinds are caller-supplied.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++#[allow(dead_code)]
++enum StepKind {
++    Publish,
++    Create,
++    Delete,
++    Recreate,
++    Abort,
++    OutOfGas,
++    Control,
++}
++const PINNED_STEPS: &[(&str, &str, StepKind)] = &[];
 +const PUBLISHER: &str = "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
 +const CREATOR: &str = "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718";
 +const CREATE_SPONSOR: &str = "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685";
@@ -1419,10 +1430,15 @@
 +            "diagnostic version exhausted"
 +        );
 +        let digest = format!("{:x}", HashValue::sha3_256_of(signed_bytes));
-+        ensure!(
-+            PINNED_SIGNED_SHA3.contains(&digest.as_str()),
-+            "unapproved diagnostic transaction"
-+        );
++        let parent_hash = format!("{:x}", HashValue::sha3_256_of(&self.parent_bcs()?));
++        let mut matching = PINNED_STEPS.iter().filter(|(parent, signed, _)| {
++            *parent == parent_hash.as_str() && *signed == digest.as_str()
++        });
++        let (_, _, kind) = matching
++            .next()
++            .context("unapproved diagnostic parent and transaction")?;
++        let kind = *kind;
++        ensure!(matching.next().is_none(), "ambiguous diagnostic step pin");
 +        let txn: SignedTransaction =
 +            bcs::from_bytes(signed_bytes).context("invalid signed transaction")?;
 +        ensure!(
@@ -1445,11 +1461,13 @@
 +                    secondary_signer_addresses.is_empty() && secondary_signers.is_empty(),
 +                    "secondary signers unsupported"
 +                );
++                let (expected_sender, expected_payer) = match kind {
++                    StepKind::Publish => (publisher, create_sponsor),
++                    StepKind::Delete => (creator, delete_sponsor),
++                    _ => (creator, create_sponsor),
++                };
 +                ensure!(
-+                    (txn.sender() == creator
-+                        && (*fee_payer_address == create_sponsor
-+                            || *fee_payer_address == delete_sponsor))
-+                        || (txn.sender() == publisher && *fee_payer_address == create_sponsor),
++                    txn.sender() == expected_sender && *fee_payer_address == expected_payer,
 +                    "unapproved actor pair"
 +                );
 +                *fee_payer_address
@@ -1457,6 +1475,7 @@
 +            _ => anyhow::bail!("unsupported diagnostic authenticator"),
 +        };
 +        let gas_price = txn.gas_unit_price();
++        ensure!(gas_price > 0, "zero diagnostic gas price unsupported");
 +        let verified = SignatureVerifiedTransaction::from(Transaction::UserTransaction(txn));
 +        ensure!(verified.is_valid(), "invalid transaction signature");
 +        let (status, output) = {
@@ -1487,7 +1506,15 @@
 +        use aptos_types::transaction::ExecutionStatus;
 +        use move_core_types::vm_status::{StatusCode, VMStatus};
 +        match (&status, output.status()) {
-+            (VMStatus::Executed, TransactionStatus::Keep(ExecutionStatus::Success)) => {}
++            (VMStatus::Executed, TransactionStatus::Keep(ExecutionStatus::Success))
++                if matches!(
++                    kind,
++                    StepKind::Publish
++                        | StepKind::Create
++                        | StepKind::Delete
++                        | StepKind::Recreate
++                        | StepKind::Control
++                ) => {}
 +            (
 +                VMStatus::MoveAbort(location, code),
 +                TransactionStatus::Keep(ExecutionStatus::MoveAbort {
@@ -1495,7 +1522,12 @@
 +                    code: result_code,
 +                    ..
 +                }),
-+            ) if location == result_location && code == result_code => {}
++            ) if kind == StepKind::Abort
++                && *code == 17
++                && location == result_location
++                && code == result_code
++                && matches!(location, move_core_types::vm_status::AbortLocation::Module(id) if id.address() == &publisher && id.name() == ident_str!("refund_slot")) =>
++                {}
 +            (
 +                VMStatus::Error {
 +                    status_code: StatusCode::OUT_OF_GAS,
@@ -1506,16 +1538,16 @@
 +                    ..
 +                },
 +                TransactionStatus::Keep(ExecutionStatus::OutOfGas),
-+            ) => {}
++            ) if kind == StepKind::OutOfGas => {}
 +            (_, TransactionStatus::Discard(code)) if *code == status.status_code() => {
 +                ensure!(
 +                    output.write_set().write_op_iter().next().is_none()
 +                        && output.events().is_empty(),
 +                    "discard has effects"
 +                );
-+                return Ok((status, output));
++                return Err(anyhow::Error::new(status));
 +            }
-+            _ => anyhow::bail!("unsupported or inconsistent diagnostic VM status/output"),
++            _ => anyhow::bail!("unexpected diagnostic step outcome"),
 +        }
 +        let successful = matches!(&status, VMStatus::Executed);
 +        let protected = [
@@ -1538,19 +1570,6 @@
 +            &AccountAddress::ONE,
 +            &"0x1::transaction_fee::StorageEscrow".parse()?,
 +        )?;
-+        let mut allowed = std::collections::BTreeSet::new();
-+        allowed.insert(escrow_key.clone());
-+        for actor in [publisher, creator, create_sponsor, delete_sponsor] {
-+            allowed.insert(StateKey::resource_typed::<AccountResource>(&actor)?);
-+            allowed.insert(StateKey::resource_group(
-+                &primary_apt_store(actor),
-+                &ObjectGroupResource::struct_tag(),
-+            ));
-+        }
-+        allowed.insert(StateKey::resource_group(
-+            &holding,
-+            &ObjectGroupResource::struct_tag(),
-+        ));
 +        let fixture_module = StateKey::module(&publisher, ident_str!("refund_slot"));
 +        let package_registry =
 +            StateKey::resource(&publisher, &"0x1::code::PackageRegistry".parse()?)?;
@@ -1558,9 +1577,28 @@
 +            &creator,
 +            &format!("{}::refund_slot::Slot", publisher.to_hex_literal()).parse()?,
 +        )?;
-+        allowed.insert(fixture_module.clone());
-+        allowed.insert(package_registry.clone());
-+        allowed.insert(fixture_slot.clone());
++        let sender = if kind == StepKind::Publish {
++            publisher
++        } else {
++            creator
++        };
++        let mut allowed = std::collections::BTreeSet::new();
++        allowed.insert(escrow_key.clone());
++        allowed.insert(StateKey::resource_typed::<AccountResource>(&sender)?);
++        allowed.insert(StateKey::resource_group(
++            &primary_apt_store(payer),
++            &ObjectGroupResource::struct_tag(),
++        ));
++        allowed.insert(StateKey::resource_group(
++            &holding,
++            &ObjectGroupResource::struct_tag(),
++        ));
++        if kind == StepKind::Publish {
++            allowed.insert(fixture_module.clone());
++            allowed.insert(package_registry.clone());
++        } else {
++            allowed.insert(fixture_slot.clone());
++        }
 +        let mut next = self.parent.values.clone();
 +        let mut added = 0u64;
 +        let mut removed = 0u64;
@@ -1625,6 +1663,19 @@
 +                    next.remove(key);
 +                }
 +            }
++        }
++        let holder_key = StateKey::resource_group(&holding, &ObjectGroupResource::struct_tag());
++        for key in [&escrow_key, &holder_key] {
++            let before = self
++                .parent
++                .values
++                .get(key)
++                .context("missing protected prestate")?;
++            let after = next.get(key).context("missing protected successor")?;
++            ensure!(
++                before.metadata() == after.metadata(),
++                "protected storage metadata changed"
++            );
 +        }
 +        let old_escrow = read_escrow(&self.parent.values, holding)?;
 +        let new_escrow = read_escrow(&next, holding)?;
