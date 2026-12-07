@@ -127,7 +127,10 @@ fn main() -> Result<()> {
                         counts[1] += 1;
                         println!(
                             "resource address={} tag={} key_sha3={} value_sha3={}",
-                            ap.address, tag, key_hash, value_hash
+                            ap.address,
+                            tag.to_canonical_string(),
+                            key_hash,
+                            value_hash
                         );
                         if tag == conversion_tag {
                             ensure!(
@@ -171,7 +174,7 @@ fn main() -> Result<()> {
                                 }
                                 _ => anyhow::bail!("invalid coin supply representation"),
                             };
-                            println!("coin_info address={} type={} name={:?} symbol={:?} decimals={} supply={}", ap.address, tag, String::from_utf8(info.name)?, String::from_utf8(info.symbol)?, info.decimals, form);
+                            println!("coin_info address={} type={} name={:?} symbol={:?} decimals={} supply={}", ap.address, tag.to_canonical_string(), String::from_utf8(info.name)?, String::from_utf8(info.symbol)?, info.decimals, form);
                         }
                     }
                     AccessPathKind::ResourceGroup(tag) => {
@@ -183,13 +186,14 @@ fn main() -> Result<()> {
                         if tag != group_tag {
                             println!(
                                 "non_object_group address={} tag={} member_values_opaque=true",
-                                ap.address, tag
+                                ap.address,
+                                tag.to_canonical_string()
                             );
                         }
                         println!(
                             "group address={} tag={} members={} key_sha3={} value_sha3={}",
                             ap.address,
-                            tag,
+                            tag.to_canonical_string(),
                             group.group.len(),
                             key_hash,
                             value_hash
@@ -198,7 +202,7 @@ fn main() -> Result<()> {
                             println!(
                                 "member address={} tag={} value_sha3={}",
                                 ap.address,
-                                member,
+                                member.to_canonical_string(),
                                 hash(data)
                             );
                             if member == &metadata_tag {
