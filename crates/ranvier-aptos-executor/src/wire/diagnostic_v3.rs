@@ -1,13 +1,14 @@
-//! Fixed local diagnostic fixture identity. This does not admit a ledger.
+//! Fixed local 144082c3 secondary-escrow diagnostic genesis identity.
+//! This does not audit authority or admit a ledger.
 use super::*;
 use aptos_types::on_chain_config::{Features, GasScheduleV2};
 use move_core_types::{account_address::AccountAddress, ident_str};
 
-const PARENT_SHA3: &str = "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
-const ROOT: &str = "e7109e1d13b1c71774d591e286f73c1488f5d33cbf960eabcdd26fccf24315da";
-const FRAMEWORK: &str = "0b92a0a8f8f555a4fa987899d9e25c5d2f688ccde0b67f32d8e04f3586af2d11";
-const FEE: &str = "e88c4a5f186d0833ac39c1811f0f8d76878dbe2abc375ff413ede9fd8c5f347c";
-const VALIDATION: &str = "2d93ff2ae2809c6dc3f3b9f4edcb36f2228d80d50572ffeb7e9fe8ffbd13141b";
+const PARENT_SHA3: &str = "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c";
+const ROOT: &str = "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae";
+const FRAMEWORK: &str = "0cab40ce0de19bfa7d22cb909a413b9adc55b6eb925ece27a2f17bd4b7adfd93";
+const FEE: &str = "b8afc7e4667acecebc530b89c7e87ea4555b5c1064c9e1386208cd620ee447f3";
+const VALIDATION: &str = "3f63ddbd4cb805c6930ce1b028b92edc62725c841448ee777f5d9f50912d5fac";
 const FEATURES: &str = "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0";
 const GAS: &str = "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc";
 
