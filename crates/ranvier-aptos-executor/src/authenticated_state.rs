@@ -318,7 +318,10 @@ impl TStateView for CumulativeOverlay<'_> {
 
 /// Sequential diagnostic overlay over one fixed parent view. It does not
 /// authenticate the outputs. A witness-backed base must verify all openings,
-/// and callers must separately verify roots after applying the outputs.
+/// and callers must separately verify roots after applying the outputs. State
+/// versions are synthetic. If apply fails, discard the whole witness workflow:
+/// attempted reads can change the base's witness-access audit even on error.
+/// Deletion metadata continuity is not checked; outputs must come from the VM.
 pub struct VersionedOverlay<'a, S: TStateView<Key = StateKey>> {
     base: &'a S,
     version: u64,

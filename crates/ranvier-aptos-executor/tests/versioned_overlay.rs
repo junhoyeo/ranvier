@@ -16,13 +16,14 @@ fn key(name: &str) -> StateKey {
 }
 fn absent_witness(key: StateKey, version: u64) -> Result<WitnessState> {
     let row = WitnessRow { key, value: None, proof: SparseMerkleProofExt::new(None, vec![]), internal_children: vec![] };
-    WitnessState::new(SPARSE_MERKLE_PLACEHOLDER_HASH, version, &bcs::to_bytes(&vec![row])?)
+    WitnessState::new(*SPARSE_MERKLE_PLACEHOLDER_HASH, version, &bcs::to_bytes(&vec![row])?)
 }
 #[test]
 fn proven_absence_is_not_a_missing_opening_and_apply_is_atomic() -> Result<()> {
     let known = key("a");
     let unknown = key("b");
     let state = absent_witness(known.clone(), 0)?;
+    assert!(VersionedOverlay::new(&state, 1).is_err());
     let mut overlay = VersionedOverlay::new(&state, 0)?;
     let changes = out(vec![(known.clone(), WriteOp::legacy_creation(vec![1].into())),
         (unknown, WriteOp::legacy_creation(vec![2].into()))])?;
@@ -49,6 +50,23 @@ fn sequential_operations_preserve_metadata_and_version() -> Result<()> {
     assert_eq!(overlay.version(), 3);
     assert_eq!(overlay.get_state_value(&known)?, None);
     state.ensure_no_extra()?;
+    Ok(())
+}
+#[test]
+fn unchanged_values_are_retagged_with_diagnostic_current_version() -> Result<()> {
+    use aptos_crypto::hash::CryptoHash;
+    use aptos_types::proof::SparseMerkleLeafNode;
+    let known = key("a");
+    let value = StateValue::new_legacy(vec![7].into());
+    let leaf = SparseMerkleLeafNode::new(known.hash(), value.hash());
+    let row = WitnessRow { key: known.clone(), value: Some(value.clone()),
+        proof: SparseMerkleProofExt::new(Some(leaf), vec![]), internal_children: vec![] };
+    let state = WitnessState::new(leaf.hash(), 0, &bcs::to_bytes(&vec![row])?)?;
+    let mut overlay = VersionedOverlay::new(&state, 0)?;
+    overlay.apply(&out(vec![])?)?;
+    let (version, observed) = overlay.get_state_slot(&known)?.into_state_value_and_version_opt().unwrap();
+    assert_eq!(version, 1);
+    assert_eq!(observed, value);
     Ok(())
 }
 #[test]
