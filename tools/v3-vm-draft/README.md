@@ -1,6 +1,11 @@
 # Inert v3 VM ABI draft
 
-This is **not an executable refund integration**. The diagnostic opener pins
+This is **not an executable refund integration**. The pinned `8a6d2b9`
+genesis and primary-holder framework predate the reviewed `0d00843a`
+secondary-store design and cannot qualify that design. Fresh framework, genesis,
+host and guest artifacts and pins are required before any activation.
+
+The diagnostic opener pins
 the exact local genesis bytes and checks its module/config hashes; it exposes no
 execution method. Its byte hash authenticates all state and metadata but the VM
 does not independently recompute the sparse-Merkle root. The adapter separately
