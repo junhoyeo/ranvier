@@ -1,21 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Pack a local publish+call diagnostic. No context is authenticated here.
+//! Pack a local issuance+publish+call diagnostic. No context is authenticated
+//! here. The system-deposit issuance is dispatched natively so the envelope's
+//! expected roots cover the combined ordered outputs the guest will produce.
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
-use aptos_types::transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus};
+use aptos_types::{
+    account_address::AccountAddress,
+    state_store::{state_key::StateKey, state_slot::StateSlot, state_storage_usage::StateStorageUsage,
+        StateViewResult, TStateView},
+    transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus},
+};
 use ranvier_aptos_executor::{execution_spec::CompiledExecutionSpecV1,
-    apply_outputs, state_commitment, v3_replay_envelope::{DecodedReplay, ENVELOPE_DOMAIN, Limits, ReplayEnvelope, ReplayEnvelopeV1},
+    apply_outputs, proving_work_spec::Calibrated, state_commitment,
+    tao_system_dispatch::{self, Deposit as SystemDeposit},
+    v3_replay_envelope::{DecodedReplay, DepositV1, ENVELOPE_DOMAIN, Limits, ReplayEnvelope, ReplayEnvelopeV1},
+    wire::deposit_transition::move_prefix,
     StateSnapshot};
+use ranvier_core::tao_deposits::{DepositPrefix, TaoDeposit};
 use std::{fs::{self, OpenOptions}, io::Write, path::Path};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Parent { tag: [u8; 8], version: u64, values: StateSnapshot }
+impl TStateView for Parent {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 { self.version + 1 }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> {
+        Ok(StateStorageUsage::Untracked)
+    }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        // This materialized snapshot has no earlier history or hot-state cache.
+        Ok(StateSlot::from_db_get(
+            self.values.get(key).cloned().map(|v| (self.version, v)),
+        ))
+    }
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DepositInput { receiver: String, refund: String, rao: u64 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ContextInput {
     chain_id: String, vault: String, queue: String, instance: String,
     predecessor: String, height: u64, epoch: u64, mode: u8,
     forced_from: String, forced_acc_from: String, anchor_block: String,
+    deposits: Vec<DepositInput>,
 }
 #[derive(serde::Serialize)]
 struct Expected { outputs_sha3: [u8; 32], post_root: [u8; 32], da_commitment: [u8; 32] }
@@ -35,7 +63,7 @@ fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [parent_path, signed_path, outputs_path, post_root_path, context_path, out_dir] = args.as_slice() else {
-        anyhow::bail!("usage: v3_diagnostic_envelope_pack PARENT SIGNED OUTPUTS POST_ROOT CONTEXT_JSON EMPTY_OUTPUT_DIR");
+        anyhow::bail!("usage: v3_diagnostic_envelope_pack PARENT SIGNED_USER_OUTPUTS POST_ROOT CONTEXT_JSON(deposits included) EMPTY_OUTPUT_DIR");
     };
     let compiled = CompiledExecutionSpecV1::from_embedded(
         include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-genesis-spec.bcs"),
@@ -45,42 +73,88 @@ fn main() -> Result<()> {
     ensure!(&commitment == include_bytes!("../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-genesis-spec-commitment.bin"),
         "compiled spec commitment mismatch");
     let parent_bytes = fs::read(parent_path)?;
-    let parent: Parent = bcs::from_bytes(&parent_bytes)?;
+    let mut parent: Parent = bcs::from_bytes(&parent_bytes)?;
     ensure!(parent.tag == *b"RVAPAR01" && bcs::to_bytes(&parent)? == parent_bytes,
         "noncanonical parent");
     let root = state_commitment(&parent.values)?;
     ensure!(compiled.spec().genesis_state_root == ranvier_aptos_executor::proving_work_spec::Calibrated::Value(*root.as_ref())
         && compiled.spec().genesis_version == ranvier_aptos_executor::proving_work_spec::Calibrated::Value(parent.version),
         "diagnostic parent does not match compiled genesis");
+    let context: ContextInput = serde_json::from_slice(&fs::read(context_path)?)?;
+    ensure!(context.mode == 0, "diagnostic requires normal mode");
+    // Issuance records are encoded exactly as the guest will decode them, and
+    // dispatched natively against the genesis snapshot so the combined roots
+    // cover the same ordered outputs the guest must reproduce.
+    let Calibrated::Value(max_deposits) = &compiled.spec().proving_work.max_deposits else {
+        anyhow::bail!("uncalibrated issuance cap");
+    };
+    ensure!(!context.deposits.is_empty()
+        && context.deposits.len() <= usize::try_from(*max_deposits)?, "issuance count out of spec cap");
+    let mut prefix = DepositPrefix::default();
+    let mut issuance = Vec::with_capacity(context.deposits.len());
+    let mut system_outputs = Vec::with_capacity(context.deposits.len());
+    let instance_bytes = fixed::<32>(&context.instance)?;
+    for deposit in &context.deposits {
+        let record = DepositV1 {
+            receiver: fixed::<32>(&deposit.receiver)?,
+            refund: fixed::<32>(&deposit.refund)?,
+            amount_rao: deposit.rao,
+        };
+        let index = prefix.count;
+        prefix = prefix.append(&instance_bytes, &TaoDeposit {
+            move_receiver: record.receiver,
+            native_refund_account: record.refund,
+            amount_rao: record.amount_rao,
+        }).context("issuance record rejected by prefix fold")?;
+        let output = tao_system_dispatch::dispatch(&parent, &SystemDeposit {
+            instance: instance_bytes,
+            receiver: AccountAddress::new(record.receiver),
+            refund: AccountAddress::new(record.refund),
+            index,
+            rao: record.amount_rao,
+        }).context("native system deposit dispatch")?;
+        ensure!(matches!(output.status(), TransactionStatus::Keep(ExecutionStatus::Success))
+            && output.gas_used() == 0, "system dispatch output is not a zero-gas Keep");
+        apply_outputs(&mut parent.values, std::slice::from_ref(&output));
+        ensure!(move_prefix(&parent, &instance_bytes)? == prefix,
+            "Move deposit cursor diverged from the native fold");
+        issuance.push(record);
+        system_outputs.push(output);
+    }
     let signed_bytes = fs::read(signed_path)?;
     let signed: Vec<SignedTransaction> = bcs::from_bytes(&signed_bytes)?;
     ensure!(signed.len() == 2 && bcs::to_bytes(&signed)? == signed_bytes,
         "expected canonical two-transaction vector");
     for tx in &signed { tx.verify_signature().context("invalid signature")?; }
-    let output_bytes = fs::read(outputs_path)?;
-    let outputs: Vec<TransactionOutput> = bcs::from_bytes(&output_bytes)?;
-    ensure!(outputs.len() == 2 && bcs::to_bytes(&outputs)? == output_bytes &&
-        outputs.iter().all(|o| matches!(o.status(), TransactionStatus::Keep(ExecutionStatus::Success))),
-        "expected canonical successful output vector");
+    let user_output_bytes = fs::read(outputs_path)?;
+    let user_outputs: Vec<TransactionOutput> = bcs::from_bytes(&user_output_bytes)?;
+    ensure!(user_outputs.len() == 2 && bcs::to_bytes(&user_outputs)? == user_output_bytes &&
+        user_outputs.iter().all(|o| matches!(o.status(), TransactionStatus::Keep(ExecutionStatus::Success))),
+        "expected canonical successful user output vector");
+    // The parent already carries the applied system outputs; the user outputs
+    // complete the combined post state the capture's post root was taken over.
+    apply_outputs(&mut parent.values, &user_outputs);
+    let mut outputs = system_outputs;
+    outputs.extend(user_outputs);
+    let output_bytes = bcs::to_bytes(&outputs)?;
     let post_root: [u8; 32] = fs::read(post_root_path)?.try_into().map_err(|_| anyhow::anyhow!("post root length"))?;
     let post_version = parent.version.checked_add(u64::try_from(outputs.len())?)
         .context("post version overflow")?;
-    let mut post_values = parent.values.clone();
-    apply_outputs(&mut post_values, &outputs);
-    ensure!(state_commitment(&post_values)?.as_ref() == &post_root, "supplied post root differs from output writes");
-    let context: ContextInput = serde_json::from_slice(&fs::read(context_path)?)?;
-    ensure!(context.mode == 0, "diagnostic requires normal mode");
+    ensure!(state_commitment(&parent.values)?.as_ref() == &post_root,
+        "supplied post root differs from the combined dispatch+user writes");
+    let deposits_count = issuance.len();
     let body = ReplayEnvelopeV1 {
         domain: ENVELOPE_DOMAIN, chain_id: fixed(&context.chain_id)?, vault: fixed(&context.vault)?,
         queue: fixed(&context.queue)?, instance: fixed(&context.instance)?, spec_commitment: commitment,
         predecessor: fixed(&context.predecessor)?, height: context.height, epoch: context.epoch, mode: context.mode,
         parent_root: *root.as_ref(), parent_version: parent.version,
         forced_from: fixed(&context.forced_from)?, forced_acc_from: fixed(&context.forced_acc_from)?,
-        anchor_block: fixed(&context.anchor_block)?, issuance: vec![], forced: vec![],
+        anchor_block: fixed(&context.anchor_block)?, issuance, forced: vec![],
         ordinary: signed.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()?,
     };
     let envelope_bytes = bcs::to_bytes(&ReplayEnvelope::V1(body))?;
-    let limits = Limits { max_envelope_bytes: 1024 * 1024, max_deposit_items: 0,
+    let limits = Limits { max_envelope_bytes: 1024 * 1024,
+        max_deposit_items: usize::try_from(*max_deposits)?,
         max_forced_items: 0, max_ordinary_items: 2, max_forced_signed_bytes: 0,
         max_ordinary_signed_bytes: 1024 * 1024 };
     let replay = DecodedReplay::decode(&envelope_bytes, &limits)?;
@@ -95,7 +169,11 @@ fn main() -> Result<()> {
         "envelope_sha3":format!("{:x}",HashValue::sha3_256_of(&envelope_bytes)),
         "da_commitment":format!("{:x}",HashValue::new(expected.da_commitment)),
         "outputs_sha3":format!("{:x}",HashValue::new(expected.outputs_sha3)),
-        "post_root":format!("{:x}",HashValue::new(post_root))});
+        "post_root":format!("{:x}",HashValue::new(post_root)),
+        "deposits_count":deposits_count,
+        "deposit_prefix":{"count":prefix.count,
+            "digest":format!("{:x}",HashValue::new(prefix.digest)),
+            "cumulative_rao":prefix.cumulative_rao}});
     let out = Path::new(out_dir);
     ensure!(out.is_dir() && fs::read_dir(out)?.next().is_none(), "output directory must be empty");
     write_new(out, "envelope.bcs", &envelope_bytes)?;

@@ -17,11 +17,12 @@ an approved production genesis or deployment pin. Input is three SP1
 records: (1) provisional canonical BCS ReplayEnvelope::V1, (2) sparse witness,
 and (3) exactly 96 bytes of BCS `(outputs_sha3: [u8;32], post_root: [u8;32],
 da_commitment: [u8;32])`. Expected values are host comparisons, not authority.
-For this narrow diagnostic, issuance and forced vectors must be empty and the
-ordinary vector must contain exactly two transactions; mode must be 0. The
-current source still rejects all issuance, so it cannot yet run the funded
-publish/call fixture from the newly pinned zero genesis; two-dispatch integration
-and a new genesis-root union witness are outstanding. It checks parent root and
+For this narrow diagnostic, forced vectors must be empty and the ordinary
+vector must contain exactly two transactions; mode must be 0. Issuance records
+up to the spec's deposit cap are accepted and dispatched in-guest, in envelope
+order, before the user block; each record must advance the Move-owned deposit
+cursor to exactly the native prefix fold, and the union sparse witness must
+cover the reads of both the dispatches and the user transactions. It checks parent root and
 version against the compiled diagnostic genesis, checks the envelope commitment
 against that same spec, hashes the exact decoded envelope bytes, and executes
 the ordered ordinary bytes from that envelope.
@@ -36,8 +37,13 @@ bytes and gas-schedule hash to the compiled spec, checks its observed gas minimu
 a diagnostic environment over the same candidate state and checks each signed
 user price, requires two successful kept outputs, derives fee/authenticator cost inputs from each actual output and signed
 transaction, applies #282's shared per-output guards against each immediate
-prestate, compares output BCS hash and sparse post root, and emits no public
-values. Those guards alone do not authenticate publication or establish a
+prestate, compares output BCS hash and sparse post root, and emits one provisional
+unqualified 906-byte #270 Transition public value derived from this
+execution: genesis-checked old boundary, strict-reader post supply and
+deposit prefix, no-touch withdrawal/refund/escrow/aggregator scans, a
+fail-closed fee-account delta read, the computed spec commitment, envelope
+DA, and the v6 evaluator's cost. It remains diagnostic (pre-#276, not escrow
+evidence), carries no proof, and qualifies nothing. Those guards alone do not authenticate publication or establish a
 complete boundary. Output BCS omits Aptos TransactionAuxiliaryData. The draft
 cost policy is evaluated after execution and does not bound admission resources.
 The guest does not yet distinguish publish from call, bind a queue, check a full
@@ -59,13 +65,17 @@ independently assembled chain-4 fixture. This generator is not spec qualificatio
 
 The source-only native example `v3_diagnostic_envelope_pack` uses the shared
 replay codec rather than duplicating its encoding. It takes a canonical parent,
-signed/output vectors, a raw 32-byte post root, a context JSON and an empty
-output directory. Context JSON must contain exact-width unprefixed hexadecimal
-strings `chain_id` (32 bytes), `vault`/`queue` (20 bytes), `instance`,
-`predecessor`, `forced_from`, `forced_acc_from`, `anchor_block` (32 bytes each),
-and integer `height`, `epoch`, `mode`. For this diagnostic mode must be 0.
-The example derives the spec commitment from the same statically embedded spec
-as the guest; it emits `envelope.bcs`, `expected.bcs` and a local report. The
+user signed/output vectors (two user transactions), a raw 32-byte post root, a
+context JSON and an empty output directory. Context JSON must contain
+exact-width unprefixed hexadecimal strings `chain_id` (32 bytes),
+`vault`/`queue` (20 bytes), `instance`, `predecessor`, `forced_from`,
+`forced_acc_from`, `anchor_block` (32 bytes each), integer `height`, `epoch`,
+`mode`, and a `deposits` array of `{receiver, refund, rao}` issuance records.
+For this diagnostic mode must be 0. The example dispatches the issuance
+natively against the genesis snapshot, checks each Move cursor step, expects
+the combined post root, and derives the spec commitment from the same
+statically embedded spec as the guest; it emits `envelope.bcs`,
+`expected.bcs` and a local report. The
 packer does not prove the native output came from the inputs, authenticate the
 context or reconstruct the issuance lineage. Supply those checks separately.
 

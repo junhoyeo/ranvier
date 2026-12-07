@@ -5894,6 +5894,7 @@ dependencies = [
  "aptos-vm",
  "aptos-vm-environment",
  "bcs 0.1.4",
+ "move-core-types",
  "move-vm-runtime",
  "ranvier-aptos-executor",
  "ranvier-core",
