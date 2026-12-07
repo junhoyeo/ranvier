@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,768 @@
+@@ -0,0 +1,890 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1189,6 +1189,51 @@
 +    Control,
 +}
 +const PINNED_STEPS: &[(&str, &str, StepKind)] = &[];
++
++fn check_required_writes(
++    kind: StepKind,
++    module_created: bool,
++    registry_created: bool,
++    slot: Option<aptos_types::write_set::WriteOpKind>,
++) -> Result<()> {
++    use aptos_types::write_set::WriteOpKind;
++    match kind {
++        StepKind::Publish => ensure!(
++            module_created && registry_created && slot.is_none(),
++            "publication missing expected module or registry creation"
++        ),
++        StepKind::Create | StepKind::Recreate => {
++            ensure!(slot == Some(WriteOpKind::Creation), "slot creation missing")
++        }
++        StepKind::Delete => ensure!(slot == Some(WriteOpKind::Deletion), "slot deletion missing"),
++        StepKind::Control => ensure!(
++            slot == Some(WriteOpKind::Modification),
++            "control slot modification missing"
++        ),
++        StepKind::Abort | StepKind::OutOfGas => {
++            ensure!(slot.is_none(), "failed step retained slot effects")
++        }
++    }
++    Ok(())
++}
++
++fn check_required_principal(kind: StepKind, added: u64, removed: u64, gross: u64) -> Result<()> {
++    match kind {
++        StepKind::Publish | StepKind::Create | StepKind::Recreate | StepKind::Control => ensure!(
++            added > 0 && removed == 0,
++            "missing expected storage deposit"
++        ),
++        StepKind::Delete => ensure!(
++            removed > gross && added == 0,
++            "expected refund greater than gross"
++        ),
++        StepKind::Abort | StepKind::OutOfGas => ensure!(
++            added == 0 && removed == 0,
++            "failed transaction changed storage principal"
++        ),
++    }
++    Ok(())
++}
 +const PUBLISHER: &str = "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
 +const CREATOR: &str = "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718";
 +const CREATE_SPONSOR: &str = "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685";
@@ -1602,6 +1647,11 @@
 +        let mut next = self.parent.values.clone();
 +        let mut added = 0u64;
 +        let mut removed = 0u64;
++        let mut slot_added = 0u64;
++        let mut slot_removed = 0u64;
++        let mut module_created = false;
++        let mut registry_created = false;
++        let mut slot_operation = None;
 +        for (key, op) in output.write_set().write_op_iter() {
 +            ensure!(!protected.contains(key), "diagnostic profile config write");
 +            ensure!(
@@ -1622,6 +1672,15 @@
 +                StateKeyInner::TableItem { .. } | StateKeyInner::Raw(_) => {
 +                    anyhow::bail!("table and raw writes unsupported in diagnostic v3");
 +                }
++            }
++            if key == &fixture_module {
++                module_created = op.is_creation();
++            }
++            if key == &package_registry {
++                registry_created = op.is_creation();
++            }
++            if key == &fixture_slot {
++                slot_operation = Some(op.write_op_kind());
 +            }
 +            let previous = self.parent.values.get(key);
 +            let successor = op.as_state_value();
@@ -1649,10 +1708,20 @@
 +                    added = added
 +                        .checked_add(new - old)
 +                        .context("storage addition overflow")?;
++                    if key == &fixture_slot {
++                        slot_added = slot_added
++                            .checked_add(new - old)
++                            .context("slot addition overflow")?;
++                    }
 +                } else {
 +                    removed = removed
 +                        .checked_add(old - new)
 +                        .context("storage removal overflow")?;
++                    if key == &fixture_slot {
++                        slot_removed = slot_removed
++                            .checked_add(old - new)
++                            .context("slot removal overflow")?;
++                    }
 +                }
 +            }
 +            match successor {
@@ -1664,6 +1733,7 @@
 +                }
 +            }
 +        }
++        check_required_writes(kind, module_created, registry_created, slot_operation)?;
 +        let holder_key = StateKey::resource_group(&holding, &ObjectGroupResource::struct_tag());
 +        for key in [&escrow_key, &holder_key] {
 +            let before = self
@@ -1709,6 +1779,16 @@
 +            .gas_used()
 +            .checked_mul(gas_price)
 +            .context("gross overflow")?;
++        check_required_principal(kind, added, removed, gross)?;
++        if matches!(
++            kind,
++            StepKind::Create | StepKind::Delete | StepKind::Recreate | StepKind::Control
++        ) {
++            ensure!(
++                added == slot_added && removed == slot_removed,
++                "principal does not match fixture slot"
++            );
++        }
 +        let reserved = old_escrow
 +            .reserved
 +            .checked_sub(removed)
@@ -1859,6 +1939,48 @@
 +        ));
 +        assert!(DiagnosticExecutor::open(&bcs::to_bytes(&parent)?).is_err());
 +        Ok(())
++    }
++
++    #[test]
++    fn required_fixture_effects_reject_noops_and_wrong_operations() {
++        use aptos_types::write_set::WriteOpKind;
++        assert!(check_required_writes(StepKind::Publish, true, true, None).is_ok());
++        assert!(check_required_writes(StepKind::Publish, false, true, None).is_err());
++        assert!(check_required_writes(StepKind::Create, false, false, None).is_err());
++        assert!(check_required_writes(
++            StepKind::Create,
++            false,
++            false,
++            Some(WriteOpKind::Modification)
++        )
++        .is_err());
++        assert!(
++            check_required_writes(StepKind::Create, false, false, Some(WriteOpKind::Creation))
++                .is_ok()
++        );
++        assert!(
++            check_required_writes(StepKind::Delete, false, false, Some(WriteOpKind::Deletion))
++                .is_ok()
++        );
++        assert!(check_required_writes(
++            StepKind::Control,
++            false,
++            false,
++            Some(WriteOpKind::Modification)
++        )
++        .is_ok());
++        assert!(check_required_writes(
++            StepKind::Abort,
++            false,
++            false,
++            Some(WriteOpKind::Modification)
++        )
++        .is_err());
++        assert!(check_required_principal(StepKind::Create, 0, 0, 1).is_err());
++        assert!(check_required_principal(StepKind::Delete, 0, 5, 5).is_err());
++        assert!(check_required_principal(StepKind::Delete, 0, 6, 5).is_ok());
++        assert!(check_required_principal(StepKind::OutOfGas, 0, 0, 5).is_ok());
++        assert!(check_required_principal(StepKind::OutOfGas, 1, 0, 5).is_err());
 +    }
 +
 +    #[test]

@@ -48,8 +48,10 @@ diagnostic invariant failures are discarded rather than reentering kept cleanup.
 The state-owning single-transaction preview is non-authoritative. Its exact
 parent/signed-hash/step allowlist is empty, so no signed transaction is accepted;
 step-specific actor pairs, positive gas price, expected outcomes and Ed25519
-fee-payer authenticators are checked separately. A kept
-output stages a private successor without advancing current state. Direct commit
+fee-payer authenticators are checked separately. Future approved steps also
+require exact expected module/registry or slot operations and nonzero deposit,
+refund or control effects. A kept output stages a private successor without
+advancing current state. Direct commit
 does not validate its root; the root-checked diagnostic harness is not wired.
 The draft rejects table/raw writes, multisig, lazy-account abort hooks and writes
 outside a narrow key allowlist. It checks full typed escrow authority fields,
