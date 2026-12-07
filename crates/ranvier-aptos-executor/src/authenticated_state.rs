@@ -316,6 +316,55 @@ impl TStateView for CumulativeOverlay<'_> {
     }
 }
 
+/// Sequential diagnostic overlay over one fixed parent view. It does not
+/// authenticate the outputs. A witness-backed base must verify all openings,
+/// and callers must separately verify roots after applying the outputs.
+pub struct VersionedOverlay<'a, S: TStateView<Key = StateKey>> {
+    base: &'a S,
+    version: u64,
+    writes: BTreeMap<StateKey, Option<StateValue>>,
+}
+impl<'a, S: TStateView<Key = StateKey>> VersionedOverlay<'a, S> {
+    pub fn new(base: &'a S, version: u64) -> Result<Self> {
+        ensure!(version < u64::MAX, "overlay version exhausted");
+        ensure!(base.next_version() == version + 1, "overlay base version mismatch");
+        Ok(Self { base, version, writes: BTreeMap::new() })
+    }
+    pub fn apply(&mut self, output: &TransactionOutput) -> Result<()> {
+        ensure!(matches!(output.status(), TransactionStatus::Keep(_)) && !output.has_new_epoch_event(), "unsupported output");
+        let next = self.version.checked_add(1).filter(|v| *v < u64::MAX)
+            .ok_or_else(|| anyhow::anyhow!("overlay version exhausted"))?;
+        let mut seen = BTreeSet::new();
+        let mut updates = Vec::new();
+        for (key, op) in output.write_set().write_op_iter() {
+            ensure!(seen.insert(key.clone()), "duplicate write key");
+            // Require a parent opening even when the key was already updated.
+            let parent_value = self.base.get_state_value(key)?;
+            let old = self.writes.get(key).unwrap_or(&parent_value);
+            ensure!((op.is_creation() && old.is_none()) ||
+                ((op.is_modification() || op.is_deletion()) && old.is_some()),
+                "write operation disagrees with prior state");
+            updates.push((key.clone(), op.as_state_value()));
+        }
+        self.writes.extend(updates);
+        self.version = next;
+        Ok(())
+    }
+    pub fn version(&self) -> u64 { self.version }
+}
+impl<S: TStateView<Key = StateKey>> TStateView for VersionedOverlay<'_, S> {
+    type Key = StateKey;
+    fn next_version(&self) -> u64 { self.version + 1 }
+    fn get_usage(&self) -> StateViewResult<StateStorageUsage> { Ok(StateStorageUsage::Untracked) }
+    fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
+        let value = match self.writes.get(key) {
+            Some(value) => value.clone(),
+            None => self.base.get_state_value(key)?,
+        };
+        Ok(StateSlot::from_db_get(value.map(|v| (self.version, v))))
+    }
+}
+
 /// In-memory view of one verified execution's materialized writes. This view
 /// does not authenticate the output; callers must obtain it from actual VM execution.
 pub struct OutputOverlay<'a> {
