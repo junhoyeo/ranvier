@@ -94,7 +94,11 @@ output before advancing only that clone, and fork OOG/control from one post-abor
 parent. The current max-iteration branch is a separate execution-limit case:
 the observed VM outcome is `EXECUTION_LIMIT_REACHED` and the transaction is a
 kept miscellaneous error. A true out-of-gas branch remains disabled until its
-budget is derived from the pinned gas schedule and reviewed. Candidate
+budget is derived from the pinned gas schedule and reviewed. The owner approved
+one fixed non-authoritative max-gas-5 zero-iteration trace; its source records
+the finished user slot bytes and original post-payload charge calls without
+extra charges or resolver reads. It records storage processing as `storage_outer`
+only, not a proven inner debit. It is unbuilt, unrun and not an OOG pin. Candidate
 execution does not authorize or mutate the approved runner;
 each result needs independent audit and owner approval before normal-step pins.
 The source-only fixed-case driver and adjacent signing helper are copied from

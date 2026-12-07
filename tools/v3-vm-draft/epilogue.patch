@@ -70,20 +70,31 @@
  pub mod verifier;
 --- a/src/aptos_vm.rs
 +++ b/src/aptos_vm.rs
-@@ -305,6 +305,8 @@
+@@ -89,7 +89,7 @@
+         verify_module_metadata_for_module_publishing,
+     },
+     vm_status::{AbortLocation, StatusCode, VMStatus},
+-    write_set::WriteOp,
++    write_set::{TransactionWrite, WriteOp},
+ };
+ use aptos_vm_environment::environment::AptosEnvironment;
+ use aptos_vm_logging::{
+@@ -305,6 +305,9 @@
  
  pub struct AptosVM {
      is_simulation: bool,
 +    // Only the private, exact-genesis diagnostic executor may set this mode.
 +    diagnostic_v3: bool,
++    charge_probe: Option<crate::diagnostic_v3::SharedProbeTrace>,
      move_vm: MoveVmExt,
      /// For a new chain, or even mainnet, the VK might not necessarily be set.
      pvk: Option<PreparedVerifyingKey<Bn254>>,
-@@ -331,12 +333,30 @@
+@@ -331,12 +334,36 @@
  
          Self {
              is_simulation: false,
 +            diagnostic_v3: false,
++            charge_probe: None,
              move_vm: MoveVmExt::new(env),
              pvk,
              // There is no tracing by default because it can only be done if there is access to
@@ -105,12 +116,17 @@
 +        vm
 +    }
 +
++    pub(crate) fn set_charge_probe(&mut self, trace: crate::diagnostic_v3::SharedProbeTrace) {
++        debug_assert!(self.diagnostic_v3);
++        self.charge_probe = Some(trace);
++    }
++
 +    pub(crate) fn is_diagnostic_v3(&self) -> bool {
 +        self.diagnostic_v3
      }
  
      /// Creates the VM for Block-STM worker's to use.
-@@ -601,6 +621,11 @@
+@@ -601,6 +628,11 @@
              // Option (1) is not ideal, but optimistically, it should allow the network
              // to continue functioning, less the transactions that run into this problem.
              if let Err(err) = gas_meter.algebra().check_consistency() {
@@ -122,7 +138,7 @@
                  println!(
                      "[aptos-vm][gas-meter][failure-epilogue] {}",
                      err.message()
-@@ -609,6 +634,14 @@
+@@ -609,6 +641,14 @@
              }
          }
  
@@ -137,7 +153,7 @@
          let txn_status = TransactionStatus::from_vm_status(
              error_vm_status.clone(),
              self.features(),
-@@ -623,21 +656,29 @@
+@@ -623,21 +663,29 @@
                  // gas). Even if the previous failure occurred while running the epilogue, it
                  // should not fail now. If it somehow fails here, there is no choice but to
                  // discard the transaction.
@@ -182,21 +198,21 @@
              },
              TransactionStatus::Discard(status_code) => {
                  let discarded_output = discarded_output(status_code);
-@@ -712,6 +753,13 @@
- 
+@@ -713,6 +761,13 @@
          let should_create_account_resource =
              should_create_account_resource(txn_data, self.features(), resolver, module_storage)?;
-+
+ 
 +        // The abort hook retries account creation without metering and its
 +        // storage charge can fail after metadata mutation. Reject this path
 +        // until its metering and speculative failures are handled explicitly.
 +        if self.diagnostic_v3 && should_create_account_resource {
 +            return Err(VMStatus::error(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR, None));
 +        }
- 
++
          let (previous_session_change_set, fee_statement) = if should_create_account_resource {
              let mut abort_hook_session =
-@@ -798,12 +846,18 @@
+                 AbortHookSession::new(self, txn_data, resolver, prologue_session_change_set);
+@@ -798,12 +853,18 @@
              (prologue_session_change_set, fee_statement)
          };
  
@@ -219,7 +235,7 @@
  
          // Abort information is injected using the user defined error in the Move contract.
          let status = self.inject_abort_info_if_available(
-@@ -812,19 +866,24 @@
+@@ -812,19 +873,24 @@
              log_context,
              status,
          );
@@ -256,7 +272,7 @@
          })?;
          epilogue_session.finish(fee_statement, status, change_set_configs, module_storage)
      }
-@@ -860,19 +919,22 @@
+@@ -860,19 +926,22 @@
              gas_meter,
              u64::from(epilogue_session.get_storage_fee_refund()),
          );
@@ -291,7 +307,114 @@
          })?;
          let output = epilogue_session.finish(
              fee_statement,
-@@ -1161,13 +1223,19 @@
+@@ -1092,6 +1161,19 @@
+             change_set_configs,
+         )?;
+ 
++        // The fixed diagnostic trace observes the finished in-memory user writes.
++        // It performs no resolver reads and charges no gas.
++        if let Some(trace) = &self.charge_probe {
++            let creator: AccountAddress = "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718".parse().unwrap();
++            let slot = StateKey::resource(&creator, &"0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042::refund_slot::Slot".parse().unwrap()).unwrap();
++            let bytes = user_session_change_set.probe_concrete_write(&slot)
++                .filter(|op| op.is_modification())
++                .and_then(|op| op.bytes())
++                .map(|bytes| bytes.to_vec());
++            let mut trace = trace.lock().expect("diagnostic trace mutex poisoned");
++            trace.payload_completed = true;
++            trace.speculative_slot_bcs = bytes;
++        }
+         let epilogue_session = self.charge_change_set_and_respawn_session(
+             user_session_change_set,
+             resolver,
+@@ -1122,25 +1204,73 @@
+         resolver: &impl AptosMoveResolver,
+         module_storage: &impl AptosModuleStorage,
+     ) -> Result<GasQuantity<Octa>, VMStatus> {
+-        gas_meter.charge_io_gas_for_transaction(txn_data.transaction_size())?;
++        let record = |phase: &str, key: Option<&StateKey>, size: Option<&aptos_types::write_set::WriteOpSize>, before: u64, after: u64, result: &VMResult<()>| {
++            if let Some(trace) = &self.charge_probe {
++                let (kind, length) = match size {
++                    Some(aptos_types::write_set::WriteOpSize::Creation { write_len }) => (Some("creation".to_string()), Some(*write_len)),
++                    Some(aptos_types::write_set::WriteOpSize::Modification { write_len }) => (Some("modification".to_string()), Some(*write_len)),
++                    Some(aptos_types::write_set::WriteOpSize::Deletion) => (Some("deletion".to_string()), None),
++                    None => (None, None),
++                };
++                trace.lock().expect("diagnostic trace mutex poisoned").charge_calls.push(crate::diagnostic_v3::ProbeChargeCall {
++                    phase: phase.to_string(), key: key.map(|k| bcs::to_bytes(k).expect("state key serializes")),
++                    write_kind: kind, write_len: length, balance_before_internal: before, balance_after_internal: after,
++                    status: result.as_ref().err().map(|e| format!("{e:?}")),
++                    major_status: result.as_ref().err().map(|e| e.major_status() as u64),
++                    location: result.as_ref().err().map(|e| format!("{:?}", e.location())),
++                });
++            }
++        };
++        // Preserve the upstream legacy path exactly; instrumentation is only
++        // active for the fixed, private diagnostic probe.
++        if self.charge_probe.is_none() {
++            gas_meter.charge_io_gas_for_transaction(txn_data.transaction_size())?;
++            for event in change_set.events_iter() {
++                gas_meter.charge_io_gas_for_event(event)?;
++            }
++            for (key, op_size) in change_set.write_set_size_iter() {
++                gas_meter.charge_io_gas_for_write(key, &op_size)?;
++            }
++
++            let mut storage_refund = gas_meter.process_storage_fee_for_all(
++                change_set,
++                txn_data.transaction_size,
++                txn_data.gas_unit_price,
++                resolver.as_executor_view(),
++                module_storage,
++            )?;
++            if !self.features().is_storage_deletion_refund_enabled() {
++                storage_refund = 0.into();
++            }
++
++            return Ok(storage_refund);
++        }
++        let before = u64::from(gas_meter.algebra().balance_internal());
++        let result = gas_meter.charge_io_gas_for_transaction(txn_data.transaction_size());
++        record("transaction_io", None, None, before, u64::from(gas_meter.algebra().balance_internal()), &result);
++        result?;
+         for event in change_set.events_iter() {
+-            gas_meter.charge_io_gas_for_event(event)?;
++            let before = u64::from(gas_meter.algebra().balance_internal());
++            let result = gas_meter.charge_io_gas_for_event(event);
++            record("event_io", None, None, before, u64::from(gas_meter.algebra().balance_internal()), &result);
++            result?;
+         }
+         for (key, op_size) in change_set.write_set_size_iter() {
+-            gas_meter.charge_io_gas_for_write(key, &op_size)?;
+-        }
+-
+-        let mut storage_refund = gas_meter.process_storage_fee_for_all(
+-            change_set,
+-            txn_data.transaction_size,
+-            txn_data.gas_unit_price,
+-            resolver.as_executor_view(),
+-            module_storage,
+-        )?;
++            let before = u64::from(gas_meter.algebra().balance_internal());
++            let result = gas_meter.charge_io_gas_for_write(key, &op_size);
++            record("write_io", Some(key), Some(&op_size), before, u64::from(gas_meter.algebra().balance_internal()), &result);
++            result?;
++        }
++        let before = u64::from(gas_meter.algebra().balance_internal());
++        let result = gas_meter.process_storage_fee_for_all(
++            change_set, txn_data.transaction_size, txn_data.gas_unit_price, resolver.as_executor_view(), module_storage,
++        );
++        let status = result.as_ref().map(|_| ()).map_err(|error| error.clone());
++        record("storage_outer", None, None, before, u64::from(gas_meter.algebra().balance_internal()), &status);
++        let mut storage_refund = result?;
+         if !self.features().is_storage_deletion_refund_enabled() {
+             storage_refund = 0.into();
+         }
+-
+         Ok(storage_refund)
+     }
+ 
+@@ -1161,13 +1291,19 @@
          )?;
  
          // TODO[agg_v1](fix): Charge for aggregator writes
@@ -318,7 +441,7 @@
      }
  
      // Execute a multisig transaction:
-@@ -1193,6 +1261,9 @@
+@@ -1193,6 +1329,9 @@
          change_set_configs: &ChangeSetConfigs,
          trace_recorder: &mut impl TraceRecorder,
      ) -> Result<(VMStatus, VMOutput), VMStatus> {
@@ -330,7 +453,7 @@
                  StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
 --- a/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
 +++ b/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
-@@ -32,6 +32,22 @@
+@@ -32,6 +32,33 @@
          };
          change_set_configs.check_change_set(&user_session_change_set)?;
          Ok(user_session_change_set)
@@ -350,10 +473,21 @@
 +            executor_view,
 +            module_storage,
 +        )
++    }
++
++    // Inspect the already-finished user writes without resolver reads or gas.
++    pub(crate) fn probe_concrete_write(
++        &self,
++        key: &StateKey,
++    ) -> Option<&aptos_types::write_set::WriteOp> {
++        self.change_set
++            .resource_write_set()
++            .get(key)?
++            .try_as_concrete_write()
      }
  
      pub(crate) fn unpack(self) -> (VMChangeSet, ModuleWriteSet) {
-@@ -87,6 +103,19 @@
+@@ -87,6 +114,19 @@
          }
      }
  
@@ -1142,7 +1276,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1704 @@
+@@ -0,0 +1,1855 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1339,6 +1473,40 @@
 +
 +const HOLDER: &str = "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d";
 +const HOLDER_PRIMARY: &str = "0x1df853292f5aa893ea455455b411651cd57243ca21a6efa94dd3e2f25f7c1835";
++
++const PROBE_POST_ABORT_SHA3: &str =
++    "bae9ec19fbf973b0a12b1b255437bc88d9a62cf1f21ccaba0294e8fa50c73752";
++
++#[derive(Clone, Debug, Serialize)]
++pub struct ProbeChargeCall {
++    pub phase: String,
++    pub key: Option<Vec<u8>>,
++    pub write_kind: Option<String>,
++    pub write_len: Option<u64>,
++    pub balance_before_internal: u64,
++    pub balance_after_internal: u64,
++    pub status: Option<String>,
++    pub major_status: Option<u64>,
++    pub location: Option<String>,
++}
++
++#[derive(Clone, Debug, Default, Serialize)]
++pub struct ChargeProbeTrace {
++    pub post_abort_parent_sha3: String,
++    pub signed_sha3: String,
++    pub payload_completed: bool,
++    pub speculative_slot_bcs: Option<Vec<u8>>,
++    pub charge_calls: Vec<ProbeChargeCall>,
++    pub final_vm_status: Option<String>,
++    pub final_vm_status_code: Option<u64>,
++    pub final_transaction_status: Option<String>,
++    pub raw_output_bcs: Option<Vec<u8>>,
++    pub raw_output_is_lossless: Option<bool>,
++    pub observer_error: Option<String>,
++    pub root_check_error: Option<String>,
++}
++
++pub(crate) type SharedProbeTrace = std::sync::Arc<std::sync::Mutex<ChargeProbeTrace>>;
 +
 +const PARENT: &str = "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c";
 +const FEE: &str = "b8afc7e4667acecebc530b89c7e87ea4555b5c1064c9e1386208cd620ee447f3";
@@ -1548,6 +1716,7 @@
 +    candidate_stage: Option<u8>,
 +    candidate_control: bool,
 +    pending_candidate_advance: bool,
++    charge_probe: Option<SharedProbeTrace>,
 +    capability: DiagnosticCapability,
 +}
 +
@@ -1670,6 +1839,7 @@
 +            candidate_stage: None,
 +            candidate_control: false,
 +            pending_candidate_advance: false,
++            charge_probe: None,
 +            capability: DiagnosticCapability { _private: () },
 +        })
 +    }
@@ -1939,6 +2109,7 @@
 +            candidate_stage: None,
 +            candidate_control: false,
 +            pending_candidate_advance: false,
++            charge_probe: None,
 +            capability: DiagnosticCapability { _private: () },
 +        })
 +    }
@@ -1963,6 +2134,36 @@
 +            candidate_stage: Some(0),
 +            candidate_control: false,
 +            pending_candidate_advance: false,
++            charge_probe: None,
++            capability: DiagnosticCapability { _private: () },
++        })
++    }
++
++    /// Create the one owner-approved, non-authoritative fixed max-gas-5 probe
++    /// from the audited post-abort parent. No caller selects state or budget.
++    pub fn fork_charge_probe(&self) -> Result<Self> {
++        ensure!(
++            self.pending.is_none() && self.candidate_stage.is_none() && self.issuance_cursor == 4,
++            "invalid probe fork state"
++        );
++        let parent_sha3 = format!("{:x}", HashValue::sha3_256_of(&self.parent_bcs()?));
++        ensure!(
++            parent_sha3 == PROBE_POST_ABORT_SHA3,
++            "wrong fixed probe parent"
++        );
++        let trace = ChargeProbeTrace {
++            post_abort_parent_sha3: parent_sha3,
++            ..ChargeProbeTrace::default()
++        };
++        Ok(Self {
++            parent: self.parent.clone(),
++            pending: None,
++            issuance_cursor: 4,
++            pending_issuance_count: 0,
++            candidate_stage: None,
++            candidate_control: false,
++            pending_candidate_advance: false,
++            charge_probe: Some(std::sync::Arc::new(std::sync::Mutex::new(trace))),
 +            capability: DiagnosticCapability { _private: () },
 +        })
 +    }
@@ -1981,6 +2182,7 @@
 +            candidate_stage: Some(4),
 +            candidate_control: true,
 +            pending_candidate_advance: false,
++            charge_probe: None,
 +            capability: DiagnosticCapability { _private: () },
 +        })
 +    }
@@ -2075,6 +2277,73 @@
 +        }
 +        self.pending_candidate_advance = true;
 +        Ok(result)
++    }
++
++    /// Observe the single owner-approved finite append probe. The returned
++    /// trace is diagnostic evidence, not a reviewed transaction or authority.
++    /// The probe never commits its staged successor.
++    pub fn observe_fixed_charge_probe(
++        &mut self,
++        signed_bytes: &[u8],
++    ) -> Result<(
++        ChargeProbeTrace,
++        Option<aptos_types::transaction::TransactionOutput>,
++        Option<Vec<u8>>,
++    )> {
++        use aptos_types::transaction::TransactionPayload;
++        let trace = self
++            .charge_probe
++            .clone()
++            .context("not a fixed charge probe fork")?;
++        ensure!(
++            self.pending.is_none() && self.candidate_stage.is_none(),
++            "invalid charge probe state"
++        );
++        let txn: SignedTransaction = bcs::from_bytes(signed_bytes)?;
++        ensure!(
++            bcs::to_bytes(&txn)? == signed_bytes
++                && txn.sequence_number() == 4
++                && txn.chain_id().id() == 184
++                && txn.gas_unit_price() == 100
++                && txn.max_gas_amount() == 5
++                && txn.expiration_timestamp_secs() == 4_000_000_000,
++            "wrong fixed charge probe transaction fields"
++        );
++        let TransactionPayload::EntryFunction(entry) = txn.payload() else {
++            anyhow::bail!("wrong fixed probe payload");
++        };
++        let publisher: AccountAddress = PUBLISHER.parse()?;
++        ensure!(
++            entry.module().address() == &publisher
++                && entry.module().name() == ident_str!("refund_slot")
++                && entry.function() == ident_str!("exhaust_gas_after_write")
++                && entry.ty_args().is_empty()
++                && entry.args() == [bcs::to_bytes(&0u64)?],
++            "wrong fixed probe entry or args"
++        );
++        trace
++            .lock()
++            .expect("diagnostic trace mutex poisoned")
++            .signed_sha3 = format!("{:x}", HashValue::sha3_256_of(signed_bytes));
++        let result = self.preview_impl(signed_bytes, Some(StepKind::OutOfGas));
++        let (output, successor) = match result {
++            Ok((_status, output)) => (Some(output), self.pending_parent_bcs()?),
++            Err(error) => {
++                trace
++                    .lock()
++                    .expect("diagnostic trace mutex poisoned")
++                    .observer_error = Some(format!("{error:#}"));
++                (None, None)
++            }
++        };
++        self.discard_pending();
++        let snapshot = trace
++            .lock()
++            .expect("diagnostic trace mutex poisoned")
++            .clone();
++        // A fork is single-use even on an unexpected outcome.
++        self.charge_probe = None;
++        Ok((snapshot, output, successor))
 +    }
 +
 +    /// Local candidate capture only. This bypasses the reviewed signed-hash
@@ -2217,7 +2486,10 @@
 +        ensure!(verified.is_valid(), "invalid transaction signature");
 +        let (status, output) = {
 +            let environment = AptosEnvironment::new(&self.parent);
-+            let vm = AptosVM::new_diagnostic_v3(&environment, &self.parent, &self.capability);
++            let mut vm = AptosVM::new_diagnostic_v3(&environment, &self.parent, &self.capability);
++            if let Some(trace) = &self.charge_probe {
++                vm.set_charge_probe(trace.clone());
++            }
 +            let resolver = self.parent.as_move_resolver();
 +            let code = self.parent.as_aptos_code_storage(&environment);
 +            let aux = AuxiliaryInfo::new(
@@ -2240,6 +2512,19 @@
 +                .map_err(anyhow::Error::new)?;
 +            (status, output)
 +        };
++        if let Some(trace) = &self.charge_probe {
++            let mut trace = trace.lock().expect("diagnostic trace mutex poisoned");
++            trace.final_vm_status = Some(format!("{status:?}"));
++            trace.final_vm_status_code = Some(status.status_code() as u64);
++            trace.final_transaction_status = Some(format!("{:?}", output.status()));
++            if let Ok(bytes) = bcs::to_bytes(&output) {
++                trace.raw_output_is_lossless = Some(
++                    bcs::from_bytes::<aptos_types::transaction::TransactionOutput>(&bytes)
++                        .map_or(false, |decoded| decoded == output),
++                );
++                trace.raw_output_bcs = Some(bytes);
++            }
++        }
 +        use aptos_types::transaction::ExecutionStatus;
 +        use move_core_types::vm_status::{StatusCode, VMStatus};
 +        match (&status, output.status()) {

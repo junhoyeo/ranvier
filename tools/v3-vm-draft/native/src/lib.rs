@@ -308,6 +308,56 @@ impl RootCheckedDiagnostic {
         })
     }
 
+    /// Observe the one fixed finite-gas diagnostic on a private fork of the
+    /// reviewed post-abort state. No state or normal signed gate is changed.
+    /// A caller must retain the trace even if the outcome is unexpected.
+    pub fn capture_fixed_charge_probe(
+        &self,
+        signed_bytes: &[u8],
+    ) -> Result<(
+        aptos_vm::diagnostic_v3::ChargeProbeTrace,
+        Option<TransactionOutput>,
+        Option<Vec<u8>>,
+        Option<String>,
+    )> {
+        let parent = self.vm.parent_bcs()?;
+        let control = REFUND_PINS
+            .iter()
+            .find(|pin| pin.control)
+            .context("missing reviewed control")?;
+        ensure!(
+            !self.reviewed_control
+                && batch_digest(&parent) == control.parent
+                && self.root == control.parent_root
+                && format!("{:x}", snapshot_root(&parent)?) == self.root,
+            "wrong charge-probe parent"
+        );
+        let mut probe = self.vm.fork_charge_probe()?;
+        let (mut trace, output, successor) = probe.observe_fixed_charge_probe(signed_bytes)?;
+        let checked = (|| -> Result<Option<String>> {
+            match (&output, &successor) {
+                (Some(output), Some(successor)) => {
+                    let (before, after) = check_successor(&parent, output, successor)?;
+                    ensure!(
+                        format!("{before:x}") == self.root,
+                        "probe parent root mismatch"
+                    );
+                    Ok(Some(format!("{after:x}")))
+                }
+                (None, None) => Ok(None),
+                _ => anyhow::bail!("inconsistent probe output/successor"),
+            }
+        })();
+        let root = match checked {
+            Ok(root) => root,
+            Err(error) => {
+                trace.root_check_error = Some(format!("{error:#}"));
+                None
+            }
+        };
+        Ok((trace, output, successor, root))
+    }
+
     /// Execute one fixed diagnostic transaction and atomically commit only
     /// after independently replaying its output and recomputing both roots.
     pub fn step(&mut self, signed_bytes: &[u8]) -> Result<(VMStatus, TransactionOutput, String)> {
