@@ -576,7 +576,7 @@
  
 --- a/aptos-framework/sources/transaction_validation.spec.move
 +++ b/aptos-framework/sources/transaction_validation.spec.move
-@@ -1,31 +1,9 @@
+@@ -1,29 +1,7 @@
  // Modified for Ranvier local TEST from Apache-2.0 aptos-core e33e3c1b9e8c4780b488df66fed58ee990de8b16.
  spec aptos_framework::transaction_validation {
 -    /// <high-level-req>
@@ -603,14 +603,11 @@
 -    /// Enforcement: Formally Verified via [high-level-req-3](epilogue). Moreover, the native transaction validation patterns have been manually audited.
 -    /// </high-level-req>
 -    ///
-+    /// V3 legacy fee epilogues abort. The new settlement path and the
-+    /// surrounding transaction behavior have not been formally verified.
++    /// V3 legacy fee epilogues abort. This revision makes no formal
++    /// verification claim for the new settlement path.
      spec module {
--        pragma verify = true;
-+        pragma verify = false;
+         pragma verify = true;
          pragma aborts_if_is_strict;
-     }
- 
 @@ -292,9 +270,7 @@
          pragma verify = false;
      }
@@ -687,7 +684,7 @@
      }
  
      spec unified_prologue_v2(
-@@ -439,78 +411,10 @@
+@@ -439,78 +411,24 @@
          is_simulation: bool,
          is_orderless_txn: bool,
      ) {
@@ -767,6 +764,20 @@
 -    }
 +        pragma verify = false;
 +        aborts_if true;
++    }
++
++    spec unified_epilogue_v3(
++        account: signer,
++        gas_payer: signer,
++        storage_fee_deposited: u64,
++        storage_fee_refunded: u64,
++        txn_gas_price: u64,
++        txn_max_gas_units: u64,
++        gas_units_remaining: u64,
++        is_simulation: bool,
++        is_orderless_txn: bool,
++    ) {
++        pragma verify = false;
 +    }
 +
 +
