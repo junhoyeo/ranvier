@@ -12,9 +12,9 @@ use aptos_types::{
 };
 use ranvier_aptos_executor::{execution_spec::CompiledExecutionSpecV1,
     apply_outputs, proving_work_spec::Calibrated, state_commitment,
-    tao_system_dispatch::{self, Deposit as SystemDeposit},
+    strict_fee_statement, tao_system_dispatch::{self, Deposit as SystemDeposit},
     v3_replay_envelope::{DecodedReplay, DepositV1, ENVELOPE_DOMAIN, Limits, ReplayEnvelope, ReplayEnvelopeV1},
-    wire::deposit_transition::move_prefix,
+    wire::{deposit_transition::move_prefix, v3_boundary_state},
     StateSnapshot};
 use ranvier_core::tao_deposits::{DepositPrefix, TaoDeposit};
 use std::{fs::{self, OpenOptions}, io::Write, path::Path};
@@ -60,6 +60,18 @@ fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     OpenOptions::new().write(true).create_new(true).open(dir.join(name))?.write_all(bytes)?;
     Ok(())
 }
+/// The #222 profile fee holder: `account::create_resource_address(
+/// &@aptos_framework, b"ranvier fee holding")` — sha3-256 over the BCS source
+/// address bytes, the seed, and the 0xff resource-account scheme byte. The
+/// genesis inventory pins this address; the guest carries the same constant.
+fn fee_holding_address() -> Result<AccountAddress> {
+    let mut preimage = Vec::with_capacity(52);
+    preimage.extend_from_slice(&AccountAddress::ONE.to_vec());
+    preimage.extend_from_slice(b"ranvier fee holding");
+    preimage.push(255u8);
+    let digest = HashValue::sha3_256_of(&preimage);
+    Ok(AccountAddress::new(digest.to_vec().try_into()?))
+}
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [parent_path, signed_path, outputs_path, post_root_path, context_path, out_dir] = args.as_slice() else {
@@ -90,11 +102,21 @@ fn main() -> Result<()> {
     };
     ensure!(!context.deposits.is_empty()
         && context.deposits.len() <= usize::try_from(*max_deposits)?, "issuance count out of spec cap");
+    // Old-boundary prestate evidence, mirroring the guest.
+    let pre_supply = v3_boundary_state::supply(&parent)?;
+    ensure!(pre_supply == 0, "genesis supply is not zero");
+    let instance_bytes = fixed::<32>(&context.instance)?;
+    ensure!(move_prefix(&parent, &instance_bytes)? == DepositPrefix::default(),
+        "genesis deposit cursor is not the default prefix");
+    let fee_holder = fee_holding_address()?;
+    let fee_pre = u128::from(v3_boundary_state::holding_fa_balance(&parent, fee_holder)?);
     let mut prefix = DepositPrefix::default();
     let mut issuance = Vec::with_capacity(context.deposits.len());
     let mut system_outputs = Vec::with_capacity(context.deposits.len());
-    let instance_bytes = fixed::<32>(&context.instance)?;
     for deposit in &context.deposits {
+        let supply_before = v3_boundary_state::supply(&parent)?;
+        let receiver = AccountAddress::new(fixed::<32>(&deposit.receiver)?);
+        let receiver_before = v3_boundary_state::tao_balance(&parent, receiver)?;
         let record = DepositV1 {
             receiver: fixed::<32>(&deposit.receiver)?,
             refund: fixed::<32>(&deposit.refund)?,
@@ -108,7 +130,7 @@ fn main() -> Result<()> {
         }).context("issuance record rejected by prefix fold")?;
         let output = tao_system_dispatch::dispatch(&parent, &SystemDeposit {
             instance: instance_bytes,
-            receiver: AccountAddress::new(record.receiver),
+            receiver,
             refund: AccountAddress::new(record.refund),
             index,
             rao: record.amount_rao,
@@ -116,8 +138,14 @@ fn main() -> Result<()> {
         ensure!(matches!(output.status(), TransactionStatus::Keep(ExecutionStatus::Success))
             && output.gas_used() == 0, "system dispatch output is not a zero-gas Keep");
         apply_outputs(&mut parent.values, std::slice::from_ref(&output));
+        // Mirror the native capture's advancing parent version per output.
+        parent.version = parent.version.checked_add(1).context("parent version overflow")?;
         ensure!(move_prefix(&parent, &instance_bytes)? == prefix,
             "Move deposit cursor diverged from the native fold");
+        ensure!(v3_boundary_state::tao_balance(&parent, receiver)?.checked_sub(receiver_before)
+            == Some(record.amount_rao), "receiver credit mismatch");
+        ensure!(v3_boundary_state::supply(&parent)?.checked_sub(supply_before)
+            == Some(u128::from(record.amount_rao)), "supply mint mismatch");
         issuance.push(record);
         system_outputs.push(output);
     }
@@ -133,16 +161,52 @@ fn main() -> Result<()> {
         "expected canonical successful user output vector");
     // The parent already carries the applied system outputs; the user outputs
     // complete the combined post state the capture's post root was taken over.
+    let system_len = system_outputs.len();
     apply_outputs(&mut parent.values, &user_outputs);
     let mut outputs = system_outputs;
     outputs.extend(user_outputs);
     let output_bytes = bcs::to_bytes(&outputs)?;
     let post_root: [u8; 32] = fs::read(post_root_path)?.try_into().map_err(|_| anyhow::anyhow!("post root length"))?;
-    let post_version = parent.version.checked_add(u64::try_from(outputs.len())?)
+    let post_version = parent.version.checked_add(u64::try_from(user_outputs.len())?)
         .context("post version overflow")?;
     ensure!(state_commitment(&parent.values)?.as_ref() == &post_root,
         "supplied post root differs from the combined dispatch+user writes");
+    // The Move deposit cursor must be unchanged across the ordinary suffix.
+    ensure!(move_prefix(&parent, &instance_bytes)? == prefix,
+        "deposit cursor changed across the user block");
+    // Supply conservation over the combined batch: genesis supply plus the
+    // minted issuance, nothing else.
+    let mut minted = 0u128;
+    for deposit in &issuance {
+        minted = minted.checked_add(u128::from(deposit.amount_rao))
+            .context("issuance sum overflow")?;
+    }
+    ensure!(v3_boundary_state::supply(&parent)? == pre_supply.checked_add(minted).context("supply overflow")?,
+        "post supply does not conserve the minted issuance");
+    // Fee reconciliation against the actual fee holder flow (pre-#276 primary
+    // holding reader; refunds are disabled at this profile).
+    let mut fee_gross = fee_pre;
+    for signed_index in 0..signed.len() {
+        let fee = strict_fee_statement::extract(&outputs[system_len + signed_index])?;
+        ensure!(fee.storage_fee_refund() == 0, "storage refund at a refund-disabled profile");
+        fee_gross += u128::from(fee.gas_used()) * u128::from(signed[signed_index].gas_unit_price())
+            + u128::from(fee.storage_fee_used());
+    }
+    ensure!(u128::from(holding_fa_balance(&parent, fee_holder)?) == fee_gross,
+        "fee holder balance does not reconcile with the per-output statements");
     let deposits_count = issuance.len();
+    // The build-owned batch pin the guest embeds: sha3-256 over the canonical
+    // issuance records followed by the exact signed user bytes.
+    let ordinary_bytes = signed.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()?;
+    let mut batch_preimage = Vec::new();
+    for record in &issuance {
+        batch_preimage.extend_from_slice(&bcs::to_bytes(record)?);
+    }
+    for bytes in &ordinary_bytes {
+        batch_preimage.extend_from_slice(bytes);
+    }
+    let batch_pin = *HashValue::sha3_256_of(&batch_preimage).as_ref();
+    ensure!(batch_pin != [0u8; 32], "unset batch pin");
     let body = ReplayEnvelopeV1 {
         domain: ENVELOPE_DOMAIN, chain_id: fixed(&context.chain_id)?, vault: fixed(&context.vault)?,
         queue: fixed(&context.queue)?, instance: fixed(&context.instance)?, spec_commitment: commitment,
@@ -150,7 +214,7 @@ fn main() -> Result<()> {
         parent_root: *root.as_ref(), parent_version: parent.version,
         forced_from: fixed(&context.forced_from)?, forced_acc_from: fixed(&context.forced_acc_from)?,
         anchor_block: fixed(&context.anchor_block)?, issuance, forced: vec![],
-        ordinary: signed.iter().map(bcs::to_bytes).collect::<Result<Vec<_>, _>>()?,
+        ordinary: ordinary_bytes,
     };
     let envelope_bytes = bcs::to_bytes(&ReplayEnvelope::V1(body))?;
     let limits = Limits { max_envelope_bytes: 1024 * 1024,
@@ -178,6 +242,7 @@ fn main() -> Result<()> {
     ensure!(out.is_dir() && fs::read_dir(out)?.next().is_none(), "output directory must be empty");
     write_new(out, "envelope.bcs", &envelope_bytes)?;
     write_new(out, "expected.bcs", &expected_bytes)?;
+    write_new(out, "batch-pin.bin", &batch_pin)?;
     write_new(out, "packer-observation.json", &serde_json::to_vec_pretty(&report)?)?;
     Ok(())
 }
