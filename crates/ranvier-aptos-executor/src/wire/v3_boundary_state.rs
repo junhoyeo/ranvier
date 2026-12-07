@@ -7,7 +7,8 @@ use aptos_types::{
     account_address::create_derived_object_address,
     account_config::{
         CoinInfoResource, CoinStoreResource, ConcurrentFungibleBalanceResource,
-        ConcurrentSupplyResource, FungibleStoreResource, ObjectGroupResource, TypeInfoResource,
+        ConcurrentSupplyResource, FungibleStoreResource, ObjectCoreResource, ObjectGroupResource,
+        TypeInfoResource,
     },
     state_store::{state_key::StateKey, StateView},
 };
@@ -168,6 +169,19 @@ pub fn secondary_escrow(state: &impl StateView) -> Result<SecondaryEscrow> {
             .get(&ConcurrentFungibleBalanceResource::struct_tag())
             .is_none(),
         "unexpected concurrent secondary balance"
+    );
+    let core: ObjectCoreResource = bcs::from_bytes(
+        group
+            .group
+            .get(&ObjectCoreResource::struct_tag())
+            .context("missing secondary object core")?,
+    )?;
+    let untransferable = "0x1::object::Untransferable".parse()?;
+    ensure!(
+        core.owner == AccountAddress::ONE
+            && !core.allow_ungated_transfer
+            && group.group.contains_key(&untransferable),
+        "invalid secondary object ownership or transfer policy"
     );
     let store: FungibleStoreResource = bcs::from_bytes(
         group
@@ -466,8 +480,24 @@ mod tests {
             escrow_key.clone(),
             bcs::to_bytes(&(4u64, 5u64, holder, AccountAddress::TEN)).unwrap(),
         );
+        use aptos_types::event::{EventHandle, EventKey};
         let mut group = ObjectGroupResource::default();
+        let core_tag = ObjectCoreResource::struct_tag();
+        let marker: move_core_types::language_storage::StructTag =
+            "0x1::object::Untransferable".parse().unwrap();
+        let core = |owner, ungated| {
+            ObjectCoreResource::new(
+                owner,
+                ungated,
+                EventHandle::new(EventKey::new(0, holder), 0),
+            )
+        };
         let tag = FungibleStoreResource::struct_tag();
+        group.group.insert(
+            core_tag.clone(),
+            bcs::to_bytes(&core(AccountAddress::ONE, false)).unwrap(),
+        );
+        group.group.insert(marker.clone(), vec![0]);
         group.group.insert(
             tag.clone(),
             bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::TEN, 9, true)).unwrap(),
@@ -484,6 +514,45 @@ mod tests {
                 reserved: 4,
                 earned: 5
             }
+        );
+        group.group.remove(&marker);
+        put(
+            &mut state,
+            holder_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
+        group.group.insert(marker, vec![0]);
+        group.group.insert(
+            core_tag.clone(),
+            bcs::to_bytes(&core(AccountAddress::TEN, false)).unwrap(),
+        );
+        put(
+            &mut state,
+            holder_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
+        group.group.insert(
+            core_tag.clone(),
+            bcs::to_bytes(&core(AccountAddress::ONE, true)).unwrap(),
+        );
+        put(
+            &mut state,
+            holder_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
+        group.group.remove(&core_tag);
+        put(
+            &mut state,
+            holder_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
+        group.group.insert(
+            core_tag,
+            bcs::to_bytes(&core(AccountAddress::ONE, false)).unwrap(),
         );
         group.group.insert(
             tag.clone(),
