@@ -85,6 +85,7 @@ contract NativeAtomicVaultV3Test {
     function transition(bytes memory envelope) private view returns (V.Transition memory t) {
         t.chainId = block.chainid; t.vault = address(vault); t.queue = address(vault.QUEUE());
         t.instance = vault.instance(); t.executionSpecDigest = vault.executionSpecHash();
+        t.alphaEffects = vault.ALPHA_EMPTY();
         t.predecessor = vault.acceptedHead(); t.height = vault.acceptedHeight()+1;
         t.preRoot = vault.acceptedRoot(); t.postRoot = bytes32(uint256(2));
         t.preVersion = vault.acceptedVersion(); t.postVersion = t.preVersion;
@@ -109,7 +110,7 @@ contract NativeAtomicVaultV3Test {
         vm.prank(address(123),address(123));
         (bool ok,) = address(vault).call(abi.encodeCall(vault.submitV3,(t,e,bytes(""))));
         require(!ok && vault.acceptedHeight() == 0);
-        t.alphaEffects = bytes32(0);
+        t.alphaEffects = vault.ALPHA_EMPTY();
         vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
         require(vault.acceptedHead() == sha256(V.encode(t)));
     }
@@ -546,6 +547,17 @@ contract NativeAtomicVaultV3Test {
         vm.prank(address(123),address(123)); vault.submitV3(next,e,"");
         (,,,,,,uint128 fees,,uint128 refunds) = vault.acceptedBoundary();
         require(fees == 12 && refunds == 5 && fees-refunds == 7);
+    }
+    function testAlphaEmptyIsMandatory() public {
+        require(vault.ALPHA_EMPTY() == 0x62a55f8885b504f931cde06ce0d7a89bcbeb7312aa25022c052acaf7cf337fa7);
+        bytes memory e = hex"01"; V.Transition memory t = transition(e);
+        t.alphaEffects = bytes32(0);
+        vm.expectRevert(AtomicAdmissionV3.Invalid.selector);
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.acceptedHeight() == 0);
+        t.alphaEffects = vault.ALPHA_EMPTY();
+        vm.prank(address(123),address(123)); vault.submitV3(t,e,"");
+        require(vault.acceptedHeight() == 1);
     }
     function testNoProgressAndDaMismatch() public {
         bytes memory e = hex"01"; V.Transition memory t = transition(e); t.postRoot=t.preRoot;

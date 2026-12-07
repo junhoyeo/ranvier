@@ -12,6 +12,8 @@ import {ExitPolicyV3} from "./ExitPolicyV3.sol";
 /// must authenticate deposits through its own immutable inbox, establish real
 /// native custody, and implement redemption and direct-JMT escape separately.
 abstract contract AtomicAdmissionV3 {
+    /// Owner-selected no-Alpha effects tag, Keccak-256 with no trailing NUL.
+    bytes32 public constant ALPHA_EMPTY = keccak256("ranvier/v3/alpha-effects/none/v1");
     struct QueueConfig {
         uint256 maxTxWork; uint256 workOverhead; uint256 byteOverhead; uint256 workPerByte;
         uint256 batchWork; uint256 batchBytes; uint256 blockEntryCap; uint256 blockWorkCap;
@@ -101,7 +103,7 @@ abstract contract AtomicAdmissionV3 {
         if (escaped || _overdue() || msg.sender != tx.origin || msg.sender.code.length != 0
             || envelope.length == 0 || envelope.length > MAX_ENVELOPE_BYTES || t.chainId != block.chainid
             || t.vault != address(this) || t.queue != address(QUEUE) || t.instance != instance
-            || t.executionSpecDigest != executionSpecHash || t.predecessor != acceptedHead
+            || t.executionSpecDigest != executionSpecHash || t.alphaEffects != ALPHA_EMPTY || t.predecessor != acceptedHead
             || t.height != acceptedHeight + 1 || t.epoch < acceptedEpoch || t.mode != 0
             || t.preRoot != acceptedRoot || t.preVersion != acceptedVersion
             || !S.equal(t.oldBoundary, acceptedBoundary) || t.keptCount > t.inputCount

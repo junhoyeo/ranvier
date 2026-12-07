@@ -59,6 +59,12 @@ authenticate original fields against the adjacent prefixes. There is no
 qualified escape redemption. Freeze
 protects future intake; escape accounting has no production resolver.
 
+The vault accepts only `ALPHA_EMPTY = Keccak256("ranvier/v3/alpha-effects/none/v1")`
+with no trailing NUL. This L1 constant check does not prove that Alpha effects
+are absent: the guest must reject every kept Alpha write or event using a
+complete independently reviewed address/tag inventory. That inventory and
+guest enforcement are not yet qualified.
+
 The owner-selected v3 fee policy targets a frozen escrow holder and a
 TransferRef-only epilogue. `feeAccountTransferred` increases by gross G,
 `escrowDeposited` by gross D, and `escrowRefunded` by gross R. The intended
