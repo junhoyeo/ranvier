@@ -31,7 +31,10 @@ fn main() -> Result<()> {
             let encoded = output_bcs(&output)?;
             println!("index={index} parent_sha3={} output_sha3={} successor_sha3={} parent_root={old_root:x} successor_root={new_root:x}", batch_digest(&prior), batch_digest(&encoded), batch_digest(&successor));
             fs::write(out.join(format!("issuance-{index}.output.bcs")), &encoded)?;
-            fs::write(out.join(format!("issuance-{index}.parent.bcs")), &successor)?;
+            fs::write(
+                out.join(format!("issuance-{index}.post-parent.bcs")),
+                &successor,
+            )?;
             prior = successor;
         }
         ensure!(

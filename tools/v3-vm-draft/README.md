@@ -76,6 +76,8 @@ hashes are pinned; the list is currently empty. The VM checks the independently
 computed fixed-record Consumed prefix before and after each record, plus earlier
 actor store stability. `capture_issuance` uses the separate non-authoritative raw
 preview solely to produce candidates for review; it is not an accepted or
-funded transition. Neither route has been tested. Reviewed signed transaction/
+funded transition. Its `issuance-N.post-parent.bcs` files are poststates. Output
+encoding rejects in-memory auxiliary data or write-set hotness, because upstream
+BCS omits those fields. Neither route has been tested. Reviewed signed transaction/
 parent pins and real failure-flow tests remain unimplemented. The
 locked genesis-only test does not qualify those paths.

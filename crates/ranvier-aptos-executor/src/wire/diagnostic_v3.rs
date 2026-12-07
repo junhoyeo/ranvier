@@ -58,7 +58,15 @@ pub fn verify_genesis(parent_bytes: &[u8]) -> Result<()> {
 
 /// Encode a native output for diagnostic review. This is not proof of execution.
 pub fn output_bcs(output: &TransactionOutput) -> Result<Vec<u8>> {
-    Ok(bcs::to_bytes(output)?)
+    let encoded = bcs::to_bytes(output)?;
+    let decoded: TransactionOutput = bcs::from_bytes(&encoded)?;
+    // Upstream serialization skips auxiliary_data and WriteSet hotness. Do not
+    // treat a digest as binding those fields when either is present.
+    ensure!(
+        &decoded == output,
+        "output has nonserialized auxiliary data or hotness"
+    );
+    Ok(encoded)
 }
 
 /// Hash a canonical native output for reviewed diagnostic transcript matching.
@@ -96,6 +104,7 @@ pub fn check_successor(
         matches!(output.status(), TransactionStatus::Keep(_)),
         "non-kept output has no successor"
     );
+    output_bcs(output)?;
     let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid diagnostic parent")?;
     let successor: Parent =
         bcs::from_bytes(successor_bytes).context("invalid diagnostic successor")?;
@@ -288,6 +297,31 @@ mod tests {
         })?;
         let kept = TransactionOutput::new_success_with_write_set(WriteSet::default());
         assert!(check_successor(&maximal, &kept, &successor).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn output_hash_rejects_unserialized_fields() -> Result<()> {
+        use aptos_types::{
+            transaction::{ExecutionStatus, TransactionAuxiliaryData, TransactionAuxiliaryDataV1},
+            write_set::{HotStateOp, WriteSet},
+        };
+        let plain = TransactionOutput::new_success_with_write_set(WriteSet::default());
+        output_bcs(&plain)?;
+        let auxiliary = TransactionOutput::new(
+            WriteSet::default(),
+            vec![],
+            0,
+            TransactionStatus::Keep(ExecutionStatus::Success),
+            TransactionAuxiliaryData::V1(TransactionAuxiliaryDataV1::default()),
+        );
+        assert!(output_bcs(&auxiliary).is_err());
+        let mut hot = plain;
+        hot.add_hotness(std::collections::BTreeMap::from([(
+            StateKey::raw(b"hot"),
+            HotStateOp::make_hot(),
+        )]));
+        assert!(output_bcs(&hot).is_err());
         Ok(())
     }
 

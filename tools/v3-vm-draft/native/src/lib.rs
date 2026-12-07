@@ -12,6 +12,27 @@ use ranvier_aptos_executor::wire::{
 // are compiled in. Each tuple is (parent bytes, output BCS, successor bytes).
 const REVIEWED_ISSUANCE: &[(&str, &str, &str)] = &[];
 
+#[derive(Debug)]
+struct UnreviewedIssuance;
+impl std::fmt::Display for UnreviewedIssuance {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("issuance transcript is not independently pinned")
+    }
+}
+impl std::error::Error for UnreviewedIssuance {}
+
+fn issuance_is_reviewed(
+    pins: &[(&str, &str, &str)],
+    parent: &str,
+    output: &str,
+    successor: &str,
+) -> bool {
+    pins.iter()
+        .filter(|(p, o, s)| *p == parent && *o == output && *s == successor)
+        .count()
+        == 1
+}
+
 /// The VM is private, so callers cannot bypass this runner's root check through it.
 pub struct RootCheckedDiagnostic {
     vm: DiagnosticExecutor,
@@ -56,18 +77,14 @@ impl RootCheckedDiagnostic {
                 let parent_hash = batch_digest(&prior);
                 let output_hash = output_digest(&output)?;
                 let successor_hash = batch_digest(&successor);
-                let matches = REVIEWED_ISSUANCE
-                    .iter()
-                    .filter(|(parent, result, next)| {
-                        *parent == parent_hash.as_str()
-                            && *result == output_hash.as_str()
-                            && *next == successor_hash.as_str()
-                    })
-                    .count();
-                ensure!(
-                    matches == 1,
-                    "issuance transcript is not independently pinned"
-                );
+                if !issuance_is_reviewed(
+                    REVIEWED_ISSUANCE,
+                    &parent_hash,
+                    &output_hash,
+                    &successor_hash,
+                ) {
+                    return Err(UnreviewedIssuance.into());
+                }
                 let (parent_root, successor_root) = check_successor(&prior, &output, &successor)?;
                 ensure!(
                     format!("{parent_root:x}") == expected_root,
@@ -152,10 +169,30 @@ mod tests {
         let initial_root = runner.root().to_string();
         // The root-checked runner must not commit before the independently
         // reviewed per-record transcript pins are populated.
-        assert!(runner.issue_next_batch().is_err());
+        let error = runner.issue_next_batch().unwrap_err();
+        assert!(error.downcast_ref::<UnreviewedIssuance>().is_some());
         assert_eq!(runner.parent_bcs()?, genesis);
         assert_eq!(runner.root(), initial_root);
         Ok(())
+    }
+
+    #[test]
+    fn second_record_mismatch_is_not_reviewed() {
+        let pins = [
+            ("parent0", "output0", "parent1"),
+            ("parent1", "output1", "parent2"),
+        ];
+        assert!(issuance_is_reviewed(&pins, "parent0", "output0", "parent1"));
+        assert!(!issuance_is_reviewed(
+            &pins, "parent1", "altered", "parent2"
+        ));
+        assert!(issuance_is_reviewed(&pins, "parent1", "output1", "parent2"));
+        assert!(!issuance_is_reviewed(
+            &[pins[0], pins[0]],
+            "parent0",
+            "output0",
+            "parent1"
+        ));
     }
 
     #[test]
