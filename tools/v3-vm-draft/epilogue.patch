@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,904 @@
+@@ -0,0 +1,1187 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1189,6 +1189,12 @@
 +    Control,
 +}
 +const PINNED_STEPS: &[(&str, &str, StepKind)] = &[];
++// Owner-approved synthetic, nonredeemable diagnostic issuance per actor.
++const FIXED_ISSUANCE_RAO: u64 = 1_000_000_000;
++const FIXED_INSTANCE: [u8; 32] = [
++    0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
++    0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb,
++];
 +
 +fn check_required_writes(
 +    kind: StepKind,
@@ -1259,7 +1265,8 @@
 +const DELETE_SPONSOR: &str = "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60";
 +
 +// Diagnostic-only same-host CLI and Rust BuiltPackage byte-for-byte match.
-+const FIXTURE_MODULE: Option<&str> = Some("f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50");
++const FIXTURE_MODULE: Option<&str> =
++    Some("f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50");
 +
 +const HOLDER: &str = "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d";
 +const HOLDER_PRIMARY: &str = "0x1df853292f5aa893ea455455b411651cd57243ca21a6efa94dd3e2f25f7c1835";
@@ -1270,7 +1277,7 @@
 +const FEATURES: &str = "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0";
 +const GAS: &str = "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc";
 +
-+#[derive(Deserialize, Serialize)]
++#[derive(Clone, Deserialize, Serialize)]
 +struct Parent {
 +    tag: [u8; 8],
 +    version: u64,
@@ -1331,6 +1338,88 @@
 +    Ok(escrow)
 +}
 +
++fn diagnostic_supply(state: &Parent) -> Result<u128> {
++    use move_core_types::{identifier::Identifier, language_storage::ModuleId};
++    let result = AptosVM::execute_view_function(
++        state,
++        ModuleId::new(AccountAddress::ONE, Identifier::new("coin")?),
++        Identifier::new("supply")?,
++        vec!["0x1::tao_coin::TaoCoin".parse()?],
++        vec![],
++        2_000_000,
++    )
++    .values
++    .map_err(anyhow::Error::new)?;
++    ensure!(result.len() == 1, "wrong supply view arity");
++    bcs::from_bytes::<Option<u128>>(&result[0])?.context("untracked diagnostic supply")
++}
++
++fn fixed_issuance_output(
++    state: &Parent,
++    capability: &DiagnosticCapability,
++    receiver: AccountAddress,
++    index: u64,
++    amount: u64,
++) -> Result<aptos_types::transaction::TransactionOutput> {
++    use crate::move_vm_ext::SessionId;
++    use aptos_types::{fee_statement::FeeStatement, transaction::ExecutionStatus};
++    use aptos_vm_types::{module_write_set::ModuleWriteSet, output::VMOutput};
++    use move_vm_runtime::module_traversal::{TraversalContext, TraversalStorage};
++    use move_vm_types::gas::UnmeteredGasMeter;
++    let environment = AptosEnvironment::new(state);
++    let vm = AptosVM::new_diagnostic_v3(&environment, state, capability);
++    let resolver = state.as_move_resolver();
++    let modules = state.as_aptos_code_storage(&environment);
++    let mut preimage = b"ranvier/local-tao-system-dispatch/v1\0".to_vec();
++    preimage.extend_from_slice(&FIXED_INSTANCE);
++    preimage.extend_from_slice(receiver.as_ref());
++    preimage.extend_from_slice(receiver.as_ref());
++    preimage.extend_from_slice(&index.to_be_bytes());
++    preimage.extend_from_slice(&amount.to_be_bytes());
++    let id = SessionId::ValidatorTxn {
++        script_hash: HashValue::sha3_256_of(&preimage).to_vec(),
++    };
++    let mut session = vm.new_session(&resolver, id, None);
++    let args = vec![
++        bcs::to_bytes(&receiver)?,
++        bcs::to_bytes(&receiver)?,
++        bcs::to_bytes(&index)?,
++        bcs::to_bytes(&amount)?,
++    ];
++    let result = session.execute_function_bypass_visibility(
++        &"0x1::tao_deposit".parse()?,
++        ident_str!("consume"),
++        vec![],
++        args,
++        &mut UnmeteredGasMeter,
++        &mut TraversalContext::new(&TraversalStorage::new()),
++        &modules,
++    )?;
++    ensure!(
++        result.return_values.is_empty() && result.mutable_reference_outputs.is_empty(),
++        "unexpected diagnostic issuance return"
++    );
++    let configs = &environment
++        .storage_gas_params()
++        .as_ref()
++        .map_err(|e| anyhow::anyhow!("storage gas parameters: {e}"))?
++        .change_set_configs;
++    let changes = session.finish(configs, &modules)?;
++    ensure!(
++        changes.delayed_field_change_set().is_empty(),
++        "issuance delayed fields unsupported"
++    );
++    let output = VMOutput::new(
++        changes,
++        ModuleWriteSet::empty(),
++        FeeStatement::zero(),
++        TransactionStatus::Keep(ExecutionStatus::Success),
++    );
++    output
++        .try_materialize_into_transaction_output(&resolver)
++        .map_err(anyhow::Error::new)
++}
++
 +// Only this module can construct the capability, after fixed-genesis checks.
 +pub(crate) struct DiagnosticCapability {
 +    _private: (),
@@ -1341,6 +1430,8 @@
 +pub struct DiagnosticExecutor {
 +    parent: Parent,
 +    pending: Option<Parent>,
++    issuance_cursor: u8,
++    pending_issuance_count: u8,
 +    capability: DiagnosticCapability,
 +}
 +
@@ -1457,8 +1548,188 @@
 +        Ok(Self {
 +            parent,
 +            pending: None,
++            issuance_cursor: 0,
++            pending_issuance_count: 0,
 +            capability: DiagnosticCapability { _private: () },
 +        })
++    }
++
++    /// Stage the next two fixed, owner-approved synthetic issuance records. Callers
++    /// cannot provide a receiver, amount, refund address or index.
++    /// This local test operation is not a deposit proof or funding authority.
++    pub fn preview_fixed_issuance_batch(
++        &mut self,
++    ) -> Result<Vec<(aptos_types::transaction::TransactionOutput, Vec<u8>)>> {
++        use aptos_types::{
++            account_config::{
++                primary_apt_store, AccountResource, FungibleStoreResource, ObjectGroupResource,
++            },
++            write_set::WriteOpKind,
++        };
++        use move_core_types::move_resource::MoveStructType;
++        ensure!(
++            self.pending.is_none(),
++            "diagnostic successor awaiting root verification"
++        );
++        ensure!(
++            matches!(self.issuance_cursor, 0 | 2),
++            "diagnostic issuance complete or invalid cursor"
++        );
++        let amount = FIXED_ISSUANCE_RAO;
++        ensure!(amount > 0, "zero diagnostic issuance");
++        let actors: [AccountAddress; 4] = [
++            PUBLISHER.parse()?,
++            CREATOR.parse()?,
++            CREATE_SPONSOR.parse()?,
++            DELETE_SPONSOR.parse()?,
++        ];
++        let holder: AccountAddress = HOLDER.parse()?;
++        let holder_key = StateKey::resource_group(&holder, &ObjectGroupResource::struct_tag());
++        let escrow_key = StateKey::resource(
++            &AccountAddress::ONE,
++            &"0x1::transaction_fee::StorageEscrow".parse()?,
++        )?;
++        let protected = [
++            StateKey::on_chain_config::<Features>()?,
++            StateKey::on_chain_config::<GasScheduleV2>()?,
++            StateKey::on_chain_config::<ChainId>()?,
++            StateKey::on_chain_config::<CurrentTimeMicroseconds>()?,
++        ];
++        let mut staged = self.parent.clone();
++        let mut results = Vec::new();
++        ensure!(
++            diagnostic_supply(&staged)? == u128::from(self.issuance_cursor) * u128::from(amount),
++            "wrong pre-issuance supply"
++        );
++        for index in self.issuance_cursor..self.issuance_cursor + 2 {
++            ensure!(staged.version < u64::MAX, "diagnostic version exhausted");
++            let receiver = actors[index as usize];
++            let account = StateKey::resource_typed::<AccountResource>(&receiver)?;
++            let store_key = StateKey::resource_group(
++                &primary_apt_store(receiver),
++                &ObjectGroupResource::struct_tag(),
++            );
++            ensure!(
++                !staged.values.contains_key(&account) && !staged.values.contains_key(&store_key),
++                "issuance actor already exists"
++            );
++            let old_escrow = staged
++                .values
++                .get(&escrow_key)
++                .cloned()
++                .context("missing diagnostic escrow")?;
++            let old_holder = staged
++                .values
++                .get(&holder_key)
++                .cloned()
++                .context("missing diagnostic holder")?;
++            let output = fixed_issuance_output(
++                &staged,
++                &self.capability,
++                receiver,
++                u64::from(index),
++                amount,
++            )?;
++            ensure!(
++                matches!(
++                    output.status(),
++                    TransactionStatus::Keep(aptos_types::transaction::ExecutionStatus::Success)
++                ) && output.gas_used() == 0,
++                "diagnostic issuance failed"
++            );
++            let mut seen = std::collections::BTreeSet::new();
++            for (key, op) in output.write_set().write_op_iter() {
++                ensure!(seen.insert(key), "duplicate issuance write");
++                ensure!(
++                    !protected.contains(key),
++                    "issuance changed protected config"
++                );
++                if let StateKeyInner::AccessPath(path) = key.inner() {
++                    ensure!(
++                        path.try_get_module_id().is_none(),
++                        "issuance changed module code"
++                    );
++                }
++                let prior = staged.values.get(key);
++                match op.write_op_kind() {
++                    WriteOpKind::Creation => {
++                        ensure!(prior.is_none(), "issuance creation over existing state")
++                    }
++                    WriteOpKind::Modification => {
++                        ensure!(prior.is_some(), "issuance modification of absent state")
++                    }
++                    WriteOpKind::Deletion => ensure!(
++                        prior
++                            .context("issuance deletion of absent state")?
++                            .metadata()
++                            == op.metadata(),
++                        "issuance deletion metadata mismatch"
++                    ),
++                }
++                let successor = op.as_state_value();
++                let deposits = |value: Option<&StateValue>| {
++                    value.map_or((0, 0), |v| {
++                        (v.metadata().slot_deposit(), v.metadata().bytes_deposit())
++                    })
++                };
++                ensure!(
++                    deposits(prior) == deposits(successor.as_ref()),
++                    "issuance changed storage principal"
++                );
++                match successor {
++                    Some(value) => {
++                        staged.values.insert(key.clone(), value);
++                    }
++                    None => {
++                        staged.values.remove(key);
++                    }
++                }
++            }
++            ensure!(
++                staged.values.get(&escrow_key) == Some(&old_escrow)
++                    && staged.values.get(&holder_key) == Some(&old_holder),
++                "issuance changed fee escrow or holder"
++            );
++            let total = staged
++                .values
++                .values()
++                .try_fold(0u128, |sum, value| {
++                    sum.checked_add(u128::from(value.metadata().slot_deposit()))?
++                        .checked_add(u128::from(value.metadata().bytes_deposit()))
++                })
++                .context("issuance principal overflow")?;
++            ensure!(total == 0, "issuance left nonzero storage principal");
++            let group: ObjectGroupResource = bcs::from_bytes(
++                staged
++                    .values
++                    .get(&store_key)
++                    .context("missing issued actor store")?
++                    .bytes(),
++            )?;
++            let bytes = group
++                .group
++                .get(&FungibleStoreResource::struct_tag())
++                .context("missing issued fungible store")?;
++            let store: FungibleStoreResource = bcs::from_bytes(bytes)?;
++            ensure!(
++                store.metadata() == AccountAddress::TEN
++                    && !store.frozen()
++                    && store.balance() == amount,
++                "wrong issued actor balance"
++            );
++            ensure!(
++                diagnostic_supply(&staged)? == (u128::from(index) + 1) * u128::from(amount),
++                "wrong post-issuance supply"
++            );
++            staged.version = staged
++                .version
++                .checked_add(1)
++                .context("diagnostic version overflow")?;
++            results.push((output, bcs::to_bytes(&staged)?));
++        }
++        self.pending = Some(staged);
++        self.pending_issuance_count = 2;
++        Ok(results)
 +    }
 +
 +    /// Non-authoritative diagnostic state observation.
@@ -1487,6 +1758,10 @@
 +        ensure!(
 +            self.pending.is_none(),
 +            "diagnostic successor awaiting root verification"
++        );
++        ensure!(
++            self.issuance_cursor == 4,
++            "diagnostic issuance is incomplete"
 +        );
 +        ensure!(
 +            self.parent.version < u64::MAX,
@@ -1918,16 +2193,24 @@
 +    /// are non-authoritative; the diagnostic harness must independently verify
 +    /// the candidate against the output and complete parent before calling.
 +    pub fn commit_pending(&mut self) -> Result<()> {
++        let next_cursor = self
++            .issuance_cursor
++            .checked_add(self.pending_issuance_count)
++            .context("issuance cursor overflow")?;
++        ensure!(next_cursor <= 4, "issuance cursor out of range");
 +        self.parent = self
 +            .pending
 +            .take()
 +            .context("no diagnostic successor pending")?;
++        self.issuance_cursor = next_cursor;
++        self.pending_issuance_count = 0;
 +        Ok(())
 +    }
 +
 +    /// Drop an uncommitted candidate; the current parent remains unchanged.
 +    pub fn discard_pending(&mut self) {
 +        self.pending = None;
++        self.pending_issuance_count = 0;
 +    }
 +}
 +

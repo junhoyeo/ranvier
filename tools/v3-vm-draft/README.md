@@ -67,6 +67,10 @@ checks are untested and do not audit capability confinement or authorize
 production execution.
 These restrictions may block valid diagnostics. The wrapper's internal replay
 and root consistency check do not establish an externally expected successor
-root or an authorized sequence. Fixed issuance setup, reviewed transaction and
-parent pins, and real failure-flow tests remain unimplemented. The locked
-genesis-only test does not qualify those paths.
+root or an authorized sequence. Fixed synthetic issuance is staged in two
+two-record batches, each actor receiving 1,000,000,000 raw rao with refund=receiver
+and indices 0–3 in publisher/creator/create-sponsor/delete-sponsor order. These
+public diagnostic amounts are nonredeemable. The runner checks both intermediate
+outputs and roots before committing a batch; this is untested. Reviewed signed
+transaction/parent pins and real failure-flow tests remain unimplemented. The
+locked genesis-only test does not qualify those paths.

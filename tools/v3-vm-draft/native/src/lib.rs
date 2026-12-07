@@ -30,6 +30,49 @@ impl RootCheckedDiagnostic {
         &self.root
     }
 
+    /// Stage exactly the next two fixed synthetic issuance records and commit
+    /// the batch only after replaying and root-checking each intermediate state.
+    /// This creates no L1 claim or production funding authority.
+    pub fn issue_next_batch(&mut self) -> Result<Vec<(TransactionOutput, String)>> {
+        let before = self.vm.parent_bcs()?;
+        ensure!(
+            format!("{:x}", snapshot_root(&before)?) == self.root,
+            "diagnostic current root changed"
+        );
+        let staged = self.vm.preview_fixed_issuance_batch()?;
+        let checked = (|| -> Result<Vec<(TransactionOutput, String)>> {
+            ensure!(staged.len() == 2, "expected exactly two issuance records");
+            let mut prior = before;
+            let mut expected_root = self.root.clone();
+            let mut checked = Vec::with_capacity(2);
+            for (output, successor) in staged {
+                let (parent_root, successor_root) = check_successor(&prior, &output, &successor)?;
+                ensure!(
+                    format!("{parent_root:x}") == expected_root,
+                    "issuance parent root mismatch"
+                );
+                expected_root = format!("{successor_root:x}");
+                checked.push((output, expected_root.clone()));
+                prior = successor;
+            }
+            ensure!(
+                self.vm.pending_parent_bcs()?.as_deref() == Some(prior.as_slice()),
+                "issuance pending state mismatch"
+            );
+            Ok(checked)
+        })();
+        let checked = match checked {
+            Ok(checked) => checked,
+            Err(error) => {
+                self.vm.discard_pending();
+                return Err(error);
+            }
+        };
+        self.vm.commit_pending()?;
+        self.root = checked.last().context("empty issuance batch")?.1.clone();
+        Ok(checked)
+    }
+
     /// Execute one fixed diagnostic transaction and atomically commit only
     /// after independently replaying its output and recomputing both roots.
     pub fn step(&mut self, signed_bytes: &[u8]) -> Result<(VMStatus, TransactionOutput, String)> {
@@ -67,6 +110,34 @@ impl RootCheckedDiagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires the independently built diagnostic genesis parent"]
+    fn fixed_issuance_batches_and_root_mismatch_are_atomic() -> Result<()> {
+        let genesis = std::fs::read(std::env::var("RANVIER_DIAGNOSTIC_V3_PARENT")?)?;
+        let mut direct = DiagnosticExecutor::open(&genesis)?;
+        let before = direct.parent_bcs()?;
+        let staged = direct.preview_fixed_issuance_batch()?;
+        assert_eq!(staged.len(), 2);
+        let mut tampered = staged[0].1.clone();
+        tampered.push(0);
+        assert!(check_successor(&before, &staged[0].0, &tampered).is_err());
+        direct.discard_pending();
+        assert_eq!(direct.parent_bcs()?, before);
+        assert!(direct.pending_parent_bcs()?.is_none());
+
+        let mut runner = RootCheckedDiagnostic::open(&genesis)?;
+        let initial_root = runner.root().to_string();
+        let first = runner.issue_next_batch()?;
+        assert_eq!(first.len(), 2);
+        assert_ne!(runner.root(), initial_root);
+        let second = runner.issue_next_batch()?;
+        assert_eq!(second.len(), 2);
+        let after = runner.parent_bcs()?;
+        assert!(runner.issue_next_batch().is_err());
+        assert_eq!(runner.parent_bcs()?, after);
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires the independently built diagnostic genesis parent"]
