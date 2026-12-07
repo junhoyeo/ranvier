@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1311 @@
+@@ -0,0 +1,1391 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1273,6 +1273,10 @@
 +const DELETE_SPONSOR: &str = "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60";
 +
 +// Diagnostic-only same-host CLI and Rust BuiltPackage byte-for-byte match.
++const PUBLICATION_PARENT_SHA3: &str =
++    "6d53511ec5dc12f1b34c215ed031da431b37fbb3bc10644be11bf50b81ea2982";
++const PUBLICATION_METADATA_SHA3: &str =
++    "0290fe888e1f7f1447aaf78d5197b5625f7ee1ae466cdc014eaafddf083152bd";
 +const FIXTURE_MODULE: Option<&str> =
 +    Some("f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50");
 +
@@ -1845,6 +1849,78 @@
 +        move_core_types::vm_status::VMStatus,
 +        aptos_types::transaction::TransactionOutput,
 +    )> {
++        self.preview_impl(signed_bytes, None)
++    }
++
++    /// Local candidate capture only. This bypasses the reviewed signed-hash
++    /// gate solely for one exact publication recipe; it is not authority.
++    pub fn preview_publication_candidate(
++        &mut self,
++        signed_bytes: &[u8],
++    ) -> Result<(
++        move_core_types::vm_status::VMStatus,
++        aptos_types::transaction::TransactionOutput,
++    )> {
++        use aptos_types::transaction::TransactionPayload;
++        ensure!(
++            self.issuance_cursor == 4,
++            "diagnostic issuance is incomplete"
++        );
++        ensure!(
++            format!("{:x}", HashValue::sha3_256_of(&self.parent_bcs()?)) == PUBLICATION_PARENT_SHA3,
++            "wrong diagnostic publication parent"
++        );
++        let txn: SignedTransaction = bcs::from_bytes(signed_bytes)?;
++        ensure!(
++            bcs::to_bytes(&txn)? == signed_bytes
++                && txn.sequence_number() == 0
++                && txn.chain_id().id() == 184
++                && txn.gas_unit_price() == 100
++                && txn.max_gas_amount() == 500_000
++                && txn.expiration_timestamp_secs() == 4_000_000_000,
++            "wrong diagnostic publication transaction fields"
++        );
++        let TransactionPayload::EntryFunction(entry) = txn.payload() else {
++            anyhow::bail!("wrong diagnostic publication payload");
++        };
++        ensure!(
++            entry.module().address() == &AccountAddress::ONE
++                && entry.module().name() == ident_str!("code")
++                && entry.function() == ident_str!("publish_package_txn")
++                && entry.ty_args().is_empty()
++                && entry.args().len() == 2,
++            "wrong diagnostic publication entry"
++        );
++        let metadata: Vec<u8> = bcs::from_bytes(&entry.args()[0])?;
++        let modules: Vec<Vec<u8>> = bcs::from_bytes(&entry.args()[1])?;
++        ensure!(
++            bcs::to_bytes(&metadata)? == entry.args()[0]
++                && bcs::to_bytes(&modules)? == entry.args()[1],
++            "noncanonical publication arguments"
++        );
++        ensure!(
++            metadata.len() == 454
++                && format!("{:x}", HashValue::sha3_256_of(&metadata)) == PUBLICATION_METADATA_SHA3,
++            "wrong publication metadata"
++        );
++        ensure!(
++            modules.len() == 1
++                && modules[0].len() == 485
++                && format!("{:x}", HashValue::sha3_256_of(&modules[0]))
++                    == FIXTURE_MODULE.context("fixture is not pinned")?,
++            "wrong publication module"
++        );
++        self.preview_impl(signed_bytes, Some(StepKind::Publish))
++    }
++
++    fn preview_impl(
++        &mut self,
++        signed_bytes: &[u8],
++        candidate: Option<StepKind>,
++    ) -> Result<(
++        move_core_types::vm_status::VMStatus,
++        aptos_types::transaction::TransactionOutput,
++    )> {
 +        ensure!(
 +            self.pending.is_none(),
 +            "diagnostic successor awaiting root verification"
@@ -1859,14 +1935,18 @@
 +        );
 +        let digest = format!("{:x}", HashValue::sha3_256_of(signed_bytes));
 +        let parent_hash = format!("{:x}", HashValue::sha3_256_of(&self.parent_bcs()?));
-+        let mut matching = PINNED_STEPS.iter().filter(|(parent, signed, _)| {
-+            *parent == parent_hash.as_str() && *signed == digest.as_str()
-+        });
-+        let (_, _, kind) = matching
-+            .next()
-+            .context("unapproved diagnostic parent and transaction")?;
-+        let kind = *kind;
-+        ensure!(matching.next().is_none(), "ambiguous diagnostic step pin");
++        let kind = if let Some(kind) = candidate {
++            kind
++        } else {
++            let mut matching = PINNED_STEPS.iter().filter(|(parent, signed, _)| {
++                *parent == parent_hash.as_str() && *signed == digest.as_str()
++            });
++            let (_, _, kind) = matching
++                .next()
++                .context("unapproved diagnostic parent and transaction")?;
++            ensure!(matching.next().is_none(), "ambiguous diagnostic step pin");
++            *kind
++        };
 +        let txn: SignedTransaction =
 +            bcs::from_bytes(signed_bytes).context("invalid signed transaction")?;
 +        ensure!(

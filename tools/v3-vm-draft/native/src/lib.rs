@@ -150,6 +150,36 @@ impl RootCheckedDiagnostic {
         Ok(checked)
     }
 
+    /// Capture one fixed publication candidate without committing it. This
+    /// bypasses reviewed signed pins for local evidence generation only and
+    /// is never production authority or a qualified signed transition.
+    pub fn capture_publication_candidate(
+        &mut self,
+        signed_bytes: &[u8],
+    ) -> Result<(VMStatus, TransactionOutput, Vec<u8>, String)> {
+        let before = self.vm.parent_bcs()?;
+        ensure!(
+            batch_digest(&before) == REVIEWED_ISSUANCE[3].2 && self.root == REVIEWED_ISSUANCE[3].4,
+            "wrong publication parent"
+        );
+        let (status, output) = self.vm.preview_publication_candidate(signed_bytes)?;
+        let checked = (|| -> Result<(Vec<u8>, String)> {
+            let pending = self
+                .vm
+                .pending_parent_bcs()?
+                .context("publication did not stage a successor")?;
+            let (parent_root, successor_root) = check_successor(&before, &output, &pending)?;
+            ensure!(
+                format!("{parent_root:x}") == self.root,
+                "publication parent root mismatch"
+            );
+            Ok((pending, format!("{successor_root:x}")))
+        })();
+        self.vm.discard_pending();
+        let (successor, root) = checked?;
+        Ok((status, output, successor, root))
+    }
+
     /// Execute one fixed diagnostic transaction and atomically commit only
     /// after independently replaying its output and recomputing both roots.
     pub fn step(&mut self, signed_bytes: &[u8]) -> Result<(VMStatus, TransactionOutput, String)> {

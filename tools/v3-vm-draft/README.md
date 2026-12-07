@@ -78,6 +78,8 @@ the independently computed Consumed prefix before and after each record, plus
 earlier actor store stability. `capture_issuance` is a non-authoritative raw
 preview; its `issuance-N.post-parent.bcs` files are poststates. Output encoding
 rejects in-memory auxiliary data or write-set hotness because upstream BCS omits
-those fields. Reviewed issuance replay on this pinned tip, signed transaction
-pins, and real failure-flow tests are pending. The prior locked genesis-only
+those fields. A fixed-input, non-authoritative publication capture stages
+without committing and requires the audited issuance parent plus exact metadata
+and module digests; it has not been compiled or run. Reviewed signed transaction
+pins and real failure-flow tests remain pending. The prior locked genesis-only
 test does not qualify those paths.
