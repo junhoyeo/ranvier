@@ -16,7 +16,7 @@ subprocess.run(
      "--upstream", str(args.upstream.resolve()), "--out", str(args.out.resolve())],
     check=True,
 )
-for patch in ("escrow.patch", "secondary.patch"):
+for patch in ("escrow.patch", "secondary.patch", "governance-hardening.patch"):
     subprocess.run(
         ["git", "apply", "--no-index", str(root / "move-profiles/taocoin-v3-storage-escrow" / patch)],
         cwd=args.out.resolve() / "aptos-move/framework", check=True,

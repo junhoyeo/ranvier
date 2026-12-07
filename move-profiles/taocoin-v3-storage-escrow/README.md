@@ -3,7 +3,10 @@
 This overlay is unqualified and must not be activated or used for funded
 execution. It supersedes the earlier primary-holder draft. The code has not been
 compiled or runtime-tested. Historical #222 and legacy materializers are not
-changed; this overlay applies `escrow.patch` then `secondary.patch`.
+changed; this overlay applies `escrow.patch`, `secondary.patch`, and
+`governance-hardening.patch` in order. The last patch disables the testnet-only
+signer helper and its epoch wrapper in this v3 profile; governance authority
+inventory and ordinary proposal resolution require independent audit.
 
 `unified_epilogue_v3` accepts VM-derived D and R after the two signers. The VM
 must bind the exact framework and use surviving per-key metadata, not user
