@@ -60,6 +60,46 @@ order. Any path returning to its own preimage blocks this proposal. The #272
 formula above describes only its pinned snapshot; changing its graph/domain
 requires a versioned reviewed protocol.
 
+## Retained byte provenance and required decomposition
+
+A read-only raw search for the exact 32 bytes
+`888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb`
+finds the following zero-based file offsets in the retained local artifacts:
+
+| Artifact | SHA3-256 | Offsets |
+| --- | --- | --- |
+| #222 `parent-a.bcs` | `35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e` | 91645, 341476 |
+| #222 `bundle.mrb` | `60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1` | 330566 |
+| #276 `parent-a.bcs` | `15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c` | 91953, 343133 |
+| #276 `bundle-a.mrb` | `5b38f9fbf9e0f9ef58d33b19f1d1d41f9dd1b76e60f611c2f99be1d79a3a1131` | 332071 |
+
+These are raw byte matches, **not** identification of the enclosing typed
+resource, module, constant pool, compiler metadata or semantic use. Reproduce
+against immutable copies and record full file SHA3, lengths, zero-based offsets,
+search bytes, script version and output hash. Typed-decode each entire parent,
+recompute its sparse root, enumerate every state key and value, and map each
+parent hit to its exact key/value byte range. Typed-decode each release bundle
+and map its hit to the exact package, module, serialized section and offset;
+separately decode the actual module bytes, constant pool and compiler metadata.
+Verify the cursor resource fields and the runtime use of any module constant
+against the exact retained source and bytecode. Show how the matching bundle
+module is installed into the parent and explain both parent hits individually.
+Unknown or unparsed sections remain unresolved; do not infer a location or
+exhaustive semantics merely from offsets or a string search. Independently
+reproduce this decomposition before approving the dependency break.
+
+The **new** genesis must contain no deployment-specific instance in any
+root-contributing state value or key, any deployed module bytecode or compiler
+metadata, or any predeployment compiled spec, program or vkey input. Its bind
+instance exists only as a checked runtime public value and resulting bound state.
+A raw search alone is not sufficient to prove this: also inspect typed fields,
+encoded/derived representations, build scripts, source-to-bytecode provenance,
+all module metadata and spec/program generation inputs. Rebuild independently,
+compare full genesis, bundle, program, vkey and spec bytes/hashes, and verify
+that deliberately varying a later instance does not alter those predeployment
+artifacts. The historical bytes above are evidence of incompatibility, not new
+candidate pins or a proof of which component produced each match.
+
 ## Proposed construction
 
 1. Build a **new instance-independent genesis** with a typed, explicit
