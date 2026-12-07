@@ -73,20 +73,30 @@ finds the following zero-based file offsets in the retained local artifacts:
 | #276 `parent-a.bcs` | `15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c` | 91953, 343133 |
 | #276 `bundle-a.mrb` | `5b38f9fbf9e0f9ef58d33b19f1d1d41f9dd1b76e60f611c2f99be1d79a3a1131` | 332071 |
 
-These are raw byte matches, **not** identification of the enclosing typed
-resource, module, constant pool, compiler metadata or semantic use. Reproduce
-against immutable copies and record full file SHA3, lengths, zero-based offsets,
-search bytes, script version and output hash. Typed-decode each entire parent,
-recompute its sparse root, enumerate every state key and value, and map each
-parent hit to its exact key/value byte range. Typed-decode each release bundle
-and map its hit to the exact package, module, serialized section and offset;
-separately decode the actual module bytes, constant pool and compiler metadata.
-Verify the cursor resource fields and the runtime use of any module constant
-against the exact retained source and bytecode. Show how the matching bundle
-module is installed into the parent and explain both parent hits individually.
-Unknown or unparsed sections remain unresolved; do not infer a location or
-exhaustive semantics merely from offsets or a string search. Independently
-reproduce this decomposition before approving the dependency break.
+An independent typed decode and instruction inspection reports that, in each
+parent, the later hit is the instance field at offset +1 within the canonical
+90-byte `0x1::tao_deposit::Consumed` value. The earlier hit lies in the installed
+`0x1::genesis` module: #222 module offset +3366 and #276 +3489. Both release
+bundles contain the same installed module at `packages[2]`
+`RanvierFramework.code[64]`; their raw hits above occur in that module's
+constant-pool table 6, constant #10, a `vector<u8>` containing the 32 bytes.
+That constant is used once in private non-entry `initialize_aptos_coin`:
+#222 `PC16 LdConst(10)` then `PC17 Call(0x1::tao_deposit::initialize)`;
+#276 `PC20` then `PC21`. The retained materialized `genesis.move` lines 153 and
+155 respectively match `combined.patch:333`. `tao_deposit.move:33–37` writes
+`Consumed(instance, 0, 0, zero32)`; `consume` incorporates that state instance
+into its SHA-256 deposit chain. These are a module constant and the state it
+initializes, not compiler metadata or two independently authenticated
+instances. They establish local retained-artifact provenance, not live/L1
+binding. The separate durable forensic record and output hashes are pending;
+independent reproduction and review remain mandatory.
+
+Reproduce against immutable copies and record full file SHA3, lengths, zero-based
+offsets, search bytes, script version and output hash. Typed-decode each entire
+parent, recompute its sparse root, enumerate every state key and value, and map
+each hit to its exact key/value byte range. Decode each release bundle and actual
+module bytes, sections and compiler metadata. Unknown or unparsed sections remain
+unresolved; do not infer exhaustive semantics merely from raw search.
 
 The **new** genesis must contain no deployment-specific instance in any
 root-contributing state value or key, any deployed module bytecode or compiler
