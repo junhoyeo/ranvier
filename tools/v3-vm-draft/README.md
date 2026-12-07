@@ -70,7 +70,12 @@ and root consistency check do not establish an externally expected successor
 root or an authorized sequence. Fixed synthetic issuance is staged in two
 two-record batches, each actor receiving 1,000,000,000 raw rao with refund=receiver
 and indices 0–3 in publisher/creator/create-sponsor/delete-sponsor order. These
-public diagnostic amounts are nonredeemable. The runner checks both intermediate
-outputs and roots before committing a batch; this is untested. Reviewed signed
-transaction/parent pins and real failure-flow tests remain unimplemented. The
+public diagnostic amounts are nonredeemable. The root-checked runner refuses
+to commit issuance until independently reviewed per-record parent/output/next
+hashes are pinned; the list is currently empty. The VM checks the independently
+computed fixed-record Consumed prefix before and after each record, plus earlier
+actor store stability. `capture_issuance` uses the separate non-authoritative raw
+preview solely to produce candidates for review; it is not an accepted or
+funded transition. Neither route has been tested. Reviewed signed transaction/
+parent pins and real failure-flow tests remain unimplemented. The
 locked genesis-only test does not qualify those paths.

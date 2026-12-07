@@ -3,7 +3,14 @@
 use anyhow::{ensure, Context, Result};
 use aptos_types::{transaction::TransactionOutput, vm_status::VMStatus};
 use aptos_vm::diagnostic_v3::DiagnosticExecutor;
-use ranvier_aptos_executor::wire::diagnostic_v3::{check_successor, snapshot_root, verify_genesis};
+use ranvier_aptos_executor::wire::{
+    batch_digest,
+    diagnostic_v3::{check_successor, output_digest, snapshot_root, verify_genesis},
+};
+
+// No issuance is qualified until independently reviewed full transcript hashes
+// are compiled in. Each tuple is (parent bytes, output BCS, successor bytes).
+const REVIEWED_ISSUANCE: &[(&str, &str, &str)] = &[];
 
 /// The VM is private, so callers cannot bypass this runner's root check through it.
 pub struct RootCheckedDiagnostic {
@@ -46,6 +53,21 @@ impl RootCheckedDiagnostic {
             let mut expected_root = self.root.clone();
             let mut checked = Vec::with_capacity(2);
             for (output, successor) in staged {
+                let parent_hash = batch_digest(&prior);
+                let output_hash = output_digest(&output)?;
+                let successor_hash = batch_digest(&successor);
+                let matches = REVIEWED_ISSUANCE
+                    .iter()
+                    .filter(|(parent, result, next)| {
+                        *parent == parent_hash.as_str()
+                            && *result == output_hash.as_str()
+                            && *next == successor_hash.as_str()
+                    })
+                    .count();
+                ensure!(
+                    matches == 1,
+                    "issuance transcript is not independently pinned"
+                );
                 let (parent_root, successor_root) = check_successor(&prior, &output, &successor)?;
                 ensure!(
                     format!("{parent_root:x}") == expected_root,
@@ -128,14 +150,11 @@ mod tests {
 
         let mut runner = RootCheckedDiagnostic::open(&genesis)?;
         let initial_root = runner.root().to_string();
-        let first = runner.issue_next_batch()?;
-        assert_eq!(first.len(), 2);
-        assert_ne!(runner.root(), initial_root);
-        let second = runner.issue_next_batch()?;
-        assert_eq!(second.len(), 2);
-        let after = runner.parent_bcs()?;
+        // The root-checked runner must not commit before the independently
+        // reviewed per-record transcript pins are populated.
         assert!(runner.issue_next_batch().is_err());
-        assert_eq!(runner.parent_bcs()?, after);
+        assert_eq!(runner.parent_bcs()?, genesis);
+        assert_eq!(runner.root(), initial_root);
         Ok(())
     }
 

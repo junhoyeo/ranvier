@@ -56,6 +56,20 @@ pub fn verify_genesis(parent_bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Encode a native output for diagnostic review. This is not proof of execution.
+pub fn output_bcs(output: &TransactionOutput) -> Result<Vec<u8>> {
+    Ok(bcs::to_bytes(output)?)
+}
+
+/// Hash a canonical native output for reviewed diagnostic transcript matching.
+/// This is not a proof that the output came from execution.
+pub fn output_digest(output: &TransactionOutput) -> Result<String> {
+    Ok(format!(
+        "{:x}",
+        HashValue::sha3_256_of(&output_bcs(output)?)
+    ))
+}
+
 /// Compute a root for a canonical complete diagnostic parent. This observation
 /// does not authenticate the parent; callers must anchor it separately.
 pub fn snapshot_root(parent_bytes: &[u8]) -> Result<HashValue> {

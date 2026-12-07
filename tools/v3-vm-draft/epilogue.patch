@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1187 @@
+@@ -0,0 +1,1311 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1191,6 +1191,14 @@
 +const PINNED_STEPS: &[(&str, &str, StepKind)] = &[];
 +// Owner-approved synthetic, nonredeemable diagnostic issuance per actor.
 +const FIXED_ISSUANCE_RAO: u64 = 1_000_000_000;
++// Independently computed SHA-256 prefixes for the four fixed synthetic records.
++const FIXED_PREFIXES: [&str; 5] = [
++    "0000000000000000000000000000000000000000000000000000000000000000",
++    "439d543950a279a70143ba0a625c91a08d2393cad630bbbef9781e1663ed7e6c",
++    "5985ca10b0922d99ee3ad0474e9cae8b9d28ad66265eb01b42a28635ced48f4f",
++    "271d36a45949007a2dfa37353cb55303805812143613790ec2996a1adaa659d5",
++    "af9c41bbf275f011ca01ca11b2e3d5fe2b33db54de4f30db7834fba521406f64",
++];
 +const FIXED_INSTANCE: [u8; 32] = [
 +    0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
 +    0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb,
@@ -1338,6 +1346,50 @@
 +    Ok(escrow)
 +}
 +
++#[derive(Deserialize, Serialize)]
++struct Consumed {
++    instance: Vec<u8>,
++    next_index: u64,
++    cumulative_rao: u128,
++    prefix_digest: Vec<u8>,
++}
++
++fn check_consumed(state: &Parent, cursor: u8) -> Result<()> {
++    let expected = FIXED_PREFIXES
++        .get(usize::from(cursor))
++        .context("issuance cursor out of range")?;
++    let key = StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?;
++    let bytes = state
++        .values
++        .get(&key)
++        .context("missing issuance cursor")?
++        .bytes();
++    let consumed: Consumed = bcs::from_bytes(bytes)?;
++    ensure!(
++        bcs::to_bytes(&consumed)?.as_slice() == bytes.as_ref(),
++        "noncanonical issuance cursor"
++    );
++    ensure!(
++        consumed.instance.as_slice() == FIXED_INSTANCE.as_slice()
++            && consumed.next_index == u64::from(cursor)
++            && consumed.cumulative_rao == u128::from(cursor) * u128::from(FIXED_ISSUANCE_RAO)
++            && hex::encode(&consumed.prefix_digest) == *expected,
++        "issuance cursor or prefix mismatch"
++    );
++    Ok(())
++}
++
++#[derive(Debug)]
++pub struct DiagnosticViewError(pub aptos_types::transaction::ViewFunctionError);
++
++impl std::fmt::Display for DiagnosticViewError {
++    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        write!(formatter, "diagnostic supply view: {}", self.0)
++    }
++}
++
++impl std::error::Error for DiagnosticViewError {}
++
 +fn diagnostic_supply(state: &Parent) -> Result<u128> {
 +    use move_core_types::{identifier::Identifier, language_storage::ModuleId};
 +    let result = AptosVM::execute_view_function(
@@ -1349,7 +1401,7 @@
 +        2_000_000,
 +    )
 +    .values
-+    .map_err(anyhow::Error::new)?;
++    .map_err(|error| anyhow::Error::new(DiagnosticViewError(error)))?;
 +    ensure!(result.len() == 1, "wrong supply view arity");
 +    bcs::from_bytes::<Option<u128>>(&result[0])?.context("untracked diagnostic supply")
 +}
@@ -1545,6 +1597,7 @@
 +            })
 +            .context("genesis principal overflow")?;
 +        ensure!(total == 0, "nonzero genesis storage principal");
++        check_consumed(&parent, 0)?;
 +        Ok(Self {
 +            parent,
 +            pending: None,
@@ -1562,7 +1615,8 @@
 +    ) -> Result<Vec<(aptos_types::transaction::TransactionOutput, Vec<u8>)>> {
 +        use aptos_types::{
 +            account_config::{
-+                primary_apt_store, AccountResource, FungibleStoreResource, ObjectGroupResource,
++                primary_apt_store, AccountResource, FungibleStoreResource, ObjectCoreResource,
++                ObjectGroupResource,
 +            },
 +            write_set::WriteOpKind,
 +        };
@@ -1597,13 +1651,30 @@
 +        ];
 +        let mut staged = self.parent.clone();
 +        let mut results = Vec::new();
++        check_consumed(&staged, self.issuance_cursor)?;
 +        ensure!(
 +            diagnostic_supply(&staged)? == u128::from(self.issuance_cursor) * u128::from(amount),
 +            "wrong pre-issuance supply"
 +        );
 +        for index in self.issuance_cursor..self.issuance_cursor + 2 {
 +            ensure!(staged.version < u64::MAX, "diagnostic version exhausted");
++            check_consumed(&staged, index)?;
 +            let receiver = actors[index as usize];
++            let earlier_stores = actors[..index as usize]
++                .iter()
++                .map(|actor| {
++                    let key = StateKey::resource_group(
++                        &primary_apt_store(*actor),
++                        &ObjectGroupResource::struct_tag(),
++                    );
++                    let value = staged
++                        .values
++                        .get(&key)
++                        .cloned()
++                        .context("missing earlier actor store")?;
++                    Ok((key, value))
++                })
++                .collect::<Result<Vec<_>>>()?;
 +            let account = StateKey::resource_typed::<AccountResource>(&receiver)?;
 +            let store_key = StateKey::resource_group(
 +                &primary_apt_store(receiver),
@@ -1685,6 +1756,13 @@
 +                    }
 +                }
 +            }
++            for (key, prior) in earlier_stores {
++                ensure!(
++                    staged.values.get(&key) == Some(&prior),
++                    "issuance changed earlier actor store"
++                );
++            }
++            check_consumed(&staged, index + 1)?;
 +            ensure!(
 +                staged.values.get(&escrow_key) == Some(&old_escrow)
 +                    && staged.values.get(&holder_key) == Some(&old_holder),
@@ -1711,6 +1789,18 @@
 +                .get(&FungibleStoreResource::struct_tag())
 +                .context("missing issued fungible store")?;
 +            let store: FungibleStoreResource = bcs::from_bytes(bytes)?;
++            let core_bytes = group
++                .group
++                .get(&ObjectCoreResource::struct_tag())
++                .context("missing issued actor object core")?;
++            let core: ObjectCoreResource = bcs::from_bytes(core_bytes)?;
++            ensure!(core.owner == receiver, "wrong issued actor store owner");
++            ensure!(
++                !group
++                    .group
++                    .contains_key(&"0x1::fungible_asset::ConcurrentFungibleBalance".parse()?),
++                "concurrent issued actor store unsupported"
++            );
 +            ensure!(
 +                store.metadata() == AccountAddress::TEN
 +                    && !store.frozen()
@@ -2231,6 +2321,40 @@
 +            ident_str!("transaction_fee"),
 +        ));
 +        assert!(DiagnosticExecutor::open(&bcs::to_bytes(&parent)?).is_err());
++        Ok(())
++    }
++
++    #[test]
++    fn issuance_cursor_rejects_wrong_instance_count_and_prefix() -> Result<()> {
++        let key = StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?;
++        let mut consumed = Consumed {
++            instance: FIXED_INSTANCE.to_vec(),
++            next_index: 0,
++            cumulative_rao: 0,
++            prefix_digest: vec![0; 32],
++        };
++        let state = |value: &Consumed| -> Result<Parent> {
++            let mut values = BTreeMap::new();
++            values.insert(
++                key.clone(),
++                StateValue::new_legacy(bcs::to_bytes(value)?.into()),
++            );
++            Ok(Parent {
++                tag: *b"RVAPAR01",
++                version: 0,
++                values,
++            })
++        };
++        check_consumed(&state(&consumed)?, 0)?;
++        consumed.instance[0] ^= 1;
++        assert!(check_consumed(&state(&consumed)?, 0).is_err());
++        consumed.instance = FIXED_INSTANCE.to_vec();
++        consumed.next_index = 1;
++        consumed.cumulative_rao = u128::from(FIXED_ISSUANCE_RAO);
++        consumed.prefix_digest = hex::decode(FIXED_PREFIXES[1])?;
++        check_consumed(&state(&consumed)?, 1)?;
++        consumed.prefix_digest[0] ^= 1;
++        assert!(check_consumed(&state(&consumed)?, 1).is_err());
 +        Ok(())
 +    }
 +
