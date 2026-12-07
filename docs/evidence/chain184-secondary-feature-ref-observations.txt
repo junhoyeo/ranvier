@@ -1,0 +1,20 @@
+=== secondary ===
+FEATURE_BITS enabled=[1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103]
+STATIC_ENV gas_feature_version=43 verifier_config_sha3=be9ee75361e2e3e9a5b1317995a5d087d1eb7ff6904240b2e8fb79cc61e98ace vm_config_sha3=4c18490ef89611732cec43a32d4d5319ccb0da17398d090b070fc650395ba669 features_sha3=7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0
+VALUE holder=0x1 resource=0x1::transaction_fee::StorageEscrow.reserved U64(0)
+VALUE holder=0x1 resource=0x1::transaction_fee::StorageEscrow.earned U64(0)
+VALUE holder=0x1 resource=0x1::transaction_fee::StorageEscrow.holder.inner Address(c81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d)
+VALUE holder=0x1 resource=0x1::transaction_fee::StorageEscrow.transfer_ref.metadata.inner Address(000000000000000000000000000000000000000000000000000000000000000a)
+VERIFIED_INPUT profile=v3-secondary parent_sha3=15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c root=e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae
+
+=== historical ===
+FEATURE_BITS enabled=[1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103]
+STATIC_ENV gas_feature_version=43 verifier_config_sha3=be9ee75361e2e3e9a5b1317995a5d087d1eb7ff6904240b2e8fb79cc61e98ace vm_config_sha3=4c18490ef89611732cec43a32d4d5319ccb0da17398d090b070fc650395ba669 features_sha3=20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316
+VERIFIED_INPUT profile=historical parent_sha3=927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923 root=6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26
+
+=== 222-feature-off ===
+FEATURES_CHECK sha3=7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0 disabled=36,50,67,68
+FEATURE_BITS enabled=[1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103]
+STATIC_ENV gas_feature_version=43 verifier_config_sha3=be9ee75361e2e3e9a5b1317995a5d087d1eb7ff6904240b2e8fb79cc61e98ace vm_config_sha3=4c18490ef89611732cec43a32d4d5319ccb0da17398d090b070fc650395ba669 features_sha3=7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0
+VERIFIED_INPUT profile=v3-feature-off parent_sha3=35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e root=a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5
+

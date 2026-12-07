@@ -12,7 +12,10 @@ use aptos_types::{
         StateViewResult, TStateView,
     },
 };
-use aptos_types::{chain_id::ChainId, on_chain_config::OnChainConfig};
+use aptos_types::{
+    chain_id::ChainId,
+    on_chain_config::{FeatureFlag, Features, OnChainConfig},
+};
 use move_core_types::{account_address::AccountAddress, language_storage::TypeTag};
 use ranvier_aptos_executor::{state_commitment, StateSnapshot};
 use std::{
@@ -104,6 +107,7 @@ fn walk(
         | AnnotatedMoveValue::Bytes(_) => {
             if path.contains("::account::Account.")
                 || path.contains("PairedFungibleAssetRefs.mint_ref_opt")
+                || path.contains("resource=0x1::transaction_fee::StorageEscrow.")
                 || path.contains(
                     "DerivableDispatchableAuthenticator.auth_functions.root.children.entries",
                 )
@@ -203,6 +207,20 @@ fn v3_account(value: &AnnotatedMoveValue) -> Result<()> {
     }
     Ok(())
 }
+fn check_feature_off(features: &Features) -> Result<()> {
+    for flag in [
+        FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+        FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+    ] {
+        ensure!(
+            !features.is_enabled(flag),
+            "required disabled feature {flag:?} is enabled"
+        );
+    }
+    Ok(())
+}
 fn v3_resource_index(path: &str) -> Option<usize> {
     match path {
         "holder=0x1 resource=0x1::account_abstraction::DerivableDispatchableAuthenticator" => Some(0),
@@ -226,15 +244,29 @@ fn main() -> Result<()> {
             "11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
             "v3",
         ),
+        [profile, path] if profile == "--v3-secondary" => (
+            path,
+            "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c",
+            "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae",
+            "v3-secondary",
+        ),
+        [profile, path] if profile == "--v3-feature-off" => (
+            path,
+            "35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e",
+            "a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5",
+            "v3-feature-off",
+        ),
         [profile, path] if profile == "--test-setup" => (
             path,
             "0a471cf349af5907d95a600769ec7a1ab6b4c03dae5bc50fadedced353bf5647",
             "ae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7",
             "test-setup",
         ),
-        _ => bail!("usage: chain184_authority_inventory [--v3|--test-setup] PARENT"),
+        _ => {
+            bail!("usage: chain184_authority_inventory [--v3|--v3-feature-off|--v3-secondary|--test-setup] PARENT")
+        }
     };
-    let v3 = profile_name == "v3";
+    let v3 = matches!(profile_name, "v3" | "v3-feature-off" | "v3-secondary");
     let bytes = fs::read(path)?;
     let parent_hash = HashValue::sha3_256_of(&bytes);
     ensure!(
@@ -259,6 +291,45 @@ fn main() -> Result<()> {
             == 184,
         "wrong chain ID"
     );
+    if profile_name == "v3-feature-off" {
+        let key = StateKey::on_chain_config::<Features>()?;
+        let value = view.0.get(&key).context("missing Features state")?;
+        let digest = HashValue::sha3_256_of(value.bytes());
+        ensure!(
+            format!("{digest:x}")
+                == "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0",
+            "unexpected Features digest"
+        );
+        let features: Features = bcs::from_bytes(value.bytes())?;
+        check_feature_off(&features)?;
+        println!("FEATURES_CHECK sha3={digest:x} disabled=36,50,67,68");
+    }
+    let environment = aptos_vm_environment::environment::AptosEnvironment::new(&view);
+    let verifier_hash = HashValue::sha3_256_of(environment.verifier_config_bytes());
+    let vm_config_hash = HashValue::sha3_256_of(&bcs::to_bytes(environment.vm_config())?);
+    let features_key = StateKey::on_chain_config::<Features>()?;
+    let features_value = view
+        .0
+        .get(&features_key)
+        .context("missing Features state")?;
+    let features_hash = HashValue::sha3_256_of(features_value.bytes());
+    let measured_features: Features = bcs::from_bytes(features_value.bytes())?;
+    let enabled_bits: Vec<usize> = measured_features
+        .features
+        .iter()
+        .enumerate()
+        .flat_map(|(i, byte)| {
+            (0..8).filter_map(move |bit| {
+                if byte & (1 << bit) != 0 {
+                    Some(i * 8 + bit)
+                } else {
+                    None
+                }
+            })
+        })
+        .collect();
+    println!("FEATURE_BITS enabled={enabled_bits:?}");
+    println!("STATIC_ENV gas_feature_version={} verifier_config_sha3={verifier_hash:x} vm_config_sha3={vm_config_hash:x} features_sha3={features_hash:x}", environment.gas_feature_version());
     let annotator = AptosValueAnnotator::new(&view);
     let mut pending = VecDeque::<(String, TypeTag, Vec<u8>)>::new();
     let mut rows = BTreeMap::<AccountAddress, Vec<(Vec<u8>, Vec<u8>)>>::new();
@@ -506,6 +577,26 @@ mod tests {
         assert!(v3_package_policy(&package(1)).is_err());
         assert_eq!(v3_resource_index("holder=0x00000000000000000000000000000000000000000000000000000000000a11ce resource=0x2::account::Account"), None);
         assert_eq!(v3_resource_index("holder=0x00000000000000000000000000000000000000000000000000000000000a11ce resource=0x2::code::PackageRegistry"), None);
+        Ok(())
+    }
+    #[test]
+    fn feature_off_rejects_each_enabled_flag() -> Result<()> {
+        let flags = [
+            FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+            FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+        ];
+        let mut features = Features::default();
+        for flag in flags {
+            features.disable(flag);
+        }
+        check_feature_off(&features)?;
+        for flag in flags {
+            let mut altered = features.clone();
+            altered.enable(flag);
+            assert!(check_feature_off(&altered).is_err());
+        }
         Ok(())
     }
     #[test]
