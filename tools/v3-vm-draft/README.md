@@ -50,8 +50,12 @@ parent/signed-hash/step allowlist is empty, so no signed transaction is accepted
 step-specific actor pairs, positive gas price, expected outcomes and Ed25519
 fee-payer authenticators are checked separately. Future approved steps also
 require exact expected module/registry or slot operations and nonzero deposit,
-refund or control effects. A kept output stages a private successor without
-advancing current state. Direct commit
+refund or control effects. These are diagnostic assumptions, not exact fixture
+qualification: fresh publication assumes registry creation, publication deposit
+is aggregate rather than module-specific, control assumes positive growth, and
+the refund bound does not by itself prove the exact earlier deposit. The actual
+fixture expectations must be pinned and tested before qualification. A kept
+output stages a private successor without advancing current state. Direct commit
 does not validate its root; the root-checked diagnostic harness is not wired.
 The draft rejects table/raw writes, multisig, lazy-account abort hooks and writes
 outside a narrow key allowlist. It checks full typed escrow authority fields,
