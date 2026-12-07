@@ -19,6 +19,7 @@ fn profile(p:&str)->Result<(&'static str,&'static str)> { Ok(match p {
  "historical"=>("927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923","6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26"),
  "v3"=>("de4f2915aaaf62d2a2212745c5048afc50aa6816fd1caadce2cec81335c124de","11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1"),
  "test-setup"=>("0a471cf349af5907d95a600769ec7a1ab6b4c03dae5bc50fadedced353bf5647","ae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7"),
+ "v3-secondary"=>("15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c","e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae"),
  _=>bail!("unknown profile")}) }
 fn main()->Result<()> {
  let args:Vec<_>=std::env::args().skip(1).collect();
@@ -50,4 +51,4 @@ fn main()->Result<()> {
  ensure!(count>0,"no modules");
  println!("profile={} count={count} NOT A VERIFIER OR AUTHORITY PROOF",args[0]); Ok(())
 }
-#[cfg(test)] mod tests { use super::*; #[test] fn profiles_are_distinct_and_unknown_rejected(){let p=[profile("historical").unwrap(),profile("v3").unwrap(),profile("test-setup").unwrap()]; assert_ne!(p[0],p[1]);assert_ne!(p[1],p[2]);assert!(profile("other").is_err());} }
+#[cfg(test)] mod tests { use super::*; #[test] fn profiles_are_distinct_and_unknown_rejected(){let p=[profile("historical").unwrap(),profile("v3").unwrap(),profile("test-setup").unwrap(),profile("v3-secondary").unwrap()]; for i in 0..p.len() { for j in i+1..p.len() { assert_ne!(p[i],p[j]); } } assert!(profile("other").is_err());} }
