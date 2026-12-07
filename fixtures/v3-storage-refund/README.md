@@ -40,3 +40,11 @@ an OOG same-budget mutation control. The OOG control is meaningful only after
 fixture source-to-bytecode binding and deterministic VM metering are checked.
 The test does not yet compare pre/post VM `StorageFootprint` from `8971a74`.
 It must remain ignored until the VM integration, pinned fixture and review exist.
+
+`capture_publication_candidate.rs` is source-only for integration into the
+isolated root-checked VM workspace. It is non-authoritative and does not commit
+its staged publication. If the VM or wrapper returns an error before the output
+directory is created, it retains no artifacts; the operator must separately
+capture command stdout/stderr and exit status. If capture returns an output,
+the driver writes the observed result before checking that it succeeded. No
+candidate is a signed pin until independently audited and explicitly approved.
