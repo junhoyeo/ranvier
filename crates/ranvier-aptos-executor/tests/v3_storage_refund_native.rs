@@ -380,8 +380,18 @@ fn replay_fixture_setup(
     let publish = read_signed(dir, "publish.signed.bcs")?;
     ensure!(
         publish.sender() == *publisher.address()
-            && publish.authenticator_ref().fee_payer_address() == Some(*create_sponsor.address()),
-        "publication actor mismatch"
+            && publish.authenticator_ref().fee_payer_address() == Some(*create_sponsor.address())
+            && publish.chain_id().id() == 184
+            && publish.sequence_number() == 0,
+        "publication actor, chain or sequence mismatch"
+    );
+    ensure!(
+        matches!(publish.authenticator_ref(), TransactionAuthenticator::FeePayer {
+        sender: AccountAuthenticator::Ed25519 { .. },
+        fee_payer_signer: AccountAuthenticator::Ed25519 { .. },
+        secondary_signer_addresses, secondary_signers, ..
+    } if secondary_signer_addresses.is_empty() && secondary_signers.is_empty()),
+        "unsupported publication authenticator"
     );
     let TransactionPayload::EntryFunction(entry) = publish.payload() else {
         anyhow::bail!("expected publication entry")
@@ -562,6 +572,10 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
     .map(|name| read_signed(dir, name))
     .into_iter()
     .collect::<Result<Vec<_>>>()?;
+    ensure!(
+        txs[0].sequence_number() == 0,
+        "creator initial sequence must be zero"
+    );
     let sender = txs[0].sender();
     let create_payer = txs[0]
         .authenticator_ref()

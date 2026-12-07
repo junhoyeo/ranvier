@@ -524,9 +524,14 @@ fn main() -> Result<()> {
         ],
     );
     let chain = ChainId::new(184);
+    let publisher_sequence = account_sequence(&state, &publisher)?;
+    ensure!(
+        publisher_sequence == 0,
+        "publisher initial sequence must be zero"
+    );
     let publication = publisher
         .transaction()
-        .sequence_number(account_sequence(&state, &publisher)?)
+        .sequence_number(publisher_sequence)
         .chain_id(chain)
         .ttl(expiry)
         .gas_unit_price(price)
@@ -610,6 +615,7 @@ fn main() -> Result<()> {
     fs::write(output_dir.join("parent.bcs"), &parent)?;
     fs::write(output_dir.join("refund_slot.mv"), &compiled[0])?;
     let seq = account_sequence(&state, &creator)?;
+    ensure!(seq == 0, "creator initial sequence must be zero");
     let make = |offset: u64,
                 name: &str,
                 args: Vec<Vec<u8>>,
