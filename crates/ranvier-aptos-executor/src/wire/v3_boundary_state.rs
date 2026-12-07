@@ -461,6 +461,56 @@ mod tests {
         assert_eq!(tao_balance(&complete, owner).unwrap(), 0);
         complete.ensure_no_extra().unwrap();
     }
+    /// Explicit local diagnostic; the retained fixture is not a trusted anchor.
+    #[test]
+    #[ignore = "requires the retained #276 secondary diagnostic parent"]
+    fn secondary_escrow_retained_diagnostic_parent() {
+        use aptos_crypto::HashValue;
+        let bytes = std::fs::read(
+            "/Users/junhoyeo/ranvier-worktrees/v3-secondary-evidence-144082c3/parent-a.bcs",
+        )
+        .unwrap();
+        assert_eq!(
+            format!("{:x}", HashValue::sha3_256_of(&bytes)),
+            "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c"
+        );
+        let state: Parent = bcs::from_bytes(&bytes).unwrap();
+        assert_eq!(state.tag, PARENT_V1);
+        assert_eq!(state.version, 0);
+        assert_eq!(bcs::to_bytes(&state).unwrap(), bytes);
+        assert_eq!(
+            format!("{:x}", crate::state_commitment(&state.values).unwrap()),
+            "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae"
+        );
+        let chain: aptos_types::chain_id::ChainId = bcs::from_bytes(
+            state
+                .values
+                .get(&StateKey::on_chain_config::<aptos_types::chain_id::ChainId>().unwrap())
+                .unwrap()
+                .bytes(),
+        )
+        .unwrap();
+        assert_eq!(chain.id(), 184);
+        let holder = "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d"
+            .parse()
+            .unwrap();
+        let group: ObjectGroupResource =
+            bcs::from_bytes(state.values.get(&group_key(holder)).unwrap().bytes()).unwrap();
+        let marker: move_core_types::language_storage::StructTag =
+            "0x1::object::Untransferable".parse().unwrap();
+        eprintln!(
+            "retained untransferable marker bytes: {:?}",
+            group.group.get(&marker).unwrap()
+        );
+        assert_eq!(
+            secondary_escrow(&state).unwrap(),
+            SecondaryEscrow {
+                balance: 0,
+                reserved: 0,
+                earned: 0
+            }
+        );
+    }
     #[test]
     fn secondary_escrow_requires_correct_raw_store_and_backing() {
         let (mut state, _, _, _) = fixture(17, 23);
