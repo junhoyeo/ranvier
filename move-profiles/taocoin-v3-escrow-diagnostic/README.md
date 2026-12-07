@@ -1,27 +1,33 @@
-# Zero-reserve v3 escrow genesis diagnostic
+# Secondary-holder v3 escrow genesis diagnostic
 
 This is a local VM input, not an approved execution profile, funded genesis,
-proof, production selector, or assertion of on-chain custody. It layers only
-`zero-bootstrap.patch` after the exact draft storage-escrow overlay. The
-bootstrap calls the friend-only initializer after fee holding store creation,
-with reserved principal and earned fees both zero. It does not wire the new
-VM epilogue. Historical genesis recipes and pins are unchanged.
+proof, production selector or custody claim. It layers a genesis-only handoff
+on exact escrow framework source `7ef83096ded9df15802d47ad09e93d18aac9b19a`.
+Genesis obtains `(Burn, Freeze, Mint)`, creates the conversion map and TAO
+pairing, and hands the FreezeCapability to the friend-only escrow initializer.
+It does not wire the new VM epilogue. Historical genesis recipes and pins are
+unchanged.
 
-The diagnostic builder checks actual decoded escrow values, the holding account
-and primary store balance/metadata, all three TAO supply views, feature bits
-36/50/67/68 off and 91 on, the entire feature and gas digests, and complete
-snapshot slot-plus-byte metadata deposits equal zero. It checks the refund
-fixture module is absent. The recipe creates no test actors or funding; actual
-actor absence and keys must be independently verified by the fixture owner.
-Initial unqualified local measurement is not an audited root. V2 storage pricing,
-refund behavior, positive user gas price, supported authentication, serial
-execution and correct authenticated native selector remain future admission
-requirements; this example does not prove them.
+The candidate checks actual escrow fields, named secondary holder object and
+FungibleStore, zero balance/frozen flag, Untransferable marker, metadata 0xa,
+distinct derived primary address, and empty paired `transfer_ref_opt`. It checks
+zero complete-snapshot slot and byte deposit metadata, three TAO supply views,
+flags 36/50/67/68 off and 28/65/91 on, and emits full feature and gas digests.
+The named-object source makes the constructor nondeletable; this is not by
+itself a complete state/capability or VM audit. No proof is made that no other
+FreezeCapability or TransferRef exists anywhere. The refund fixture is absent;
+no test actors or funding are provisioned by this recipe.
 
-From a frozen checkout, materialize with
-`python3 tools/materialize_v3_escrow_diagnostic.py --upstream /path/to/pinned-aptos-core --out /fresh/source`.
-Prepare v3 host with `python3 tools/prepare_chain184_v3_host.py --upstream
-/path/to/pinned-aptos-core`. Build `chain184_v3_framework_build` and
-`chain184_v3_escrow_diagnostic` with the project lockfile and v3-genesis feature.
-Compile the bundle and run the diagnostic into two new output paths; compare
-parents byte-for-byte. Pin and revalidate only after recording actual bytes.
+Storage-pricing V2, positive user gas price, exact signer allowlist, serial VM
+execution and authenticated native selector remain admission requirements, not
+claims of this genesis diagnostic. Their separate verification remains required.
+The old primary-holder hashes do not apply. Future #276 changes require new
+artifacts and identity.
+
+From a frozen checkout, run `python3 tools/materialize_v3_escrow_diagnostic.py
+--upstream /path/to/pinned-aptos-core --out /fresh/source` and
+`python3 tools/prepare_chain184_v3_host.py --upstream /path/to/pinned-aptos-core`.
+Build `chain184_v3_framework_build` and `chain184_v3_escrow_diagnostic` with
+the project lockfile and `v3-genesis` feature. Compile the bundle and run the
+diagnostic from two separately materialized sources; compare bundle and parent
+bytes. Pin only actual measurements, never predictions.

@@ -1,10 +1,8 @@
 --- a/aptos-framework/sources/genesis.move
 +++ b/aptos-framework/sources/genesis.move
-@@ -150,5 +150,7 @@
-         // Local non-redeemable candidate: no reward or refund mint authority.
-         aptos_framework::tao_withdraw::initialize(aptos_framework, copy burn_cap);
-         transaction_fee::store_aptos_coin_burn_cap(aptos_framework, burn_cap);
-+        // Diagnostic zero reserve only; not an approved funded genesis.
-+        transaction_fee::initialize_storage_escrow(aptos_framework, 0, 0);
-         aptos_framework::tao_deposit::initialize(aptos_framework, mint_cap, x"888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb");
-     }
+@@ -145 +145 @@
+-        let (burn_cap, mint_cap) = tao_coin::initialize(aptos_framework);
++        let (burn_cap, freeze_cap, mint_cap) = tao_coin::initialize_with_fee_freeze_cap(aptos_framework);
+@@ -148,0 +149,2 @@
++        // Diagnostic-only genesis handoff: the capability is consumed once.
++        transaction_fee::initialize_storage_escrow(aptos_framework, freeze_cap);

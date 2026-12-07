@@ -106,57 +106,29 @@ fn main() -> Result<()> {
         );
         println!("{module}::{function} = Some(0)");
     }
-    let holding: AccountAddress =
-        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
-    let account = state
-        .get_resource::<aptos_types::account_config::AccountResource>(holding)?
-        .ok_or_else(|| anyhow::anyhow!("missing holding account"))?;
-    anyhow::ensure!(
-        account.authentication_key() == &[0u8; 32]
-            && account.signer_capability_offer() == Some(holding)
-            && account.rotation_capability_offer().is_none(),
-        "unexpected holding account authority"
-    );
-    let metadata: TypeTag = "0x1::fungible_asset::Metadata".parse()?;
-    for (fun, expected) in [
-        ("primary_store_exists", bcs::to_bytes(&true)?),
-        ("balance", bcs::to_bytes(&0u64)?),
-    ] {
-        let values = aptos_vm::AptosVM::execute_view_function(
-            &state,
-            "0x1::primary_fungible_store".parse()?,
-            Identifier::new(fun)?,
-            vec![metadata.clone()],
-            vec![
-                bcs::to_bytes(&holding)?,
-                bcs::to_bytes(&AccountAddress::TEN)?,
-            ],
-            2_000_000,
-        )
-        .values
-        .map_err(|e| anyhow::anyhow!("holding {fun}: {e:?}"))?;
-        anyhow::ensure!(values == vec![expected], "unexpected holding {fun}");
-        println!("holding {fun} verified");
-    }
+    // Inspect the raw named secondary store and its distinct primary-store address.
     {
-        use aptos_types::{
-            account_address::create_derived_object_address,
-            account_config::{FungibleStoreResource, ObjectGroupResource},
-        };
+        use aptos_types::account_config::{FungibleStoreResource, ObjectCoreResource, ObjectGroupResource};
+        use aptos_types::account_address::create_derived_object_address;
         use move_core_types::move_resource::MoveStructType;
-        let store_address = create_derived_object_address(holding, AccountAddress::TEN);
-        let group = state
-            .get_resource_group::<ObjectGroupResource>(store_address)?
-            .ok_or_else(|| anyhow::anyhow!("missing holding object group"))?;
-        let data = group
-            .get(&FungibleStoreResource::struct_tag())
-            .ok_or_else(|| anyhow::anyhow!("missing holding fungible store"))?;
-        let store: FungibleStoreResource = bcs::from_bytes(data)?;
-        anyhow::ensure!(
-            store.metadata == AccountAddress::TEN && store.balance == 0,
-            "incorrect holding store metadata or balance"
-        );
-        println!("holding FungibleStore metadata=0xa, stored balance=0");
+        let holder: AccountAddress = "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+        let primary: AccountAddress = "0x1df853292f5aa893ea455455b411651cd57243ca21a6efa94dd3e2f25f7c1835".parse()?;
+        anyhow::ensure!(holder != primary && create_derived_object_address(holder, AccountAddress::TEN) == primary,
+            "unexpected derived primary store address");
+        let group = state.get_resource_group::<ObjectGroupResource>(holder)?
+            .ok_or_else(|| anyhow::anyhow!("missing secondary holder object group"))?;
+        let core: ObjectCoreResource = bcs::from_bytes(group.get(&ObjectCoreResource::struct_tag())
+            .ok_or_else(|| anyhow::anyhow!("missing holder ObjectCore"))?)?;
+        let store: FungibleStoreResource = bcs::from_bytes(group.get(&FungibleStoreResource::struct_tag())
+            .ok_or_else(|| anyhow::anyhow!("missing holder FungibleStore"))?)?;
+        let untransferable = "0x1::object::Untransferable".parse()?;
+        anyhow::ensure!(group.get(&untransferable).is_some() && !core.allow_ungated_transfer,
+            "holder object is not untransferable");
+        anyhow::ensure!(store.metadata == AccountAddress::TEN && store.balance == 0 && store.frozen,
+            "secondary holder store metadata, frozen status or balance mismatch");
+        println!("secondary holder={holder} metadata=0xa frozen=true balance=0 untransferable=true");
+        let primary_group = state.get_resource_group::<ObjectGroupResource>(primary)?;
+        println!("derived primary={primary} distinct=true object_group_present={}", primary_group.is_some());
     }
     // This is a provisional local fixture, not a funded release.
     let issuer: ModuleId = "0x1::tao_deposit".parse()?;
@@ -231,11 +203,23 @@ fn main() -> Result<()> {
     anyhow::ensure!(registry.packages == vec![packs[0].metadata.clone()],
         "publisher package registry differs from immutable release metadata");
     #[derive(serde::Deserialize)]
-    struct StorageEscrow { reserved: u64, earned: u64 }
+    struct StorageEscrow { reserved: u64, earned: u64, holder: AccountAddress, transfer_ref: AccountAddress }
+    #[derive(serde::Deserialize)]
+    struct PairedRefs { mint_ref_opt: Option<AccountAddress>, transfer_ref_opt: Option<AccountAddress>, burn_ref_opt: Option<AccountAddress> }
     let escrow_key = StateKey::resource(&AccountAddress::ONE, &"0x1::transaction_fee::StorageEscrow".parse()?)?;
     let escrow: StorageEscrow = bcs::from_bytes(snapshot.get(&escrow_key)
         .ok_or_else(|| anyhow::anyhow!("missing diagnostic escrow"))?.bytes())?;
-    anyhow::ensure!(escrow.reserved == 0 && escrow.earned == 0, "nonzero diagnostic escrow");
+    let holder: AccountAddress = "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+    anyhow::ensure!(escrow.reserved == 0 && escrow.earned == 0 && escrow.holder == holder
+        && escrow.transfer_ref == AccountAddress::TEN, "unexpected diagnostic escrow");
+    let metadata_group = state.get_resource_group::<aptos_types::account_config::ObjectGroupResource>(AccountAddress::TEN)?
+        .ok_or_else(|| anyhow::anyhow!("missing TAO metadata object group"))?;
+    let refs_tag = "0x1::coin::PairedFungibleAssetRefs".parse()?;
+    let refs: PairedRefs = bcs::from_bytes(metadata_group.get(&refs_tag)
+        .ok_or_else(|| anyhow::anyhow!("missing paired refs"))?)?;
+    anyhow::ensure!(refs.transfer_ref_opt.is_none(), "paired transfer ref remains");
+    println!("paired transfer_ref_opt=None; mint_ref_present={} burn_ref_present={}",
+        refs.mint_ref_opt.is_some(), refs.burn_ref_opt.is_some());
     let live_principal = ranvier_aptos_executor::storage_principal::live_storage_principal(&snapshot);
     anyhow::ensure!(live_principal == 0, "nonzero live slot/byte deposits at zero reserve");
     println!("escrow reserved=0 earned=0 holding=0 complete_snapshot_live_principal=0");
@@ -269,7 +253,10 @@ fn main() -> Result<()> {
     }
     anyhow::ensure!(actual_features.is_enabled(FeatureFlag::DEFAULT_ACCOUNT_RESOURCE),
         "default account resource feature 91 disabled in genesis");
-    println!("feature 91 DEFAULT_ACCOUNT_RESOURCE = enabled");
+    for flag in [FeatureFlag::STORAGE_DELETION_REFUND, FeatureFlag::OPERATIONS_DEFAULT_TO_FA_APT_STORE] {
+        anyhow::ensure!(actual_features.is_enabled(flag), "required refund or FA gas feature disabled");
+    }
+    println!("features 28,65,91 enabled; 36,50,67,68 disabled");
     let gas_key = StateKey::on_chain_config::<GasScheduleV2>()?;
     let gas_bytes = snapshot
         .get(&gas_key)
@@ -279,6 +266,11 @@ fn main() -> Result<()> {
     anyhow::ensure!(format!("{features_sha3:x}") ==
         "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0",
         "unexpected genesis features digest");
+    let gas_schedule: GasScheduleV2 = bcs::from_bytes(gas_bytes)?;
+    let gas_entries = gas_schedule.into_btree_map();
+    let minimum_gas_price = gas_entries.get("txn.min_price_per_gas_unit")
+        .ok_or_else(|| anyhow::anyhow!("missing minimum gas price"))?;
+    println!("on-chain txn.min_price_per_gas_unit={minimum_gas_price}; positive user price still requires admission enforcement");
     let gas_sha3 = HashValue::sha3_256_of(gas_bytes);
     anyhow::ensure!(
         format!("{gas_sha3:x}")
