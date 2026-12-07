@@ -8,8 +8,10 @@ unassigned; `0xa11ce` has a zero key and an immutable existing package.
 The draft `v3_refund_fixture` example starts from the exact independently
 measured `144082c3` secondary-holder diagnostic genesis, executes synthetic issuance and a real
 signed publication, then writes the resulting parent and six signed inputs. It
-has not been compiled or run. It requires the patched VM and an isolated
-materialized framework. Inputs specify mint amount, gas price, max gas, OOG max
+has not been run. Its current `AptosExecutor` is the generic legacy VM path;
+simply linking the patched VM will not select the private diagnostic v3 ABI.
+It must be changed to the reviewed root-checked diagnostic preview/commit
+interface before execution. It also requires an isolated materialized framework. Inputs specify mint amount, gas price, max gas, OOG max
 gas and expiration; no production values are implied.
 
 The ignored test replays setup from that fixed genesis, checks the committed
