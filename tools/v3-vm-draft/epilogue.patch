@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,905 @@
+@@ -0,0 +1,904 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1258,9 +1258,8 @@
 +const CREATE_SPONSOR: &str = "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685";
 +const DELETE_SPONSOR: &str = "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60";
 +
-+// The old primary-holder fixture build does not pin the secondary framework.
-+// No fixture publication is accepted until its secondary build is reviewed.
-+const FIXTURE_MODULE: Option<&str> = None;
++// Diagnostic-only same-host CLI and Rust BuiltPackage byte-for-byte match.
++const FIXTURE_MODULE: Option<&str> = Some("f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50");
 +
 +const HOLDER: &str = "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d";
 +const HOLDER_PRIMARY: &str = "0x1df853292f5aa893ea455455b411651cd57243ca21a6efa94dd3e2f25f7c1835";

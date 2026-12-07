@@ -7205,6 +7205,7 @@ name = "ranvier-v3-native-diagnostic"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aptos-types",
  "aptos-vm",
  "ranvier-aptos-executor",
 ]

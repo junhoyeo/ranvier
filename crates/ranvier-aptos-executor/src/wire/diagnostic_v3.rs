@@ -56,6 +56,17 @@ pub fn verify_genesis(parent_bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Compute a root for a canonical complete diagnostic parent. This observation
+/// does not authenticate the parent; callers must anchor it separately.
+pub fn snapshot_root(parent_bytes: &[u8]) -> Result<HashValue> {
+    let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid diagnostic parent")?;
+    ensure!(
+        parent.tag == PARENT_V1 && bcs::to_bytes(&parent)? == parent_bytes,
+        "noncanonical diagnostic parent"
+    );
+    state_commitment(&parent.values)
+}
+
 /// Check a complete successor against a preceding parent and native output.
 ///
 /// This is a consistency check, not an authenticated execution, root anchor,

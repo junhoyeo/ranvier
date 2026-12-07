@@ -56,12 +56,15 @@ is aggregate rather than module-specific, control assumes positive growth, and
 the refund bound does not by itself prove the exact earlier deposit. The actual
 fixture expectations must be pinned and tested before qualification. A kept
 output stages a private successor without advancing current state. Direct commit
-does not validate its root; the root-checked diagnostic harness is not wired.
+does not validate its root. The separate `RootCheckedDiagnostic` wrapper stages
+one output, replays it and checks the complete successor/root before commit; it
+is diagnostic-only and untested with signed inputs.
 The draft rejects table/raw writes, multisig, lazy-account abort hooks and writes
 outside a narrow key allowlist. It checks full typed escrow authority fields,
 raw secondary-holder and payer flows, and exact escrow deltas. The secondary
-fixture bytecode is not pinned yet. These checks are untested and do not audit
-capability confinement or authorize production execution.
+fixture bytecode is pinned to the same-host CLI/Rust BuiltPackage match. These
+checks are untested and do not audit capability confinement or authorize
+production execution.
 These restrictions may block valid diagnostics. Successor-root validation,
 fixed issuance setup and real failure-flow tests remain unimplemented. The
 locked genesis-only test does not qualify those paths.
