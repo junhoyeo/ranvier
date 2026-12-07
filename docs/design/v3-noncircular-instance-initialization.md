@@ -88,8 +88,17 @@ That constant is used once in private non-entry `initialize_aptos_coin`:
 into its SHA-256 deposit chain. These are a module constant and the state it
 initializes, not compiler metadata or two independently authenticated
 instances. They establish local retained-artifact provenance, not live/L1
-binding. The separate durable forensic record and output hashes are pending;
-independent reproduction and review remain mandatory.
+binding. The private local forensic record is
+`~/.local/share/ranvier/evidence/instance-binding-pr222-pr276-independent-forensics/audit.json`
+(SHA-256 `d56c72634156303dd091079eb9ea40e630596abab36e5655a1924ef27f3f358f`);
+its read-only stdlib verifier `verify.py` has SHA-256
+`b5f033399f0d25055030c9f7c1ee8cd3f4bad87f5b6a69620527f27970927a50`.
+It independently parses the BCS parent/bundle and module bytes, and checks both
+A/B artifacts. The retained source anchor is
+[`combined.patch:333`](https://github.com/junhoyeo/ranvier/blob/f58c78c9ce56256da375944eaf069b22e114ee53/move-profiles/taocoin-combined-experiment/combined.patch#L333)
+and [`:391–463`](https://github.com/junhoyeo/ranvier/blob/f58c78c9ce56256da375944eaf069b22e114ee53/move-profiles/taocoin-combined-experiment/combined.patch#L391-L463).
+The local report is evidence, not a release artifact or a substitute for
+independent reproduction and review.
 
 Reproduce against immutable copies and record full file SHA3, lengths, zero-based
 offsets, search bytes, script version and output hash. Typed-decode each entire
