@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# V3 genesis: alpha absence and governance closure
+# V3 genesis #222: empirical inventory and open authority questions
 
 Companion evidence section for the #269 integration plan
 (`docs/design/V3-INTEGRATION.md`, branch `docs/v3-integration-plan` at
@@ -7,13 +7,15 @@ Companion evidence section for the #269 integration plan
 `ALPHA_EMPTY = Keccak256("ranvier/v3/alpha-effects/none/v1") =
 0x62a55f8885b504f931cde06ce0d7a89bcbeb7312aa25022c052acaf7cf337fa7` and
 requires complete kept-output classification before the pin may be claimed
-comprehensive. This section supplies the genesis-state half of that
-argument for the retained #222 v3 genesis snapshot: which assets, which
-capabilities, which signer paths exist at genesis, and which do not.
+comprehensive.
 
-Status: evidence-backed typed readback plus pinned-source review. It is not
-a proof, not an admission check, and not a live-chain claim. Effective
-access-path reachability is NOT closed here; see "Gaps" below.
+Status: this section is an empirical inventory of one retained genesis
+snapshot plus the authority questions that inventory leaves open. It is
+not a closure proof, not an admission check, not a qualification, and not
+a live-chain claim. Everything below describes the reported `#222` root
+`a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5` under
+its pinned code and feature profile, and nothing else. Effective
+transaction-level reachability is not established here; see section 7.
 
 ## Evidence inputs
 
@@ -22,331 +24,402 @@ access-path reachability is NOT closed here; see "Gaps" below.
   (provenance: source commit `9613a5f93717e0a553a877aae9c19d95c8955b26`,
   exit 0; `inventory.txt` sha256
   `0b25f585ce9701c991bfdb6bf4cc1552eaf4fb160a78ca437ba2d7ae1907e766`).
-- Custody typed readback `f8f7f0e6`
-  (open-deployments-2):
+  Abbreviated "alpha:LINE" below.
+- Custody typed readback `f8f7f0e6`:
   `~/.local/share/ranvier/evidence/v3-genesis-custody-f8f7f0e6-20261207/`
   (provenance: source commit `f8f7f0e6afcfeb5939d1212dc86c43b942b48566`,
   exit 0; `inventory.txt` sha256
   `fcf87e8c5195e6433df887409c68a3f80dc4b621ab7c34c4dcc48082fd584ee3`).
-- `#276` secondary-holder diagnostic genesis evidence:
-  `~/ranvier-worktrees/v3-secondary-evidence-144082c3/` (commits
-  `84f0bc5ecdb1572ba13994f92c496118fc34e995` and `144082c3`).
+  Abbreviated "custody:LINE".
+- Same-root readback: `~/ranvier-worktrees/v3-genesis-evidence-800842e/genesis-output.txt`
+  (labelled there "UNPINNED V3 MEASUREMENT (NOT AUDITED, NOT AN ADMISSION
+  GATE)"; two identical runs, lines 1-18 and 19-36). Abbreviated
+  "go:LINE".
+- `#276` secondary-holder diagnostic genesis (a DIFFERENT root
+  `e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae` and
+  a different framework profile): `~/ranvier-worktrees/v3-secondary-evidence-144082c3/`,
+  commits `84f0bc5ecdb1572ba13994f92c496118fc34e995` and `144082c3`.
+  Every `#276` fact in this section belongs to that root, not to `#222`.
 - Pinned framework source for the `#222` parent:
   `~/ranvier-worktrees/v3-genesis-evidence-800842e/materialized-source/`
   (`Move.toml` header: "Modified for Ranvier local TEST from Apache-2.0
   aptos-core e33e3c1b9e8c4780b488df66fed58ee990de8b16"; builder commit
-  `800842e0bfd82dd3e7ebbbbf89503e1319791a79`, bundle source commit
-  `f58c78c9`, measured `framework_digest=558cf90cd194839b787f1cbc31c27b76783f76eaa8673a86c9c2fa4b23101000`).
-  Line numbers below refer to this tree, abbreviated
-  `FW/aptos-framework/sources/`.
+  `800842e0bfd82dd3e7ebbbbf89503e1319791a79`). Line numbers below refer
+  to this tree, abbreviated `FW/ =
+  aptos-move/framework/aptos-framework/sources/`. Upstream references are
+  to the same `e33e3c1b...` pin.
 
 Both typed readbacks run against the same snapshot and both pin it before
 reporting: parent BCS sha3-256
 `35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e`,
-state root `a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5`
-(`v3_genesis_alpha_inventory.rs` at `9613a5f9` lines 30-32, 76, 83; custody
-tool chain check line 228). State identity: chain 184, version 0, 239 rows
-= 162 modules + 68 resources + 4 groups + 5 table rows, 0 untyped raw
-values (alpha inventory lines 1, 258; custody line 1, 60).
+state root `a57b8a04...` (alpha tool pins at lines 30-32, 76, 83; custody
+tool pins parent hash, root and chain 184 at lines 211-228). State
+identity: chain 184, version 0, 239 rows = 162 modules + 68 resources +
+4 groups + 5 table rows (alpha:1, 258; custody:1, 60).
 
-## 1. The only coin/FA is TaoCoin at 0xa; no alpha exists
+Two distinct digests must not be conflated: the compiled bundle
+`bundle.mrb` has sha3-256
+`60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1`
+(go:18, provenance), while the measured `framework_digest` of the same
+root is `558cf90cd194839b787f1cbc31c27b76783f76eaa8673a86c9c2fa4b23101000`
+(go:17, provenance). The `#276` diagnostic has its own framework digest
+`0cab40ce0de19bfa7d22cb909a413b9adc55b6eb925ece27a2f17bd4b7adfd93`
+(genesis-output.log).
 
-- Case-insensitive grep over all 239 typed rows for `alpha`: 0 hits. No
-  module, resource, group member, or table row carries an alpha tag
-  (alpha inventory lines 1-258; counts line 258).
+## 1. Observed assets: TaoCoin only; no alpha-labeled state under the reported classifiers
+
+- Case-insensitive grep over all 239 typed rows for `alpha`: 0 hits
+  (alpha:1-258). This is a name-grep over typed rows under the reported
+  classifiers; it is not semantic identification of every asset or of
+  generic fungible-asset events (section 7).
 - Exactly one `CoinInfo`:
   `0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>`, name "Tao Coin",
-  symbol "TAO", 9 decimals, supply tracked by aggregator (line 133).
-  The aggregator limit is `u128::MAX` with value 0 (line 132).
+  symbol "TAO", 9 decimals (alpha:133); aggregator limit `u128::MAX`,
+  value 0 (alpha:132). Same-root readback prints
+  `coin::supply = Some(0)`, `coin::coin_supply = Some(0)`,
+  `fungible_asset::supply = Some(0)` (go:1-3, go:19-21).
 - Exactly one fungible-asset metadata: address `0xa`, "Tao Coin"/"TAO"/9
-  (lines 238); paired both directions with the coin type, one-to-one
-  (`forward_pair` line 257, `reverse_pair` line 235). Metadata icon/URI
-  SHA3-256 are the empty-input digest
-  `a7ffc6f8...434a`.
-- Exactly one `FungibleStore` exists in the whole state: object
+  (alpha:238); paired both directions with the coin type
+  (alpha:235, 257); icon/URI SHA3-256 are the empty-input digest.
+- Exactly one `FungibleStore` exists in the state: object
   `0x28818d7441382063bd91379e67407917368a4adeacc36b9d11a7816882ce4527`,
-  metadata `0xa`, balance 0, `frozen=false` (lines 246-248). Its address
-  recomputes exactly as `sha3_256(owner || metadata || 0xFC)` for owner
+  metadata `0xa`, balance 0, `frozen=false` (alpha:246-248; go:4-6
+  `holding primary_store_exists verified`, `holding balance verified`,
+  `holding FungibleStore metadata=0xa, stored balance=0`). Its address
+  recomputes as `sha3_256(owner || metadata || 0xFC)` for owner
   `0x14732031...676d` and metadata `0xa`
   (`FW/primary_fungible_store.move` line 94; `FW/object.move` lines 75,
-  227-235): it is the independently derived TAO primary store of the
-  self-offer account, not an escrow or secondary-holder object (the
-  `#276` secondary holder `0xc81398...` with derived store `0x1df85329...`
-  belongs to the other diagnostic root). Zero
-  `CoinStore` resources exist. Within the genesis address set
-  (`0x1`-`0xa`, `0xa11ce`, `0x14732031...676d`), no account holds a
-  store other than the `0x14732031...676d` primary store above; no other
-  account has a primary store or any FA balance (resources lines
-  150-245). The `0x5d35f415...5db9` object group holds only an
-  `ObjectCore` (lines 250-251).
-- The `#276` diagnostic genesis independently prints
-  `coin::supply = Some(0)`, `coin::coin_supply = Some(0)`,
-  `fungible_asset::supply = Some(0)` at its root
-  `e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae`
-  (`genesis-output.log`). Its `features_sha3=7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0`
-  and `gas_sha3=55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc`
-  are byte-identical to the audited root's `Features` and `GasScheduleV2`
-  value digests (alpha inventory lines 150 and 158), so the two snapshots
-  share framework feature/gas configuration.
+  227-235), so it is the holding account's TaoCoin primary store. It is
+  NOT the `#276` secondary/untransferable holder: that holder
+  `0xc81398...` with derived store `0x1df85329...` exists only at the
+  diagnostic root (its genesis-output.log). Zero `CoinStore` resources;
+  no other account in the genesis address set (`0x1`-`0xa`, `0xa11ce`,
+  `0x14732031...676d`) has a store or FA balance (alpha:150-245). The
+  `0x5d35f415...5db9` object group holds only an `ObjectCore`
+  (alpha:250-251).
+- The `#276` root separately reports zero supplies; its
+  `features_sha3=7f0aebd6...` and `gas_sha3=55ac7ee1...` are
+  byte-identical to this root's `Features` (alpha:150) and
+  `GasScheduleV2` (alpha:158) value digests, so the two snapshots share
+  framework feature/gas configuration. The `#276` log's shorter enabled
+  list does not restate this root's full feature set (see section 6 for
+  the flags relevant to authority).
 
-Conclusion (asset half): at this root the ledger's only monetary asset is
-TaoCoin/`0xa`, supply zero. Any alpha effect in a v3 batch would have to
-create alpha state ex nihilo; the guest-side `ALPHA_EMPTY` pin and the
-`#269` kept-output classification exist precisely to reject that.
+Conditional asset observation: no observed Alpha `CoinInfo`, FA
+`Metadata`, or Alpha-labeled state under the reported classifiers at this
+root. This is not proof that no alpha-shaped asset, generic FA event, or
+later transition effect can exist.
 
-## 2. GovernanceResponsbility is absent; resolution cannot issue signers
+## 2. Governance: capability absence and the named paths that reach get_signer
 
-- The typed inventory contains no `GovernanceResponsbility` resource
-  (grep over both spellings: 0 hits). The `aptos_governance` module
-  bytecode is published (line 91) and its state resources are
-  `VotingRecords`, `VotingRecordsV2`, `GovernanceConfig`,
-  `GovernanceEvents`, `ApprovedExecutionHashes` (lines 165-170), plus the
-  empty `VotingForum<0x1::governance_proposal::GovernanceProposal>`
-  (line 144). The `governance_proposal` module in this pin is a trimmed
-  stub: `struct GovernanceProposal has store, drop {}` carries no
-  payload or metadata (`FW/governance_proposal.move` lines 7-9).
-- In the pinned source, `GovernanceResponsbility` is created only by
-  `store_signer_cap` (``FW/aptos_governance.move`` lines 192-208), which
-  asserts `assert_aptos_framework` (line 196) - it needs a signer for
-  `0x1`, which transactions cannot produce except through governance
-  resolution itself or a stored capability. Genesis did not call it, so
-  the map of stored signer capabilities is empty.
-- The only module functions that reach `get_signer` (lines 746-749)
-  are `resolve` (lines 635-642), `resolve_multi_step_proposal`
-  (lines 645-662), and `get_signer_testnet_only` (lines 722-728). When
-  control reaches `get_signer`,
+- The `GovernanceResponsbility` resource is absent from the state: 0 hits
+  in either spelling across all typed rows. The `aptos_governance` module
+  is published (alpha:91) and its state rows are `VotingRecords`,
+  `VotingRecordsV2`, `GovernanceConfig`, `GovernanceEvents`,
+  `ApprovedExecutionHashes` (alpha:166-170) plus
+  `VotingForum<0x1::governance_proposal::GovernanceProposal>` (alpha:144).
+  Absence is observed, not a proven present-but-empty map.
+  `VotingForum`'s proposals live in a `Table` plus `next_proposal_id`
+  (`FW/voting.move` lines 129-136); the typed readback did not classify
+  that table's rows, so nothing here claims the forum is empty.
+- Why absent: `FW/genesis.move` lines 85-110 create the framework and
+  reserved accounts (`0x2`-`0xa`) and explicitly drop their signer
+  capabilities (`let _ = aptos_framework_signer_cap;` line 100;
+  `let _ = framework_signer_cap;` line 107); line 110 states the
+  publisher "has no retained signer capability and no known signing
+  key". Genesis never calls `store_signer_cap`, so
+  `GovernanceResponsbility` is never created.
+- `store_signer_cap` (`FW/aptos_governance.move` lines 192-209; the
+  framework-signer assert is line 197) requires a `0x1` signer plus a
+  capability argument; it is the only creator of the resource.
+- The only module functions that reach the private `get_signer`
+  (lines 746-749) are `resolve` (lines 635-642),
+  `resolve_multi_step_proposal` (lines 645-662), and
+  `get_signer_testnet_only` (lines 722-728). Each calls voting and
+  approved-hash handling first; when control reaches `get_signer`,
   `borrow_global<GovernanceResponsbility>(@aptos_framework)` fails
-  because no such resource exists at any address (typed inventory). This
-  section does not assert which check fails first and does not claim a
-  universal abort code: earlier voting, permission, and approved-hash
-  checks may fail before `get_signer`. The claim is narrower: no
-  resolution path can complete and return a signer at this root, because
-  its terminal signer-issuing step depends on state the ledger does not
-  contain.
+  because the resource does not exist. A missing global borrow reports
+  `MISSING_DATA` (pinned `third_party/move/move-vm/types/src/values/values_impl.rs`
+  lines 4172-4175 at `e33e3c1b...`), not a Move-level `EKEY_NOT_FOUND`
+  abort. This section does not claim a universal abort code or which
+  check fires first: proposal-specific checks can fail earlier. The
+  narrow claim: neither resolve routine can complete and return a signer
+  at this root.
+- `governance_proposal.move` (materialized) is byte-identical to the
+  upstream pinned source (sha256
+  `41a858825e043da9c41b55d0d4d3a4f5d95b7b024a5be74ddb78b35fab9a2607` for
+  both). Its `GovernanceProposal` marker struct is empty by upstream
+  design (lines 7-9); proposal metadata and execution hash live in the
+  generic `Proposal` inside `VotingForum` (`FW/voting.move`), not in
+  this struct. This is not a locally trimmed governance implementation.
 
-## 3. No core-resources account and no reachable mint capability
+## 3. Core-resources and mint capability: observed absences, not impossibilities
 
-- No row at `0xa550c18` exists: no account, resource, or module
-  (grep `a550c18`: 0 hits). The named address is pinned by the
+- No explicit state rows exist at `0xa550c18` (grep `a550c18`: 0 hits;
+  go:15 `no explicit resource`). The named address is pinned by the
   materialized `Move.toml` (`core_resources = "0xA550C18"`) and
-  `FW/system_addresses.move` lines 14-24. The `#276` log prints
-  `account 0x...0a550c18: no explicit resource` at its root as well.
-- `tao_coin::MintCapStore` (`FW/tao_coin.move` lines 25-27) exists
-  nowhere in state (grep `MintCapStore`, `Delegations`: 0 hits). The
-  only writers are genesis-only: `initialize` installs the cap at
-  `0x1` (line 53) and `destroy_mint_cap` destroys it (lines 65-69);
-  `configure_accounts_for_test` is `public(friend)` and is the only
-  code that could place `MintCapStore` plus `Delegations` under
-  `@core_resources` (lines 74-90).
-- The user-facing mint paths abort on the missing state:
-  `tao_coin::mint` requires `MintCapStore` at the caller
-  (lines 94-109, assert at 101-104);
-  `delegate_mint_capability` and `claim_mint_capability` borrow
-  `Delegations` under `@core_resources` (lines 113-135), which does not
-  exist and cannot be created post-genesis (only the friend-only genesis
-  function writes it).
-- The sole `MintCapability<TaoCoin>` in the ledger sits inside
-  `0x1::tao_deposit::Mint` under `0x1` (custody line 9; alpha inventory
-  line 155). Its module states the design: "The only deposit mint
-  authority. Installed by qualified setup code that already holds the
-  capability; no entry accepts or extracts it, and only the module
-  account may host it" (`FW/tao_deposit.move` lines 20-23). The only
-  use is the module-private `consume` (lines 47-67), callable only by
-  the fixed host dispatch (comment lines 44-46), and each mint is bound
-  to one consumed L1 deposit in the `ranvier/tao-deposit/v1` prefix
-  chain (lines 53-66). Installation is `public(friend) initialize`,
-  callable only by `genesis` (lines 33-39; friend declared line 3).
+  `FW/system_addresses.move` lines 6, 14-24. With feature 91
+  (`DEFAULT_ACCOUNT_RESOURCE`) enabled, account existence is not gated
+  on an explicit `Account` row (`FW/account/account.move` lines 337-350:
+  `exists_at` returns true for any address), so this evidences absence
+  of explicit resources and capabilities at that address, not
+  impossibility of account existence or signer authority there.
+- `tao_coin::MintCapStore` (`FW/tao_coin.move` lines 25-27) and
+  `Delegations` are absent from state. The writers are: genesis-only
+  `initialize` (installs at `0x1`, line 53) and `destroy_mint_cap`
+  (lines 65-69); `public(friend) configure_accounts_for_test`
+  (lines 74-90), the only code that could place `MintCapStore` plus
+  `Delegations` under `@core_resources`; and the public entry
+  `claim_mint_capability` (lines 125-135), another `MintCapStore`
+  writer, gated here by absent prerequisites (`Delegations` under
+  `@core_resources` do not exist and cannot be created post-genesis
+  outside genesis-only friend code).
+- The sole `MintCapability<TaoCoin>` in state sits inside
+  `0x1::tao_deposit::Mint` under `0x1` (custody:9; alpha:155).
+  `tao_deposit.move` documents it as the only deposit mint authority
+  with no entry accepting or extracting it (lines 20-23); installation
+  is friend-only from `genesis` (lines 33-39). Its use is the
+  module-private `consume` (lines 47-67), reachable only via the fixed
+  host dispatch (comment lines 44-46). `consume` enforces the
+  contiguous-cursor and prefix-chain pins (lines 53-66); the prefix
+  chain alone does not bind an L1 deposit - only the independent
+  host/proof boundary can do that.
 - The sole `BurnCapability<TaoCoin>` sits inside
-  `0x1::tao_withdraw::Authority` under `0x1` (custody line 10; alpha
-  inventory line 159). Its only use is the `withdraw` entry, which
-  burns coins the caller withdrew from their own balance
-  (`FW/tao_withdraw.move` lines 53-65); installation requires the
-  framework signer (lines 33-36). The burn path reduces supply on
-  user-initiated withdrawal and grants no access to other accounts'
-  funds.
-- No `FreezeCapability` or second mint/burn cap exists. At this root
-  both paired refs are present: the custody readback reports typed
-  candidates at `$.mint_ref_opt.e` and `$.transfer_ref_opt.e` (custody
-  lines 49-50; the `.e` path denotes an inhabited `Option` element). The
-  `paired transfer_ref_opt=None` line in the `#276` `genesis-output.log`
-  belongs to the diagnostic root `e3e63359...` (a different genesis
-  recipe) and is not evidence about this root. The inhabited
-  `TransferRef` at `0xa` is exactly the freeze/transfer-path assumption
-  the `#269` plan flags as unqualified
-  (`docs/design/V3-INTEGRATION.md` lines 58-60); whether a public
-  transaction can reach it is part of the open access-path review
-  (section 7).
+  `0x1::tao_withdraw::Authority` under `0x1` (custody:10; alpha:159).
+  Its only use is the `withdraw` entry, which burns coins the caller
+  withdrew from their own balance (`FW/tao_withdraw.move` lines 53-65);
+  installation requires the framework signer (lines 32-36).
+- The `transaction_fee` path does not demonstrate a reachable fee burn:
+  `burn_fee` (friend, `FW/transaction_fee.move` lines 85-87) only
+  transfers fees to the holding resource address
+  `account::create_resource_address(&@aptos_framework,
+  b"ranvier fee holding")` (lines 80-83: zero authentication key, no
+  retained signer capability); `store_aptos_coin_burn_cap`
+  (genesis-friend, lines 94-110) converts the burn capability into the
+  stored `BurnRef` (feature-65 branch, lines 104-106); the
+  `convert_to_aptos_fa_burn_ref` entry (lines 112-123) requires a `0x1`
+  signer. The stored `BurnRef` (custody:11; alpha:165) has no observed
+  public consumer in this review.
+- No `FreezeCapability` or second mint/burn cap instance exists.
 
-## 4. The v3 testnet signer helper cannot return at this root; the escrow profile disables it (#276)
+## 4. The testnet signer helper: per-profile behavior
 
-At the `#222` pin (`800842e`), `aptos_governance::get_signer_testnet_only`
-(`FW/aptos_governance.move` lines 722-728) requires (a) the caller to
-authenticate as `@core_resources` (`assert_core_resource`, line 724) and
-(b) `tao_coin::has_mint_capability(core_resources)` - a `MintCapStore`
-under `0xa550c18` (line 726). Neither condition can hold at this root
-(section 3): only a signer of `0xa550c18` passes the address assert, and
-no `MintCapStore` exists under any address. `get_signer_testnet_only`
-therefore cannot return in this state, and neither can
-`force_end_epoch_test_only` (lines 708-712), its only caller.
+At the `#222` pin, `aptos_governance::get_signer_testnet_only` is a
+`public` non-entry function (`FW/aptos_governance.move` lines 722-728)
+with two sequential checks: the address assert
+(`system_addresses::assert_core_resource`, lines 14-23) fails for a
+wrong-address caller with
+`error::permission_denied(ENOT_CORE_RESOURCE_ADDRESS = 1)` = `0x50001`
+(`FW/../../move-stdlib/sources/error.move` line 37,
+`PERMISSION_DENIED = 0x5`); a correct-address signer without
+`MintCapStore` fails the next assert (line 726) with
+`error::unauthenticated(EUNAUTHORIZED = 11)` = `0x4000b`
+(error.move line 34, `UNAUTHENTICATED = 0x4`; `EUNAUTHORIZED` at
+`aptos_governance.move` line 60). At this root no caller can pass both
+checks (section 3), so the function cannot return a signer; which code
+a given caller observes follows the order above, and this is not an
+abort-code claim about other states. `force_end_epoch_test_only`
+(lines 708-712), its only caller, inherits that.
 
-The v3 storage-escrow profile removes the path outright: commit
-`84f0bc5e` ("fix: disable v3 testnet signer helper") adds
+The v3 storage-escrow profile changes the picture for its own framework
+only: commit `84f0bc5e` ("fix: disable v3 testnet signer helper") adds
 `move-profiles/taocoin-v3-storage-escrow/governance-hardening.patch`,
 which replaces the body of `get_signer_testnet_only` with an
 unconditional `abort error::permission_denied(EUNAUTHORIZED)`, drops the
 `GovernanceResponsbility` acquisition from `force_end_epoch_test_only`,
-and adds two Move tests with `core_resources = @0xa550c18` both expecting
-`abort_code = 0x5000b` at `Self`:
-`v3_testnet_signer_is_disabled` and
-`v3_force_end_epoch_testnet_path_is_disabled`; the spec block becomes
+and adds two Move tests with `core_resources = @0xa550c18` both
+expecting `abort_code = 0x5000b` at `Self`
+(`v3_testnet_signer_is_disabled`,
+`v3_force_end_epoch_testnet_path_is_disabled`); the spec block becomes
 `aborts_if true`. `tools/materialize_v3_storage_escrow.py` applies
 `escrow.patch`, `secondary.patch`, then `governance-hardening.patch`.
-This hardening is part of the `#276` diagnostic framework (commit
-`144082c3`, `framework_digest=0cab40ce...`), not byte-identical to the
-`#222` framework digest (`558cf90c...`); the `#222` close rests on the
-state absence plus the asserts at its own pin, and the hardened profile
-closes it structurally. The `#276` genesis is labelled in its own log:
-"ZERO ESCROW DIAGNOSTIC (NOT AUDITED OR FUNDED)".
+This hardened profile is the `#276` diagnostic framework (commit
+`144082c3`, framework digest `0cab40ce...`), not byte-identical to the
+`#222` framework digest (`558cf90c...`). Only `#276` aborts
+unconditionally at `Self` with `0x5000b`; at `#222` the function is
+gated by the two checks above. The `#276` genesis is labelled in its own
+log: "ZERO ESCROW DIAGNOSTIC (NOT AUDITED OR FUNDED)".
 
-## 5. Every stored capability/ref (typed custody readback)
+## 5. Stored capability/ref observations (typed custody readback)
 
 Custody summary at the same parent/root: `candidate_values=32
-unknown=0 table_rows=5 attempted_table_rows=5` (custody lines 60);
-24 capability-offer wrappers (23 inactive, 1 active) plus 8 capability
-values. Every `Account`'s rotation offer is inactive; the only active
-signer offer is `0x14732031...676d` offering to itself
-(`self_offer=true`, `offerer_auth_key_zero32=true`; custody lines 2-3,
-59).
+unknown=0 table_rows=5 attempted_table_rows=5` (custody:60); 24
+capability-offer wrappers (23 inactive, 1 active) plus 8 capability
+values. `unknown=0` covers selected and name-matched candidates only
+(custody:61) - it is not a claim that every byte vector or table cell
+was classified.
 
-| Value (type) | Storage location | Custodian (defining module) | Pinned-source access points |
+| Value (type) | Storage location | Defining module (custodian of the type) | Pinned-source observations |
 |---|---|---|---|
 | `RotationCapability` offers (inactive, 12 accounts) | `Account.rotation_capability_offer` at `0x1`-`0xa`, `0xa11ce`, `0x1473...` | `0x1::account` | `offer_rotation_capability` (line 763), rotation proof challenge (lines 1015+) |
 | `SignerCapability` offers (inactive, 11 accounts) | `Account.signer_capability_offer` at all accounts except `0x1473...` | `0x1::account` | `offer_signer_capability` lines 909-933; claim path `create_authorized_signer` lines 987-999 |
-| `SignerCapability` offer (ACTIVE, self) | `Account.signer_capability_offer` at `0x14732031...676d` -> same address | `0x1::account` | as above; claim requires a signer of `0x1473...` itself (section 6) |
-| `SetVersionCapability` | resource at `0x1` (alpha inventory line 148) | `0x1::version` | `FW/configs/version.move` |
-| `MintCapability<TaoCoin>` | field of `0x1::tao_deposit::Mint` at `0x1` (custody line 9) | `0x1::tao_deposit` | private `consume` lines 47-67 (host dispatch only); friend `initialize` lines 33-39 |
-| `BurnCapability<TaoCoin>` | field of `0x1::tao_withdraw::Authority` at `0x1` (custody line 10) | `0x1::tao_withdraw` | `withdraw` entry lines 53-65 (burns caller-own funds) |
-| `BurnRef` | field of `0x1::transaction_fee::AptosFABurnCapabilities` at `0x1` (custody line 11) | `0x1::transaction_fee` | fee-burn paths in `FW/transaction_fee.move` (published bytecode; source in pin) |
-| `MintRef` (Some) / `TransferRef` (Some) | `ObjectGroup` member `PairedFungibleAssetRefs` at `0xa` (custody lines 49-50) | `0x1::coin` / `0x1::fungible_asset` paired-FA paths | `FW/coin.move`, `FW/fungible_asset.move` |
-| `DeriveRef` | `ObjectGroup` member `DeriveRefPod` at `0xa` (custody line 51) | `0x1::primary_fungible_store` | store derivation under metadata `0xa` |
-| `ExtendRef` | field of `0x7::confidential_asset::FAController` at `0x7` (custody line 36) | `0x7::confidential_asset` | extend paths under `FW/../../../aptos-experimental` pin |
+| `SignerCapability` offer (ACTIVE, self) | `Account.signer_capability_offer` at `0x14732031...676d` -> same address | `0x1::account` | as above; claiming requires an eligible existing signer of `0x1473...` itself (section 6) |
+| `SetVersionCapability` | resource at `0x1` (alpha:148) | `0x1::version` | `FW/configs/version.move` |
+| `MintCapability<TaoCoin>` | field of `0x1::tao_deposit::Mint` at `0x1` (custody:9) | `0x1::tao_deposit` | private `consume` lines 47-67 (host dispatch only); friend `initialize` lines 33-39 |
+| `BurnCapability<TaoCoin>` | field of `0x1::tao_withdraw::Authority` at `0x1` (custody:10) | `0x1::tao_withdraw` | `withdraw` entry lines 53-65 (burns caller-own funds) |
+| `BurnRef` | field of `0x1::transaction_fee::AptosFABurnCapabilities` at `0x1` (custody:11) | `0x1::transaction_fee` | stored/converted at genesis (`store_aptos_coin_burn_cap` lines 94-110); no observed public consumer; fee flows transfer to the holding address (`burn_fee` lines 85-87) rather than burn |
+| `MintRef` (Some) / `TransferRef` (Some) | `ObjectGroup` member `PairedFungibleAssetRefs` at `0xa` (custody:49-50) | `0x1::coin` / `0x1::fungible_asset` paired-FA paths | field order `mint_ref_opt, transfer_ref_opt, burn_ref_opt` (`FW/coin.move` lines 269-273); at this root both `.e` candidates are inhabited and `burn_ref_opt` is `None`; the reviewer reproduced the BCS triple `(Some(0xa), Some(0xa), None)` matching alpha:236. Presence is not any user's control. The `#276` root alone has `(Some, None, Some)` with its captured TransferRef held privately elsewhere |
+| `DeriveRef` | `ObjectGroup` member `DeriveRefPod` at `0xa` (custody:51) | `0x1::primary_fungible_store` | store derivation under metadata `0xa` |
+| `ExtendRef` | field of `0x7::confidential_asset::FAController` at `0x7` (custody:36) | `0x7::confidential_asset` | module-private signers `get_fa_store_signer` (lines 1066-1070) and `get_fa_config_signer` (lines 1092-1099) in `FW/../../aptos-experimental/sources/confidential_asset/confidential_asset.move` derive signers for the extended FA-store/FAConfig objects, not for arbitrary addresses |
 
-"Storage location is not effective authority" (custody scope line 61):
-the custodian column states which module owns the type and where the
-value sits; whether a public transaction can reach a use of each value is
-the open item in "Gaps".
+"Storage location is not effective authority" (custody:61): the
+defining-module column states which module owns each type and where the
+value sits; whether a public transaction can reach a use of each value
+is the open item in section 7.
 
-## 6. Signer paths at the Move layer (scoped)
+Type definitions are not instances: the published `0x7::veiled_coin`
+module (alpha:205) defines `VeiledCoinMinter { signer_cap:
+account::SignerCapability }` (`FW/../../aptos-experimental/sources/veiled_coin/veiled_coin.move`
+lines 207-211). No `VeiledCoinMinter` instance is identified in this
+state; the type definition alone grants nothing, and any future
+instantiation would be new state to classify.
 
-No genesis row provides a `SignerCapability`: the typed inventory lists
-no `SignerCapability`/`RotationCapability` resource anywhere (grep: 0
-hits), and the state paths that would mint one - governance resolution
-and the testnet helper - cannot complete at this root (sections 2, 4).
-This pins the Move layer at genesis; it does not rule out later state
-changes or non-Move/native paths (section 7).
+## 6. Signer authority at the Move layer: named paths only
 
-The only active offer is a self-offer. Claiming it
-(`account::create_authorized_signer`, `FW/account/account.move`
-lines 987-999) requires the caller already to be a signer of the
-recipient, i.e. of `0x14732031...676d` - the offeror itself. That
-account's stored authentication key is exactly 32 zero bytes
-(custody line 2; the custody tool checks
-`account.authentication_key() == &[0u8; 32]` at
-`v3_genesis_custody_inventory.rs` lines 262-264), which matches no
-public-key-derived authentication key, so no Ed25519 or multi-Ed25519
-authenticator can create the required signer, and its rotation offer is
-inactive, so no rotation proof path applies. The self-offer grants no
-additional signer authority by itself: at this genesis nobody holds a
-signer of the recipient through it, and holding it would already mean
-holding the authority the offer appears to grant.
+No genesis row provides a `SignerCapability` value: the typed inventory
+lists no `SignerCapability`/`RotationCapability` resource anywhere
+(grep: 0 hits), and the named state paths that would mint one -
+governance resolution and the testnet helper - cannot complete at this
+root (sections 2, 4). Genesis also drops the framework and reserved
+account capabilities by construction (`FW/genesis.move` lines 87-108).
 
-Consequently this section does not claim the absence of usable signer
-paths overall. It shows that, at the pinned genesis state and under
-Move-layer rules, no stored capability or offer hands a party a signer
-that the party does not already need independent authentication for.
-Whether native, host-dispatch, or account-abstraction reachability can
-produce a signer is exactly the open question delegated to the
-reachability audit (section 7).
+The self-offer adds no new or cross-address authority by itself:
+`create_authorized_signer` (lines 987-999) checks an existing eligible
+signer of the caller against the self-offer. At this genesis nobody
+holds such a signer through the offer; holding one would already mean
+holding the authority. The holding account's stored authentication key
+is exactly 32 zero bytes (custody:2; check at
+`v3_genesis_custody_inventory.rs` lines 262-264), which no
+public-key-derived authentication key is known to produce - this is
+computational preimage resistance, not impossibility. Its rotation offer
+is inactive, which excludes that one delegated rotation route, not all
+key rotation or signer creation routes.
 
-Modules whose bytecode is published but that grant no signer at genesis:
-`0x3`/`0x4` token modules, `0x7` experimental modules (24, including
-`confidential_asset`), `0xa11ce::exit_recipient` (1). None of them
-defines a resource holding a signer capability (alpha inventory lines
-91-257; custody candidates cover all 32 typed capability values with
-`unknown=0`).
+Account existence and signer authority are different questions. With
+feature 91 enabled, an address without an explicit `Account` row is
+treated as an implicit account (`FW/account/account.move` lines 337-350)
+whose expected authentication key falls back to `bcs::to_bytes(&addr)`
+(lines 424-433). "No explicit resource at `0xa550c18`" therefore does
+not prove "no signer authority can ever exist there"; it shows no
+capability or key material is stored there at this root.
 
-## 7. Gaps and blockers (stated honestly)
+Account abstraction is a live admission surface at this profile:
+features 85 (`ACCOUNT_ABSTRACTION`, `FW/../../move-stdlib/sources/configs/features.move`
+line 629) and 88 (`DERIVABLE_ACCOUNT_ABSTRACTION`, line 656) are both
+enabled in the serialized `Features` whose value digest
+`7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0`
+matches this root (reviewer-verified against the serialized value; the
+digest binds this root and the `#276` root). The `DerivableDispatchableAuthenticator`
+registry resource exists at `0x1` (alpha:176); its registered function
+contents are not classified by either readback. The admission path
+enforces registry membership and derived-address equality
+(`FW/account/account_abstraction.move` lines 264-302), but what the
+registered functions return is exactly the open native/authenticator
+question (section 7).
 
-1. Effective access-path reachability is NOT closed. The custody scope
-   states it: "selected and name-matched types only, not exhaustive
-   authority detection; byte vectors and access reachability need
-   separate review; storage location is not effective authority"
-   (custody line 61). open-deployments-2 confirms: byte vectors/unknown
-   names and effective access paths are not exhaustive; there is no
-   closed comprehensive access-path inventory. The alpha-guard audit of
-   privileged/native signer reachability is parallel and pending.
-2. Native/host paths: `tao_deposit::consume` is reached by the fixed
-   host dispatch, outside Move visibility rules. Binding that dispatch
-   to the accepted-transition proof path is the deposit-boundary
-   workstream's qualification, not this section's claim.
-3. Account abstraction: `0x1::account_abstraction::DerivableDispatchableAuthenticator`
-   configuration exists at `0x1` (alpha inventory line 176). Whether any
-   dispatchable authenticator is reachable for the genesis accounts is
-   part of the pending native-signer audit. Feature bits in the shared
-   config include 65 (`OPERATIONS_DEFAULT_TO_FA_APT_STORE`, pinned
-   `FW/../move-stdlib/sources/configs/features.move` line 548) and 91
-   (`DEFAULT_ACCOUNT_RESOURCE`, line 684) enabled; 50/67/68 (concurrent
-   FA balance paths, lines 409, 559, 569) disabled; 28 and 36 have no
-   constant in this pinned framework.
-4. Opaque values: `ObjectCore` owner fields (for the `0x2881...4527`
-   primary store and `0x5d35...5db9`) are not decoded in the typed
-   readback; the store-to-account attribution in section 1 rests on the
-   recomputed derivation, not a decoded owner field. Effective control
-   of stores and refs belongs to the escrow/boundary workstream
-   (`#272`/`#274`), which separately notes the frozen-holder transfer
-   bypass is not qualified (`docs/design/V3-INTEGRATION.md` lines
-   58-60).
-5. Bytecode-to-source re-verification: the bundle digest
-   (`framework_digest=558cf90c...` at root `a57b8a04...`) and module
-   identity checks (`v3_genesis_alpha_inventory.rs` lines 233-241; the
-   custody tool re-derives and matches all 162 modules) pin the
-   bytecode, but a per-module disassembly diff against the pinned
-   sources was not performed in this section.
-6. The `#276` abort evidence (section 4) lives on the escrow-profile
-   framework, not on the `#222` framework digest. If the funded v3
-   genesis recipe selects the escrow profile, `84f0bc5e` closes the
-   helper structurally; otherwise the section-4 state-based close
-   applies at the audited root.
+Accordingly, this section makes no claim about signer paths beyond the
+named ones: the governance/testnet/self-offer routes above do not yield
+a signer at this root, and the self-offer adds no authority. Whether any
+native, host-dispatch, account-abstraction, or future-transition route
+can create usable signer authority is open (section 7).
+
+## 7. Open questions (not closed by this section)
+
+Layered explicitly, since they fail differently:
+
+1. Root inventory (what this section covers). Limits: the alpha grep is
+   a name-level classifier, not semantic identification of every asset
+   or generic FA event; `raw=0` (alpha:258) counts no raw state KEYS,
+   not absence of opaque bytes inside typed values; `unknown=0`
+   (custody:60) covers selected and name-matched candidates only
+   (custody:61); table rows beyond the 5 attempted and `ObjectCore`
+   owner fields are undecoded.
+2. Move definitions and the friend graph (partially covered). Type
+   definitions that could hold authority but show no instance:
+   `VeiledCoinMinter` (section 5). Genesis capability drops are pinned
+   (`FW/genesis.move` lines 87-108). Package-registry, module/upgrade,
+   metadata, store-creation, and table policies after genesis -
+   including who may create new objects, stores, or capability-holding
+   resources - are not inventoried here.
+3. Native/host dispatch and authenticator admission (open).
+   `tao_deposit::consume` binding to accepted transitions is the
+   deposit-boundary workstream's qualification; AA features 85/88 are
+   enabled and the registry contents are unclassified (section 6);
+   accepted VM/authenticator modes and any system/privileged updates
+   need their own review. This is the alpha-guard/native-signer audit's
+   scope.
+4. Effects reachable in future accepted transitions (open). Every final
+   kept write and event - including newly created objects, generic FA
+   events, and any state a future governance or AA change could mint -
+   must be classified with unknown cases failing closed. `#269`
+   specifies that guest-side check; this section neither implements nor
+   proves it.
+
+Qualification steps that would upgrade this evidence: a whole-bundle
+byte-hash reproduction from the pinned sources and compiler, plus an
+embedded-snapshot module crosscheck (source-to-bytecode identity beyond
+module-ID checks - the custody tool decodes module identities at its
+lines 229-244 but does not compare rebuilt bytes), and the reachability
+audit above. Extrapolations from this snapshot bind the selected
+genesis, the live code at its digest, and the exact VM/feature profile;
+none of the observations here transfers to other roots or later
+versions without re-verification.
+
+Conditional narrower conclusion: no observed Alpha `CoinInfo`, FA
+`Metadata`, or Alpha-labeled state under the reported classifiers at
+`#222` genesis; the named governance/testnet paths do not yield a signer
+at that root; and the self-offer adds no authority. This is not proof of
+exhaustive asset, signer, or lifetime governance closure.
 
 ## Citation index
 
 - Alpha inventory: `inventory.txt` lines 1 (root pin), 91, 106, 132-133
-  (coin), 144, 148, 150, 155, 158-159, 165-170, 176, 229-257 (0xa FA,
-  store objects and refs), 258 (counts), 259 (scope); sha256
-  `0b25f585...`.
+  (coin), 144, 148, 150, 155, 158-159, 165-170 (fee BurnRef at 165;
+  governance rows 166-170), 176, 205 (veiled_coin module), 229-257
+  (0xa FA, holding store objects and refs), 236
+  (`PairedFungibleAssetRefs`), 258 (counts: raw state keys), 259
+  (scope); sha256 `0b25f585...`.
 - Custody readback: `inventory.txt` lines 1, 2-3 (active self-offer,
   zero auth key), 4-59 (all 24 offer wrappers and 8 capability
-  candidates), 60 (32/0/5 summary), 61 (scope); sha256 `fcf87e8c...`.
-- `#276` evidence (all facts below belong to the diagnostic root
-  `e3e63359...`, not the audited `a57b8a04...` root): `genesis-output.log`
-  (diagnostic readback twice, holder `0xc81398fe...`, frozen/untransferable
-  store, `transfer_ref_opt=None`, `a550c18` no resource,
-  `features_sha3=7f0aebd6...`, `ZERO ESCROW DIAGNOSTIC` label); commit
-  `84f0bc5e`
-  (`governance-hardening.patch` lines: abort replacement, two tests
-  `@0xa550c18` expecting `0x5000b`, spec `aborts_if true`).
+  candidates; 49-50 both paired refs), 60 (32/0/5 summary), 61 (scope);
+  sha256 `fcf87e8c...`.
+- Same-root readback: `genesis-output.txt` lines 1-3 (zero supplies),
+  4-6 (holding primary store verified, balance 0), 7-10 (tao_deposit
+  state), 12-13 (feature/gas digests), 14-16 (account rows),
+  17 (`framework_digest=558cf90c...`), 18 ("UNPINNED V3 MEASUREMENT
+  (NOT AUDITED, NOT AN ADMISSION GATE)"; root, `bundle=60173a81...`,
+  parent), repeated at 19-36.
+- `#276` evidence (all facts belong to root `e3e63359...` and its own
+  framework profile): `genesis-output.log` (holder `0xc81398fe...`,
+  frozen/untransferable store, `transfer_ref_opt=None`,
+  `a550c18` no explicit resource, `ZERO ESCROW DIAGNOSTIC` label);
+  commit `84f0bc5e` (`governance-hardening.patch`: unconditional abort,
+  two tests `@0xa550c18` expecting `0x5000b`, spec `aborts_if true`).
 - Pinned framework source:
   `~/ranvier-worktrees/v3-genesis-evidence-800842e/materialized-source/aptos-move/framework/aptos-framework/sources/`:
-  `aptos_governance.move` 82, 192-208, 635-662, 708-712, 722-728,
-  746-749; `tao_coin.move` 23-27, 40-61, 65-69, 74-90, 94-109, 113-135;
-  `tao_deposit.move` 3, 13-23, 33-39, 44-67; `tao_withdraw.move` 18,
-  32-36, 53-65; `system_addresses.move` 14-24; `account/account.move`
-  86-90, 909-933, 987-999; `object.move` 75, 227-235;
-  `primary_fungible_store.move` 94; `governance_proposal.move` 7-9;
-  `../move-stdlib/sources/configs/features.move` 409, 548, 559, 569,
-  684; `Move.toml` `core_resources = "0xA550C18"` and upstream pin
-  `e33e3c1b9e8c4780b488df66fed58ee990de8b16`.
+  `aptos_governance.move` 60, 82, 192-209 (assert at 197), 635-662,
+  708-712, 722-728, 746-749; `tao_coin.move` 23-27, 40-61, 65-69, 74-90,
+  94-109, 125-135; `tao_deposit.move` 3, 13-23, 33-39, 44-67;
+  `tao_withdraw.move` 18, 32-36, 53-65; `transaction_fee.move` 80-87,
+  94-123; `genesis.move` 85-110; `system_addresses.move` 6, 14-24;
+  `voting.move` 129-136; `coin.move` 269-273; `fungible_asset.move`
+  184-207; `account/account.move` 86-90, 337-350, 424-433, 909-933,
+  987-999; `account/account_abstraction.move` 264-302;
+  `configs/version.move`; `governance_proposal.move` 7-9;
+  `FW/../../move-stdlib/sources/configs/features.move` 409, 548, 559,
+  569, 629, 656, 684;
+  `FW/../../move-stdlib/sources/error.move` 34, 37, 43;
+  `FW/../../aptos-experimental/sources/veiled_coin/veiled_coin.move`
+  207-211;
+  `FW/../../aptos-experimental/sources/confidential_asset/confidential_asset.move`
+  1066-1070, 1092-1099; `Move.toml` `core_resources = "0xA550C18"` and
+  upstream pin `e33e3c1b9e8c4780b488df66fed58ee990de8b16`; upstream VM
+  `third_party/move/move-vm/types/src/values/values_impl.rs` 4172-4175
+  (MISSING_DATA) and `types/src/on_chain_config/aptos_features.rs` 48,
+  56 (flag names 28/36).
 - Tools: `crates/ranvier-aptos-executor/examples/v3_genesis_alpha_inventory.rs`
-  at `9613a5f9` lines 30-32, 76, 83, 233-241;
-  `crates/ranvier-aptos-executor/examples/v3_genesis_custody_inventory.rs`
-  at `f8f7f0e6` lines 228, 252-270.
+  at `9613a5f9` lines 30-32, 76, 83 (pins), 113-124 (module identity
+  checks); `crates/ranvier-aptos-executor/examples/v3_genesis_custody_inventory.rs`
+  at `f8f7f0e6` lines 211-228 (parent hash/root/chain pins), 229-244
+  (module identity decode only, no rebuilt-byte comparison), 252-270
+  (active offers and zero-key check).
