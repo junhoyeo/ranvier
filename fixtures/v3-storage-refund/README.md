@@ -48,3 +48,11 @@ directory is created, it retains no artifacts; the operator must separately
 capture command stdout/stderr and exit status. If capture returns an output,
 the driver writes the observed result before checking that it succeeded. No
 candidate is a signed pin until independently audited and explicitly approved.
+
+`capture_fixed_cases_candidate.rs` is also source-only. In the isolated native
+workspace place `support/sign_fixed_cases.rs` next to it as a support module,
+not as an auto-discovered example. Its Cargo package needs `serde` with `derive`
+for decoding the canonical control prestate. The driver may leave a partial
+output directory when any case fails; that directory is not success. Capture
+stdout, stderr and exit status separately. The OOG control validates the actual
+slot preimage and one-byte append but is not an instruction trace.

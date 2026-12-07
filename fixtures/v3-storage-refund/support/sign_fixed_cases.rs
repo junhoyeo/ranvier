@@ -1,14 +1,12 @@
 //! Source-only signing preparation for fixed, nonredeemable local diagnostics.
 //! Not linked into #276; produces no VM output, state root, authority or proof.
 use anyhow::{ensure, Result};
-use aptos_crypto::HashValue;
 use aptos_transaction_simulation::Account;
 use aptos_types::{
     chain_id::ChainId,
     transaction::{EntryFunction, SignedTransaction},
 };
 use move_core_types::{identifier::Identifier, language_storage::ModuleId};
-use std::{env, fs, path::PathBuf};
 
 const PUBLISHER: &str = "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
 const CREATOR: &str = "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718";
@@ -93,19 +91,4 @@ pub fn signed_cases() -> Result<Vec<(&'static str, SignedTransaction)>> {
         ),
     ];
     Ok(cases.into_iter().collect())
-}
-
-fn main() -> Result<()> {
-    let args = env::args().skip(1).map(PathBuf::from).collect::<Vec<_>>();
-    let [output] = args.as_slice() else {
-        anyhow::bail!("usage: sign_fixed_cases NEW_OUTPUT_DIR");
-    };
-    fs::create_dir(output)?;
-    for (name, tx) in signed_cases()? {
-        let bytes = bcs::to_bytes(&tx)?;
-        fs::write(output.join(name), &bytes)?;
-        println!("{name} sha3={:x}", HashValue::sha3_256_of(&bytes));
-    }
-    println!("synthetic candidate signatures only; no executed transition or pin");
-    Ok(())
 }

@@ -1,6 +1,6 @@
 //! Candidate capture ONLY. No result is an approved pin, L1 evidence, proof,
 //! or production authority. Integrate only into the reviewed isolated VM graph.
-#[path = "sign_fixed_cases.rs"]
+#[path = "support/sign_fixed_cases.rs"]
 mod sign_fixed_cases;
 
 use anyhow::{ensure, Context, Result};
@@ -16,10 +16,18 @@ use move_core_types::{
     vm_status::{AbortLocation, VMStatus},
 };
 use ranvier_v3_native_diagnostic::{FixtureCandidateResult, RootCheckedDiagnostic};
+use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
     path::{Path, PathBuf},
 };
+
+#[derive(Deserialize, Serialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: ranvier_aptos_executor::StateSnapshot,
+}
 
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", HashValue::sha3_256_of(bytes))
@@ -147,11 +155,24 @@ fn main() -> Result<()> {
         .map(|(_, op)| op)
         .context("control slot write missing")?;
     let value = op.as_state_value_opt().context("control deleted slot")?;
-    let mut expected = vec![0x5au8; 4096];
+    let pre: Parent = bcs::from_bytes(&control_result.parent_bcs)?;
+    ensure!(
+        pre.tag == *b"RVAPAR01" && bcs::to_bytes(&pre)? == control_result.parent_bcs,
+        "noncanonical control parent"
+    );
+    let before = pre
+        .values
+        .get(&slot)
+        .context("control parent slot missing")?;
+    let mut expected: Vec<u8> = bcs::from_bytes(before.bytes())?;
+    ensure!(
+        expected == vec![0x5au8; 4096],
+        "unexpected control slot preimage"
+    );
     expected.push(1);
     ensure!(
         bcs::from_bytes::<Vec<u8>>(value.bytes())? == expected,
-        "control did not append exact byte"
+        "control did not append exactly one byte to the actual preimage"
     );
     ensure!(
         oog_result
