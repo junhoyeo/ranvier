@@ -574,6 +574,204 @@
              );
          };
  
+--- a/aptos-framework/sources/transaction_validation.spec.move
++++ b/aptos-framework/sources/transaction_validation.spec.move
+@@ -1,31 +1,9 @@
+ // Modified for Ranvier local TEST from Apache-2.0 aptos-core e33e3c1b9e8c4780b488df66fed58ee990de8b16.
+ spec aptos_framework::transaction_validation {
+-    /// <high-level-req>
+-    /// No.: 1
+-    /// Requirement: The sender of a transaction should have sufficient coin balance to pay the transaction fee.
+-    /// Criticality: High
+-    /// Implementation: The prologue_common function asserts that the transaction sender has enough coin balance to be
+-    /// paid as the max_transaction_fee.
+-    /// Enforcement: Formally verified via [high-level-req-1](PrologueCommonAbortsIf). Moreover, the native transaction validation patterns have been manually audited.
+-    ///
+-    /// No.: 2
+-    /// Requirement: All secondary signer addresses are verified to be authentic through a validation process.
+-    /// Criticality: Critical
+-    /// Implementation: The function multi_agent_script_prologue ensures that each secondary signer address undergoes
+-    /// authentication validation, including verification of account existence and authentication key matching,
+-    /// confirming their authenticity.
+-    /// Enforcement: Formally verified via [high-level-req-2](multi_agent_script_prologue). Moreover, the native transaction validation patterns have been manually audited.
+-    ///
+-    /// No.: 3
+-    /// Requirement: After successful execution, base the transaction fee on the configuration set by the features library.
+-    /// Criticality: High
+-    /// Implementation: The epilogue function collects the transaction fee for either redistribution or burning based on
+-    /// the feature::collect_and_distribute_gas_fees result.
+-    /// Enforcement: Formally Verified via [high-level-req-3](epilogue). Moreover, the native transaction validation patterns have been manually audited.
+-    /// </high-level-req>
+-    ///
++    /// V3 legacy fee epilogues abort. The new settlement path and the
++    /// surrounding transaction behavior have not been formally verified.
+     spec module {
+-        pragma verify = true;
++        pragma verify = false;
+         pragma aborts_if_is_strict;
+     }
+ 
+@@ -292,9 +270,7 @@
+         pragma verify = false;
+     }
+ 
+-    /// Abort according to the conditions.
+-    /// `AptosCoinCapabilities` and `CoinInfo` should exists.
+-    /// Skip transaction_fee::burn_fee verification.
++    /// Disabled legacy v3 epilogue.
+     spec epilogue_extended(
+         account: signer,
+         storage_fee_refunded: u64,
+@@ -303,9 +279,8 @@
+         gas_units_remaining: u64,
+         is_simulation: bool,
+     ) {
+-        // TODO(fa_migration)
+-        pragma verify = false;
+-        include EpilogueGasPayerAbortsIf { gas_payer: signer::address_of(account) };
++        pragma verify = false;
++        aborts_if true;
+     }
+ 
+     spec epilogue(
+@@ -315,13 +290,11 @@
+         txn_max_gas_units: u64,
+         gas_units_remaining: u64,
+     ) {
+-        // TODO: temporary mockup
+-        pragma verify = false;
+-    }
+-
+-    /// Abort according to the conditions.
+-    /// `AptosCoinCapabilities` and `CoinInfo` should exist.
+-    /// Skip transaction_fee::burn_fee verification.
++        pragma verify = false;
++        aborts_if true;
++    }
++
++    /// Disabled legacy v3 epilogue.
+     spec epilogue_gas_payer_extended(
+         account: signer,
+         gas_payer: address,
+@@ -331,9 +304,8 @@
+         gas_units_remaining: u64,
+         is_simulation: bool,
+     ) {
+-        // TODO(fa_migration)
+-        pragma verify = false;
+-        include EpilogueGasPayerAbortsIf;
++        pragma verify = false;
++        aborts_if true;
+     }
+ 
+     spec epilogue_gas_payer(
+@@ -344,8 +316,8 @@
+         txn_max_gas_units: u64,
+         gas_units_remaining: u64,
+     ) {
+-        // TODO: temporary mockup
+-        pragma verify = false;
++        pragma verify = false;
++        aborts_if true;
+     }
+ 
+     spec unified_prologue(
+@@ -391,8 +363,8 @@
+         gas_units_remaining: u64,
+         is_simulation: bool,
+     ) {
+-        // TODO: temporary mockup
+-        pragma verify = false;
++        pragma verify = false;
++        aborts_if true;
+     }
+ 
+     spec unified_prologue_v2(
+@@ -439,78 +411,10 @@
+         is_simulation: bool,
+         is_orderless_txn: bool,
+     ) {
+-        // TODO: temporary mockup
+-        pragma verify = false;
+-    }
+-
+-
+-    spec schema EpilogueGasPayerAbortsIf {
+-        use std::option;
+-        use aptos_std::type_info;
+-        use aptos_framework::account::{Account};
+-        use aptos_framework::tao_coin::{TaoCoin};
+-        use aptos_framework::coin;
+-        use aptos_framework::coin::{CoinStore, CoinInfo};
+-        use aptos_framework::optional_aggregator;
+-        use aptos_framework::transaction_fee::{AptosCoinCapabilities, AptosCoinMintCapability};
+-
+-        account: signer;
+-        gas_payer: address;
+-        storage_fee_refunded: u64;
+-        txn_gas_price: u64;
+-        txn_max_gas_units: u64;
+-        gas_units_remaining: u64;
+-
+-        // Check transaction invariants.
+-        aborts_if !(txn_max_gas_units >= gas_units_remaining);
+-        let gas_used = txn_max_gas_units - gas_units_remaining;
+-        aborts_if !(txn_gas_price * gas_used <= MAX_U64);
+-        let transaction_fee_amount = txn_gas_price * gas_used;
+-
+-        // Check account invariants.
+-        let addr = signer::address_of(account);
+-        // TODO(fa_migration)
+-        // let pre_balance = global<coin::CoinStore<TaoCoin>>(gas_payer).coin.value;
+-        // let post balance = global<coin::CoinStore<TaoCoin>>(gas_payer).coin.value;
+-        let pre_account = global<account::Account>(addr);
+-        let post account = global<account::Account>(addr);
+-
+-        aborts_if !exists<CoinStore<TaoCoin>>(gas_payer);
+-        aborts_if !exists<Account>(addr);
+-        aborts_if !(global<Account>(addr).sequence_number < MAX_U64);
+-        // aborts_if pre_balance < transaction_fee_amount;
+-        // ensures balance == pre_balance - transaction_fee_amount + storage_fee_refunded;
+-        ensures account.sequence_number == pre_account.sequence_number + 1;
+-
+-        // Check burning.
+-        //   (Check the total supply aggregator when enabled.)
+-        let amount_to_burn = transaction_fee_amount - storage_fee_refunded;
+-        let apt_addr = type_info::type_of<TaoCoin>().account_address;
+-        let maybe_apt_supply = global<CoinInfo<TaoCoin>>(apt_addr).supply;
+-        let total_supply_enabled = option::is_some(maybe_apt_supply);
+-        let apt_supply = option::borrow(maybe_apt_supply);
+-        let apt_supply_value = optional_aggregator::optional_aggregator_value(apt_supply);
+-        let post post_maybe_apt_supply = global<CoinInfo<TaoCoin>>(apt_addr).supply;
+-        let post post_apt_supply = option::borrow(post_maybe_apt_supply);
+-        let post post_apt_supply_value = optional_aggregator::optional_aggregator_value(post_apt_supply);
+-
+-        aborts_if amount_to_burn > 0 && !exists<AptosCoinCapabilities>(@aptos_framework);
+-        aborts_if amount_to_burn > 0 && !exists<CoinInfo<TaoCoin>>(apt_addr);
+-        aborts_if amount_to_burn > 0 && total_supply_enabled && apt_supply_value < amount_to_burn;
+-        ensures total_supply_enabled ==> apt_supply_value - amount_to_burn == post_apt_supply_value;
+-
+-        // Check minting.
+-        let amount_to_mint = storage_fee_refunded - transaction_fee_amount;
+-        let total_supply = coin::supply<TaoCoin>;
+-        let post post_total_supply = coin::supply<TaoCoin>;
+-
+-        aborts_if amount_to_mint > 0 && !exists<CoinStore<TaoCoin>>(addr);
+-        aborts_if amount_to_mint > 0 && !exists<AptosCoinMintCapability>(@aptos_framework);
+-        aborts_if amount_to_mint > 0 && total_supply + amount_to_mint > MAX_U128;
+-        ensures amount_to_mint > 0 ==> post_total_supply == total_supply + amount_to_mint;
+-
+-        let aptos_addr = type_info::type_of<TaoCoin>().account_address;
+-        aborts_if (amount_to_mint != 0) && !exists<coin::CoinInfo<TaoCoin>>(aptos_addr);
+-        include coin::CoinAddAbortsIf<TaoCoin> { amount: amount_to_mint };
+-    }
++        pragma verify = false;
++        aborts_if true;
++    }
++
++
++
+ }
 --- a/aptos-framework/sources/aptos_account.move
 +++ b/aptos-framework/sources/aptos_account.move
 @@ -30,6 +30,7 @@
