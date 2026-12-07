@@ -6,8 +6,8 @@ use anyhow::{ensure, Context, Result};
 use aptos_types::{
     account_address::create_derived_object_address,
     account_config::{
-        CoinInfoResource, ConcurrentFungibleBalanceResource, ConcurrentSupplyResource,
-        FungibleStoreResource, ObjectGroupResource, TypeInfoResource,
+        CoinInfoResource, CoinStoreResource, ConcurrentFungibleBalanceResource,
+        ConcurrentSupplyResource, FungibleStoreResource, ObjectGroupResource, TypeInfoResource,
     },
     state_store::{state_key::StateKey, StateView},
 };
@@ -83,14 +83,17 @@ pub fn supply(state: &impl StateView) -> Result<u128> {
     );
     coin.checked_add(current).context("supply overflow")
 }
-/// Require the actual plain primary FA store used by the v3 fee epilogue.
-/// The legacy CoinStore balance is not backing for this purpose.
-pub fn holding_fa_balance(state: &impl StateView, holder: AccountAddress) -> Result<u64> {
+/// Return the plain primary FA store, if present. Sparse callers must provide
+/// authenticated absence for a missing object group.
+fn plain_fa_balance(state: &impl StateView, owner: AccountAddress) -> Result<Option<u64>> {
     let key = StateKey::resource_group(
-        &create_derived_object_address(holder, AccountAddress::TEN),
+        &create_derived_object_address(owner, AccountAddress::TEN),
         &ObjectGroupResource::struct_tag(),
     );
-    let group: ObjectGroupResource = bcs::from_bytes(&read(state, &key)?)?;
+    let Some(raw) = state.get_state_value(&key)? else {
+        return Ok(None);
+    };
+    let group: ObjectGroupResource = bcs::from_bytes(raw.bytes())?;
     ensure!(
         group
             .group
@@ -98,17 +101,32 @@ pub fn holding_fa_balance(state: &impl StateView, holder: AccountAddress) -> Res
             .is_none(),
         "unexpected concurrent FA balance"
     );
-    let store: FungibleStoreResource = bcs::from_bytes(
-        group
-            .group
-            .get(&FungibleStoreResource::struct_tag())
-            .context("missing holding FA store")?,
-    )?;
-    ensure!(
-        store.metadata == AccountAddress::TEN,
-        "wrong holding metadata"
-    );
-    Ok(store.balance)
+    let Some(bytes) = group.group.get(&FungibleStoreResource::struct_tag()) else {
+        return Ok(None);
+    };
+    let store: FungibleStoreResource = bcs::from_bytes(bytes)?;
+    ensure!(store.metadata == AccountAddress::TEN, "wrong FA metadata");
+    Ok(Some(store.balance))
+}
+
+/// Read a receiver's CoinStore and plain primary FA balance. Callers must also
+/// authenticate the TaoCoin pairing and profile, for example via `supply` on
+/// the same state. Missing stores count as zero only when absence is proven.
+pub fn tao_balance(state: &impl StateView, owner: AccountAddress) -> Result<u64> {
+    let key = StateKey::resource_typed::<CoinStoreResource<TaoCoinType>>(&owner)?;
+    let coin = state
+        .get_state_value(&key)?
+        .map(|value| bcs::from_bytes::<CoinStoreResource<TaoCoinType>>(value.bytes()))
+        .transpose()?
+        .map_or(0, |store| store.coin());
+    coin.checked_add(plain_fa_balance(state, owner)?.unwrap_or(0))
+        .context("receiver balance overflow")
+}
+
+/// Require the actual plain primary FA store used by the v3 fee epilogue.
+/// The legacy CoinStore balance is not backing for this purpose.
+pub fn holding_fa_balance(state: &impl StateView, holder: AccountAddress) -> Result<u64> {
+    plain_fa_balance(state, holder)?.context("missing holding FA store")
 }
 
 #[cfg(test)]
@@ -263,6 +281,76 @@ mod tests {
         assert!(supply(&state).is_err());
         put(&mut state, group_key(AccountAddress::TEN), vec![255]);
         assert!(supply(&state).is_err());
+    }
+    #[test]
+    fn receiver_reads_both_branches_and_rejects_ambiguous_balances() {
+        use aptos_types::event::{EventHandle, EventKey};
+        let (mut state, _, _, _) = fixture(17, 23);
+        let owner = AccountAddress::ONE;
+        let coin_key = StateKey::resource_typed::<CoinStoreResource<TaoCoinType>>(&owner).unwrap();
+        let group_key = group_key(create_derived_object_address(owner, AccountAddress::TEN));
+        assert_eq!(tao_balance(&state, owner).unwrap(), 0);
+        let coin = |amount| {
+            CoinStoreResource::<TaoCoinType>::new(
+                amount,
+                false,
+                EventHandle::new(EventKey::new(0, owner), 0),
+                EventHandle::new(EventKey::new(1, owner), 0),
+            )
+        };
+        put(
+            &mut state,
+            coin_key.clone(),
+            bcs::to_bytes(&coin(17)).unwrap(),
+        );
+        assert_eq!(tao_balance(&state, owner).unwrap(), 17);
+        let tag = FungibleStoreResource::struct_tag();
+        let mut group = ObjectGroupResource::default();
+        group.group.insert(
+            tag.clone(),
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::TEN, 23, false)).unwrap(),
+        );
+        put(
+            &mut state,
+            group_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert_eq!(tao_balance(&state, owner).unwrap(), 40);
+        put(
+            &mut state,
+            coin_key.clone(),
+            bcs::to_bytes(&coin(u64::MAX)).unwrap(),
+        );
+        assert!(tao_balance(&state, owner).is_err());
+        put(&mut state, coin_key, bcs::to_bytes(&coin(17)).unwrap());
+        group.group.insert(
+            tag.clone(),
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::TEN, 0, false)).unwrap(),
+        );
+        group
+            .group
+            .insert(ConcurrentFungibleBalanceResource::struct_tag(), vec![]);
+        put(
+            &mut state,
+            group_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(tao_balance(&state, owner).is_err());
+        group
+            .group
+            .remove(&ConcurrentFungibleBalanceResource::struct_tag());
+        group.group.insert(
+            tag,
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::ONE, 1, false)).unwrap(),
+        );
+        put(
+            &mut state,
+            group_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(tao_balance(&state, owner).is_err());
+        put(&mut state, group_key, vec![255]);
+        assert!(tao_balance(&state, owner).is_err());
     }
     #[test]
     fn holding_requires_the_correct_plain_fa_store() {
