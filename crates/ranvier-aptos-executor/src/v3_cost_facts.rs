@@ -60,6 +60,44 @@ pub fn evaluate_ordinary_kept_batch(
     Ok(OrdinaryBatchCost { gas_used_total, proving_cost_total: u128::from(work) })
 }
 
+/// Evaluate a restricted decoded replay containing ordered system-deposit
+/// outputs followed by ordinary user outputs. Forced records are not supported.
+/// Deposit count and signed bytes come from the same decoded replay, and gas
+/// components come from the supplied outputs. Callers must prove that the
+/// system outputs came from the exact record dispatches and user outputs came
+/// from the same execution; this function is not such proof or qualification.
+pub fn evaluate_replay_without_forced(
+    compiled: &crate::execution_spec::CompiledExecutionSpecV1,
+    replay: &crate::v3_replay_envelope::DecodedReplay<'_>,
+    witness_bytes: &[u8],
+    outputs: &[TransactionOutput],
+) -> Result<OrdinaryBatchCost> {
+    use aptos_types::transaction::{ExecutionStatus, TransactionStatus};
+    use crate::v3_replay_envelope::ReplayEnvelope;
+    let ReplayEnvelope::V1(body) = replay.envelope();
+    ensure!(body.forced.is_empty(), "forced items unsupported by this diagnostic");
+    let deposits = body.issuance.len();
+    ensure!(outputs.len() == deposits.checked_add(body.ordinary.len()).context("input count overflow")?,
+        "input/output count mismatch");
+    let (system, user) = outputs.split_at(deposits);
+    for output in system {
+        ensure!(matches!(output.status(), TransactionStatus::Keep(ExecutionStatus::Success))
+            && output.gas_used() == 0, "invalid system issuance output");
+    }
+    let mut items = Vec::with_capacity(user.len());
+    let mut gas_used_total = 0u128;
+    for (bytes, output) in body.ordinary.iter().zip(user) {
+        items.push(kept_item(bytes, output, false)?);
+        gas_used_total = gas_used_total.checked_add(u128::from(output.gas_used()))
+            .context("batch gas overflow")?;
+    }
+    let work = crate::proving_cost_policy::evaluate_cost(
+        &compiled.spec().proving_work, u64::try_from(witness_bytes.len())?,
+        u64::try_from(deposits)?, &items,
+    ).map_err(|error| anyhow::anyhow!("proving cost rejected: {error:?}"))?;
+    Ok(OrdinaryBatchCost { gas_used_total, proving_cost_total: u128::from(work) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +163,40 @@ mod tests {
         assert_eq!(cost.gas_used_total, 100);
         assert_eq!(cost.proving_cost_total, u128::from(expected));
         assert!(evaluate_ordinary_kept_batch(&compiled, b"witness", &[bytes], &[]).is_err());
+        assert!(compiled.spec().validate_for_finalization(compiled.digest()).is_err());
+    }
+
+    #[test]
+    fn replay_cost_counts_actual_deposit_records_and_zero_gas_system_outputs() {
+        use crate::v3_replay_envelope::{DecodedReplay, DepositV1, Limits, ReplayEnvelope, ReplayEnvelopeV1, ENVELOPE_DOMAIN};
+        let fixture = crate::execution_spec::CompiledExecutionSpecV1::from_embedded(
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec-digest.bin"),
+        ).unwrap();
+        let mut spec = fixture.spec().clone();
+        spec.proving_work = crate::execution_spec::provisional_proving_cost_policy();
+        let encoded_spec = Box::leak(spec.canonical_bytes().unwrap().into_boxed_slice());
+        let digest = Box::leak(Box::new(spec.draft_hash().unwrap()));
+        let compiled = crate::execution_spec::CompiledExecutionSpecV1::from_embedded(encoded_spec, digest).unwrap();
+        let signed = signed(false);
+        let fee = FeeStatement::new(100, 60, 30, 4, 2);
+        let body = ReplayEnvelopeV1 { domain: ENVELOPE_DOMAIN, chain_id: [0;32], vault: [0;20], queue: [0;20],
+            instance: [1;32], spec_commitment: [2;32], predecessor: [0;32], height: 1, epoch: 0, mode: 0,
+            parent_root: [0;32], parent_version: 0, forced_from: [0;32], forced_acc_from: [0;32], anchor_block: [0;32],
+            issuance: vec![DepositV1 { receiver: [1;32], refund: [2;32], amount_rao: 1 }; 2],
+            forced: vec![], ordinary: vec![signed.clone()] };
+        let bytes = bcs::to_bytes(&ReplayEnvelope::V1(body)).unwrap();
+        let limits = Limits { max_envelope_bytes: 65536, max_deposit_items: 4,
+            max_forced_items: 0, max_ordinary_items: 1, max_forced_signed_bytes: 0,
+            max_ordinary_signed_bytes: 65536 };
+        let replay = DecodedReplay::decode(&bytes, &limits).unwrap();
+        let outputs = vec![TransactionOutput::new_empty_success(), TransactionOutput::new_empty_success(), output(100, vec![fee])];
+        let with_deposits = evaluate_replay_without_forced(&compiled, &replay, b"witness", &outputs).unwrap();
+        let ordinary = evaluate_ordinary_kept_batch(&compiled, b"witness", &[signed], &outputs[2..]).unwrap();
+        assert_eq!(with_deposits.gas_used_total, ordinary.gas_used_total);
+        assert_eq!(with_deposits.proving_cost_total - ordinary.proving_cost_total, 85_535_726 + 2 * 115_000_000);
+        let mut wrong = outputs; wrong[0] = output(1, vec![]);
+        assert!(evaluate_replay_without_forced(&compiled, &replay, b"witness", &wrong).is_err());
         assert!(compiled.spec().validate_for_finalization(compiled.digest()).is_err());
     }
 
