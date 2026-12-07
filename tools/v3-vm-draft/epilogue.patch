@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1628 @@
+@@ -0,0 +1,1653 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1185,6 +1185,7 @@
 +    Delete,
 +    Recreate,
 +    Abort,
++    ExecutionLimit,
 +    OutOfGas,
 +    Control,
 +}
@@ -1229,7 +1230,7 @@
 +            slot == Some(WriteOpKind::Modification),
 +            "control slot modification missing"
 +        ),
-+        StepKind::Abort | StepKind::OutOfGas => {
++        StepKind::Abort | StepKind::ExecutionLimit | StepKind::OutOfGas => {
 +            ensure!(slot.is_none(), "failed step retained slot effects")
 +        }
 +    }
@@ -1246,7 +1247,7 @@
 +            removed > gross && added == 0,
 +            "expected refund greater than gross"
 +        ),
-+        StepKind::Abort | StepKind::OutOfGas => ensure!(
++        StepKind::Abort | StepKind::ExecutionLimit | StepKind::OutOfGas => ensure!(
 +            added == 0 && removed == 0,
 +            "failed transaction changed storage principal"
 +        ),
@@ -1957,7 +1958,9 @@
 +            2 => StepKind::Recreate,
 +            3 => StepKind::Abort,
 +            4 if self.candidate_control => StepKind::Control,
-+            4 => StepKind::OutOfGas,
++            // The fixed max-iteration recipe hits the per-transaction execution
++            // cap. A true OUT_OF_GAS recipe needs a separately reviewed budget.
++            4 => StepKind::ExecutionLimit,
 +            _ => unreachable!(),
 +        };
 +        let txn: SignedTransaction = bcs::from_bytes(signed_bytes)?;
@@ -1978,13 +1981,16 @@
 +            StepKind::Create | StepKind::Recreate => "create",
 +            StepKind::Delete => "remove",
 +            StepKind::Abort => "abort_after_write",
-+            StepKind::OutOfGas | StepKind::Control => "exhaust_gas_after_write",
++            StepKind::ExecutionLimit | StepKind::OutOfGas | StepKind::Control => {
++                "exhaust_gas_after_write"
++            }
 +            StepKind::Publish => unreachable!(),
 +        };
 +        let args = match kind {
 +            StepKind::Create | StepKind::Recreate => vec![bcs::to_bytes(&vec![0x5au8; 4096])?],
 +            StepKind::Delete | StepKind::Abort => vec![],
-+            StepKind::OutOfGas => vec![bcs::to_bytes(&u64::MAX)?],
++            StepKind::ExecutionLimit => vec![bcs::to_bytes(&u64::MAX)?],
++            StepKind::OutOfGas => anyhow::bail!("true out-of-gas budget is not reviewed"),
 +            StepKind::Control => vec![bcs::to_bytes(&0u64)?],
 +            StepKind::Publish => unreachable!(),
 +        };
@@ -2219,6 +2225,21 @@
 +                },
 +                TransactionStatus::Keep(ExecutionStatus::OutOfGas),
 +            ) if kind == StepKind::OutOfGas => {}
++            (
++                VMStatus::ExecutionFailure {
++                    status_code: StatusCode::EXECUTION_LIMIT_REACHED,
++                    sub_status: None,
++                    location: move_core_types::vm_status::AbortLocation::Module(id),
++                    function: 3,
++                    code_offset: 24,
++                    message: None,
++                },
++                TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(
++                    StatusCode::EXECUTION_LIMIT_REACHED,
++                ))),
++            ) if kind == StepKind::ExecutionLimit
++                && id.address() == &publisher
++                && id.name() == ident_str!("refund_slot") => {}
 +            (_, TransactionStatus::Discard(code)) if *code == status.status_code() => {
 +                ensure!(
 +                    output.write_set().write_op_iter().next().is_none()
@@ -2278,6 +2299,7 @@
 +            StepKind::Delete
 +                | StepKind::Recreate
 +                | StepKind::Abort
++                | StepKind::ExecutionLimit
 +                | StepKind::OutOfGas
 +                | StepKind::Control
 +        ) {
@@ -2719,6 +2741,9 @@
 +        assert!(check_required_principal(StepKind::Delete, 0, 6, 5).is_ok());
 +        assert!(check_required_principal(StepKind::OutOfGas, 0, 0, 5).is_ok());
 +        assert!(check_required_principal(StepKind::OutOfGas, 1, 0, 5).is_err());
++        assert!(check_required_writes(StepKind::ExecutionLimit, false, false, None).is_ok());
++        assert!(check_required_principal(StepKind::ExecutionLimit, 0, 0, 5).is_ok());
++        assert!(check_required_principal(StepKind::ExecutionLimit, 1, 0, 5).is_err());
 +    }
 +
 +    #[test]

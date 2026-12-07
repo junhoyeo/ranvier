@@ -88,7 +88,11 @@ earlier error produces no artifacts; preserve the separate stderr log. Reviewed
 refund transaction pins and real failure-flow tests remain pending. A separate
 private candidate clone may stage the six fixed fixture cases, root-check each
 output before advancing only that clone, and fork OOG/control from one post-abort
-parent. Candidate execution does not authorize or mutate the approved runner;
+parent. The current max-iteration branch is a separate execution-limit case:
+the observed VM outcome is `EXECUTION_LIMIT_REACHED` and the transaction is a
+kept miscellaneous error. A true out-of-gas branch remains disabled until its
+budget is derived from the pinned gas schedule and reviewed. Candidate
+execution does not authorize or mutate the approved runner;
 each result needs independent audit and owner approval before normal-step pins.
 The source-only fixed-case driver and adjacent signing helper are copied from
 `331d2dd6`; a failed run may leave a partial output directory, so preserve the
