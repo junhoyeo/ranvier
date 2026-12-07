@@ -6,5 +6,5 @@ optimizer = true
 optimizer_runs = 200
 remappings = ["aptos-jmt/=../aptos-jmt/", "tao-proof/=../tao-proof/"]
 allow_paths = ["../aptos-jmt", "../tao-proof"]
-# Fixture files are read (never written) by GuestPvFixtureV3.t.sol.
-fs_permissions = [{ access = "read", path = "./" }]
+# Only the fixture subtree is readable (never writable) by GuestPvFixtureV3.t.sol.
+fs_permissions = [{ access = "read", path = "./test/fixtures" }]

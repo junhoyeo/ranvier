@@ -58,13 +58,23 @@
       "deposits_count": 0,
       "deposits_digest": "0x0000000000000000000000000000000000000000000000000000000000000000",
       "deposits_cumulative": 0,
-      "supply": 0
+      "supply": 0,
+      "issued_withdrawals": 0,
+      "issued_deposit_refunds": 0,
+      "fee_account_transferred": 0,
+      "escrow_deposited": 0,
+      "escrow_refunded": 0
     },
     "new": {
       "deposits_count": 2,
       "deposits_digest": "0x3f8eb07f08a38aa28ddcca9d16d923bc98f36b2bb36432180098b902fc65da15",
       "deposits_cumulative": 4,
-      "supply": 4
+      "supply": 4,
+      "issued_withdrawals": 0,
+      "issued_deposit_refunds": 0,
+      "fee_account_transferred": 0,
+      "escrow_deposited": 0,
+      "escrow_refunded": 0
     }
   },
   "deposit_seeds": [

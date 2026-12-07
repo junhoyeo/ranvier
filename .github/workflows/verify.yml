@@ -46,6 +46,13 @@ jobs:
           cargo build --locked -p ranvier-node --bin ranvier-node
           "$py" tools/generate_parity_fixture.py --node "$CARGO_TARGET_DIR/debug/ranvier-node"
           git diff --exit-code HEAD -- fixtures/
+          # The synthetic guest PV fixture must regenerate byte-for-byte from
+          # its committed generator input; an input edit alone stays invisible
+          # to Forge, so the artifacts are compared here.
+          cargo run --locked -p ranvier-core --example v3_fixture -- \
+            contracts/v3-settlement/test/fixtures/guest-pv-synthetic/fixture.input "$RUNNER_TEMP/guest-pv-fixture"
+          cmp "$RUNNER_TEMP/guest-pv-fixture/public_values.bin" contracts/v3-settlement/test/fixtures/guest-pv-synthetic/public_values.bin
+          cmp "$RUNNER_TEMP/guest-pv-fixture/envelope.bcs" contracts/v3-settlement/test/fixtures/guest-pv-synthetic/envelope.bcs
           cargo test --locked --workspace
           cd python
           "$py" -m pytest -q
