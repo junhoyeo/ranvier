@@ -16,8 +16,9 @@ subprocess.run(
      "--upstream", str(args.upstream.resolve()), "--out", str(args.out.resolve())],
     check=True,
 )
-subprocess.run(
-    ["git", "apply", "--no-index", str(root / "move-profiles/taocoin-v3-storage-escrow/escrow.patch")],
-    cwd=args.out.resolve() / "aptos-move/framework", check=True,
-)
+for patch in ("escrow.patch", "secondary.patch"):
+    subprocess.run(
+        ["git", "apply", "--no-index", str(root / "move-profiles/taocoin-v3-storage-escrow" / patch)],
+        cwd=args.out.resolve() / "aptos-move/framework", check=True,
+    )
 print("UNQUALIFIED ESCROW DRAFT: no bootstrap, native ABI integration, or funded activation")
