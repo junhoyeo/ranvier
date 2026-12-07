@@ -13,7 +13,7 @@ use aptos_types::{chain_id::ChainId, on_chain_config::{Features, GasScheduleV2, 
     transaction::{ExecutionStatus, SignedTransaction, TransactionOutput, TransactionStatus}};
 use move_core_types::account_address::AccountAddress;
 use ranvier_aptos_executor::{apply_outputs, authenticated_state::{VersionedOverlay, WitnessState}, state_commitment,
-    execution_spec::ExecutionSpecV1, strict_fee_statement, tao_system_dispatch::{dispatch, Deposit}, wire::{deposit_transition::move_prefix,
+    execution_spec::ExecutionSpecV1, proving_work_spec::Calibrated, strict_fee_statement, tao_system_dispatch::{dispatch, Deposit}, wire::{deposit_transition::move_prefix,
         general_user_output, v3_boundary_state}, withdrawal_events, StateSnapshot};
 use ranvier_core::{tao_deposit_witness::DepositWitness, tao_deposits::DepositPrefix, Mode};
 use std::{collections::BTreeSet, fs::{self, OpenOptions}, io::Write, path::Path, sync::Mutex};
@@ -110,6 +110,8 @@ fn main() -> Result<()> {
     let expected_user = fs::read(expected_user_path)?;
     ensure!(format!("{:x}",HashValue::sha3_256_of(&expected_user)) == expected_user_sha3.to_string_lossy().to_lowercase(), "user output provenance hash mismatch");
     let (spec, pin) = v3_draft_executor::load_spec(spec_path, pin_path)?;
+    ensure!(spec.genesis_state_root == Calibrated::Value(*root.as_ref()) &&
+        spec.genesis_version == Calibrated::Value(0), "spec genesis anchor mismatch");
     let txs: Vec<SignedTransaction> = bcs::from_bytes(&signed)?;
     ensure!(txs.len() == 2 && bcs::to_bytes(&txs)? == signed, "invalid user vector");
     for tx in &txs { tx.verify_signature().map_err(|_| anyhow::anyhow!("bad signature"))?; }
