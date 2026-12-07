@@ -31,6 +31,10 @@ verify those conditions and the exact holder at new genesis before any admission
 Existing primary-holder diagnostic hashes do not apply.
 
 Materialize with `python3 tools/materialize_v3_storage_escrow.py --upstream
-/path/to/pinned-aptos-core --out /path/to/new-source`. The native selector,
-serial VM footprint, signed tests, genesis/host/guest identities, and independent
-review remain outstanding. See `docs/design/v3-secondary-fee-holding.md`.
+/path/to/pinned-aptos-core --out /path/to/new-source`. `source-sha3.json` identifies the pre-overlay baseline, not final source.
+The materializer writes `v3-escrow-final-source-sha3.json` after all overlays;
+release evidence must also hash the actual compiled bytecode. The native
+selector, serial VM footprint, signed tests, genesis/host/guest identities, and
+independent review remain outstanding. This work does not establish absence of
+TaoCoin BurnRef or withdrawal BurnCapability; their custody and all privileged
+burn paths need independent audit. See `docs/design/v3-secondary-fee-holding.md`.

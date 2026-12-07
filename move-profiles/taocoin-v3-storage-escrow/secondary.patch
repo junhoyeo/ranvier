@@ -319,9 +319,253 @@
      }
  
      /// Only called during genesis.
+--- a/aptos-framework/sources/transaction_fee.spec.move
++++ b/aptos-framework/sources/transaction_fee.spec.move
+@@ -1,65 +1,10 @@
+ // Modified for Ranvier local TEST from Apache-2.0 aptos-core e33e3c1b9e8c4780b488df66fed58ee990de8b16.
+ spec aptos_framework::transaction_fee {
+-    /// <high-level-req>
+-    /// No.: 1
+-    /// Requirement: Given the blockchain is in an operating state, it guarantees that the Aptos framework signer may burn
+-    /// Aptos coins.
+-    /// Criticality: Critical
+-    /// Implementation: The AptosCoinCapabilities structure is defined in this module and it stores burn capability to
+-    /// burn the gas fees.
+-    /// Enforcement: Formally Verified via [high-level-req-1](module).
+-    ///
+-    /// No.: 2
+-    /// Requirement: The initialization function may only be called once.
+-    /// Criticality: Medium
+-    /// Implementation: The initialize_fee_collection_and_distribution function ensures CollectedFeesPerBlock does not
+-    /// already exist.
+-    /// Enforcement: Formally verified via [high-level-req-2](initialize_fee_collection_and_distribution).
+-    ///
+-    /// No.: 3
+-    /// Requirement: Only the admin address is authorized to call the initialization function.
+-    /// Criticality: Critical
+-    /// Implementation: The initialize_fee_collection_and_distribution function ensures only the Aptos framework address
+-    /// calls it.
+-    /// Enforcement: Formally verified via [high-level-req-3](initialize_fee_collection_and_distribution).
+-    ///
+-    /// No.: 4
+-    /// Requirement: The percentage of the burnt collected fee is always a value from 0 to 100.
+-    /// Criticality: Medium
+-    /// Implementation: During the initialization of CollectedFeesPerBlock in
+-    /// Initialize_fee_collection_and_distribution, and while upgrading burn percentage, it asserts that burn_percentage
+-    /// is within the specified limits.
+-    /// Enforcement: Formally verified via [high-level-req-4](CollectedFeesPerBlock).
+-    ///
+-    /// No.: 5
+-    /// Requirement: Prior to upgrading the burn percentage, it must process all the fees collected up to that point.
+-    /// Criticality: Critical
+-    /// Implementation: The upgrade_burn_percentage function ensures process_collected_fees function is called before
+-    /// updating the burn percentage.
+-    /// Enforcement: Formally verified in [high-level-req-5](ProcessCollectedFeesRequiresAndEnsures).
+-    ///
+-    /// No.: 6
+-    /// Requirement: The presence of the resource, indicating collected fees per block under the Aptos framework account,
+-    /// is a prerequisite for the successful execution of the following functionalities: Upgrading burn percentage.
+-    /// Registering a block proposer. Processing collected fees.
+-    /// Criticality: Low
+-    /// Implementation: The functions: upgrade_burn_percentage, register_proposer_for_fee_collection, and
+-    /// process_collected_fees all ensure that the CollectedFeesPerBlock resource exists under aptos_framework by
+-    /// calling the is_fees_collection_enabled method, which returns a boolean value confirming if the resource exists
+-    /// or not.
+-    /// Enforcement: Formally verified via [high-level-req-6.1](register_proposer_for_fee_collection), [high-level-req-6.2](process_collected_fees), and [high-level-req-6.3](upgrade_burn_percentage).
+-    /// </high-level-req>
+-    ///
++    /// V3 escrow fee settlement is a diagnostic draft. Upstream fee-burning
++    /// invariants do not apply; no formal verification is claimed here.
+     spec module {
+-        use aptos_framework::chain_status;
+-
+-        // TODO(fa_migration)
+         pragma verify = false;
+-
+         pragma aborts_if_is_strict;
+-        // property 1: Given the blockchain is in an operating state, it guarantees that the Aptos framework signer may burn Aptos coins.
+-        /// [high-level-req-1]
+-        invariant [suspendable] chain_status::is_operating() ==> exists<AptosCoinCapabilities>(@aptos_framework) || exists<AptosFABurnCapabilities>(@aptos_framework);
+     }
+ 
+     spec CollectedFeesPerBlock {
+@@ -71,21 +16,11 @@
+     spec initialize_fee_collection_and_distribution(_aptos_framework: &signer, _burn_percentage: u8) {
+     }
+ 
+-    /// Ensure caller is admin.
+-    /// Aborts if `AptosCoinCapabilities` already exists.
++    /// V3 destroys this fee burn capability rather than storing it.
+     spec store_aptos_coin_burn_cap(aptos_framework: &signer, burn_cap: BurnCapability<TaoCoin>) {
+         use std::signer;
+-
+-        // TODO(fa_migration)
+         pragma verify = false;
+-
+-        let addr = signer::address_of(aptos_framework);
+-        aborts_if !system_addresses::is_aptos_framework_address(addr);
+-
+-        aborts_if exists<AptosFABurnCapabilities>(addr);
+-        aborts_if exists<AptosCoinCapabilities>(addr);
+-
+-        ensures exists<AptosFABurnCapabilities>(addr) || exists<AptosCoinCapabilities>(addr);
++        aborts_if !system_addresses::is_aptos_framework_address(signer::address_of(aptos_framework));
+     }
+ 
+     /// Ensure caller is admin.
 --- a/aptos-framework/sources/transaction_validation.move
 +++ b/aptos-framework/sources/transaction_validation.move
-@@ -911,7 +911,7 @@
+@@ -58,6 +58,7 @@
+     const EREFUND_SETTLEMENT_UNAVAILABLE: u64 = 7;
+     const EV3_FA_GAS_REQUIRED: u64 = 8;
+     const EV3_PERMISSIONED_SIGNER_UNSUPPORTED: u64 = 9;
++    const EV3_LEGACY_EPILOGUE_DISABLED: u64 = 10;
+ 
+     /// Prologue errors. These are separated out from the other errors in this
+     /// module since they are mapped separately to major VM statuses, and are
+@@ -598,43 +599,7 @@
+         gas_units_remaining: u64,
+         is_simulation: bool,
+     ) {
+-        assert!(txn_max_gas_units >= gas_units_remaining, error::invalid_argument(EOUT_OF_GAS));
+-        let gas_used = txn_max_gas_units - gas_units_remaining;
+-
+-        assert!(
+-            (txn_gas_price as u128) * (gas_used as u128) <= MAX_U64,
+-            error::out_of_range(EOUT_OF_GAS)
+-        );
+-        let transaction_fee_amount = txn_gas_price * gas_used;
+-
+-        // it's important to maintain the error code consistent with vm
+-        // to do failed transaction cleanup.
+-        if (!skip_gas_payment(is_simulation, gas_payer)) {
+-            assert!(storage_fee_refunded == 0, error::not_implemented(EREFUND_SETTLEMENT_UNAVAILABLE));
+-            if (features::operations_default_to_fa_apt_store_enabled()) {
+-                assert!(
+-                    aptos_account::is_fungible_balance_at_least(gas_payer, transaction_fee_amount),
+-                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+-                );
+-            } else {
+-                assert!(
+-                    coin::is_balance_at_least<TaoCoin>(gas_payer, transaction_fee_amount),
+-                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+-                );
+-            };
+-
+-            if (transaction_fee_amount > storage_fee_refunded) {
+-                let burn_amount = transaction_fee_amount - storage_fee_refunded;
+-                transaction_fee::burn_fee(gas_payer, burn_amount);
+-            } else if (transaction_fee_amount < storage_fee_refunded) {
+-                let mint_amount = storage_fee_refunded - transaction_fee_amount;
+-                transaction_fee::mint_and_refund(gas_payer, mint_amount);
+-            };
+-        };
+-
+-        // Increment sequence number
+-        let addr = signer::address_of(&account);
+-        account::increment_sequence_number(addr);
++        abort error::not_implemented(EV3_LEGACY_EPILOGUE_DISABLED)
+     }
+ 
+     inline fun skip_auth_key_check(is_simulation: bool, auth_key: &Option<vector<u8>>): bool {
+@@ -815,59 +780,43 @@
+         is_simulation: bool,
+         is_orderless_txn: bool,
+     ) {
+-        assert!(txn_max_gas_units >= gas_units_remaining, error::invalid_argument(EOUT_OF_GAS));
+-        let gas_used = txn_max_gas_units - gas_units_remaining;
+-
+-        assert!(
+-            (txn_gas_price as u128) * (gas_used as u128) <= MAX_U64,
+-            error::out_of_range(EOUT_OF_GAS)
+-        );
+-        let transaction_fee_amount = txn_gas_price * gas_used;
+-
+-        let gas_payer_address = signer::address_of(&gas_payer);
+-        // it's important to maintain the error code consistent with vm
+-        // to do failed transaction cleanup.
+-        if (!skip_gas_payment(
+-            is_simulation,
+-            gas_payer_address
+-        )) {
+-            assert!(storage_fee_refunded == 0, error::not_implemented(EREFUND_SETTLEMENT_UNAVAILABLE));
+-            if (features::operations_default_to_fa_apt_store_enabled()) {
+-                assert!(
+-                    aptos_account::is_fungible_balance_at_least(gas_payer_address, transaction_fee_amount),
+-                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+-                );
+-            } else {
+-                assert!(
+-                    coin::is_balance_at_least<TaoCoin>(gas_payer_address, transaction_fee_amount),
+-                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+-                );
+-            };
+-
+-            if (transaction_fee_amount > storage_fee_refunded) {
+-                let burn_amount = transaction_fee_amount - storage_fee_refunded;
+-                transaction_fee::burn_fee(gas_payer_address, burn_amount);
+-                permissioned_signer::check_permission_consume(
+-                    &gas_payer,
+-                    (burn_amount as u256),
+-                    GasPermission {}
+-                );
+-            } else if (transaction_fee_amount < storage_fee_refunded) {
+-                let mint_amount = storage_fee_refunded - transaction_fee_amount;
+-                transaction_fee::mint_and_refund(gas_payer_address, mint_amount);
+-                permissioned_signer::increase_limit(
+-                    &gas_payer,
+-                    (mint_amount as u256),
+-                    GasPermission {}
+-                );
+-            };
+-        };
+-
+-        if (!is_orderless_txn) {
+-            // Increment sequence number
+-            let addr = signer::address_of(&account);
+-            account::increment_sequence_number(addr);
+-        }
++        abort error::not_implemented(EV3_LEGACY_EPILOGUE_DISABLED)
++    }
++
++    #[test(account = @0xabc)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_payer_zero_rejected(account: signer) {
++        epilogue_gas_payer_extended(account, @0xabc, 0, 1, 0, 0, false);
++    }
++
++    #[test(account = @0xabc)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_payer_equal_rejected(account: signer) {
++        epilogue_gas_payer_extended(account, @0xabc, 5, 1, 5, 0, false);
++    }
++
++    #[test(account = @0xabc)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_payer_simulation_rejected(account: signer) {
++        epilogue_gas_payer_extended(account, @0x0, 0, 0, 0, 0, true);
++    }
++
++    #[test(account = @0xabc, payer = @0xdef)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_unified_zero_rejected(account: signer, payer: signer) {
++        unified_epilogue_v2(account, payer, 0, 1, 0, 0, false, false);
++    }
++
++    #[test(account = @0xabc, payer = @0xdef)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_unified_equal_rejected(account: signer, payer: signer) {
++        unified_epilogue_v2(account, payer, 5, 1, 5, 0, false, false);
++    }
++
++    #[test(account = @0xabc, payer = @0x0)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_unified_simulation_rejected(account: signer, payer: signer) {
++        unified_epilogue_v2(account, payer, 0, 0, 0, 0, true, false);
+     }
+ 
+     fun unified_epilogue_v3(
+@@ -911,7 +860,7 @@
                  error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
              );
              transaction_fee::settle_storage_fee(
