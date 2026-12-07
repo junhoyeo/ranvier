@@ -23,15 +23,17 @@ unchanged bytes does not make an artifact real. An independently sourced
 real-execution artifact requires its own fixture directory, its own test, and
 out-of-band provenance/verification with the guest lead. The pre-bound
 diagnostic instance (#222 `888aae…`) is committed by the diagnostic genesis
-itself: its raw bytes are embedded in the published `tao_deposit` module data
-inside the genesis payload (verified in the #276 genesis evidence, e.g.
-`parent-b.bcs` offset 91953 behind a BCS 32-byte length prefix), so the state
-root that feeds the vault's `keccak256(abi.encode(keccak256(
-"ranvier/v3-instance/v1"), chainId, vault, vkey, genesisRoot))` already
-depends on the instance — a fixed-point cycle. Regenerating the fixture or
-the genesis cannot resolve it; it needs the noncircular one-time init being
-drafted by the DA team. Until then this harness stays synthetic-only and no
-vault or PV bytes change.
+itself (owner-confirmed fixed-point): the vault's
+`keccak256(abi.encode(keccak256("ranvier/v3-instance/v1"), chainId, vault,
+vkey, genesisRoot))` takes the genesis root as input while the genesis
+commits the instance, so no deployment tuple can satisfy both sides.
+Corroborating raw-byte observation (not yet a typed decode): the instance's
+32 bytes appear inside the #276 genesis payload's published `tao_deposit`
+module data (`parent-b.bcs` offset 91953, behind a BCS 32-byte length prefix,
+and again near the `tao_deposit.Consumed` struct name at offset 343133).
+Regenerating the fixture or the genesis cannot resolve the cycle; it needs
+the noncircular one-time init being drafted by the DA team. Until then this
+harness stays synthetic-only and no vault or PV bytes change.
 
 ## What the harness enforces
 
