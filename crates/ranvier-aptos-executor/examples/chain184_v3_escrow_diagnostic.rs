@@ -109,10 +109,12 @@ fn main() -> Result<()> {
     // Inspect the raw named secondary store and its distinct primary-store address.
     {
         use aptos_types::account_config::{FungibleStoreResource, ObjectCoreResource, ObjectGroupResource};
-        use aptos_types::account_address::create_derived_object_address;
+        use aptos_types::account_address::{create_derived_object_address, create_object_address};
         use move_core_types::move_resource::MoveStructType;
         let holder: AccountAddress = "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
         let primary: AccountAddress = "0x1df853292f5aa893ea455455b411651cd57243ca21a6efa94dd3e2f25f7c1835".parse()?;
+        anyhow::ensure!(create_object_address(AccountAddress::ONE, b"ranvier v3 fee escrow secondary") == holder,
+            "unexpected named secondary holder address");
         anyhow::ensure!(holder != primary && create_derived_object_address(holder, AccountAddress::TEN) == primary,
             "unexpected derived primary store address");
         let group = state.get_resource_group::<ObjectGroupResource>(holder)?
@@ -122,8 +124,8 @@ fn main() -> Result<()> {
         let store: FungibleStoreResource = bcs::from_bytes(group.get(&FungibleStoreResource::struct_tag())
             .ok_or_else(|| anyhow::anyhow!("missing holder FungibleStore"))?)?;
         let untransferable = "0x1::object::Untransferable".parse()?;
-        anyhow::ensure!(group.get(&untransferable).is_some() && !core.allow_ungated_transfer,
-            "holder object is not untransferable");
+        anyhow::ensure!(core.owner == AccountAddress::ONE && group.get(&untransferable).is_some()
+            && !core.allow_ungated_transfer, "holder owner or untransferability mismatch");
         anyhow::ensure!(store.metadata == AccountAddress::TEN && store.balance == 0 && store.frozen,
             "secondary holder store metadata, frozen status or balance mismatch");
         println!("secondary holder={holder} metadata=0xa frozen=true balance=0 untransferable=true");
