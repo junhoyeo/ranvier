@@ -91,6 +91,46 @@ mod tests {
     }
 
     #[test]
+    fn pin_matches_independent_python_vector() {
+        // Positive/negative controls from the independent Python BCS
+        // implementation committed at
+        // proofs/v3-execution-diagnostic/fixtures/chain184-v6-diagnostic-batch-pin-vector.json.
+        let vector: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../proofs/v3-execution-diagnostic/fixtures/chain184-v6-diagnostic-batch-pin-vector.json"
+        )).expect("vector fixture");
+        let decode32 = |s: &str| {
+            let mut out = [0u8; 32];
+            for (i, pair) in (0..s.len()).step_by(2).enumerate() {
+                out[i] = u8::from_str_radix(&s[pair..pair + 2], 16).unwrap();
+            }
+            out
+        };
+        let issuance: Vec<DepositV1> = vector["sample"]["issuance"].as_array().unwrap().iter()
+            .map(|d| DepositV1 {
+                receiver: decode32(d["receiver"].as_str().unwrap()),
+                refund: decode32(d["refund"].as_str().unwrap()),
+                amount_rao: d["amount_rao"].as_u64().unwrap(),
+            }).collect();
+        let ordinary: Vec<Vec<u8>> = vector["sample"]["ordinary"].as_array().unwrap().iter()
+            .map(|b| {
+                let hex = b.as_str().unwrap();
+                (0..hex.len()).step_by(2)
+                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+            }).collect();
+        let mut expected = [0u8; 32];
+        let hex = vector["sample"]["pin_hex"].as_str().unwrap();
+        for (i, pair) in (0..hex.len()).step_by(2).enumerate() {
+            expected[i] = u8::from_str_radix(&hex[pair..pair + 2], 16).unwrap();
+        }
+        assert_eq!(batch_pin(&issuance, &ordinary).unwrap(), expected,
+            "Rust pin diverges from the independent Python vector");
+        for (name, control) in vector["negative_controls"].as_object().unwrap() {
+            let control_hex = control["pin_hex"].as_str().unwrap();
+            assert_ne!(&hex, &control_hex, "negative control {name} does not differ");
+        }
+    }
+
+    #[test]
     fn pin_is_domain_length_and_content_sensitive() {
         let records = vec![record(1), record(2)];
         let ordinary = vec![vec![3u8; 10], vec![4u8; 12]];
