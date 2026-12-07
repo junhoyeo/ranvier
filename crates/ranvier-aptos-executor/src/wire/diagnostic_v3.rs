@@ -58,8 +58,9 @@ pub fn verify_genesis(parent_bytes: &[u8]) -> Result<()> {
 /// Check a complete successor against a preceding parent and native output.
 ///
 /// This is a consistency check, not an authenticated execution, root anchor,
-/// ledger admission, or proof. A qualified diagnostic harness must supply the
-/// actual output from its sealed VM and anchor the starting genesis separately.
+/// ledger admission, or proof. It does not independently execute the output.
+/// A diagnostic harness must supply the actual output from its sealed VM and
+/// authenticate the immediate parent and starting genesis separately.
 pub fn check_successor(
     parent_bytes: &[u8],
     output: &TransactionOutput,
@@ -84,6 +85,25 @@ pub fn check_successor(
         parent.version.checked_add(1) == Some(successor.version),
         "wrong diagnostic successor version"
     );
+    // apply_outputs is a materializer, not a validator: enforce operation kind
+    // and deletion metadata against the immediate complete parent first.
+    use aptos_types::write_set::{TransactionWrite, WriteOpKind};
+    let mut seen = std::collections::BTreeSet::new();
+    for (key, op) in output.write_set().write_op_iter() {
+        ensure!(seen.insert(key), "duplicate diagnostic write key");
+        let prior = parent.values.get(key);
+        match op.write_op_kind() {
+            WriteOpKind::Creation => ensure!(prior.is_none(), "creation over existing state"),
+            WriteOpKind::Modification => ensure!(prior.is_some(), "modification of missing state"),
+            WriteOpKind::Deletion => {
+                let value = prior.context("deletion of missing state")?;
+                ensure!(
+                    value.metadata() == op.metadata(),
+                    "deletion metadata mismatch"
+                );
+            }
+        }
+    }
     let old_root = state_commitment(&parent.values)?;
     let mut replay = parent.values;
     apply_outputs(&mut replay, std::slice::from_ref(output));
@@ -148,6 +168,77 @@ mod tests {
             check_successor(&parent, &output, &encode_parent(2, StateSnapshot::new())?).is_err()
         );
         assert_eq!(parent, encode_parent(0, StateSnapshot::new())?);
+        Ok(())
+    }
+
+    #[test]
+    fn successor_rejects_invalid_operations_and_deleted_metadata() -> Result<()> {
+        use aptos_types::{
+            state_store::state_value::{
+                PersistedStateValueMetadata, StateValue, StateValueMetadata,
+            },
+            write_set::{WriteOp, WriteSetMut},
+        };
+        let key = StateKey::raw(b"slot");
+        let metadata = PersistedStateValueMetadata::V1 {
+            slot_deposit: 9,
+            bytes_deposit: 4,
+            creation_time_usecs: 1,
+        }
+        .into_in_mem_form();
+        let mut existing = StateSnapshot::new();
+        existing.insert(
+            key.clone(),
+            StateValue::new_with_metadata(vec![7].into(), metadata.clone()),
+        );
+        let check = |parent_state: StateSnapshot, op: WriteOp| -> Result<()> {
+            let parent = encode_parent(0, parent_state.clone())?;
+            let output = TransactionOutput::new_success_with_write_set(
+                WriteSetMut::new(vec![(key.clone(), op)]).freeze()?,
+            );
+            let mut next = parent_state;
+            apply_outputs(&mut next, std::slice::from_ref(&output));
+            let successor = encode_parent(1, next)?;
+            check_successor(&parent, &output, &successor)?;
+            Ok(())
+        };
+        assert!(check(existing.clone(), WriteOp::legacy_creation(vec![1].into())).is_err());
+        assert!(check(
+            StateSnapshot::new(),
+            WriteOp::legacy_modification(vec![1].into())
+        )
+        .is_err());
+        assert!(check(StateSnapshot::new(), WriteOp::legacy_deletion()).is_err());
+        assert!(check(
+            existing.clone(),
+            WriteOp::deletion(StateValueMetadata::none())
+        )
+        .is_err());
+        assert!(check(existing, WriteOp::deletion(metadata)).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn successor_rejects_discard_and_version_overflow() -> Result<()> {
+        use aptos_types::{transaction::TransactionAuxiliaryData, write_set::WriteSet};
+        use move_core_types::vm_status::StatusCode;
+        let parent = encode_parent(0, StateSnapshot::new())?;
+        let successor = encode_parent(1, StateSnapshot::new())?;
+        let discard = TransactionOutput::new(
+            WriteSet::default(),
+            vec![],
+            0,
+            TransactionStatus::Discard(StatusCode::INVALID_SIGNATURE),
+            TransactionAuxiliaryData::None,
+        );
+        assert!(check_successor(&parent, &discard, &successor).is_err());
+        let maximal = bcs::to_bytes(&Parent {
+            tag: PARENT_V1,
+            version: u64::MAX,
+            values: StateSnapshot::new(),
+        })?;
+        let kept = TransactionOutput::new_success_with_write_set(WriteSet::default());
+        assert!(check_successor(&maximal, &kept, &successor).is_err());
         Ok(())
     }
 
