@@ -5,6 +5,16 @@ use crate::{sha256::sha256, tao_statement::TaoBoundary};
 pub const DOMAIN: &[u8] = b"ranvier/v3/transition/v1\0";
 pub const ENCODED_LEN: usize = 906;
 
+/// Proposed v3 no-Alpha commitment; the domain has no terminating NUL.
+/// The constant alone does not prove that a transition has no Alpha effects.
+pub const ALPHA_NONE_DOMAIN: &[u8] = b"ranvier/v3/alpha-effects/none/v1";
+pub const ALPHA_EMPTY: [u8; 32] = [
+    0x62, 0xa5, 0x5f, 0x88, 0x85, 0xb5, 0x04, 0xf9,
+    0x31, 0xcd, 0xe0, 0x6c, 0xe0, 0xd7, 0xa8, 0x9b,
+    0xcb, 0xeb, 0x73, 0x12, 0xaa, 0x25, 0x02, 0x2c,
+    0x05, 0x2a, 0xca, 0xf7, 0xcf, 0x33, 0x7f, 0xa7,
+];
+
 /// U256 values are already 32-byte big-endian integers; addresses are raw H160.
 #[derive(Clone, Debug)]
 pub struct Transition {
