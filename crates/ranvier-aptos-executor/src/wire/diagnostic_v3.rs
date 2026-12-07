@@ -214,7 +214,30 @@ mod tests {
             WriteOp::deletion(StateValueMetadata::none())
         )
         .is_err());
-        assert!(check(existing, WriteOp::deletion(metadata)).is_ok());
+        let wrong_bytes = PersistedStateValueMetadata::V1 {
+            slot_deposit: 9,
+            bytes_deposit: 5,
+            creation_time_usecs: 1,
+        }
+        .into_in_mem_form();
+        assert!(check(existing.clone(), WriteOp::deletion(wrong_bytes.clone())).is_err());
+        assert!(check(existing, WriteOp::deletion(metadata.clone())).is_ok());
+
+        // Same key and bytes, but the staged successor changes one metadata field.
+        let parent = encode_parent(0, StateSnapshot::new())?;
+        let output = TransactionOutput::new_success_with_write_set(
+            WriteSetMut::new(vec![(
+                key.clone(),
+                WriteOp::creation(vec![7].into(), metadata),
+            )])
+            .freeze()?,
+        );
+        let mut tampered = StateSnapshot::new();
+        tampered.insert(
+            key,
+            StateValue::new_with_metadata(vec![7].into(), wrong_bytes),
+        );
+        assert!(check_successor(&parent, &output, &encode_parent(1, tampered)?).is_err());
         Ok(())
     }
 
