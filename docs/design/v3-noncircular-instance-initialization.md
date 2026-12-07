@@ -126,8 +126,10 @@ candidate pins or a proof of which component produced each match.
    authenticated absent cursor with exact creation semantics. A profile must
    choose exactly one; never accept both or use an all-zero instance/digest as
    an ambiguous sentinel. Mint authority and any v3 escrow resources have their
-   independently audited genesis state; cursor count, cumulative amount and
-   prefix digest are zero and match the paired inbox's exact prefix at index 0
+   independently audited genesis state; the logical pre-bind cursor count,
+   cumulative amount and prefix digest are zero and match the paired inbox's
+   exact prefix at index 0. If the cursor is absent, those are verified protocol
+   baseline values, not fields read from a nonexistent resource. The prefix is
    (count 0, cumulative 0, digest 32 zero bytes). The accepted old boundary
    must equal the independently checked **zero L2 accounting baseline**: supply,
    consumed deposits, withdrawal/refund issuance, fees, escrow deposited/refunded
@@ -242,7 +244,23 @@ public system transaction. The current admission, envelope and guest do not impl
 choice; they must change together. If instead system operations are excluded
 from those counts, a separately versioned explicit system count and revised
 vault version rule are required. Neither approach may hide an extra version or
-reinterpret an existing accepted transition.
+reinterpret an existing accepted transition. The reviewer candidate of height 1,
+`inputCount=keptCount=1` and `postVersion=genesisVersion+1` is numerically
+compatible with #272's inequalities/version rule, but that is not an implemented
+bind codec, proof, dispatch or an approved counting decision. #272 currently has
+no bind state/dispatch/initialized flag.
+
+For the candidate zero-queue first transition, `forcedFrom=forcedTo=0` does
+**not** imply a zero accumulator. In the pinned #272 `ForcedQueueV3` constructor,
+`checkpoints[0].hash = keccak256(abi.encode("ranvier/forced-queue/v3",
+block.chainid, address(queue)))`. The current submit path checks this exact hash
+and calls `QUEUE.consume(0, 0, hash, submitter)`, which emits a consumption event.
+An initialization path must preserve or explicitly version those semantics, not
+substitute a zero hash or silently omit the call. Likewise preserve the exact
+same-submission DA commitment, chain/vault/queue/instance/spec/predecessor and
+root/boundary checks, anchor ordering and maximum age, EOA sender rule, verifier
+codehash and proof verification. Bypassing phase-specific `admissionOpen` to
+permit initialization must not bypass these unrelated admission checks.
 
 Because binding changes the root, a bind-only first transition is genuine state
 progress, subject to revised canonical input rules. Define a canonical nonempty
