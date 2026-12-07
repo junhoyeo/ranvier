@@ -79,10 +79,14 @@ statically embedded spec as the guest; it emits `envelope.bcs`,
 packer does not prove the native output came from the inputs, authenticate the
 context or reconstruct the issuance lineage. Supply those checks separately.
 The diagnostic batch pin (domain-separated canonical BCS tuple) is
-cross-checked against the independently generated Python vectors by
-`cargo test -p ranvier-aptos-executor --example v3_diagnostic_envelope_pack`
-(the fixture also pins the exact five named negative controls; it is a
-fixture identity only, never authenticated vault context).
+cross-checked against the independently generated Python vectors by running,
+inside the standalone crate workspace (the repo root workspace excludes this
+crate): `cd crates/ranvier-aptos-executor && cargo +1.97.1 test --locked
+--offline --example v3_diagnostic_envelope_pack`, with the coordinator's
+standard build environment (jobs 2, nice 10, incremental off, debug off,
+dedicated target directory). The fixture also pins the exact five named
+negative controls; it is a fixture identity only, never authenticated vault
+context.
 
 The spec cannot finalize. Do not register the ELF, use it as a proof program,
 or interpret a successful diagnostic execution as an accepted transition.
