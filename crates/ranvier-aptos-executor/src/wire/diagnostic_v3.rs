@@ -55,6 +55,51 @@ pub fn verify_genesis(parent_bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Check a complete successor against a preceding parent and native output.
+///
+/// This is a consistency check, not an authenticated execution, root anchor,
+/// ledger admission, or proof. A qualified diagnostic harness must supply the
+/// actual output from its sealed VM and anchor the starting genesis separately.
+pub fn check_successor(
+    parent_bytes: &[u8],
+    output: &TransactionOutput,
+    successor_bytes: &[u8],
+) -> Result<(HashValue, HashValue)> {
+    ensure!(
+        matches!(output.status(), TransactionStatus::Keep(_)),
+        "non-kept output has no successor"
+    );
+    let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid diagnostic parent")?;
+    let successor: Parent =
+        bcs::from_bytes(successor_bytes).context("invalid diagnostic successor")?;
+    ensure!(
+        parent.tag == PARENT_V1 && successor.tag == PARENT_V1,
+        "wrong diagnostic parent tag"
+    );
+    ensure!(
+        bcs::to_bytes(&parent)? == parent_bytes && bcs::to_bytes(&successor)? == successor_bytes,
+        "noncanonical diagnostic state"
+    );
+    ensure!(
+        parent.version.checked_add(1) == Some(successor.version),
+        "wrong diagnostic successor version"
+    );
+    let old_root = state_commitment(&parent.values)?;
+    let mut replay = parent.values;
+    apply_outputs(&mut replay, std::slice::from_ref(output));
+    ensure!(
+        replay == successor.values,
+        "successor differs from committed output"
+    );
+    let replay_root = state_commitment(&replay)?;
+    let successor_root = state_commitment(&successor.values)?;
+    ensure!(
+        replay_root == successor_root,
+        "diagnostic successor root mismatch"
+    );
+    Ok((old_root, successor_root))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,6 +122,32 @@ mod tests {
         let mut parent: Parent = bcs::from_bytes(&bytes)?;
         parent.version = 1;
         assert!(verify_genesis(&bcs::to_bytes(&parent)?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn successor_replay_rejects_mismatch_without_mutating_inputs() -> Result<()> {
+        use aptos_types::write_set::{WriteOp, WriteSetMut};
+        let key = StateKey::raw(b"diagnostic-slot");
+        let parent = encode_parent(0, StateSnapshot::new())?;
+        let writes = WriteSetMut::new(vec![(
+            key.clone(),
+            WriteOp::legacy_creation(vec![7].into()),
+        )])
+        .freeze()?;
+        let output = TransactionOutput::new_success_with_write_set(writes);
+        let mut state = StateSnapshot::new();
+        apply_outputs(&mut state, std::slice::from_ref(&output));
+        let successor = encode_parent(1, state)?;
+        let roots = check_successor(&parent, &output, &successor)?;
+        assert_ne!(roots.0, roots.1);
+        assert!(
+            check_successor(&parent, &output, &encode_parent(1, StateSnapshot::new())?).is_err()
+        );
+        assert!(
+            check_successor(&parent, &output, &encode_parent(2, StateSnapshot::new())?).is_err()
+        );
+        assert_eq!(parent, encode_parent(0, StateSnapshot::new())?);
         Ok(())
     }
 
