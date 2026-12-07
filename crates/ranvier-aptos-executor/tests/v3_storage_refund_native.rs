@@ -465,9 +465,15 @@ fn replay_fixture_setup(
     ))
 }
 
+// Prevent accidental execution through the generic legacy AptosExecutor.
+fn require_v3_diagnostic_vm() -> Result<()> {
+    anyhow::bail!("v3 diagnostic preview/commit integration is not wired")
+}
+
 #[test]
 #[ignore = "requires separately pinned synthetic v3 parent, fixture module and six signed transactions"]
 fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
+    require_v3_diagnostic_vm()?;
     let dir = env::var("RANVIER_ESCROW_TEST_FIXTURE")?;
     let dir = Path::new(&dir);
     let parent_bytes = fs::read(dir.join("parent.bcs"))?;

@@ -271,7 +271,13 @@ fn check_module(state: &Parent, name: &str, expected: &str) -> Result<()> {
     );
     Ok(())
 }
+// The generic AptosExecutor does not select the reviewed v3 VM path.
+fn require_v3_diagnostic_vm() -> Result<()> {
+    anyhow::bail!("v3 diagnostic preview/commit integration is not wired")
+}
+
 fn main() -> Result<()> {
+    require_v3_diagnostic_vm()?;
     let args = env::args().skip(1).collect::<Vec<_>>();
     ensure!(args.len() == 8, "usage: v3_refund_fixture GENESIS.bcs MATERIALIZED_FRAMEWORK NEW_OUTPUT MINT_PER_ACTOR GAS_PRICE MAX_GAS OOG_MAX_GAS EXPIRATION_SECONDS");
     let framework = PathBuf::from(&args[1]);
