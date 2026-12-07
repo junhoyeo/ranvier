@@ -6,7 +6,7 @@ signed-published by a fresh key-derived address. The template leaves `ranvier`
 unassigned; `0xa11ce` has a zero key and an immutable existing package.
 
 The draft `v3_refund_fixture` example starts from the exact independently
-measured `8a6d2b9` diagnostic genesis, executes synthetic issuance and a real
+measured `144082c3` secondary-holder diagnostic genesis, executes synthetic issuance and a real
 signed publication, then writes the resulting parent and six signed inputs. It
 has not been compiled or run. It requires the patched VM and an isolated
 materialized framework. Inputs specify mint amount, gas price, max gas, OOG max
@@ -18,9 +18,10 @@ These are two uses of the same hash implementation, not an independent JMT
 proof. The caller supplies `RANVIER_ESCROW_TEST_FIXTURE`,
 `RANVIER_ESCROW_PARENT_SHA3`, `RANVIER_ESCROW_PARENT_ROOT`, and
 `RANVIER_ESCROW_FIXTURE_MODULE`. These local pins are not a production trust
-anchor. The checked fixture source and bytecode digests are pinned in the
-builder and test: CLI and Rust BuiltPackage produced identical bytes from two
-clean source materializations on the same host. This is not an independent
+anchor. The fixture source and provisional bytecode digests are pinned in the
+builder and test. The bytecode was compared across CLI and Rust BuiltPackage
+against the earlier `8a6d2b9` framework on one host; it MUST be independently
+rebuilt and compared against `144082c3` before use. This is not an independent
 compiler or runtime verification. Replay requires one pinned module and
 canonical metadata, but the complete package metadata is not independently
 pinned; it does not establish a complete source-package identity.

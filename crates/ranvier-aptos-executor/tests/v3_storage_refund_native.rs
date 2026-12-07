@@ -6,7 +6,9 @@ use aptos_scratchpad::SparseMerkleTree;
 use aptos_transaction_simulation::Account;
 use aptos_types::{
     account_address::create_derived_object_address,
-    account_config::{AccountResource, ObjectGroupResource},
+    account_config::{
+        AccountResource, FungibleStoreResource, ObjectCoreResource, ObjectGroupResource,
+    },
     chain_id::ChainId,
     on_chain_config::OnChainConfig,
     state_store::{
@@ -103,19 +105,110 @@ fn supply(state: &Parent) -> Result<(u128, u128, u128)> {
         )?,
     ))
 }
+#[derive(Deserialize)]
+struct StorageEscrow {
+    reserved: u64,
+    earned: u64,
+    holder: AccountAddress,
+    transfer_ref: AccountAddress,
+}
+
+fn diagnostic_min_price(state: &Parent) -> Result<u64> {
+    use aptos_types::on_chain_config::{FeatureFlag, Features, GasScheduleV2};
+    use aptos_vm_types::storage::space_pricing::DiskSpacePricing;
+    let features = Features::fetch_config(state).context("missing features")?;
+    for flag in [
+        FeatureFlag::STORAGE_DELETION_REFUND,
+        FeatureFlag::REFUNDABLE_BYTES,
+        FeatureFlag::OPERATIONS_DEFAULT_TO_FA_APT_STORE,
+        FeatureFlag::DEFAULT_ACCOUNT_RESOURCE,
+    ] {
+        ensure!(
+            features.is_enabled(flag),
+            "required diagnostic feature disabled: {flag:?}"
+        );
+    }
+    for flag in [
+        FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+        FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+    ] {
+        ensure!(
+            !features.is_enabled(flag),
+            "unsupported diagnostic feature enabled: {flag:?}"
+        );
+    }
+    let schedule = GasScheduleV2::fetch_config(state).context("missing gas schedule")?;
+    ensure!(
+        matches!(
+            DiskSpacePricing::new(schedule.feature_version, &features),
+            DiskSpacePricing::V2
+        ),
+        "diagnostic storage pricing is not V2"
+    );
+    let minimum = *schedule
+        .into_btree_map()
+        .get("txn.min_price_per_gas_unit")
+        .context("missing minimum gas price")?;
+    ensure!(minimum == 100, "unexpected diagnostic minimum gas price");
+    Ok(minimum)
+}
+
 fn escrow(state: &Parent) -> Result<(u64, u64)> {
     let key = StateKey::resource(
         &AccountAddress::ONE,
         &"0x1::transaction_fee::StorageEscrow".parse()?,
     )?;
-    Ok(bcs::from_bytes(
+    let value: StorageEscrow =
+        bcs::from_bytes(state.values.get(&key).context("escrow missing")?.bytes())?;
+    let expected: AccountAddress =
+        "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+    ensure!(
+        value.holder == expected && value.transfer_ref == AccountAddress::TEN,
+        "wrong secondary holder or transfer-ref metadata"
+    );
+    Ok((value.reserved, value.earned))
+}
+
+fn holder_balance(state: &Parent, holder: AccountAddress) -> Result<u64> {
+    let expected: AccountAddress =
+        "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+    ensure!(holder == expected, "wrong secondary holder");
+    let key = StateKey::resource_group(&holder, &ObjectGroupResource::struct_tag());
+    let group: ObjectGroupResource = bcs::from_bytes(
         state
             .values
             .get(&key)
-            .context("escrow resource missing")?
+            .context("secondary object group missing")?
             .bytes(),
-    )?)
+    )?;
+    let core: ObjectCoreResource = bcs::from_bytes(
+        group
+            .group
+            .get(&ObjectCoreResource::struct_tag())
+            .context("holder object core missing")?,
+    )?;
+    let store: FungibleStoreResource = bcs::from_bytes(
+        group
+            .group
+            .get(&FungibleStoreResource::struct_tag())
+            .context("holder store missing")?,
+    )?;
+    let concurrent = "0x1::fungible_asset::ConcurrentFungibleBalance".parse()?;
+    let untransferable = "0x1::object::Untransferable".parse()?;
+    ensure!(
+        core.owner == AccountAddress::ONE
+            && !core.allow_ungated_transfer
+            && group.group.contains_key(&untransferable)
+            && !group.group.contains_key(&concurrent)
+            && store.metadata == AccountAddress::TEN
+            && store.frozen,
+        "secondary holder authority, metadata or frozen state mismatch"
+    );
+    Ok(store.balance)
 }
+
 fn read_signed(dir: &Path, name: &str) -> Result<SignedTransaction> {
     let bytes = fs::read(dir.join(name))?;
     let tx: SignedTransaction = bcs::from_bytes(&bytes)?;
@@ -131,9 +224,9 @@ const FIXTURE_MODULE_SHA3: &str =
 const FIXTURE_PUBLISHER: &str =
     "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
 const DIAGNOSTIC_GENESIS_SHA3: &str =
-    "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
+    "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c";
 const DIAGNOSTIC_GENESIS_ROOT: &str =
-    "e7109e1d13b1c71774d591e286f73c1488f5d33cbf960eabcdd26fccf24315da";
+    "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae";
 const INSTANCE: [u8; 32] = [
     0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
     0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb,
@@ -165,11 +258,22 @@ fn replay_fixture_setup(
         "genesis root mismatch"
     );
     let holding: AccountAddress =
-        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
+        "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+    let holder_primary = create_derived_object_address(holding, AccountAddress::TEN);
+    let expected_primary: AccountAddress =
+        "0x1df853292f5aa893ea455455b411651cd57243ca21a6efa94dd3e2f25f7c1835".parse()?;
+    ensure!(
+        holder_primary == expected_primary
+            && !state.values.contains_key(&StateKey::resource_group(
+                &holder_primary,
+                &ObjectGroupResource::struct_tag()
+            )),
+        "secondary holder's distinct primary must be absent at genesis"
+    );
     ensure!(
         escrow(&state)? == (0, 0)
             && live_storage_principal(&state.values) == 0
-            && fa_balance(&state, holding)? == 0
+            && holder_balance(&state, holding)? == 0
             && supply(&state)? == (0, 0, 0),
         "genesis escrow or supply mismatch"
     );
@@ -243,7 +347,7 @@ fn replay_fixture_setup(
                 && escrow(&state)? == (0, 0)
                 && live_storage_principal(&state.values) == 0
                 && fa_balance(&state, address)? == amount
-                && fa_balance(&state, holding)? == 0
+                && holder_balance(&state, holding)? == 0
                 && supply(&state)?
                     == (
                         (index as u128 + 1) * u128::from(amount),
@@ -292,9 +396,12 @@ fn replay_fixture_setup(
         ..Default::default()
     })?;
     let price = publish.gas_unit_price();
-    ensure!(price > 0, "zero publication gas price");
+    ensure!(
+        price >= diagnostic_min_price(&state)?,
+        "publication price below diagnostic minimum"
+    );
     let (reserve_before, earned_before) = escrow(&state)?;
-    let holder_before = fa_balance(&state, holding)?;
+    let holder_before = holder_balance(&state, holding)?;
     let payer_before = fa_balance(&state, *create_sponsor.address())?;
     let publisher_before = fa_balance(&state, *publisher.address())?;
     let supply_before = supply(&state)?;
@@ -331,15 +438,15 @@ fn replay_fixture_setup(
     );
     state.version = state.version.checked_add(1).context("version overflow")?;
     let (reserve_after, earned_after) = escrow(&state)?;
-    let holder_after = fa_balance(&state, holding)?;
+    let holder_after = holder_balance(&state, holding)?;
     let payer_after = fa_balance(&state, *create_sponsor.address())?;
     let net = gross as i128 - refunded as i128;
     ensure!(
         u128::from(reserve_after) == u128::from(reserve_before) - refunded + deposited
             && u128::from(earned_after) == u128::from(earned_before) + gross - deposited
             && u128::from(reserve_after) == live_storage_principal(&state.values)
-            && u128::from(holder_after) >= u128::from(reserve_after) + u128::from(earned_after)
-            && i128::from(holder_after) - i128::from(holder_before) == net
+            && u128::from(holder_after) == u128::from(reserve_after) + u128::from(earned_after)
+            && u128::from(holder_after) + refunded == u128::from(holder_before) + gross
             && i128::from(payer_before) - i128::from(payer_after) == net
             && fa_balance(&state, *publisher.address())? == publisher_before
             && supply(&state)? == supply_before,
@@ -387,6 +494,7 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         ChainId::fetch_config(&state).map(|c| c.id()) == Some(184),
         "wrong diagnostic chain"
     );
+    let minimum = diagnostic_min_price(&state)?;
     let module: ModuleId = env::var("RANVIER_ESCROW_FIXTURE_MODULE")?.parse()?;
     let reserved_publisher: AccountAddress = "0xa11ce".parse()?;
     ensure!(
@@ -517,7 +625,7 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             "unsupported authenticator"
         );
         ensure!(
-            tx.chain_id().id() == 184 && tx.gas_unit_price() > 0,
+            tx.chain_id().id() == 184 && tx.gas_unit_price() >= minimum,
             "invalid transaction domain or price"
         );
         ensure!(
@@ -550,7 +658,7 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
         "fixture slot already exists"
     );
     let holding: AccountAddress =
-        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
+        "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
     let executor = AptosExecutor::new(ExecutionSettings {
         concurrency_level: 1,
         ..Default::default()
@@ -584,11 +692,11 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             u128::from(old_reserved) == live_storage_principal(&state.values),
             "initial untracked principal"
         );
-        let h0 = fa_balance(&state, holding)?;
+        let h0 = holder_balance(&state, holding)?;
         let p0 = fa_balance(&state, payer)?;
         let s0 = fa_balance(&state, sender)?;
         ensure!(
-            u128::from(h0) >= u128::from(old_reserved) + u128::from(old_earned),
+            u128::from(h0) == u128::from(old_reserved) + u128::from(old_earned),
             "unbacked holding"
         );
         let old_slot = state.values.get(&slot).cloned();
@@ -654,7 +762,7 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             let allowed = [
                 account_key.clone(),
                 escrow_key.clone(),
-                group(holding),
+                StateKey::resource_group(&holding, &ObjectGroupResource::struct_tag()),
                 group(payer),
             ];
             let principal = |value: Option<&aptos_types::state_store::state_value::StateValue>| {
@@ -748,10 +856,14 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             u128::from(new_reserved) == live_storage_principal(&state.values),
             "untracked final principal"
         );
-        let h1 = fa_balance(&state, holding)?;
+        let h1 = holder_balance(&state, holding)?;
         let p1 = fa_balance(&state, payer)?;
         ensure!(
-            i128::from(h1) - i128::from(h0) == gross as i128 - refund as i128,
+            u128::from(h1) == u128::from(new_reserved) + u128::from(new_earned),
+            "holding allocation mismatch"
+        );
+        ensure!(
+            u128::from(h1) + refund == u128::from(h0) + gross,
             "holding delta mismatch"
         );
         ensure!(

@@ -5,7 +5,9 @@ use aptos_scratchpad::{FrozenSparseMerkleTree, SparseMerkleTree};
 use aptos_transaction_simulation::Account;
 use aptos_types::{
     account_address::create_derived_object_address,
-    account_config::{AccountResource, ObjectGroupResource},
+    account_config::{
+        AccountResource, FungibleStoreResource, ObjectCoreResource, ObjectGroupResource,
+    },
     chain_id::ChainId,
     on_chain_config::{CurrentTimeMicroseconds, OnChainConfig},
     state_store::{
@@ -36,17 +38,17 @@ use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};
 use std::{env, fs, path::PathBuf};
 
-const GENESIS_BYTES_SHA3: &str = "7c172a9c17e7915047ff3dcb8ca32eab316da74ba3b7bb56fb9ecde102dcbbe7";
-const GENESIS_ROOT: &str = "e7109e1d13b1c71774d591e286f73c1488f5d33cbf960eabcdd26fccf24315da";
+const GENESIS_BYTES_SHA3: &str = "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c";
+const GENESIS_ROOT: &str = "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae";
 const FIXTURE_SOURCE_SHA3: &str =
     "f277259465ddc45d944acd8b8c4982b5531de11c84ab4882ced1ef4aad703790";
 const FIXTURE_MODULE_SHA3: &str =
     "f4ba4337d0db0949c0e44867ebc3d93edc3bc8fff6a0ab1e06a56dd2d0f5ee50";
 const FIXTURE_PUBLISHER: &str =
     "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042";
-const FEE_MODULE_SHA3: &str = "e88c4a5f186d0833ac39c1811f0f8d76878dbe2abc375ff413ede9fd8c5f347c";
+const FEE_MODULE_SHA3: &str = "b8afc7e4667acecebc530b89c7e87ea4555b5c1064c9e1386208cd620ee447f3";
 const VALIDATION_MODULE_SHA3: &str =
-    "2d93ff2ae2809c6dc3f3b9f4edcb36f2228d80d50572ffeb7e9fe8ffbd13141b";
+    "3f63ddbd4cb805c6930ce1b028b92edc62725c841448ee777f5d9f50912d5fac";
 // Public deterministic test keys and a synthetic instance; never use with real funds.
 const TEST_KEY_SEED: [u8; 32] = [71; 32];
 const INSTANCE: [u8; 32] = [
@@ -74,15 +76,110 @@ impl TStateView for Parent {
         ))
     }
 }
+#[derive(Deserialize)]
+struct StorageEscrow {
+    reserved: u64,
+    earned: u64,
+    holder: AccountAddress,
+    transfer_ref: AccountAddress,
+}
+
+fn diagnostic_min_price(state: &Parent) -> Result<u64> {
+    use aptos_types::on_chain_config::{FeatureFlag, Features, GasScheduleV2};
+    use aptos_vm_types::storage::space_pricing::DiskSpacePricing;
+    let features = Features::fetch_config(state).context("missing features")?;
+    for flag in [
+        FeatureFlag::STORAGE_DELETION_REFUND,
+        FeatureFlag::REFUNDABLE_BYTES,
+        FeatureFlag::OPERATIONS_DEFAULT_TO_FA_APT_STORE,
+        FeatureFlag::DEFAULT_ACCOUNT_RESOURCE,
+    ] {
+        ensure!(
+            features.is_enabled(flag),
+            "required diagnostic feature disabled: {flag:?}"
+        );
+    }
+    for flag in [
+        FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+        FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+        FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+    ] {
+        ensure!(
+            !features.is_enabled(flag),
+            "unsupported diagnostic feature enabled: {flag:?}"
+        );
+    }
+    let schedule = GasScheduleV2::fetch_config(state).context("missing gas schedule")?;
+    ensure!(
+        matches!(
+            DiskSpacePricing::new(schedule.feature_version, &features),
+            DiskSpacePricing::V2
+        ),
+        "diagnostic storage pricing is not V2"
+    );
+    let minimum = *schedule
+        .into_btree_map()
+        .get("txn.min_price_per_gas_unit")
+        .context("missing minimum gas price")?;
+    ensure!(minimum == 100, "unexpected diagnostic minimum gas price");
+    Ok(minimum)
+}
+
 fn escrow(state: &Parent) -> Result<(u64, u64)> {
     let key = StateKey::resource(
         &AccountAddress::ONE,
         &"0x1::transaction_fee::StorageEscrow".parse()?,
     )?;
-    Ok(bcs::from_bytes(
-        state.values.get(&key).context("escrow missing")?.bytes(),
-    )?)
+    let value: StorageEscrow =
+        bcs::from_bytes(state.values.get(&key).context("escrow missing")?.bytes())?;
+    let expected: AccountAddress =
+        "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+    ensure!(
+        value.holder == expected && value.transfer_ref == AccountAddress::TEN,
+        "wrong secondary holder or transfer-ref metadata"
+    );
+    Ok((value.reserved, value.earned))
 }
+
+fn holder_balance(state: &Parent, holder: AccountAddress) -> Result<u64> {
+    let expected: AccountAddress =
+        "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+    ensure!(holder == expected, "wrong secondary holder");
+    let key = StateKey::resource_group(&holder, &ObjectGroupResource::struct_tag());
+    let group: ObjectGroupResource = bcs::from_bytes(
+        state
+            .values
+            .get(&key)
+            .context("secondary object group missing")?
+            .bytes(),
+    )?;
+    let core: ObjectCoreResource = bcs::from_bytes(
+        group
+            .group
+            .get(&ObjectCoreResource::struct_tag())
+            .context("holder object core missing")?,
+    )?;
+    let store: FungibleStoreResource = bcs::from_bytes(
+        group
+            .group
+            .get(&FungibleStoreResource::struct_tag())
+            .context("holder store missing")?,
+    )?;
+    let concurrent = "0x1::fungible_asset::ConcurrentFungibleBalance".parse()?;
+    let untransferable = "0x1::object::Untransferable".parse()?;
+    ensure!(
+        core.owner == AccountAddress::ONE
+            && !core.allow_ungated_transfer
+            && group.group.contains_key(&untransferable)
+            && !group.group.contains_key(&concurrent)
+            && store.metadata == AccountAddress::TEN
+            && store.frozen,
+        "secondary holder authority, metadata or frozen state mismatch"
+    );
+    Ok(store.balance)
+}
+
 fn root(state: &Parent) -> Result<String> {
     Ok(format!("{:x}", state_commitment(&state.values)?))
 }
@@ -181,11 +278,11 @@ fn main() -> Result<()> {
     for (name, expected) in [
         (
             "transaction_fee.move",
-            "f996bd37a3d84085915fb53f74e118f56c6a7739d917f144f18355da0bbf94e2",
+            "787c67227677067f7e42510533db3904db05446245aba39bb3b713e68a1e6b58",
         ),
         (
             "transaction_validation.move",
-            "e13731226de58966186b65b5e49b670ca8161983bf489f776ce918bc185b93a0",
+            "2968a92350abef05b78f31b88e844cb1fc2bedfd9036b61b9690d343c3c16311",
         ),
     ] {
         let source = fs::read(framework.join("aptos-framework/sources").join(name))?;
@@ -222,6 +319,8 @@ fn main() -> Result<()> {
         root(&state)? == GENESIS_ROOT && ChainId::fetch_config(&state).map(|c| c.id()) == Some(184),
         "wrong diagnostic root or chain"
     );
+    let minimum = diagnostic_min_price(&state)?;
+    ensure!(price >= minimum, "gas price below diagnostic minimum");
     check_module(&state, "transaction_fee", FEE_MODULE_SHA3)?;
     check_module(&state, "transaction_validation", VALIDATION_MODULE_SHA3)?;
     let timestamp = CurrentTimeMicroseconds::fetch_config(&state).context("missing timestamp")?;
@@ -230,25 +329,22 @@ fn main() -> Result<()> {
         "expiry is not in the future"
     );
     let holding: AccountAddress =
-        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
-    let exists = view(
-        &state,
-        "primary_fungible_store",
-        "primary_store_exists",
-        vec!["0x1::fungible_asset::Metadata".parse()?],
-        vec![
-            bcs::to_bytes(&holding)?,
-            bcs::to_bytes(&AccountAddress::TEN)?,
-        ],
-    )?;
+        "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+    let primary = create_derived_object_address(holding, AccountAddress::TEN);
+    let expected_primary: AccountAddress =
+        "0x1df853292f5aa893ea455455b411651cd57243ca21a6efa94dd3e2f25f7c1835".parse()?;
     ensure!(
-        bcs::from_bytes::<bool>(exists.first().context("holding store view missing")?)?,
-        "holding primary store missing"
+        primary == expected_primary
+            && !state.values.contains_key(&StateKey::resource_group(
+                &primary,
+                &ObjectGroupResource::struct_tag()
+            )),
+        "secondary holder's distinct primary must be absent at genesis"
     );
     ensure!(
         escrow(&state)? == (0, 0)
             && live_storage_principal(&state.values) == 0
-            && balance(&state, holding)? == 0
+            && holder_balance(&state, holding)? == 0
             && supply(&state)? == 0,
         "genesis is not zero backed"
     );
@@ -338,7 +434,7 @@ fn main() -> Result<()> {
         ensure!(
             escrow(&state)? == (0, 0)
                 && live_storage_principal(&state.values) == 0
-                && balance(&state, holding)? == 0
+                && holder_balance(&state, holding)? == 0
                 && balance(&state, *actor.address())? == mint
                 && supply(&state)? == (index as u128 + 1) * u128::from(mint),
             "issuance changed escrow, funding or supply unexpectedly"
@@ -416,7 +512,7 @@ fn main() -> Result<()> {
     })?;
     let before = root(&state)?;
     let sponsor_before = balance(&state, *create_sponsor.address())?;
-    let holder_before = balance(&state, holding)?;
+    let holder_before = holder_balance(&state, holding)?;
     let publisher_before = balance(&state, *publisher.address())?;
     let supply_before = supply(&state)?;
     let result = vm.execute(&state, vec![publication.clone()], Mode::SequentialOnly)?;
@@ -455,7 +551,7 @@ fn main() -> Result<()> {
             && u128::from(e1) == live_storage_principal(&state.values),
         "publication escrow invariant failed; patched VM required"
     );
-    let holder_after = balance(&state, holding)?;
+    let holder_after = holder_balance(&state, holding)?;
     let sponsor_after = balance(&state, *create_sponsor.address())?;
     ensure!(
         gross <= u128::from(u64::MAX) && removed <= u128::from(u64::MAX),
@@ -463,11 +559,11 @@ fn main() -> Result<()> {
     );
     let net = gross as i128 - removed as i128;
     ensure!(
-        i128::from(holder_after) - i128::from(holder_before) == net
+        u128::from(holder_after) + removed == u128::from(holder_before) + gross
             && i128::from(sponsor_before) - i128::from(sponsor_after) == net
             && balance(&state, *publisher.address())? == publisher_before
             && supply(&state)? == supply_before
-            && u128::from(holder_after) >= u128::from(e1) + u128::from(earned1),
+            && u128::from(holder_after) == u128::from(e1) + u128::from(earned1),
         "publication transfer, supply or holding mismatch"
     );
     let installed = state

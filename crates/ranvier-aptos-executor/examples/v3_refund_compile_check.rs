@@ -21,11 +21,11 @@ fn main() -> Result<()> {
     for (name, expected) in [
         (
             "transaction_fee.move",
-            "f996bd37a3d84085915fb53f74e118f56c6a7739d917f144f18355da0bbf94e2",
+            "787c67227677067f7e42510533db3904db05446245aba39bb3b713e68a1e6b58",
         ),
         (
             "transaction_validation.move",
-            "e13731226de58966186b65b5e49b670ca8161983bf489f776ce918bc185b93a0",
+            "2968a92350abef05b78f31b88e844cb1fc2bedfd9036b61b9690d343c3c16311",
         ),
     ] {
         let source = fs::read(framework.join("aptos-framework/sources").join(name))?;
