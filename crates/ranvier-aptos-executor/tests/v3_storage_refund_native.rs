@@ -227,13 +227,18 @@ const DIAGNOSTIC_GENESIS_SHA3: &str =
     "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c";
 const DIAGNOSTIC_GENESIS_ROOT: &str =
     "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae";
+const MINT_PER_ACTOR: u64 = 1_000_000_000;
+const GAS_PRICE: u64 = 100;
+const MAX_GAS: u64 = 500_000;
+const OOG_MAX_GAS: u64 = 100_000;
+const EXPIRY_SECONDS: u64 = 4_000_000_000;
 const INSTANCE: [u8; 32] = [
     0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
     0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb,
 ];
 
-/// Replay setup from the fixed diagnostic genesis. The manifest supplies only
-/// a synthetic mint amount; it is never an authority for the resulting state.
+/// Replay the two fixed synthetic issuance batches from the diagnostic genesis.
+/// A caller-provided manifest is never an authority for records or state.
 fn replay_fixture_setup(
     dir: &Path,
     expected_parent: &[u8],
@@ -277,12 +282,7 @@ fn replay_fixture_setup(
             && supply(&state)? == (0, 0, 0),
         "genesis escrow or supply mismatch"
     );
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(dir.join("diagnostic-manifest.json"))?)?;
-    let amount = manifest["mint_per_actor"]
-        .as_u64()
-        .context("missing mint amount")?;
-    ensure!(amount > 0, "zero synthetic mint");
+    let amount = MINT_PER_ACTOR;
     let mut keys = aptos_keygen::KeyGen::from_seed([71; 32]);
     let publisher = Account::new_from_seed(&mut keys);
     ensure!(
@@ -293,6 +293,18 @@ fn replay_fixture_setup(
     let create_sponsor = Account::new_from_seed(&mut keys);
     let delete_sponsor = Account::new_from_seed(&mut keys);
     let actors = [&publisher, &creator, &create_sponsor, &delete_sponsor];
+    let expected_actors = [
+        "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042",
+        "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718",
+        "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685",
+        "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60",
+    ];
+    for (actor, expected) in actors.iter().zip(expected_actors) {
+        ensure!(
+            actor.address().to_hex_literal() == expected,
+            "diagnostic actor derivation mismatch"
+        );
+    }
     let empty = SparseMerkleTree::new_empty();
     let leaves = state
         .values
@@ -357,6 +369,13 @@ fn replay_fixture_setup(
             "issuance root, escrow, balance or supply mismatch"
         );
         state.version = state.version.checked_add(1).context("version overflow")?;
+        if index == 1 || index == 3 {
+            ensure!(
+                ranvier_aptos_executor::wire::encode_parent(state.version, state.values.clone())?
+                    == fs::read(dir.join(format!("issuance-batch-{}.parent.bcs", index / 2)))?,
+                "issuance batch successor mismatch"
+            );
+        }
     }
     let publish = read_signed(dir, "publish.signed.bcs")?;
     ensure!(
@@ -397,8 +416,11 @@ fn replay_fixture_setup(
     })?;
     let price = publish.gas_unit_price();
     ensure!(
-        price >= diagnostic_min_price(&state)?,
-        "publication price below diagnostic minimum"
+        price == GAS_PRICE
+            && price >= diagnostic_min_price(&state)?
+            && publish.max_gas_amount() == MAX_GAS
+            && publish.expiration_timestamp_secs() == EXPIRY_SECONDS,
+        "publication gas or expiry differs from fixed diagnostic parameters"
     );
     let (reserve_before, earned_before) = escrow(&state)?;
     let holder_before = holder_balance(&state, holding)?;
@@ -631,8 +653,12 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             "unsupported authenticator"
         );
         ensure!(
-            tx.chain_id().id() == 184 && tx.gas_unit_price() >= minimum,
-            "invalid transaction domain or price"
+            tx.chain_id().id() == 184
+                && tx.gas_unit_price() == GAS_PRICE
+                && tx.gas_unit_price() >= minimum
+                && tx.max_gas_amount() == if i == 4 { OOG_MAX_GAS } else { MAX_GAS }
+                && tx.expiration_timestamp_secs() == EXPIRY_SECONDS,
+            "invalid transaction domain, gas or expiry"
         );
         ensure!(
             tx.sequence_number()
@@ -646,8 +672,20 @@ fn signed_sponsored_refund_rollback_and_live_principal() -> Result<()> {
             anyhow::bail!("expected entry function")
         };
         ensure!(
-            entry.module() == &module && entry.function().as_str() == names[i],
+            entry.module() == &module
+                && entry.function().as_str() == names[i]
+                && entry.ty_args().is_empty(),
             "unexpected fixture call"
+        );
+        let expected_args = match i {
+            0 | 2 => vec![bcs::to_bytes(&vec![0x5au8; 4096])?],
+            1 | 3 => vec![],
+            4 => vec![bcs::to_bytes(&u64::MAX)?],
+            _ => unreachable!(),
+        };
+        ensure!(
+            entry.args() == expected_args.as_slice(),
+            "unexpected fixture arguments"
         );
     }
     let slot = StateKey::resource(

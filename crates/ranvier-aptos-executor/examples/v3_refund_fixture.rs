@@ -51,6 +51,12 @@ const VALIDATION_MODULE_SHA3: &str =
     "3f63ddbd4cb805c6930ce1b028b92edc62725c841448ee777f5d9f50912d5fac";
 // Public deterministic test keys and a synthetic instance; never use with real funds.
 const TEST_KEY_SEED: [u8; 32] = [71; 32];
+// Owner-approved synthetic, nonredeemable diagnostic parameters.
+const MINT_PER_ACTOR: u64 = 1_000_000_000;
+const GAS_PRICE: u64 = 100;
+const MAX_GAS: u64 = 500_000;
+const OOG_MAX_GAS: u64 = 100_000;
+const EXPIRY_SECONDS: u64 = 4_000_000_000;
 const INSTANCE: [u8; 32] = [
     0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
     0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb,
@@ -279,7 +285,10 @@ fn require_v3_diagnostic_vm() -> Result<()> {
 fn main() -> Result<()> {
     require_v3_diagnostic_vm()?;
     let args = env::args().skip(1).collect::<Vec<_>>();
-    ensure!(args.len() == 8, "usage: v3_refund_fixture GENESIS.bcs MATERIALIZED_FRAMEWORK NEW_OUTPUT MINT_PER_ACTOR GAS_PRICE MAX_GAS OOG_MAX_GAS EXPIRATION_SECONDS");
+    ensure!(
+        args.len() == 3,
+        "usage: v3_refund_fixture GENESIS.bcs MATERIALIZED_FRAMEWORK NEW_OUTPUT"
+    );
     let framework = PathBuf::from(&args[1]);
     for (name, expected) in [
         (
@@ -298,15 +307,11 @@ fn main() -> Result<()> {
         );
     }
     let output_dir = PathBuf::from(&args[2]);
-    let mint: u64 = args[3].parse()?;
-    let price: u64 = args[4].parse()?;
-    let max_gas: u64 = args[5].parse()?;
-    let oog_gas: u64 = args[6].parse()?;
-    let expiry: u64 = args[7].parse()?;
-    ensure!(
-        mint > 0 && price > 0 && max_gas > 0 && oog_gas > 0 && expiry > 0,
-        "zero diagnostic amount"
-    );
+    let mint = MINT_PER_ACTOR;
+    let price = GAS_PRICE;
+    let max_gas = MAX_GAS;
+    let oog_gas = OOG_MAX_GAS;
+    let expiry = EXPIRY_SECONDS;
     ensure!(
         u128::from(mint) >= u128::from(price) * u128::from(max_gas.max(oog_gas)),
         "actor funding does not cover gross maximum"
@@ -364,6 +369,18 @@ fn main() -> Result<()> {
     let create_sponsor = Account::new_from_seed(&mut keys);
     let delete_sponsor = Account::new_from_seed(&mut keys);
     let actors = [&publisher, &creator, &create_sponsor, &delete_sponsor];
+    let expected_actors = [
+        "0xad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042",
+        "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c2b75c2718",
+        "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685",
+        "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60",
+    ];
+    for (actor, expected) in actors.iter().zip(expected_actors) {
+        ensure!(
+            actor.address().to_hex_literal() == expected,
+            "diagnostic actor derivation mismatch"
+        );
+    }
     let reserved: AccountAddress = "0xa11ce".parse()?;
     let mut addresses = std::collections::BTreeSet::new();
     for actor in actors {
@@ -449,7 +466,13 @@ fn main() -> Result<()> {
             output_dir.join(format!("issuance-{index}.parent.bcs")),
             encode_parent(state.version, state.values.clone())?,
         )?;
-        steps.push(serde_json::json!({"kind":"synthetic_issuance","index":index,"receiver":actor.address().to_hex_literal(),"rao":mint,"before_root":before,"after_root":root(&state)?}));
+        if index == 1 || index == 3 {
+            fs::write(
+                output_dir.join(format!("issuance-batch-{}.parent.bcs", index / 2)),
+                encode_parent(state.version, state.values.clone())?,
+            )?;
+        }
+        steps.push(serde_json::json!({"kind":"synthetic_issuance","batch":index / 2,"index":index,"receiver":actor.address().to_hex_literal(),"refund":actor.address().to_hex_literal(),"rao":mint,"before_root":before,"after_root":root(&state)?}));
     }
     // The package is adjacent to the caller's isolated materialized framework,
     // ensuring stable relative dependency metadata. Never use a shared checkout.

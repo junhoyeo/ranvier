@@ -11,8 +11,13 @@ signed publication, then writes the resulting parent and six signed inputs. It
 has not been run. Its current `AptosExecutor` is the generic legacy VM path;
 simply linking the patched VM will not select the private diagnostic v3 ABI.
 It must be changed to the reviewed root-checked diagnostic preview/commit
-interface before execution. It also requires an isolated materialized framework. Inputs specify mint amount, gas price, max gas, OOG max
-gas and expiration; no production values are implied.
+interface before execution. Its current per-record synthetic dispatch is also
+blocked and must be replaced by exactly two verified `issue_next_batch()` calls.
+The owner-approved diagnostic inputs are fixed: four synthetic records of
+1,000,000,000 raw rao each, indices 0–3 in publisher/creator/creation-sponsor/
+deletion-sponsor order, refund equal to receiver; gas price 100, max gas 500,000,
+OOG/control max 100,000, expiration 4,000,000,000. These values are untested,
+nonredeemable diagnostics, not L1 authority or production parameters.
 
 The ignored test replays setup from that fixed genesis, checks the committed
 outputs and compares incremental scratchpad roots against full-snapshot roots.
