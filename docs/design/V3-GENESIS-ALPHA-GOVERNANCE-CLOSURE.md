@@ -135,8 +135,10 @@ later transition effect can exist.
 - The only module functions that reach the private `get_signer`
   (lines 746-749) are `resolve` (lines 635-642),
   `resolve_multi_step_proposal` (lines 645-662), and
-  `get_signer_testnet_only` (lines 722-728). Each calls voting and
-  approved-hash handling first; when control reaches `get_signer`,
+  `get_signer_testnet_only` (lines 722-728). The two resolve routines
+  call voting and approved-hash handling before `get_signer`;
+  `get_signer_testnet_only` performs only its address and mint-cap
+  checks (section 4). When control reaches `get_signer`,
   `borrow_global<GovernanceResponsbility>(@aptos_framework)` fails
   because the resource does not exist. A missing global borrow reports
   `MISSING_DATA` (pinned `third_party/move/move-vm/types/src/values/values_impl.rs`
@@ -174,7 +176,7 @@ later transition effect can exist.
   writer, gated here by absent prerequisites (`Delegations` under
   `@core_resources` do not exist and cannot be created post-genesis
   outside genesis-only friend code).
-- The sole `MintCapability<TaoCoin>` in state sits inside
+- The only `MintCapability<TaoCoin>` among the observed typed candidates sits inside
   `0x1::tao_deposit::Mint` under `0x1` (custody:9; alpha:155).
   `tao_deposit.move` documents it as the only deposit mint authority
   with no entry accepting or extracting it (lines 20-23); installation
@@ -184,7 +186,7 @@ later transition effect can exist.
   contiguous-cursor and prefix-chain pins (lines 53-66); the prefix
   chain alone does not bind an L1 deposit - only the independent
   host/proof boundary can do that.
-- The sole `BurnCapability<TaoCoin>` sits inside
+- The only `BurnCapability<TaoCoin>` among the observed typed candidates sits inside
   `0x1::tao_withdraw::Authority` under `0x1` (custody:10; alpha:159).
   Its only use is the `withdraw` entry, which burns coins the caller
   withdrew from their own balance (`FW/tao_withdraw.move` lines 53-65);
@@ -200,7 +202,7 @@ later transition effect can exist.
   `convert_to_aptos_fa_burn_ref` entry (lines 112-123) requires a `0x1`
   signer. The stored `BurnRef` (custody:11; alpha:165) has no observed
   public consumer in this review.
-- No `FreezeCapability` or second mint/burn cap instance exists.
+- No `FreezeCapability` or second mint/burn cap instance appears among the observed typed candidates.
 
 ## 4. The testnet signer helper: per-profile behavior
 
@@ -249,7 +251,7 @@ values. `unknown=0` covers selected and name-matched candidates only
 (custody:61) - it is not a claim that every byte vector or table cell
 was classified.
 
-| Value (type) | Storage location | Defining module (custodian of the type) | Pinned-source observations |
+| Value (type) | Storage location | Module holding the enclosing resource | Pinned-source observations |
 |---|---|---|---|
 | `RotationCapability` offers (inactive, 12 accounts) | `Account.rotation_capability_offer` at `0x1`-`0xa`, `0xa11ce`, `0x1473...` | `0x1::account` | `offer_rotation_capability` (line 763), rotation proof challenge (lines 1015+) |
 | `SignerCapability` offers (inactive, 11 accounts) | `Account.signer_capability_offer` at all accounts except `0x1473...` | `0x1::account` | `offer_signer_capability` lines 909-933; claim path `create_authorized_signer` lines 987-999 |
@@ -262,10 +264,14 @@ was classified.
 | `DeriveRef` | `ObjectGroup` member `DeriveRefPod` at `0xa` (custody:51) | `0x1::primary_fungible_store` | store derivation under metadata `0xa` |
 | `ExtendRef` | field of `0x7::confidential_asset::FAController` at `0x7` (custody:36) | `0x7::confidential_asset` | module-private signers `get_fa_store_signer` (lines 1066-1070) and `get_fa_config_signer` (lines 1092-1099) in `FW/../../aptos-experimental/sources/confidential_asset/confidential_asset.move` derive signers for the extended FA-store/FAConfig objects, not for arbitrary addresses |
 
-"Storage location is not effective authority" (custody:61): the
-defining-module column states which module owns each type and where the
-value sits; whether a public transaction can reach a use of each value
-is the open item in section 7.
+"Storage location is not effective authority" (custody:61): the third
+column is the module hosting the enclosing resource, which for the
+capability types themselves differs from their defining module
+(`MintCapability`/`BurnCapability` are defined in `0x1::coin`,
+`MintRef`/`TransferRef`/`BurnRef` in `0x1::fungible_asset`, and
+`DeriveRef`/`ExtendRef` in `0x1::object`); the row names where the value
+sits and which module can move it. Whether a public transaction can
+reach a use of each value is the open item in section 7.
 
 Type definitions are not instances: the published `0x7::veiled_coin`
 module (alpha:205) defines `VeiledCoinMinter { signer_cap:
@@ -276,12 +282,15 @@ instantiation would be new state to classify.
 
 ## 6. Signer authority at the Move layer: named paths only
 
-No genesis row provides a `SignerCapability` value: the typed inventory
-lists no `SignerCapability`/`RotationCapability` resource anywhere
-(grep: 0 hits), and the named state paths that would mint one -
-governance resolution and the testnet helper - cannot complete at this
-root (sections 2, 4). Genesis also drops the framework and reserved
-account capabilities by construction (`FW/genesis.move` lines 87-108).
+No row in the typed readback provides a `SignerCapability` value: the
+typed inventory lists no `SignerCapability`/`RotationCapability`
+resource anywhere (grep over observed typed candidates: 0 hits), and the
+named state paths that would return a signer from an existing stored
+`SignerCapability` - governance resolution and the testnet helper -
+cannot complete at this root (sections 2, 4). These paths do not mint a
+capability; they would only hand out one already stored. Genesis also
+drops the framework and reserved account capabilities by construction
+(`FW/genesis.move` lines 87-108).
 
 The self-offer adds no new or cross-address authority by itself:
 `create_authorized_signer` (lines 987-999) checks an existing eligible
@@ -318,10 +327,12 @@ registered functions return is exactly the open native/authenticator
 question (section 7).
 
 Accordingly, this section makes no claim about signer paths beyond the
-named ones: the governance/testnet/self-offer routes above do not yield
-a signer at this root, and the self-offer adds no authority. Whether any
-native, host-dispatch, account-abstraction, or future-transition route
-can create usable signer authority is open (section 7).
+named ones: the governance and testnet routes cannot return a signer at
+this root, and the self-offer can return only a same-address signer to
+an already eligible caller, conferring no new or cross-address
+authority. Whether any native, host-dispatch, account-abstraction, or
+future-transition route can create usable signer authority is open
+(section 7).
 
 ## 7. Open questions (not closed by this section)
 
@@ -368,8 +379,9 @@ versions without re-verification.
 Conditional narrower conclusion: no observed Alpha `CoinInfo`, FA
 `Metadata`, or Alpha-labeled state under the reported classifiers at
 `#222` genesis; the named governance/testnet paths do not yield a signer
-at that root; and the self-offer adds no authority. This is not proof of
-exhaustive asset, signer, or lifetime governance closure.
+at that root; and the self-offer confers no new authority, though it can
+return a same-address signer to an already eligible caller. This is not
+proof of exhaustive asset, signer, or lifetime governance closure.
 
 ## Citation index
 
