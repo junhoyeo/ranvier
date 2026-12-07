@@ -33,14 +33,32 @@ vkey and full specification preimages are all instance-independent, and L1
 independently enforces the resulting public instance. An unexamined build-time
 constant or spec field can reintroduce the cycle.
 
-Before implementation, draw and review the complete dependency graph for the
-chain ID, deployment method/address, CREATE2 deployer/salt/init-code hash,
-constructor arguments, queue/inbox addresses, genesis root, spec and policy
-preimages, guest image/vkey, verifier address/codehash, and instance. For each
-edge, identify whether the value is computed before deployment, at construction,
-or from public runtime context. Any path returning to its own preimage blocks
-this proposal. The exact #272 instance formula above is illustrative of its pinned
-snapshot; changing the graph or domain requires a versioned reviewed protocol.
+The proposed dependency graph, with arrows from inputs to derived values, is:
+
+```text
+instance-independent genesis bytes -> genesisRoot
+instance-independent spec + guest program + toolchain -> guest image -> vkey
+policy bytes + full spec preimage -> executionSpecHash
+CREATE2 deployer + salt + keccak256(init code + constructor args) -> vault address
+chain ID + vault address + vkey + genesisRoot -> instance
+vault address + constructor CREATE order/code -> queue address
+vault address + instance + constructor CREATE order/code -> inbox address
+instance + genesisRoot + bound spec + canonical bind item + ordered inputs
+    -> proven VM bind -> committed output / root / version / boundary
+```
+
+Verifier address and codehash are constructor inputs and proof-verification
+pins; the exact init-code/constructor dependencies and queue/inbox CREATE rules
+must be checked against the actual deployment artifact. If the vault address is
+CREATE2-derived, its init code, constructor arguments and salt must not depend
+on the resulting instance, inbox or any value that depends back on that address.
+Likewise the genesis, full spec, policy, guest image and vkey must not depend on
+that instance or on post-deployment queue/inbox addresses. Queue/inbox addresses
+are derived after the vault address, not inputs into its own CREATE2 preimage.
+For each edge, independently verify the actual byte preimage and generation
+order. Any path returning to its own preimage blocks this proposal. The #272
+formula above describes only its pinned snapshot; changing its graph/domain
+requires a versioned reviewed protocol.
 
 ## Proposed construction
 
@@ -50,9 +68,12 @@ snapshot; changing the graph or domain requires a versioned reviewed protocol.
    independently audited genesis state; cursor count, cumulative amount and
    prefix digest are zero and match the paired inbox's exact prefix at index 0
    (count 0, cumulative 0, digest 32 zero bytes). The accepted old boundary
-   must equal a fully specified, independently checked genesis baseline, including
-   supply, issuance, fee, escrow and obligations; do not assume a zero value for
-   an independently nonzero genesis. The genesis bytes, module code, state root,
+   must equal the independently checked **zero L2 accounting baseline**: supply,
+   consumed deposits, withdrawal/refund issuance, fees, escrow deposited/refunded
+   and obligations are zero. Holder/reserve/earned and live-slot principal must
+   also satisfy the separately specified zero-genesis conditions. If the actual
+   new genesis is nonzero, it fails this design rather than silently adopting a
+   different baseline. The genesis bytes, module code, state root,
    version, complete spec/policy preimages, guest program and vkey must not
    include a per-vault instance. Verify all genesis supply, live-storage
    principal, holder/escrow backing and mint-capability assumptions separately.
@@ -94,6 +115,15 @@ snapshot; changing the graph or domain requires a versioned reviewed protocol.
    replace, delete or rebind the cursor. This is a source/bytecode/native
    reachability obligation, not a conclusion from a private Move visibility tag.
 
+Ordinary custody/deposit intake and user/forced admission are **closed until
+initialization is accepted**. This is a proposed contract change, not current
+#272 behavior. Any native existential deposit required to create or keep the
+vault account alive is deployment plumbing, tracked separately from L2 supply,
+represented custody, inbox records and the zero L2 accounting baseline. It
+must not be treated as a user deposit or minted representation. Closing intake
+must not create a liveness trap: the initialization transaction itself must be
+permitted without a user deposit or forced-queue entry.
+
 The binding operation mints no TaoCoin and issues no withdrawal or refund.
 Its state metadata, execution cost, system writes and potential storage principal
 must be accounted for by the actual pinned VM policy. It must not silently
@@ -101,7 +131,14 @@ change the holder, escrow, supply, or deposit prefix. If system writes create
 principal, specify its funding and authenticated accounting before qualification;
 zero is not assumed merely because the operation is unmetered. Define actual
 system gas/work charges, size/count limits, liveness under bounded mandatory
-queues and all mint/burn/refund behavior. The operation must not mint or burn,
+queues and all mint/burn/refund behavior. For this draft, the mandatory bind is
+one fixed system item, charged against the same bounded batch proving-work and
+byte limits as all other items, using a versioned, build-pinned nonzero bind
+work schedule and actual canonical byte length. Its executor/prover cost is paid
+from a separately specified deployment/operator system budget, not invented as a
+user gas debit or credited fee/escrow. The schedule's numerical value and funding
+mechanism are unresolved release gates; measure and commit them before approval,
+not a license to use zero or an arbitrary constant. The operation must not mint or burn,
 including through cleanup or a hidden framework/native side effect; verify this
 against the complete final output and both full supply branches.
 
@@ -144,7 +181,8 @@ whether a permitted canonical empty *user* envelope still has the mandatory
 system item; the present `envelope.length != 0` rule alone does not answer it.
 If escape/freeze occurs before any first accepted proof, do not invent an
 accepted bound state. The current #272 trigger requires an overdue forced-queue
-item; it is not an immediate pre-bind escape. Define and review the precise
+item; with pre-init admission closed there can be no such item, so that rule
+provides **no pre-init escape**. Do not claim funds are recoverable under it. Define and review the precise
 pre-bind liveness, frozen-root exit and unconsumed-inbox refund behavior under
 that trigger, including any required resolver support; this note does not claim
 those paths are implemented or available.
@@ -193,6 +231,8 @@ holder-write cases; all unbound baseline and exact inbox-prefix-0 mismatches;
 missing/duplicated/reordered/ambiguous bind item and DA mutations; failure,
 discard, cleanup and later-item rollback; private-dispatch impersonation;
 same-tuple chain forks and finality policy; CREATE2/deployment graph cycles;
-mandatory queue saturation, capacity/cost limits and pre-bind escape liveness.
+mandatory queue saturation, capacity/cost limits and pre-bind escape liveness;
+verify intake stays closed before acceptance, native existential deposit remains
+separate, and every failed init leaves vault, inbox, queue and L2 state unchanged.
 Native/guest differential
 and independently reproduced wire vectors are required before a proof claim.
