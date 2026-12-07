@@ -8,9 +8,42 @@ use ranvier_aptos_executor::wire::{
     diagnostic_v3::{check_successor, output_digest, snapshot_root, verify_genesis},
 };
 
-// No issuance is qualified until independently reviewed full transcript hashes
-// are compiled in. Each tuple is (parent bytes, output BCS, successor bytes).
-const REVIEWED_ISSUANCE: &[(&str, &str, &str)] = &[];
+// Owner-approved *synthetic diagnostic only* candidate, byte-audited independently.
+// Source: issuance-45180d13-a-independent-audit/audit.json, SHA-256
+// bb52758227206c83799e97bc02572ab219379808b68ea5cbe68afa5c90ede8d7.
+// These are not L1 deposits, funding authority, or a production anchor.
+type IssuancePin<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str);
+// Tuple: parent bytes, output BCS, successor bytes, parent root, successor root.
+const REVIEWED_ISSUANCE: &[IssuancePin<'static>] = &[
+    (
+        "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c",
+        "b21f0a3f6f7becc14bf8f0d4fef022d9dde0336638f43e3dd53a149f49a3bbfe",
+        "46f62a702761036e2a3515977a52533418f75b19d1dc4d7c0f67d70b5bce9ddb",
+        "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae",
+        "542771b8db3015cf703580b7b242de89f86a59130539681e3e955b1f8435d6ab",
+    ),
+    (
+        "46f62a702761036e2a3515977a52533418f75b19d1dc4d7c0f67d70b5bce9ddb",
+        "025df855b7df6daca0bd3c1251266161b6a9fcf7236218f3eadb1103fda3064d",
+        "2d67030dd74e0305733e8a766a074d24b9bb464af1cf9a2747b3ed3a651b554d",
+        "542771b8db3015cf703580b7b242de89f86a59130539681e3e955b1f8435d6ab",
+        "7b72426ef3984de8f563ee3a6f3753d0193e7e51ccec35b88a8c850de798eeaa",
+    ),
+    (
+        "2d67030dd74e0305733e8a766a074d24b9bb464af1cf9a2747b3ed3a651b554d",
+        "8e32c89f920822731a863c179d55b4cc09233e9604b41d5a9228eee5ae473272",
+        "e801039683c49d985ab46ad1922a4386c901bd98d53a7b8e9697a89cd8345e36",
+        "7b72426ef3984de8f563ee3a6f3753d0193e7e51ccec35b88a8c850de798eeaa",
+        "5b4f9a5c2723a299ce46bbd5a57baa41deb23f275e3a999cd2b8c96ff4f5e3d4",
+    ),
+    (
+        "e801039683c49d985ab46ad1922a4386c901bd98d53a7b8e9697a89cd8345e36",
+        "b99adcb0405203e1bf09c1bc51200b8063bb075d905dcb4f3c57de4d91f48b82",
+        "6d53511ec5dc12f1b34c215ed031da431b37fbb3bc10644be11bf50b81ea2982",
+        "5b4f9a5c2723a299ce46bbd5a57baa41deb23f275e3a999cd2b8c96ff4f5e3d4",
+        "4d32c9d87d7bdd93ad2d965586f1c430a4298e0914297e97f996cc54707f6a6d",
+    ),
+];
 
 #[derive(Debug)]
 struct UnreviewedIssuance;
@@ -21,16 +54,8 @@ impl std::fmt::Display for UnreviewedIssuance {
 }
 impl std::error::Error for UnreviewedIssuance {}
 
-fn issuance_is_reviewed(
-    pins: &[(&str, &str, &str)],
-    parent: &str,
-    output: &str,
-    successor: &str,
-) -> bool {
-    pins.iter()
-        .filter(|(p, o, s)| *p == parent && *o == output && *s == successor)
-        .count()
-        == 1
+fn issuance_is_reviewed(pins: &[IssuancePin<'_>], actual: IssuancePin<'_>) -> bool {
+    pins.iter().filter(|pin| **pin == actual).count() == 1
 }
 
 /// The VM is private, so callers cannot bypass this runner's root check through it.
@@ -62,6 +87,13 @@ impl RootCheckedDiagnostic {
     /// the batch only after replaying and root-checking each intermediate state.
     /// This creates no L1 claim or production funding authority.
     pub fn issue_next_batch(&mut self) -> Result<Vec<(TransactionOutput, String)>> {
+        self.issue_next_batch_with_pins(REVIEWED_ISSUANCE)
+    }
+
+    fn issue_next_batch_with_pins(
+        &mut self,
+        pins: &[IssuancePin<'_>],
+    ) -> Result<Vec<(TransactionOutput, String)>> {
         let before = self.vm.parent_bcs()?;
         ensure!(
             format!("{:x}", snapshot_root(&before)?) == self.root,
@@ -77,20 +109,26 @@ impl RootCheckedDiagnostic {
                 let parent_hash = batch_digest(&prior);
                 let output_hash = output_digest(&output)?;
                 let successor_hash = batch_digest(&successor);
+                let (parent_root, successor_root) = check_successor(&prior, &output, &successor)?;
+                let parent_root = format!("{parent_root:x}");
+                let successor_root = format!("{successor_root:x}");
+                ensure!(
+                    parent_root == expected_root,
+                    "issuance parent root mismatch"
+                );
                 if !issuance_is_reviewed(
-                    REVIEWED_ISSUANCE,
-                    &parent_hash,
-                    &output_hash,
-                    &successor_hash,
+                    pins,
+                    (
+                        &parent_hash,
+                        &output_hash,
+                        &successor_hash,
+                        &parent_root,
+                        &successor_root,
+                    ),
                 ) {
                     return Err(UnreviewedIssuance.into());
                 }
-                let (parent_root, successor_root) = check_successor(&prior, &output, &successor)?;
-                ensure!(
-                    format!("{parent_root:x}") == expected_root,
-                    "issuance parent root mismatch"
-                );
-                expected_root = format!("{successor_root:x}");
+                expected_root = successor_root;
                 checked.push((output, expected_root.clone()));
                 prior = successor;
             }
@@ -164,43 +202,49 @@ mod tests {
         direct.discard_pending();
         assert_eq!(direct.parent_bcs()?, before);
         assert!(direct.pending_parent_bcs()?.is_none());
+        // The raw VM exposes a non-authoritative commit; only the separate
+        // reviewed root-checked runner is the qualified diagnostic path.
+        direct.preview_fixed_issuance_batch()?;
+        direct.commit_pending()?;
+        assert_ne!(direct.parent_bcs()?, before);
 
         let mut runner = RootCheckedDiagnostic::open(&genesis)?;
         let initial_root = runner.root().to_string();
-        // The root-checked runner must not commit before the independently
-        // reviewed per-record transcript pins are populated.
-        let error = runner.issue_next_batch().unwrap_err();
+        // The first record matches; corrupt only the second record's output pin.
+        let mut bad = REVIEWED_ISSUANCE.to_vec();
+        bad[1].1 = "wrong";
+        let error = runner.issue_next_batch_with_pins(&bad).unwrap_err();
         assert!(error.downcast_ref::<UnreviewedIssuance>().is_some());
         assert_eq!(runner.parent_bcs()?, genesis);
         assert_eq!(runner.root(), initial_root);
         assert!(runner.vm.pending_parent_bcs()?.is_none());
-        // Restaging reaches the same review gate, proving that rollback did
-        // not advance the fixed issuance cursor.
-        let second_error = runner.issue_next_batch().unwrap_err();
-        assert!(second_error.downcast_ref::<UnreviewedIssuance>().is_some());
-        assert_eq!(runner.parent_bcs()?, genesis);
-        assert_eq!(runner.root(), initial_root);
-        assert!(runner.vm.pending_parent_bcs()?.is_none());
+        // Retrying with the real pins proves the cursor was not advanced.
+        let first = runner.issue_next_batch()?;
+        assert_eq!(first.len(), 2);
+        assert_eq!(runner.root(), REVIEWED_ISSUANCE[1].4);
+        let second = runner.issue_next_batch()?;
+        assert_eq!(second.len(), 2);
+        assert_eq!(runner.root(), REVIEWED_ISSUANCE[3].4);
+        let final_parent = runner.parent_bcs()?;
+        assert_eq!(batch_digest(&final_parent), REVIEWED_ISSUANCE[3].2);
+        assert!(runner.issue_next_batch().is_err());
+        assert_eq!(runner.parent_bcs()?, final_parent);
         Ok(())
     }
 
     #[test]
     fn second_record_mismatch_is_not_reviewed() {
         let pins = [
-            ("parent0", "output0", "parent1"),
-            ("parent1", "output1", "parent2"),
+            ("parent0", "output0", "parent1", "root0", "root1"),
+            ("parent1", "output1", "parent2", "root1", "root2"),
         ];
-        assert!(issuance_is_reviewed(&pins, "parent0", "output0", "parent1"));
+        assert!(issuance_is_reviewed(&pins, pins[0]));
         assert!(!issuance_is_reviewed(
-            &pins, "parent1", "altered", "parent2"
+            &pins,
+            ("parent1", "altered", "parent2", "root1", "root2")
         ));
-        assert!(issuance_is_reviewed(&pins, "parent1", "output1", "parent2"));
-        assert!(!issuance_is_reviewed(
-            &[pins[0], pins[0]],
-            "parent0",
-            "output0",
-            "parent1"
-        ));
+        assert!(issuance_is_reviewed(&pins, pins[1]));
+        assert!(!issuance_is_reviewed(&[pins[0], pins[0]], pins[0]));
     }
 
     #[test]

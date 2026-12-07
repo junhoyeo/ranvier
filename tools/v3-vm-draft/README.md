@@ -70,14 +70,14 @@ and root consistency check do not establish an externally expected successor
 root or an authorized sequence. Fixed synthetic issuance is staged in two
 two-record batches, each actor receiving 1,000,000,000 raw rao with refund=receiver
 and indices 0–3 in publisher/creator/create-sponsor/delete-sponsor order. These
-public diagnostic amounts are nonredeemable. The root-checked runner refuses
-to commit issuance until independently reviewed per-record parent/output/next
-hashes are pinned; the list is currently empty. The VM checks the independently
-computed fixed-record Consumed prefix before and after each record, plus earlier
-actor store stability. `capture_issuance` uses the separate non-authoritative raw
-preview solely to produce candidates for review; it is not an accepted or
-funded transition. Its `issuance-N.post-parent.bcs` files are poststates. Output
-encoding rejects in-memory auxiliary data or write-set hotness, because upstream
-BCS omits those fields. Neither route has been tested. Reviewed signed transaction/
-parent pins and real failure-flow tests remain unimplemented. The
-locked genesis-only test does not qualify those paths.
+public diagnostic amounts are nonredeemable. The owner approved pinning the
+same-host `45180d13` candidate after an independent byte-level audit; the runner
+requires all reviewed parent/output/next hashes and both boundary roots for each
+record. The audit is not independent VM execution or L1 evidence. The VM checks
+the independently computed Consumed prefix before and after each record, plus
+earlier actor store stability. `capture_issuance` is a non-authoritative raw
+preview; its `issuance-N.post-parent.bcs` files are poststates. Output encoding
+rejects in-memory auxiliary data or write-set hotness because upstream BCS omits
+those fields. Reviewed issuance replay on this pinned tip, signed transaction
+pins, and real failure-flow tests are pending. The prior locked genesis-only
+test does not qualify those paths.
