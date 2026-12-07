@@ -102,9 +102,11 @@ candidate pins or a proof of which component produced each match.
 
 ## Proposed construction
 
-1. Build a **new instance-independent genesis** with a typed, explicit
-   `Unbound` cursor state. Do not use an all-zero instance or digest as an
-   unbound sentinel. Mint authority and any v3 escrow resources have their
+1. Build a **new instance-independent genesis**. Its unbound representation
+   is an open review decision: either a typed explicit `Unbound` cursor or an
+   authenticated absent cursor with exact creation semantics. A profile must
+   choose exactly one; never accept both or use an all-zero instance/digest as
+   an ambiguous sentinel. Mint authority and any v3 escrow resources have their
    independently audited genesis state; cursor count, cumulative amount and
    prefix digest are zero and match the paired inbox's exact prefix at index 0
    (count 0, cumulative 0, digest 32 zero bytes). The accepted old boundary
@@ -124,15 +126,19 @@ candidate pins or a proof of which component produced each match.
    especially avoid a CREATE2 address/init-code/vkey dependence that recreates
    the cycle. This note does not choose a deployment address scheme.
 3. Before **any** deposit, user transaction or forced input in the first
-   accepted transition, the guest executes a fixed, private system `bind`
+   accepted transition, the guest executes exactly one authorized system `bind`
    operation on authenticated genesis state. Its only instance input is the
    vault-derived instance already bound to the proof public values. It requires
-   `Unbound`, the pinned genesis root/version, zero cursor and zero accepted old
-   boundary under the chosen genesis policy, and the expected mint authority.
-   It changes the cursor to `Bound(instance)` exactly once; it emits a complete
+   the selected unbound representation, the pinned genesis root/version, zero
+   cursor and zero accepted old boundary, and the expected mint authority.
+   It creates or changes the cursor to `Bound(instance)` exactly once; it emits a complete
    real VM output, including writes and status. Only the build-pinned guest/VM
    dispatch selected by verified execution may invoke it: an ordered envelope
-   is data, not authority to invoke a privileged function. Reject user attempts,
+   is data, not authority to invoke a privileged function. Whether authorization
+   uses a dedicated initialization verification key/statement or a verified
+   initialization mode in the normal program is an open decision; either must
+   independently bind the same vault context and prohibit a normal proof from
+   masquerading as initialization. Reject user attempts,
    alternate host entry points and visibility bypasses outside that runtime.
    If binding aborts, discards, retries, fails cleanup or yields unexpected
    writes/events, reject the entire proposed transition; publish no output, root,
@@ -164,7 +170,13 @@ must not be treated as a user deposit or minted representation. Closing intake
 must not create a liveness trap: the initialization transaction itself must be
 permitted without a user deposit or forced-queue entry.
 
-The binding operation mints no TaoCoin and issues no withdrawal or refund.
+The initial submission is proposed to be a **dedicated bind-only transition**:
+no payment, user transaction, module publication, forced item, deposit, mint,
+burn, withdrawal, refund or other unapproved write/event may accompany it.
+Whether a distinct proof key or a verified init mode enforces this is an open
+review decision. Subsequent ordinary batches begin only after the vault and
+state have both advanced atomically. The binding operation mints no TaoCoin and
+issues no withdrawal or refund.
 Its state metadata, execution cost, system writes and potential storage principal
 must be accounted for by the actual pinned VM policy. It must not silently
 change the holder, escrow, supply, or deposit prefix. If system writes create
@@ -214,18 +226,29 @@ vault version rule are required. Neither approach may hide an extra version or
 reinterpret an existing accepted transition.
 
 Because binding changes the root, a bind-only first transition is genuine state
-progress, subject to the revised canonical input rules. A forced queue entry or
-deposit must not be skipped simply to allow an empty batch: all existing
-maturity, ordering and deadline constraints remain in force. Define explicitly
-whether a permitted canonical empty *user* envelope still has the mandatory
-system item; the present `envelope.length != 0` rule alone does not answer it.
-If escape/freeze occurs before any first accepted proof, do not invent an
-accepted bound state. The current #272 trigger requires an overdue forced-queue
-item; with pre-init admission closed there can be no such item, so that rule
-provides **no pre-init escape**. Do not claim funds are recoverable under it. Define and review the precise
-pre-bind liveness, frozen-root exit and unconsumed-inbox refund behavior under
-that trigger, including any required resolver support; this note does not claim
-those paths are implemented or available.
+progress, subject to revised canonical input rules. Define a canonical nonempty
+system-item envelope even when there are no user items; the present
+`envelope.length != 0` rule alone does not answer it.
+
+**Initialization liveness is an open design gate.** The present #272
+`_submitV3` rejects when `escaped || _overdue()` and then validates the queue;
+its intake helpers depend on `_admissionOpen`. If a revised uninitialized phase
+also closes normal admission, the initialization proof needs an explicit,
+strictly scoped path that is permitted in that phase without relying on normal
+`admissionOpen` or an overdue forced item. It must not become a bypass for
+ordinary submission, and must preserve verifier, DA, root, boundary and atomicity
+checks. A dedicated entry/key versus a verified initialization mode in the same
+program/submission path is an open decision; current code implements neither.
+Initialization contains no user/deposit/forced/claim/escape action. The vault's
+native existential deposit is separately funded and uncredited to L2.
+
+Before initialization, intake is closed and current #272 escape requires an
+overdue forced-queue item; therefore that rule provides **no pre-init escape**.
+A different pre-init recovery or escape trigger is a future separately reviewed
+design, not an available current path. Do not invent an accepted bound state or
+claim that the native existential deposit can be recovered if initialization
+stalls. Any ED recovery authority, conditions, timing and safety against
+draining backed funds are explicitly open decisions requiring qualification.
 
 ## Replay and cross-instance separation
 
@@ -260,6 +283,14 @@ DA/public-values codecs, vault admission and deployment identity. Audit module
 publication/upgrades, privileged signers, native entrypoints and all indirect
 paths to cursor mutation. Bind the build-owned spec and exact verification key
 without embedding the runtime instance in the guest image.
+
+Open decisions for joint review are: absent versus explicitly tagged unbound
+representation; dedicated initialization key/entry versus verified init mode;
+exact system-dispatch authority and version/count convention; nonzero work
+schedule and operator funding; and ED recovery/liveness. No option is already
+qualified. This consolidates the separate vault-side draft (SHA-256
+`e358b950acc742acca8d7f8a3e3e5c249c57fbfc2688cc234374604c664471f8`);
+conflicting alternatives remain decisions, not an approved second mechanism.
 
 Required tests include: bind-only empty first user batch; reject deposits and
 forced inputs staged before initialization under the closed-intake rule; if a
