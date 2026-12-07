@@ -29,6 +29,15 @@ outbox_count:u64 || outbox_root:bytes32 || alpha_effects:bytes32 || gas_used_tot
 proving_cost_total:u128
 ```
 
+For this v3 profile `alpha_effects` must equal
+`Keccak256("ranvier/v3/alpha-effects/none/v1")` with no NUL:
+`0x62a55f8885b504f931cde06ce0d7a89bcbeb7312aa25022c052acaf7cf337fa7`.
+The spec, guest and vault pin this value. The guest must inspect every actual
+kept output and reject any write under the pinned Alpha module address/resource
+tags or any Alpha event. The complete address/tag/event inventory must be
+established before claiming that check is comprehensive. General Alpha effects
+require a later version.
+
 Exact existing #205 boundary bytes, not a new codec:
 `deposits_count:u64 || deposits_digest:bytes32 || deposits_cumulative:u128 ||
 supply:u128 || issued_withdrawals:u128 || issued_deposit_refunds:u128 ||
