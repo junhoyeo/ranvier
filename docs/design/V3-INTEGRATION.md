@@ -34,9 +34,12 @@ For this v3 profile `alpha_effects` must equal
 `0x62a55f8885b504f931cde06ce0d7a89bcbeb7312aa25022c052acaf7cf337fa7`.
 The spec, guest and vault pin this value. The guest must inspect every actual
 kept output and reject any write under the pinned Alpha module address/resource
-tags or any Alpha event. The complete address/tag/event inventory must be
-established before claiming that check is comprehensive. General Alpha effects
-require a later version.
+tags or any Alpha event. Module names and event tags alone are insufficient:
+Alpha holdings can appear in generic object groups, opaque table rows, and
+generic fungible-asset events. The guest needs authenticated asset metadata and
+state classification, with unknown cases rejected. The complete write/event
+inventory and classification must be established before claiming that check
+is comprehensive. General Alpha effects require a later version.
 
 Exact existing #205 boundary bytes, not a new codec:
 `deposits_count:u64 || deposits_digest:bytes32 || deposits_cumulative:u128 ||
