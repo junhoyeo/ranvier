@@ -81,8 +81,8 @@ pub fn main() {
     assert_eq!(spec.spec().gas_schedule_hash,
         Calibrated::Value(*HashValue::sha3_256_of(gas_value.bytes()).as_ref()), "gas hash mismatch");
     {
-        // This candidate root is still caller-bound in the diagnostic. The
-        // vault must authenticate it before any use as accepted state.
+        // The root was checked against this build's synthetic genesis pin;
+        // that local pin is not production or L1 authority.
         let environment = AptosEnvironment::new_with_verifier_config(
             &state, spec.spec().v3_verifier_config().expect("spec verifier"));
         spec.spec().check_authenticated_gas_minimum(

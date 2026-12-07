@@ -26,8 +26,10 @@ version against the compiled diagnostic genesis, checks the envelope commitment
 against that same spec, hashes the exact decoded envelope bytes, and executes
 the ordered ordinary bytes from that envelope.
 
-The caller-supplied root authenticates openings only relative to itself; it does
-not establish genesis, queue, or L1 history. The envelope chain ID is the L1
+The guest requires the supplied root and version to equal the synthetic genesis
+pinned in its build, then authenticates witness openings relative to that root.
+This local pin does not establish an approved production genesis, queue, or L1
+history. The envelope chain ID is the L1
 EVM U256, distinct from the L2 ChainId checked against the spec and witness.
 The guest does not authenticate L1 chain, vault or head context. The code compares the witness's chain ID, full Features
 bytes and gas-schedule hash to the compiled spec, checks its observed gas minimum using
