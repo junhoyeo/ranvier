@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Local, read-only typed custody inventory. Not an authority or reachability proof.
+//! Unknown layouts, closure captures and table types are reported; they cannot
+//! be treated as evidence that a capability is absent.
+use anyhow::{ensure, Context, Result};
+use aptos_crypto::HashValue;
+use aptos_types::{
+    access_path::Path as AccessPathKind,
+    account_config::ObjectGroupResource,
+    chain_id::ChainId,
+    state_store::state_key::{inner::StateKeyInner, StateKey},
+};
+use move_binary_format::CompiledModule;
+use move_bytecode_utils::compiled_module_viewer::CompiledModuleView;
+use move_core_types::{
+    account_address::AccountAddress,
+    language_storage::{ModuleId, TypeTag},
+};
+use move_resource_viewer::{AnnotatedMoveValue, MoveTableInfo, MoveValueAnnotator};
+use ranvier_aptos_executor::{state_commitment, StateSnapshot};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    sync::Arc,
+};
+
+const PARENT_SHA3: &str = "35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e";
+const ROOT: &str = "a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5";
+#[derive(Serialize, Deserialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: StateSnapshot,
+}
+fn hash(bytes: &[u8]) -> String {
+    format!("{:x}", HashValue::sha3_256_of(bytes))
+}
+struct Modules(BTreeMap<ModuleId, Arc<CompiledModule>>);
+impl CompiledModuleView for Modules {
+    type Item = Arc<CompiledModule>;
+    fn view_compiled_module(&self, id: &ModuleId) -> Result<Option<Self::Item>> {
+        Ok(self.0.get(id).cloned())
+    }
+}
+
+fn walk(
+    value: &AnnotatedMoveValue,
+    owner: &str,
+    path: &str,
+    unknown: &mut usize,
+    found: &mut usize,
+) {
+    match value {
+        AnnotatedMoveValue::Struct(s) => {
+            let t = &s.ty_tag;
+            let target = t.address == AccountAddress::ONE
+                && match t.module.as_str() {
+                    "account" => t.name.as_str() == "SignerCapability",
+                    "coin" => matches!(
+                        t.name.as_str(),
+                        "MintCapability" | "BurnCapability" | "FreezeCapability"
+                    ),
+                    "fungible_asset" => {
+                        matches!(t.name.as_str(), "MintRef" | "BurnRef" | "TransferRef")
+                    }
+                    "object" => {
+                        matches!(t.name.as_str(), "ExtendRef" | "TransferRef" | "DeleteRef")
+                    }
+                    _ => false,
+                };
+            if target {
+                *found += 1;
+                println!(
+                    "capability custodian={} path={} type={}",
+                    owner,
+                    path,
+                    t.to_canonical_string()
+                );
+            }
+            for (field, child) in &s.value {
+                walk(child, owner, &format!("{path}.{field}"), unknown, found);
+            }
+        }
+        AnnotatedMoveValue::Vector(_, values) => {
+            for (i, child) in values.iter().enumerate() {
+                walk(child, owner, &format!("{path}[{i}]"), unknown, found);
+            }
+        }
+        AnnotatedMoveValue::RawStruct(_) | AnnotatedMoveValue::Closure(_) => {
+            *unknown += 1;
+            println!(
+                "unknown custodian={} path={} reason=untyped_closure_or_raw",
+                owner, path
+            );
+        }
+        _ => (),
+    }
+}
+
+fn classify(
+    annotator: &MoveValueAnnotator<Modules>,
+    ty: &TypeTag,
+    bytes: &[u8],
+    owner: &str,
+    types: &mut BTreeMap<AccountAddress, (TypeTag, TypeTag)>,
+    unknown: &mut usize,
+    found: &mut usize,
+) {
+    match annotator.view_value(ty, bytes) {
+        Ok(value) => walk(&value, owner, "$", unknown, found),
+        Err(e) => {
+            *unknown += 1;
+            println!(
+                "unknown custodian={} reason=layout_or_value error={:?}",
+                owner, e
+            );
+            return;
+        }
+    }
+    let mut tables: Vec<MoveTableInfo> = Vec::new();
+    if let Err(e) = annotator.collect_table_info(ty, bytes, &mut tables) {
+        *unknown += 1;
+        println!(
+            "unknown custodian={} reason=table_discovery error={:?}",
+            owner, e
+        );
+        return;
+    }
+    for t in tables {
+        let pair = (t.key_type, t.value_type);
+        if let Some(previous) = types.get(&t.handle) {
+            if previous != &pair {
+                *unknown += 1;
+                println!("unknown reason=conflicting_table_types handle={}", t.handle);
+            }
+        } else {
+            types.insert(t.handle, pair);
+        }
+    }
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args_os().collect();
+    ensure!(
+        args.len() == 2,
+        "usage: v3_genesis_custody_inventory <parent.bcs>"
+    );
+    let bytes = fs::read(&args[1])?;
+    ensure!(hash(&bytes) == PARENT_SHA3, "wrong parent SHA3");
+    let parent: Parent = bcs::from_bytes(&bytes)?;
+    ensure!(
+        parent.tag == *b"RVAPAR01" && parent.version == 0 && bcs::to_bytes(&parent)? == bytes,
+        "bad parent"
+    );
+    ensure!(
+        format!("{:x}", state_commitment(&parent.values)?) == ROOT,
+        "wrong root"
+    );
+    let chain: ChainId = bcs::from_bytes(
+        parent
+            .values
+            .get(&StateKey::on_chain_config::<ChainId>()?)
+            .context("missing chain")?
+            .bytes(),
+    )?;
+    ensure!(chain.id() == 184, "wrong chain");
+    let mut modules = BTreeMap::new();
+    for (key, val) in &parent.values {
+        if let StateKeyInner::AccessPath(ap) = key.inner() {
+            if let AccessPathKind::Code(id) = bcs::from_bytes::<AccessPathKind>(&ap.path)? {
+                let m = CompiledModule::deserialize(val.bytes())?;
+                ensure!(
+                    m.self_id() == id && id.address() == &ap.address,
+                    "module identity mismatch"
+                );
+                ensure!(
+                    modules.insert(id, Arc::new(m)).is_none(),
+                    "duplicate module"
+                );
+            }
+        }
+    }
+    println!(
+        "parent_sha3={} root={} rows={} modules={}",
+        PARENT_SHA3,
+        ROOT,
+        parent.values.len(),
+        modules.len()
+    );
+    let annotator = MoveValueAnnotator::new(Modules(modules));
+    let mut types = BTreeMap::new();
+    let mut unknown = 0;
+    let mut found = 0;
+    let mut tables = Vec::new();
+    for (key, val) in &parent.values {
+        match key.inner() {
+            StateKeyInner::AccessPath(ap) => match bcs::from_bytes::<AccessPathKind>(&ap.path)? {
+                AccessPathKind::Code(_) => (),
+                AccessPathKind::Resource(tag) => {
+                    let owner = format!("resource@{}:{}", ap.address, tag.to_canonical_string());
+                    classify(
+                        &annotator,
+                        &TypeTag::Struct(Box::new(tag)),
+                        val.bytes(),
+                        &owner,
+                        &mut types,
+                        &mut unknown,
+                        &mut found,
+                    );
+                }
+                AccessPathKind::ResourceGroup(tag) => {
+                    let group: ObjectGroupResource = match bcs::from_bytes(val.bytes()) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            unknown += 1;
+                            println!(
+                                "unknown group@{}:{} error={:?}",
+                                ap.address,
+                                tag.to_canonical_string(),
+                                e
+                            );
+                            continue;
+                        }
+                    };
+                    for (member, data) in group.group {
+                        let owner = format!(
+                            "group@{}:{}::{}",
+                            ap.address,
+                            tag.to_canonical_string(),
+                            member.to_canonical_string()
+                        );
+                        classify(
+                            &annotator,
+                            &TypeTag::Struct(Box::new(member)),
+                            &data,
+                            &owner,
+                            &mut types,
+                            &mut unknown,
+                            &mut found,
+                        );
+                    }
+                }
+            },
+            StateKeyInner::TableItem { handle, key: k } => {
+                tables.push((handle.0, k.as_slice(), val.bytes().as_ref()))
+            }
+            StateKeyInner::Raw(_) => {
+                unknown += 1;
+                println!(
+                    "unknown reason=raw_state_key key_sha3={}",
+                    hash(&bcs::to_bytes(key)?)
+                );
+            }
+        }
+    }
+    let mut handled = BTreeSet::new();
+    loop {
+        let mut changed = false;
+        for (i, (handle, key, value)) in tables.iter().enumerate() {
+            if handled.contains(&i) {
+                continue;
+            }
+            let Some((key_ty, value_ty)) = types.get(handle).cloned() else {
+                continue;
+            };
+            handled.insert(i);
+            changed = true;
+            let owner = format!("table@{}:key_sha3={}", handle, hash(key));
+            classify(
+                &annotator,
+                &key_ty,
+                key,
+                &format!("{owner}:key"),
+                &mut types,
+                &mut unknown,
+                &mut found,
+            );
+            classify(
+                &annotator,
+                &value_ty,
+                value,
+                &format!("{owner}:value"),
+                &mut types,
+                &mut unknown,
+                &mut found,
+            );
+        }
+        if !changed {
+            break;
+        }
+    }
+    for (i, (handle, key, _)) in tables.iter().enumerate() {
+        if !handled.contains(&i) {
+            unknown += 1;
+            println!(
+                "unknown reason=untyped_table handle={} key_sha3={}",
+                handle,
+                hash(key)
+            );
+        }
+    }
+    println!(
+        "summary capabilities={} unknown={} tables={} typed_tables={}",
+        found,
+        unknown,
+        tables.len(),
+        handled.len()
+    );
+    println!("SCOPE: actual typed values only; public/friend access reachability, creator and upgrades require separate bytecode/source review");
+    ensure!(unknown == 0, "incomplete custody inventory");
+    Ok(())
+}
