@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1396 @@
+@@ -0,0 +1,1625 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1259,15 +1259,37 @@
 +    removed: u64,
 +    slot_added: u64,
 +    slot_removed: u64,
++    account_added: u64,
++    account_removed: u64,
 +) -> Result<()> {
 +    if matches!(
 +        kind,
 +        StepKind::Create | StepKind::Delete | StepKind::Recreate | StepKind::Control
 +    ) {
++        let expected_added = slot_added
++            .checked_add(account_added)
++            .context("fixture principal overflow")?;
++        let expected_removed = slot_removed
++            .checked_add(account_removed)
++            .context("fixture principal overflow")?;
 +        ensure!(
-+            added == slot_added && removed == slot_removed,
-+            "principal does not match fixture slot"
++            added == expected_added && removed == expected_removed && account_removed == 0,
++            "principal does not match fixture slot/account"
 +        );
++        if kind != StepKind::Create {
++            ensure!(account_added == 0, "unexpected sender account deposit");
++        }
++        match kind {
++            StepKind::Create | StepKind::Recreate | StepKind::Control => ensure!(
++                slot_added > 0 && slot_removed == 0,
++                "fixture slot deposit missing"
++            ),
++            StepKind::Delete => ensure!(
++                slot_removed > 0 && slot_added == 0,
++                "fixture slot refund missing"
++            ),
++            _ => {}
++        }
 +    }
 +    Ok(())
 +}
@@ -1278,6 +1300,8 @@
 +const DELETE_SPONSOR: &str = "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60";
 +
 +// Diagnostic-only same-host CLI and Rust BuiltPackage byte-for-byte match.
++const PUBLICATION_SUCCESSOR_SHA3: &str =
++    "7e428250ade66c9a286e6f86d0669bef8fa12f7088c8bbcf34e6bab48cdd2235";
 +const PUBLICATION_PARENT_SHA3: &str =
 +    "6d53511ec5dc12f1b34c215ed031da431b37fbb3bc10644be11bf50b81ea2982";
 +const PUBLICATION_METADATA_SHA3: &str =
@@ -1493,6 +1517,9 @@
 +    pending: Option<Parent>,
 +    issuance_cursor: u8,
 +    pending_issuance_count: u8,
++    candidate_stage: Option<u8>,
++    candidate_control: bool,
++    pending_candidate_advance: bool,
 +    capability: DiagnosticCapability,
 +}
 +
@@ -1612,6 +1639,9 @@
 +            pending: None,
 +            issuance_cursor: 0,
 +            pending_issuance_count: 0,
++            candidate_stage: None,
++            candidate_control: false,
++            pending_candidate_advance: false,
 +            capability: DiagnosticCapability { _private: () },
 +        })
 +    }
@@ -1854,7 +1884,140 @@
 +        move_core_types::vm_status::VMStatus,
 +        aptos_types::transaction::TransactionOutput,
 +    )> {
++        ensure!(
++            self.candidate_stage.is_none(),
++            "reviewed execution unavailable on candidate clone"
++        );
 +        self.preview_impl(signed_bytes, None)
++    }
++
++    /// Fork a separate, non-authoritative candidate VM only from the exact
++    /// approved publication successor. This cannot alter the original VM.
++    pub fn fork_fixture_candidates(&self) -> Result<Self> {
++        ensure!(
++            self.pending.is_none() && self.candidate_stage.is_none() && self.issuance_cursor == 4,
++            "invalid candidate fork state"
++        );
++        ensure!(
++            format!("{:x}", HashValue::sha3_256_of(&self.parent_bcs()?))
++                == PUBLICATION_SUCCESSOR_SHA3,
++            "wrong candidate fork parent"
++        );
++        Ok(Self {
++            parent: self.parent.clone(),
++            pending: None,
++            issuance_cursor: 4,
++            pending_issuance_count: 0,
++            candidate_stage: Some(0),
++            candidate_control: false,
++            pending_candidate_advance: false,
++            capability: DiagnosticCapability { _private: () },
++        })
++    }
++
++    /// Fork the control from the same post-abort parent as the OOG attempt.
++    pub fn fork_oog_control(&self) -> Result<Self> {
++        ensure!(
++            self.pending.is_none() && self.candidate_stage == Some(4) && !self.candidate_control,
++            "not at candidate OOG fork"
++        );
++        Ok(Self {
++            parent: self.parent.clone(),
++            pending: None,
++            issuance_cursor: 4,
++            pending_issuance_count: 0,
++            candidate_stage: Some(4),
++            candidate_control: true,
++            pending_candidate_advance: false,
++            capability: DiagnosticCapability { _private: () },
++        })
++    }
++
++    /// Stage only the next fixed synthetic fixture case. The stage and state
++    /// come from this private clone, never from a caller-selected parent/mode.
++    /// This bypasses reviewed signed hashes and is not an authoritative result.
++    pub fn preview_next_fixture_candidate(
++        &mut self,
++        signed_bytes: &[u8],
++    ) -> Result<(
++        move_core_types::vm_status::VMStatus,
++        aptos_types::transaction::TransactionOutput,
++    )> {
++        use aptos_types::transaction::TransactionPayload;
++        let stage = self
++            .candidate_stage
++            .context("not a fixture candidate clone")?;
++        ensure!(
++            stage < 5 && self.pending.is_none(),
++            "invalid candidate stage"
++        );
++        let kind = match stage {
++            0 => StepKind::Create,
++            1 => StepKind::Delete,
++            2 => StepKind::Recreate,
++            3 => StepKind::Abort,
++            4 if self.candidate_control => StepKind::Control,
++            4 => StepKind::OutOfGas,
++            _ => unreachable!(),
++        };
++        let txn: SignedTransaction = bcs::from_bytes(signed_bytes)?;
++        ensure!(
++            bcs::to_bytes(&txn)? == signed_bytes
++                && txn.sequence_number() == u64::from(stage)
++                && txn.chain_id().id() == 184
++                && txn.gas_unit_price() == 100
++                && txn.max_gas_amount() == (if stage == 4 { 100_000 } else { 500_000 })
++                && txn.expiration_timestamp_secs() == 4_000_000_000,
++            "wrong fixture candidate transaction fields"
++        );
++        let TransactionPayload::EntryFunction(entry) = txn.payload() else {
++            anyhow::bail!("wrong fixture candidate payload");
++        };
++        let publisher: AccountAddress = PUBLISHER.parse()?;
++        let function = match kind {
++            StepKind::Create | StepKind::Recreate => "create",
++            StepKind::Delete => "remove",
++            StepKind::Abort => "abort_after_write",
++            StepKind::OutOfGas | StepKind::Control => "exhaust_gas_after_write",
++            StepKind::Publish => unreachable!(),
++        };
++        let args = match kind {
++            StepKind::Create | StepKind::Recreate => vec![bcs::to_bytes(&vec![0x5au8; 4096])?],
++            StepKind::Delete | StepKind::Abort => vec![],
++            StepKind::OutOfGas => vec![bcs::to_bytes(&u64::MAX)?],
++            StepKind::Control => vec![bcs::to_bytes(&0u64)?],
++            StepKind::Publish => unreachable!(),
++        };
++        ensure!(
++            entry.module().address() == &publisher
++                && entry.module().name() == ident_str!("refund_slot")
++                && entry.function().as_str() == function
++                && entry.ty_args().is_empty()
++                && entry.args() == args.as_slice(),
++            "wrong fixture candidate entry or arguments"
++        );
++        let module = self
++            .parent
++            .values
++            .get(&StateKey::module(&publisher, ident_str!("refund_slot")))
++            .context("missing fixture module")?;
++        ensure!(
++            format!("{:x}", HashValue::sha3_256_of(module.bytes()))
++                == FIXTURE_MODULE.context("missing fixture pin")?,
++            "wrong installed fixture module"
++        );
++        let result = match self.preview_impl(signed_bytes, Some(kind)) {
++            Ok(result) => result,
++            Err(error) => {
++                self.discard_pending();
++                return Err(error);
++            }
++        };
++        if self.pending.is_none() {
++            anyhow::bail!("candidate did not stage successor");
++        }
++        self.pending_candidate_advance = true;
++        Ok(result)
 +    }
 +
 +    /// Local candidate capture only. This bypasses the reviewed signed-hash
@@ -1867,6 +2030,10 @@
 +        aptos_types::transaction::TransactionOutput,
 +    )> {
 +        use aptos_types::transaction::TransactionPayload;
++        ensure!(
++            self.candidate_stage.is_none(),
++            "publication unavailable on candidate clone"
++        );
 +        ensure!(
 +            self.issuance_cursor == 4,
 +            "diagnostic issuance is incomplete"
@@ -2097,7 +2264,26 @@
 +        };
 +        let mut allowed = std::collections::BTreeSet::new();
 +        allowed.insert(escrow_key.clone());
-+        allowed.insert(StateKey::resource_typed::<AccountResource>(&sender)?);
++        let sender_account = StateKey::resource_typed::<AccountResource>(&sender)?;
++        if kind == StepKind::Create {
++            ensure!(
++                !self.parent.values.contains_key(&sender_account),
++                "first creator account unexpectedly exists"
++            );
++        } else if matches!(
++            kind,
++            StepKind::Delete
++                | StepKind::Recreate
++                | StepKind::Abort
++                | StepKind::OutOfGas
++                | StepKind::Control
++        ) {
++            ensure!(
++                self.parent.values.contains_key(&sender_account),
++                "creator account missing after create"
++            );
++        }
++        allowed.insert(sender_account.clone());
 +        allowed.insert(StateKey::resource_group(
 +            &primary_apt_store(payer),
 +            &ObjectGroupResource::struct_tag(),
@@ -2117,6 +2303,9 @@
 +        let mut removed = 0u64;
 +        let mut slot_added = 0u64;
 +        let mut slot_removed = 0u64;
++        let mut account_added = 0u64;
++        let mut account_removed = 0u64;
++        let mut account_created = false;
 +        let mut module_created = false;
 +        let mut registry_created = false;
 +        let mut slot_operation = None;
@@ -2140,6 +2329,9 @@
 +                StateKeyInner::TableItem { .. } | StateKeyInner::Raw(_) => {
 +                    anyhow::bail!("table and raw writes unsupported in diagnostic v3");
 +                }
++            }
++            if key == &sender_account {
++                account_created = op.is_creation();
 +            }
 +            if key == &fixture_module {
 +                module_created = op.is_creation();
@@ -2181,6 +2373,11 @@
 +                            .checked_add(new - old)
 +                            .context("slot addition overflow")?;
 +                    }
++                    if key == &sender_account {
++                        account_added = account_added
++                            .checked_add(new - old)
++                            .context("account addition overflow")?;
++                    }
 +                } else {
 +                    removed = removed
 +                        .checked_add(old - new)
@@ -2189,6 +2386,11 @@
 +                        slot_removed = slot_removed
 +                            .checked_add(old - new)
 +                            .context("slot removal overflow")?;
++                    }
++                    if key == &sender_account {
++                        account_removed = account_removed
++                            .checked_add(old - new)
++                            .context("account removal overflow")?;
 +                    }
 +                }
 +            }
@@ -2202,6 +2404,12 @@
 +            }
 +        }
 +        check_required_writes(kind, module_created, registry_created, slot_operation)?;
++        if kind == StepKind::Create {
++            ensure!(
++                account_created && account_added > 0,
++                "first create missing lazy account deposit"
++            );
++        }
 +        let holder_key = StateKey::resource_group(&holding, &ObjectGroupResource::struct_tag());
 +        for key in [&escrow_key, &holder_key] {
 +            let before = self
@@ -2248,7 +2456,15 @@
 +            .checked_mul(gas_price)
 +            .context("gross overflow")?;
 +        check_required_principal(kind, added, removed, gross)?;
-+        check_slot_principal(kind, added, removed, slot_added, slot_removed)?;
++        check_slot_principal(
++            kind,
++            added,
++            removed,
++            slot_added,
++            slot_removed,
++            account_added,
++            account_removed,
++        )?;
 +        let reserved = old_escrow
 +            .reserved
 +            .checked_sub(removed)
@@ -2373,12 +2589,22 @@
 +            .checked_add(self.pending_issuance_count)
 +            .context("issuance cursor overflow")?;
 +        ensure!(next_cursor <= 4, "issuance cursor out of range");
-+        self.parent = self
++        let next_stage = if self.pending_candidate_advance {
++            let stage = self.candidate_stage.context("missing candidate stage")?;
++            ensure!(stage < 5, "candidate stage out of range");
++            Some(stage + 1)
++        } else {
++            self.candidate_stage
++        };
++        let parent = self
 +            .pending
 +            .take()
 +            .context("no diagnostic successor pending")?;
++        self.parent = parent;
 +        self.issuance_cursor = next_cursor;
 +        self.pending_issuance_count = 0;
++        self.candidate_stage = next_stage;
++        self.pending_candidate_advance = false;
 +        Ok(())
 +    }
 +
@@ -2386,6 +2612,7 @@
 +    pub fn discard_pending(&mut self) {
 +        self.pending = None;
 +        self.pending_issuance_count = 0;
++        self.pending_candidate_advance = false;
 +    }
 +}
 +
@@ -2480,9 +2707,11 @@
 +        .is_err());
 +        assert!(check_required_principal(StepKind::Create, 0, 0, 1).is_err());
 +        assert!(check_required_principal(StepKind::Control, 0, 0, 1).is_err());
-+        assert!(check_slot_principal(StepKind::Create, 10, 0, 9, 0).is_err());
-+        assert!(check_slot_principal(StepKind::Delete, 0, 10, 0, 9).is_err());
-+        assert!(check_slot_principal(StepKind::Control, 1, 0, 1, 0).is_ok());
++        assert!(check_slot_principal(StepKind::Create, 10, 0, 9, 0, 0, 0).is_err());
++        assert!(check_slot_principal(StepKind::Delete, 0, 10, 0, 9, 0, 0).is_err());
++        assert!(check_slot_principal(StepKind::Control, 1, 0, 1, 0, 0, 0).is_ok());
++        assert!(check_slot_principal(StepKind::Create, 15, 0, 10, 0, 5, 0).is_ok());
++        assert!(check_slot_principal(StepKind::Recreate, 15, 0, 10, 0, 5, 0).is_err());
 +        assert!(check_required_principal(StepKind::Delete, 0, 5, 5).is_err());
 +        assert!(check_required_principal(StepKind::Delete, 0, 6, 5).is_ok());
 +        assert!(check_required_principal(StepKind::OutOfGas, 0, 0, 5).is_ok());

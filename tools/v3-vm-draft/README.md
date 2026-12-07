@@ -54,7 +54,8 @@ require exact expected module/registry or slot operations and nonzero deposit,
 refund or control effects. These are diagnostic assumptions, not exact fixture
 qualification: fresh publication assumes registry creation, publication deposit
 is aggregate rather than module-specific, control assumes positive growth, and
-the refund bound does not by itself prove the exact earlier deposit. The actual
+the refund bound does not by itself prove the exact earlier deposit. First create
+may also create the sender account, and its principal is tracked separately. The actual
 fixture expectations must be pinned and tested before qualification. A kept
 output stages a private successor without advancing current state. Direct commit
 does not validate its root. The separate `RootCheckedDiagnostic` wrapper stages
@@ -84,5 +85,9 @@ bytes were independently audited; the owner approved its diagnostic pins. This
 is not independent VM execution, an L1 claim or production authority. The
 capture driver creates its output directory only after preview succeeds, so an
 earlier error produces no artifacts; preserve the separate stderr log. Reviewed
-refund transaction pins and real failure-flow tests remain pending. The prior
-locked issuance test does not qualify those paths.
+refund transaction pins and real failure-flow tests remain pending. A separate
+private candidate clone may stage the six fixed fixture cases, root-check each
+output before advancing only that clone, and fork OOG/control from one post-abort
+parent. Candidate execution does not authorize or mutate the approved runner;
+each result needs independent audit and owner approval before normal-step pins.
+The prior locked issuance test does not qualify those paths.

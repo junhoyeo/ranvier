@@ -5,7 +5,9 @@ use aptos_types::{transaction::TransactionOutput, vm_status::VMStatus};
 use aptos_vm::diagnostic_v3::DiagnosticExecutor;
 use ranvier_aptos_executor::wire::{
     batch_digest,
-    diagnostic_v3::{check_successor, output_digest, snapshot_root, verify_genesis},
+    diagnostic_v3::{
+        check_successor, observe_principal, output_digest, snapshot_root, verify_genesis,
+    },
 };
 
 // Owner-approved *synthetic diagnostic only* candidate, byte-audited independently.
@@ -192,6 +194,22 @@ impl RootCheckedDiagnostic {
         Ok((status, output, successor, root))
     }
 
+    /// Fork a separate non-authoritative candidate chain from the exact
+    /// reviewed publication successor. It cannot change this approved runner.
+    pub fn fork_fixture_candidates(&self) -> Result<FixtureCandidateChain> {
+        let parent = self.vm.parent_bcs()?;
+        ensure!(
+            batch_digest(&parent) == PUBLICATION.3
+                && self.root == PUBLICATION.5
+                && format!("{:x}", snapshot_root(&parent)?) == PUBLICATION.5,
+            "not at approved publication successor"
+        );
+        Ok(FixtureCandidateChain {
+            vm: self.vm.fork_fixture_candidates()?,
+            root: self.root.clone(),
+        })
+    }
+
     /// Execute one fixed diagnostic transaction and atomically commit only
     /// after independently replaying its output and recomputing both roots.
     pub fn step(&mut self, signed_bytes: &[u8]) -> Result<(VMStatus, TransactionOutput, String)> {
@@ -244,6 +262,72 @@ impl RootCheckedDiagnostic {
         self.vm.commit_pending()?;
         self.root = root.clone();
         Ok((status, output, root))
+    }
+}
+
+/// Local candidate output; no field is an L1 claim or approved transition.
+pub struct FixtureCandidateResult {
+    pub status: VMStatus,
+    pub output: TransactionOutput,
+    pub parent_bcs: Vec<u8>,
+    pub successor_bcs: Vec<u8>,
+    pub parent_root: String,
+    pub successor_root: String,
+    pub principal: ranvier_aptos_executor::storage_principal::StoragePrincipal,
+}
+
+/// Private diagnostic state cloned from the reviewed publication successor.
+/// Advancement here is for candidate generation only, never production authority.
+pub struct FixtureCandidateChain {
+    vm: DiagnosticExecutor,
+    root: String,
+}
+
+impl FixtureCandidateChain {
+    pub fn fork_oog_control(&self) -> Result<Self> {
+        let parent = self.vm.parent_bcs()?;
+        ensure!(
+            format!("{:x}", snapshot_root(&parent)?) == self.root,
+            "candidate fork root mismatch"
+        );
+        Ok(Self {
+            vm: self.vm.fork_oog_control()?,
+            root: self.root.clone(),
+        })
+    }
+
+    pub fn capture_next(&mut self, signed_bytes: &[u8]) -> Result<FixtureCandidateResult> {
+        let parent = self.vm.parent_bcs()?;
+        ensure!(
+            format!("{:x}", snapshot_root(&parent)?) == self.root,
+            "candidate parent root mismatch"
+        );
+        let (status, output) = self.vm.preview_next_fixture_candidate(signed_bytes)?;
+        let checked = (|| -> Result<(Vec<u8>, String, ranvier_aptos_executor::storage_principal::StoragePrincipal)> {
+            let successor = self.vm.pending_parent_bcs()?.context("candidate did not stage successor")?;
+            let (before, after) = check_successor(&parent, &output, &successor)?;
+            ensure!(format!("{before:x}") == self.root, "candidate replay parent mismatch");
+            let principal = observe_principal(&parent, &output)?;
+            Ok((successor, format!("{after:x}"), principal))
+        })();
+        let (successor, next_root, principal) = match checked {
+            Ok(value) => value,
+            Err(error) => {
+                self.vm.discard_pending();
+                return Err(error);
+            }
+        };
+        self.vm.commit_pending()?;
+        let parent_root = std::mem::replace(&mut self.root, next_root.clone());
+        Ok(FixtureCandidateResult {
+            status,
+            output,
+            parent_bcs: parent,
+            successor_bcs: successor,
+            parent_root,
+            successor_root: next_root,
+            principal,
+        })
     }
 }
 
@@ -316,6 +400,13 @@ mod tests {
         assert_eq!(root, PUBLICATION.5);
         assert_eq!(batch_digest(&runner.parent_bcs()?), PUBLICATION.3);
         let committed = runner.parent_bcs()?;
+        let mut candidate = runner.fork_fixture_candidates()?;
+        assert!(candidate.fork_oog_control().is_err());
+        assert!(candidate.capture_next(&[]).is_err());
+        assert!(candidate.vm.pending_parent_bcs()?.is_none());
+        assert_eq!(candidate.vm.parent_bcs()?, committed);
+        assert_eq!(candidate.root, PUBLICATION.5);
+        assert_eq!(runner.parent_bcs()?, committed);
         assert!(runner.step(&signed).is_err());
         assert_eq!(runner.parent_bcs()?, committed);
         assert_eq!(runner.root(), root);

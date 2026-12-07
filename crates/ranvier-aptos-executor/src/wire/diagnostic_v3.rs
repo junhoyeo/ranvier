@@ -89,6 +89,24 @@ pub fn snapshot_root(parent_bytes: &[u8]) -> Result<HashValue> {
     state_commitment(&parent.values)
 }
 
+/// Observe per-key metadata principal from a canonical complete parent and
+/// an output. This does not authenticate either input or authorize refunds.
+pub fn observe_principal(
+    parent_bytes: &[u8],
+    output: &TransactionOutput,
+) -> Result<crate::storage_principal::StoragePrincipal> {
+    output_bcs(output)?;
+    let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid diagnostic parent")?;
+    ensure!(
+        parent.tag == PARENT_V1 && bcs::to_bytes(&parent)? == parent_bytes,
+        "noncanonical diagnostic parent"
+    );
+    Ok(crate::storage_principal::storage_principal(
+        &parent.values,
+        output,
+    ))
+}
+
 /// Check a complete successor against a preceding parent and native output.
 ///
 /// This is a consistency check, not an authenticated execution, root anchor,
