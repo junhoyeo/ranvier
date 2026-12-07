@@ -138,7 +138,7 @@
      }
  
      #[test]
-@@ -158,67 +177,159 @@
+@@ -158,67 +177,162 @@
      #[test(core = @0x1, payer = @0xabc)]
      fun net_settlement_avoids_transient_holding_overflow(core: &signer, payer: &signer)
      acquires StorageEscrow {
@@ -305,6 +305,9 @@
 +        let metadata = coin::ensure_paired_metadata<TaoCoin>();
 +        let holder = borrow_global<StorageEscrow>(@aptos_framework).holder;
 +        let holder_address = object::object_address(&holder);
++        features::change_feature_flags_for_testing(core,
++            vector[features::get_operations_default_to_fa_apt_store_feature()], vector[]);
++        assert!(features::operations_default_to_fa_apt_store_enabled(), 4);
 +        aptos_account::transfer(payer, holder_address, 1);
          let escrow = borrow_global<StorageEscrow>(@aptos_framework);
 -        assert!(escrow.reserved == 50 && escrow.earned == 14, 6);
@@ -337,7 +340,7 @@
      }
  
      #[test]
-@@ -233,8 +344,8 @@
+@@ -233,8 +347,8 @@
          next_storage_allocation(0, 0, 4, 5, 0);
      }
  
@@ -348,7 +351,7 @@
      }
  
      // Net refunds remain disabled until per-slot escrow is authenticated and settled.
-@@ -247,30 +358,12 @@
+@@ -247,30 +361,12 @@
          aptos_framework: &signer, burn_cap: BurnCapability<TaoCoin>
      ) {
          system_addresses::assert_aptos_framework(aptos_framework);
