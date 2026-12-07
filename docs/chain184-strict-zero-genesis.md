@@ -80,7 +80,11 @@ The diagnostic used the MRB from `ranvier-chain184-v3-f58c78c`; a separate
 `68c1c76-repro` MRB had the same SHA3. This establishes byte equality, not
 source-to-bundle provenance. Both parent runs were reported to use the
 `68c1c76` builder; independently review that provenance. The result remains
-noncertifying. Run from the repository root with the exact candidate inputs:
+noncertifying. The secondary candidate is separately selected by
+`--v3-secondary`; its noncertifying summary is
+`evidence/chain184-v3-secondary-module-audit-draft.json`. The prepared
+`--v3-feature-off-800842e` selector for historical #222 was not run and has no
+claimed result. Run from the repository root with the exact candidate inputs:
 
 ```sh
 cd tools/genesis-module-audit

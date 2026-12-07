@@ -1,0 +1,41 @@
+{
+  "scope": "Local diagnostic only; not a certificate, genesis qualification, or admission gate",
+  "profile": "chain184-v3-secondary-144082c3",
+  "parent_bcs_sha3_256": "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c",
+  "parent_state_root": "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae",
+  "release_bundle_sha3_256": "5b38f9fbf9e0f9ef58d33b19f1d1d41f9dd1b76e60f611c2f99be1d79a3a1131",
+  "features_bcs_sha3_256": "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0",
+  "genesis_verifier_config_sha3_256": "be9ee75361e2e3e9a5b1317995a5d087d1eb7ff6904240b2e8fb79cc61e98ace",
+  "runtime_verifier_config_sha3_256": "be9ee75361e2e3e9a5b1317995a5d087d1eb7ff6904240b2e8fb79cc61e98ace",
+  "module_count": 162,
+  "source_sha3_256": "53538fc4b256c2685b63681b8ebaa4d3bfc9d9a600d902247e4aedb9399fb357",
+  "executable_sha3_256": "84bd9b65a6ba5c2795265f8fb4ee22d0f50e8c05b38bca379d4fb00795af8571",
+  "negative_controls": {
+    "wrong_verifier_config": "rejected by fixed config pin",
+    "missing_dependency": "0000000000000000000000000000000000000000000000000000000000000001::account requires 0000000000000000000000000000000000000000000000000000000000000001::event",
+    "invalid_module": "0000000000000000000000000000000000000000000000000000000000000001::account: first instruction replaced with Pop and rejected by verifier"
+  },
+  "status": "UNQUALIFIED_DRAFT_NOT_A_CERTIFICATE",
+  "diagnostic_exit": 1,
+  "exit_reason": "intentional unqualified draft",
+  "unit_tests": {
+    "passed": 1,
+    "failed": 0,
+    "scope": "wrong chain, root, modified parent",
+    "log_sha3_256": "e81e1b0d77ca6dad61409f8718bfaa19be43485c836badb23b1f02b5298f26ce"
+  },
+  "limitations": [
+    "A single local candidate run does not establish comprehensive validation.",
+    "Native table membership checks names only, not native ABI or behavior. VMConfig does not identify the registry; independently authenticate the executable and feature graph.",
+    "The separate binary must be independently authenticated.",
+    "The source revision string is a claim; executable hash is not a reproducible-build attestation.",
+    "The parent state and bundle are assumed to be the intended genesis inputs.",
+    "The post-genesis environment and eager loader are not proven equivalent to all production loading paths.",
+    "Package staging does not execute initialization or prove all publication write-set behavior and special module rules.",
+    "Complete module discovery assumes all code uses canonical access-path keys.",
+    "The standalone process is assumed to begin with an empty global verifier cache."
+  ],
+  "diagnostic_log": "/tmp/ranvier-audit-v3-secondary-144082c3.txt",
+  "diagnostic_log_sha3_256": "4a3fea0f1128f992a6ed77210abcb4d144834c973689c08ccda1f14309285f52",
+  "test_log": "/tmp/ranvier-audit-v3-secondary-tests.txt"
+}

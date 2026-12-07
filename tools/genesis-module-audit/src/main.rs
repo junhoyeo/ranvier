@@ -63,7 +63,8 @@ fn check_verifier_config(config: &move_bytecode_verifier::VerifierConfig) -> Res
     ensure!(!config.verify_nothing(), "verifier is disabled");
     ensure!(
         sha3(&bcs::to_bytes(config)?) == VERIFIER_CONFIG_SHA3,
-        "verifier configuration mismatch"
+        "verifier configuration mismatch: actual {}",
+        sha3(&bcs::to_bytes(config)?)
     );
     Ok(())
 }
@@ -259,7 +260,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     ensure!(
         args.len() == 2 || args.len() == 3 || args.len() == 5,
-        "usage: ranvier-genesis-module-audit <parent.bcs> <release.mrb> [--v3|--v3-f2c30c9|--test-setup <signed-setup.bcs> <artifact-dir>]"
+        "usage: ranvier-genesis-module-audit <parent.bcs> <release.mrb> [--v3|--v3-f2c30c9|--v3-feature-off-800842e|--v3-secondary|--test-setup <signed-setup.bcs> <artifact-dir>]"
     );
     let (profile, parent_hash, bundle_hash, expected_root) =
         match args.get(2).and_then(|v| v.to_str()) {
@@ -281,6 +282,18 @@ fn main() -> Result<()> {
                 "60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1",
                 "11bdb3999021f0c2194d9ca8a0935bce46ce3f74295320589ce60dccff8dbac1",
             ),
+            Some("--v3-feature-off-800842e") if args.len() == 3 => (
+                "chain184-v3-feature-off-800842e",
+                "35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e",
+                "60173a813bce5f687375cd27e041c1fc3fe40016bda18ea0a866c78dde336de1",
+                "a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5",
+            ),
+            Some("--v3-secondary") if args.len() == 3 => (
+                "chain184-v3-secondary-144082c3",
+                "15e5b2719e5d0f0e10baff0e864b189af0f7d59138ed2dab53a71bb23bb1801c",
+                "5b38f9fbf9e0f9ef58d33b19f1d1d41f9dd1b76e60f611c2f99be1d79a3a1131",
+                "e3e63359eb0bafe2171f1dd77408d83915c538daaca1370f2b99f6d579af6dae",
+            ),
             Some("--test-setup") if args.len() == 5 => (
                 "chain184-test-setup-6f3ec52",
                 "0a471cf349af5907d95a600769ec7a1ab6b4c03dae5bc50fadedced353bf5647",
@@ -300,10 +313,28 @@ fn main() -> Result<()> {
         "unexpected candidate bundle bytes for {profile}"
     );
     let (view, chain_id, parent_root) = validate_parent(&parent_bytes, expected_root)?;
-    ensure!(
-        aptos_types::on_chain_config::Features::fetch_config(&view).is_some(),
-        "missing features"
-    );
+    let (features, features_bytes) =
+        aptos_types::on_chain_config::Features::fetch_config_and_bytes(&view)
+            .context("missing features")?;
+    if profile == "chain184-v3-feature-off-800842e" {
+        use aptos_types::on_chain_config::FeatureFlag;
+        ensure!(
+            sha3(&features_bytes)
+                == "7f0aebd6c00f921c8e88462c0f5394e92ed7dcd849f87049fa01cf09426404f0",
+            "feature-off config bytes mismatch"
+        );
+        for flag in [
+            FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_ASSETS,
+            FeatureFlag::CONCURRENT_FUNGIBLE_BALANCE,
+            FeatureFlag::DEFAULT_TO_CONCURRENT_FUNGIBLE_BALANCE,
+        ] {
+            ensure!(
+                !features.is_enabled(flag),
+                "feature-off profile contains enabled feature {flag:?}"
+            );
+        }
+    }
     ensure!(
         aptos_types::on_chain_config::ConfigurationResource::fetch_config(&view).is_some(),
         "missing reconfiguration time"
@@ -686,6 +717,7 @@ fn main() -> Result<()> {
         "parent_bcs_sha3_256": sha3(&parent_bytes),
         "parent_state_root": format!("{parent_root:x}"),
         "chain_id": chain_id,
+        "features_bcs_sha3_256": sha3(&features_bytes),
         "release_bundle_sha3_256": sha3(&bundle_bytes),
         "runtime_gas_feature_version": env.gas_feature_version(),
         "runtime_vm_config": serde_json::to_value(config)?,
