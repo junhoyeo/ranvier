@@ -44,7 +44,6 @@
     "input_count": 1,
     "kept_count": 1,
     "outputs_sha3_256": "0xc2ffb2f4b1258a18280e2c659c459946bf16093b44f34c891e8cebbe06bf19ea",
-    "anchor_block": 201,
     "gas_used_total": 123456,
     "proving_cost_total": 789,
     "outbox_count": 0,

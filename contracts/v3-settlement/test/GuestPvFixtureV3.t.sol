@@ -170,6 +170,7 @@ contract GuestPvFixtureV3Test {
         pv = vm.readFileBinary(string.concat(FIXDIR, "/public_values.bin"));
         require(pv.length == vm.parseJsonUint(mj, ".public_values.len"), "fixture pv length mismatch");
         require(sha256(pv) == vm.parseJsonBytes32(mj, ".public_values.sha256"), "fixture pv sha256 mismatch");
+        require(sha256(pv) == vm.parseJsonBytes32(mj, ".guest_owned.head_sha256"), "manifest head sha mismatch");
         env = vm.readFileBinary(string.concat(FIXDIR, "/envelope.bcs"));
         require(env.length == vm.parseJsonUint(mj, ".envelope.len"), "fixture envelope length mismatch");
         require(sha256(env) == vm.parseJsonBytes32(mj, ".envelope.sha256"), "fixture envelope sha256 mismatch");
@@ -484,6 +485,7 @@ contract GuestPvFixtureV3Test {
         vault.submitV3(t, env, "");
         require(vault.acceptedHeight() == 1, "height after admit");
         require(vault.acceptedHead() == sha256(pv), "accepted head != fixture head");
+        require(vault.acceptedHead() == vm.parseJsonBytes32(mj, ".guest_owned.head_sha256"), "accepted head != manifest head");
         require(vault.QUEUE().cursor() == t.forcedTo, "queue cursor after admit");
         (uint64 cnt, bytes32 dg, uint128 cum, uint128 sup,,,,,) = vault.acceptedBoundary();
         require(cnt == t.newBoundary.depositsCount && dg == t.newBoundary.depositsDigest
