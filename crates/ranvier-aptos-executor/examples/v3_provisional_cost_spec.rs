@@ -6,7 +6,8 @@ use aptos_crypto::HashValue;
 use aptos_types::transaction::{SignedTransaction, TransactionOutput};
 use ranvier_aptos_executor::{
     execution_spec::{provisional_proving_cost_policy, CompiledExecutionSpecV1},
-    proving_cost_policy::{evaluate_cost, CostItem}, v3_cost_facts::kept_item,
+    proving_cost_policy::{evaluate_cost, CostItem}, proving_work_spec::Calibrated,
+    v3_cost_facts::kept_item,
 };
 use std::{fs::{self, OpenOptions}, io::Write, path::Path};
 
@@ -41,6 +42,11 @@ fn main() -> Result<()> {
         items.push(item);
     }
     let mut spec = base.spec().clone();
+    // Diagnostic-only #222 genesis from separately retained local evidence.
+    // It is not an L1 deployment or finality claim.
+    let genesis = HashValue::from_hex("a57b8a045e9c920e0c44d060f37c90b5e3673df4959e0067d667744383be15f5")?;
+    spec.genesis_state_root = Calibrated::Value(*genesis.as_ref());
+    spec.genesis_version = Calibrated::Value(0);
     spec.proving_work = provisional_proving_cost_policy();
     let cost = evaluate_cost(&spec.proving_work, u64::try_from(witness.len())?, 0, &items)
         .map_err(|error| anyhow::anyhow!("provisional cost rejected: {error:?}"))?;
@@ -50,6 +56,7 @@ fn main() -> Result<()> {
     let encoded = spec.canonical_bytes()?;
     let report = serde_json::json!({"diagnostic_only":true,"outputs_authenticated":false,
         "witness_bytes":witness.len(),"deposit_count":0,"proving_cost_total":cost,
+        "diagnostic_genesis_root":format!("{genesis:x}"),"diagnostic_genesis_version":0,
         "spec_digest":format!("{:x}",HashValue::new(digest)),
         "spec_commitment":format!("{:x}",HashValue::new(commitment))});
     let out = Path::new(out_dir);
