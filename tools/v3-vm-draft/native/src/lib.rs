@@ -173,6 +173,14 @@ mod tests {
         assert!(error.downcast_ref::<UnreviewedIssuance>().is_some());
         assert_eq!(runner.parent_bcs()?, genesis);
         assert_eq!(runner.root(), initial_root);
+        assert!(runner.vm.pending_parent_bcs()?.is_none());
+        // Restaging reaches the same review gate, proving that rollback did
+        // not advance the fixed issuance cursor.
+        let second_error = runner.issue_next_batch().unwrap_err();
+        assert!(second_error.downcast_ref::<UnreviewedIssuance>().is_some());
+        assert_eq!(runner.parent_bcs()?, genesis);
+        assert_eq!(runner.root(), initial_root);
+        assert!(runner.vm.pending_parent_bcs()?.is_none());
         Ok(())
     }
 
