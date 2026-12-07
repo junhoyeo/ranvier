@@ -65,6 +65,8 @@ raw secondary-holder and payer flows, and exact escrow deltas. The secondary
 fixture bytecode is pinned to the same-host CLI/Rust BuiltPackage match. These
 checks are untested and do not audit capability confinement or authorize
 production execution.
-These restrictions may block valid diagnostics. Successor-root validation,
-fixed issuance setup and real failure-flow tests remain unimplemented. The
-locked genesis-only test does not qualify those paths.
+These restrictions may block valid diagnostics. The wrapper's internal replay
+and root consistency check do not establish an externally expected successor
+root or an authorized sequence. Fixed issuance setup, reviewed transaction and
+parent pins, and real failure-flow tests remain unimplemented. The locked
+genesis-only test does not qualify those paths.
