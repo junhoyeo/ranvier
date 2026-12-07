@@ -64,6 +64,7 @@ fn walk(
                         t.name.as_str(),
                         "MintCapability" | "BurnCapability" | "FreezeCapability"
                     ),
+                    "version" => t.name.as_str() == "SetVersionCapability",
                     "fungible_asset" => {
                         matches!(
                             t.name.as_str(),
@@ -91,6 +92,46 @@ fn walk(
                     path,
                     t.to_canonical_string()
                 );
+            }
+            if t.address == AccountAddress::ONE
+                && t.module.as_str() == "account"
+                && t.name.as_str() == "CapabilityOffer"
+            {
+                let active = match s.value.as_slice() {
+                    [(field, AnnotatedMoveValue::Struct(option))]
+                        if field.as_str() == "for"
+                            && option.ty_tag.address == AccountAddress::ONE
+                            && option.ty_tag.module.as_str() == "option"
+                            && option.ty_tag.name.as_str() == "Option" =>
+                    {
+                        match (
+                            option.variant_info.as_ref().map(|(_, name)| name.as_str()),
+                            option.value.as_slice(),
+                        ) {
+                            (Some("None"), []) => Some(false),
+                            (Some("Some"), [(name, AnnotatedMoveValue::Address(_))])
+                                if name.as_str() == "e" =>
+                            {
+                                Some(true)
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                match active {
+                    Some(active) => println!(
+                        "offer storage_location={} path={} active={}",
+                        owner, path, active
+                    ),
+                    None => {
+                        *unknown += 1;
+                        println!(
+                            "unknown storage_location={} path={} reason=offer_shape",
+                            owner, path
+                        );
+                    }
+                }
             }
             // Name-based detection is an additional warning, not an exhaustive
             // classifier of authority-bearing types.
