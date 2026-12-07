@@ -90,4 +90,7 @@ private candidate clone may stage the six fixed fixture cases, root-check each
 output before advancing only that clone, and fork OOG/control from one post-abort
 parent. Candidate execution does not authorize or mutate the approved runner;
 each result needs independent audit and owner approval before normal-step pins.
-The prior locked issuance test does not qualify those paths.
+The source-only fixed-case driver and adjacent signing helper are copied from
+`331d2dd6`; a failed run may leave a partial output directory, so preserve the
+separate logs and never infer success from directory existence. The prior locked
+issuance test does not qualify those paths.
