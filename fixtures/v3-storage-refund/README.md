@@ -18,11 +18,11 @@ These are two uses of the same hash implementation, not an independent JMT
 proof. The caller supplies `RANVIER_ESCROW_TEST_FIXTURE`,
 `RANVIER_ESCROW_PARENT_SHA3`, `RANVIER_ESCROW_PARENT_ROOT`, and
 `RANVIER_ESCROW_FIXTURE_MODULE`. These local pins are not a production trust
-anchor. The fixture source and provisional bytecode digests are pinned in the
-builder and test. The bytecode was compared across CLI and Rust BuiltPackage
-against the earlier `8a6d2b9` framework on one host; it MUST be independently
-rebuilt and compared against `144082c3` before use. This is not an independent
-compiler or runtime verification. Replay requires one pinned module and
+anchor. The fixture source and bytecode digests are pinned in the builder and
+test. Two clean `144082c3` source materializations compiled with Aptos CLI
+7.11.1 and Rust BuiltPackage produced identical module bytes on the same host.
+Evidence is retained in `~/ranvier-worktrees/v3-secondary-refund-fixture-evidence-144082c3`.
+This is not an independent compiler or runtime verification. Replay requires one pinned module and
 canonical metadata, but the complete package metadata is not independently
 pinned; it does not establish a complete source-package identity.
 
