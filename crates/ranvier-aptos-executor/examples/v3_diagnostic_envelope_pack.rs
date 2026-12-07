@@ -126,6 +126,21 @@ mod tests {
             entries.as_array().unwrap().iter()
                 .map(|b| decode_bytes(b.as_str().unwrap())).collect::<Vec<Vec<u8>>>()
         };
+        // The intended coverage is exactly these five named controls; a
+        // reduced, renamed or duplicated fixture must fail loudly.
+        let controls = vector["negative_controls"].as_array().unwrap();
+        assert_eq!(controls.len(), 5, "fixture negative-control coverage changed");
+        let mut names: Vec<&str> = controls.iter()
+            .map(|c| c["name"].as_str().unwrap()).collect();
+        names.sort_unstable();
+        assert_eq!(names, vec![
+            "extra_ordinary_item",
+            "first_record_rao_incremented",
+            "issuance_count_minus_one",
+            "ordinary_count_minus_one",
+            "second_ordinary_last_byte_incremented",
+        ], "named negative-control coverage changed");
+        assert_eq!(names.len(), controls.len(), "duplicate control names");
         let positive = &vector["positive"];
         let positive_issuance = decode_issuance(&positive["issuance"]);
         let positive_ordinary = decode_ordinary(&positive["ordinary"]);
@@ -133,7 +148,7 @@ mod tests {
         let positive_pin = batch_pin(&positive_issuance, &positive_ordinary)
             .expect("positive pin recomputation");
         assert_eq!(positive_pin, expected, "Rust pin diverges from the independent positive vector");
-        for control in vector["negative_controls"].as_array().unwrap() {
+        for control in controls {
             let name = control["name"].as_str().unwrap();
             let issuance = decode_issuance(&control["issuance"]);
             let ordinary = decode_ordinary(&control["ordinary"]);

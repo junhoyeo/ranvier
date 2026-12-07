@@ -75,9 +75,14 @@ For this diagnostic mode must be 0. The example dispatches the issuance
 natively against the genesis snapshot, checks each Move cursor step, expects
 the combined post root, and derives the spec commitment from the same
 statically embedded spec as the guest; it emits `envelope.bcs`,
-`expected.bcs` and a local report. The
+`expected.bcs`, `batch-pin.bin` and a local report. The
 packer does not prove the native output came from the inputs, authenticate the
 context or reconstruct the issuance lineage. Supply those checks separately.
+The diagnostic batch pin (domain-separated canonical BCS tuple) is
+cross-checked against the independently generated Python vectors by
+`cargo test -p ranvier-aptos-executor --example v3_diagnostic_envelope_pack`
+(the fixture also pins the exact five named negative controls; it is a
+fixture identity only, never authenticated vault context).
 
 The spec cannot finalize. Do not register the ELF, use it as a proof program,
 or interpret a successful diagnostic execution as an accepted transition.
