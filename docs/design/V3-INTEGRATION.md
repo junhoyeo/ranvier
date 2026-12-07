@@ -1,7 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # V3 settlement integration plan
 
-Status: approved plan; proposed codec and implementation remain unqualified.
+Status: design plan, not deployment authorization. The v3 codec is on main
+(#270); guest, vault integration, calibration and production qualification
+remain open.
 
 Evidence inspected: #250 DAEnvelopeCommitment; #219 ForcedQueueAcceptanceV3 at
 6371c9d (provisional values/abstract verifier); #230 execution-spec draft;
@@ -55,16 +57,19 @@ G. The intended frozen holder balance H equals cumulative G minus cumulative
 R at each accepted boundary. The guest must authenticate and check these
 attributable flows and H, not infer them from informational gas totals or net
 balance alone. The v2 codec and historical R=0 behavior remain unchanged.
-The current frozen-holder design has an unclosed public-transfer bypass; it is
-not qualified to establish this invariant. Freeze, capability and transfer-path
-assumptions need a fix, independent audit and a newly pinned spec.
+The earlier frozen primary-holder candidate could receive transfers through a
+public path that bypassed the freeze check. The secondary-holder design in
+#276 is a candidate mitigation, not a qualification result. The final profile
+still needs independent review of its capabilities and transfer paths, signed
+execution coverage, and a newly pinned spec.
 `input_count` counts canonical VM transaction inputs, including system inputs;
 `kept_count` counts Keep outputs that advance the version. A separately proven
 forced Discard is not a member of that VM input/output vector, but is included
 once in the forced cursor and proving-cost sum. The guest checks exact input to
 output correspondence and rejects ordinary Discards and Retry. `gas_used_total` is informational: it is the checked sum of actual Keep output
 gas units, not rao or net fee. Enforcement uses `proving_cost_total`, which the
-guest computes under #218's schema v5 from the unique native FeeStatement's
+guest computes under the pinned v6 policy (#218, updated by #284) from the
+unique native FeeStatement's
 execution and IO components and the pinned policy, not from `gas_used_total`.
 OOG and Discard follow #218's rules. The result is in specified work units, not
 gas or a fee. It
@@ -106,6 +111,16 @@ vectors and #230/#236 agreement.
 
 ## Vault entry and state ordering
 
+Bootstrap is tracked separately in #289 and is not settled by this plan. The
+vault derives the instance as
+`Keccak256(abi.encode(Keccak256("ranvier/v3-instance/v1"), block.chainid,
+address(this), vkey, genesisRoot))`. The retained diagnostic genesis already
+commits to the instance in both installed code and genesis state, so it cannot
+serve as the genesis for this constructor without a cryptographic fixed point.
+A compatible initialization protocol must break that dependency before any
+deployment or custody qualification. The rules below describe normal admission
+after initialization, not a bootstrap path.
+
 `submitV3(TransitionV3 calldata t, bytes calldata envelope, bytes calldata proof)`
 requires `msg.sender == tx.origin && msg.sender.code.length == 0` (target-runtime
 qualification and 7702 negative required), envelope max from finalized spec;
@@ -131,10 +146,12 @@ compute due prefix from stored enqueue block+delay at anchor; `from` is current
 cursor; `m=min(K,max(0,due_at_anchor-from))`; require checked `m<=to-from<=K`,
 contiguous oldest-first range with each optional early entry enqueued <=anchor,
 `acc[to]` equals queue storage and proof field. The guest derives that end
-accumulator by hashing the exact contiguous items starting from its committed
-start checkpoint; collision and second-preimage resistance, together with the
-unambiguous encoding and vault's end-checkpoint match, bind the start and items
-to the on-chain chain. For an empty range the chain is the identity. The same
+accumulator by hashing the exact contiguous items from the start checkpoint
+in the DA-bound envelope; there is no separate `acc_from` field in the public
+values. The vault checks `from == cursor` and the stored `acc[to]`. Collision
+and second-preimage resistance, together with the unambiguous encoding and
+end-checkpoint match, bind the start and items to the on-chain chain. For an
+empty range the derivation is the identity. The same
 argument applies to the deposit prefix; the vault also checks its old and new
 stored deposit checkpoints. This depends on the guest actually deriving the
 chains from the exact executed input and on the chosen hashes' security; it is
@@ -222,8 +239,8 @@ prices canonical witness bytes. Before finalization, show that staged and
 in-batch-generated code is counted there or bounded by B or other qualified
 terms; do not assume it appears in the parent witness.
 Proving coefficients and structural limits remain unqualified until calibrated
-and must prevent spec finalization. Carry schema v5's distinct ordinary and
-forced signed-byte and external execution/IO caps and repin the spec digest;
+and must prevent spec finalization. Enforce the v6 policy's distinct ordinary
+and forced signed-byte and external execution/IO caps and repin the spec digest;
 renaming the schema does not enforce those limits. Test the 2,048/2,049 module
 boundary and multiple modules. The guest executes and proves the entire selected authenticated FIFO forced
 prefix before ordinary items. Forced Discard is an independently verified
