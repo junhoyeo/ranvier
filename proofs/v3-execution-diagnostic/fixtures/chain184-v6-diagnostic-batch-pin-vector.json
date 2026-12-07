@@ -1,8 +1,8 @@
 {
   "format": "ranvier/v3-diagnostic-batch-pin-vector/v1",
-  "note": "Independent Python BCS implementation of the diagnostic batch pin (sha3-256 over 'ranvier/v3-diagnostic-batch/v1'+NUL || BCS((Vec<DepositV1>, Vec<Vec<u8>>))). Positive control for the Rust batch_pin helper; values are fixture-identity only, never authenticated vault context.",
+  "note": "Independent Python BCS implementation of the diagnostic batch pin: sha3-256 over 'ranvier/v3-diagnostic-batch/v1'+NUL || BCS((Vec<DepositV1>, Vec<Vec<u8>>)). Every entry carries its FULL exact input vectors and the independently generated expected pin, so a second implementation must recompute each pin from the stated inputs. Fixture identity only; never authenticated vault context. Regenerate with batch_pin_vector.py.",
   "domain_hex": "72616e766965722f76332d646961676e6f737469632d62617463682f763100",
-  "sample": {
+  "positive": {
     "issuance": [
       {
         "receiver": "0101010101010101010101010101010101010101010101010101010101010101",
@@ -21,26 +21,106 @@
     ],
     "pin_hex": "3d28ab0d10e966e459b1baacd8e92a9dabfd6326e09ab36a5788216885dc26fb"
   },
-  "negative_controls": {
-    "count_issuance_minus": {
-      "pin_hex": "869d251bfd1266be7a5350e7909d31ee6a8b072cec4e2fe209b0bd5ce0b45622",
-      "differs": true
+  "negative_controls": [
+    {
+      "name": "issuance_count_minus_one",
+      "mutation": "drop the second issuance record",
+      "issuance": [
+        {
+          "receiver": "0101010101010101010101010101010101010101010101010101010101010101",
+          "refund": "0202020202020202020202020202020202020202020202020202020202020202",
+          "amount_rao": 1
+        }
+      ],
+      "ordinary": [
+        "03030303030303030303",
+        "040404040404040404040404"
+      ],
+      "pin_hex": "869d251bfd1266be7a5350e7909d31ee6a8b072cec4e2fe209b0bd5ce0b45622"
     },
-    "count_ordinary_minus": {
-      "pin_hex": "512fdbac86803d07be0a526294c348698a47ea98f94ccb92017a44d1480d8c24",
-      "differs": true
+    {
+      "name": "ordinary_count_minus_one",
+      "mutation": "drop the second ordinary item",
+      "issuance": [
+        {
+          "receiver": "0101010101010101010101010101010101010101010101010101010101010101",
+          "refund": "0202020202020202020202020202020202020202020202020202020202020202",
+          "amount_rao": 1
+        },
+        {
+          "receiver": "0202020202020202020202020202020202020202020202020202020202020202",
+          "refund": "0303030303030303030303030303030303030303030303030303030303030303",
+          "amount_rao": 2
+        }
+      ],
+      "ordinary": [
+        "03030303030303030303"
+      ],
+      "pin_hex": "512fdbac86803d07be0a526294c348698a47ea98f94ccb92017a44d1480d8c24"
     },
-    "rao_bump": {
-      "pin_hex": "99b61974f666477cad9d442098cb315bd3d2596161b31777c97a8db9502f7685",
-      "differs": true
+    {
+      "name": "first_record_rao_incremented",
+      "mutation": "record 0 amount_rao 1 -> 2",
+      "issuance": [
+        {
+          "receiver": "0101010101010101010101010101010101010101010101010101010101010101",
+          "refund": "0202020202020202020202020202020202020202020202020202020202020202",
+          "amount_rao": 2
+        },
+        {
+          "receiver": "0202020202020202020202020202020202020202020202020202020202020202",
+          "refund": "0303030303030303030303030303030303030303030303030303030303030303",
+          "amount_rao": 2
+        }
+      ],
+      "ordinary": [
+        "03030303030303030303",
+        "040404040404040404040404"
+      ],
+      "pin_hex": "730ff130bbddf68762cdebc489864c651f5a1cd06dbb98b64c32c20265e3c1ba"
     },
-    "ordinary_byte_flip": {
-      "pin_hex": "dcf4a99e307242be42559b0bf2c72e6b7162fe96d1b025e933cc8c7b46c4e526",
-      "differs": true
+    {
+      "name": "second_ordinary_last_byte_incremented",
+      "mutation": "ordinary item 1 last byte 0x04 -> 0x05",
+      "issuance": [
+        {
+          "receiver": "0101010101010101010101010101010101010101010101010101010101010101",
+          "refund": "0202020202020202020202020202020202020202020202020202020202020202",
+          "amount_rao": 1
+        },
+        {
+          "receiver": "0202020202020202020202020202020202020202020202020202020202020202",
+          "refund": "0303030303030303030303030303030303030303030303030303030303030303",
+          "amount_rao": 2
+        }
+      ],
+      "ordinary": [
+        "03030303030303030303",
+        "040404040404040404040405"
+      ],
+      "pin_hex": "dcf4a99e307242be42559b0bf2c72e6b7162fe96d1b025e933cc8c7b46c4e526"
     },
-    "extra_ordinary": {
-      "pin_hex": "408dbb6a495040d5f8696110256c1ece3c878ab25d7c57ad8351221a13e56c05",
-      "differs": true
+    {
+      "name": "extra_ordinary_item",
+      "mutation": "append one 0x05 ordinary item",
+      "issuance": [
+        {
+          "receiver": "0101010101010101010101010101010101010101010101010101010101010101",
+          "refund": "0202020202020202020202020202020202020202020202020202020202020202",
+          "amount_rao": 1
+        },
+        {
+          "receiver": "0202020202020202020202020202020202020202020202020202020202020202",
+          "refund": "0303030303030303030303030303030303030303030303030303030303030303",
+          "amount_rao": 2
+        }
+      ],
+      "ordinary": [
+        "03030303030303030303",
+        "040404040404040404040404",
+        "05"
+      ],
+      "pin_hex": "408dbb6a495040d5f8696110256c1ece3c878ab25d7c57ad8351221a13e56c05"
     }
-  }
+  ]
 }
