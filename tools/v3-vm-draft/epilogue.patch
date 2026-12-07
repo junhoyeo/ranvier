@@ -1276,7 +1276,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1855 @@
+@@ -0,0 +1,1849 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -2141,7 +2141,7 @@
 +
 +    /// Create the one owner-approved, non-authoritative fixed max-gas-5 probe
 +    /// from the audited post-abort parent. No caller selects state or budget.
-+    pub fn fork_charge_probe(&self) -> Result<Self> {
++    fn fork_charge_probe(&self) -> Result<Self> {
 +        ensure!(
 +            self.pending.is_none() && self.candidate_stage.is_none() && self.issuance_cursor == 4,
 +            "invalid probe fork state"
@@ -2151,10 +2151,6 @@
 +            parent_sha3 == PROBE_POST_ABORT_SHA3,
 +            "wrong fixed probe parent"
 +        );
-+        let trace = ChargeProbeTrace {
-+            post_abort_parent_sha3: parent_sha3,
-+            ..ChargeProbeTrace::default()
-+        };
 +        Ok(Self {
 +            parent: self.parent.clone(),
 +            pending: None,
@@ -2163,7 +2159,7 @@
 +            candidate_stage: None,
 +            candidate_control: false,
 +            pending_candidate_advance: false,
-+            charge_probe: Some(std::sync::Arc::new(std::sync::Mutex::new(trace))),
++            charge_probe: None,
 +            capability: DiagnosticCapability { _private: () },
 +        })
 +    }
@@ -2283,7 +2279,7 @@
 +    /// trace is diagnostic evidence, not a reviewed transaction or authority.
 +    /// The probe never commits its staged successor.
 +    pub fn observe_fixed_charge_probe(
-+        &mut self,
++        &self,
 +        signed_bytes: &[u8],
 +    ) -> Result<(
 +        ChargeProbeTrace,
@@ -2291,13 +2287,11 @@
 +        Option<Vec<u8>>,
 +    )> {
 +        use aptos_types::transaction::TransactionPayload;
-+        let trace = self
-+            .charge_probe
-+            .clone()
-+            .context("not a fixed charge probe fork")?;
++        let mut probe = self.fork_charge_probe()?;
++        let parent_sha3 = format!("{:x}", HashValue::sha3_256_of(&probe.parent_bcs()?));
 +        ensure!(
-+            self.pending.is_none() && self.candidate_stage.is_none(),
-+            "invalid charge probe state"
++            parent_sha3 == PROBE_POST_ABORT_SHA3,
++            "wrong fixed probe parent"
 +        );
 +        let txn: SignedTransaction = bcs::from_bytes(signed_bytes)?;
 +        ensure!(
@@ -2321,13 +2315,15 @@
 +                && entry.args() == [bcs::to_bytes(&0u64)?],
 +            "wrong fixed probe entry or args"
 +        );
-+        trace
-+            .lock()
-+            .expect("diagnostic trace mutex poisoned")
-+            .signed_sha3 = format!("{:x}", HashValue::sha3_256_of(signed_bytes));
-+        let result = self.preview_impl(signed_bytes, Some(StepKind::OutOfGas));
++        let trace = std::sync::Arc::new(std::sync::Mutex::new(ChargeProbeTrace {
++            post_abort_parent_sha3: parent_sha3,
++            signed_sha3: format!("{:x}", HashValue::sha3_256_of(signed_bytes)),
++            ..ChargeProbeTrace::default()
++        }));
++        probe.charge_probe = Some(trace.clone());
++        let result = probe.preview_impl(signed_bytes, Some(StepKind::OutOfGas));
 +        let (output, successor) = match result {
-+            Ok((_status, output)) => (Some(output), self.pending_parent_bcs()?),
++            Ok((_status, output)) => (Some(output), probe.pending_parent_bcs()?),
 +            Err(error) => {
 +                trace
 +                    .lock()
@@ -2336,13 +2332,11 @@
 +                (None, None)
 +            }
 +        };
-+        self.discard_pending();
++        // The armed fork is private to this call and is always discarded.
 +        let snapshot = trace
 +            .lock()
 +            .expect("diagnostic trace mutex poisoned")
 +            .clone();
-+        // A fork is single-use even on an unexpected outcome.
-+        self.charge_probe = None;
 +        Ok((snapshot, output, successor))
 +    }
 +

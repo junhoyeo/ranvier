@@ -332,8 +332,7 @@ impl RootCheckedDiagnostic {
                 && format!("{:x}", snapshot_root(&parent)?) == self.root,
             "wrong charge-probe parent"
         );
-        let mut probe = self.vm.fork_charge_probe()?;
-        let (mut trace, output, successor) = probe.observe_fixed_charge_probe(signed_bytes)?;
+        let (mut trace, output, successor) = self.vm.observe_fixed_charge_probe(signed_bytes)?;
         let checked = (|| -> Result<Option<String>> {
             match (&output, &successor) {
                 (Some(output), Some(successor)) => {

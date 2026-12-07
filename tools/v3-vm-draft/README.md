@@ -97,8 +97,13 @@ kept miscellaneous error. A true out-of-gas branch remains disabled until its
 budget is derived from the pinned gas schedule and reviewed. The owner approved
 one fixed non-authoritative max-gas-5 zero-iteration trace; its source records
 the finished user slot bytes and original post-payload charge calls without
-extra charges or resolver reads. It records storage processing as `storage_outer`
-only, not a proven inner debit. It is unbuilt, unrun and not an OOG pin. Candidate
+extra charges or resolver reads. Its armed VM is private to a single observer
+call with a fresh trace and fixed parent recheck. It records storage processing
+as `storage_outer` only, not a proven inner debit. The driver retains raw binding
+hashes and reports inconclusive unless the actual append, one terminal allowed
+post-payload OOG charge, kept OOG, no committed slot change, zero principal and
+root-consistent output are all observed. Root consistency is not an independently
+expected root. It is unbuilt, unrun and not an OOG pin. Candidate
 execution does not authorize or mutate the approved runner;
 each result needs independent audit and owner approval before normal-step pins.
 The source-only fixed-case driver and adjacent signing helper are copied from

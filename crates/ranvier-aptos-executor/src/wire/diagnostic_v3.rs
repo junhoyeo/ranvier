@@ -78,6 +78,20 @@ pub fn output_digest(output: &TransactionOutput) -> Result<String> {
     ))
 }
 
+/// Read an exact state value from a canonical complete diagnostic parent.
+/// This does not authenticate the parent or authorize the returned value.
+pub fn snapshot_value(
+    parent_bytes: &[u8],
+    key: &StateKey,
+) -> Result<Option<aptos_types::state_store::state_value::StateValue>> {
+    let parent: Parent = bcs::from_bytes(parent_bytes).context("invalid diagnostic parent")?;
+    ensure!(
+        parent.tag == PARENT_V1 && bcs::to_bytes(&parent)? == parent_bytes,
+        "noncanonical diagnostic parent"
+    );
+    Ok(parent.values.get(key).cloned())
+}
+
 /// Compute a root for a canonical complete diagnostic parent. This observation
 /// does not authenticate the parent; callers must anchor it separately.
 pub fn snapshot_root(parent_bytes: &[u8]) -> Result<HashValue> {
