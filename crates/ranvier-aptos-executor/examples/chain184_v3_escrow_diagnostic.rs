@@ -126,6 +126,8 @@ fn main() -> Result<()> {
         let untransferable = "0x1::object::Untransferable".parse()?;
         anyhow::ensure!(core.owner == AccountAddress::ONE && group.get(&untransferable).is_some()
             && !core.allow_ungated_transfer, "holder owner or untransferability mismatch");
+        let concurrent = "0x1::fungible_asset::ConcurrentFungibleBalance".parse()?;
+        anyhow::ensure!(group.get(&concurrent).is_none(), "concurrent holder balance present");
         anyhow::ensure!(store.metadata == AccountAddress::TEN && store.balance == 0 && store.frozen,
             "secondary holder store metadata, frozen status or balance mismatch");
         println!("secondary holder={holder} metadata=0xa frozen=true balance=0 untransferable=true");

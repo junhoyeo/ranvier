@@ -10,7 +10,7 @@ unchanged.
 
 The candidate checks actual escrow fields, named secondary holder object and
 FungibleStore, zero balance/frozen flag, Untransferable marker, metadata 0xa,
-distinct derived primary address, and empty paired `transfer_ref_opt`. It checks
+distinct derived primary address, and empty paired `transfer_ref_opt`. It rejects a ConcurrentFungibleBalance member in the holder group and checks
 zero complete-snapshot slot and byte deposit metadata, three TAO supply views,
 flags 36/50/67/68 off and 28/65/91 on, and emits full feature and gas digests.
 The named-object source makes the constructor nondeletable; this is not by
@@ -21,8 +21,10 @@ no test actors or funding are provisioned by this recipe.
 Storage-pricing V2, positive user gas price, exact signer allowlist, serial VM
 execution and authenticated native selector remain admission requirements, not
 claims of this genesis diagnostic. Their separate verification remains required.
-The old primary-holder hashes do not apply. Future #276 changes require new
-artifacts and identity.
+The final source manifest covers framework sources and Move manifests only;
+release evidence must separately hash the exit-recipient package, generated host,
+compiler, bundle and parent. The old primary-holder hashes do not apply. Future
+#276 changes require new artifacts and identity.
 
 From a frozen checkout, run `python3 tools/materialize_v3_escrow_diagnostic.py
 --upstream /path/to/pinned-aptos-core --out /fresh/source` and
