@@ -15,11 +15,7 @@ const CREATOR: &str = "0xbc32ee337dfdad33665506717850c880865de9d97261bfbe0aea08c
 const CREATE_SPONSOR: &str = "0xdb7884e2a0062826ce0fa2c3ecfdbaaa040498cd29b1e1477cd0df08d80dc685";
 const DELETE_SPONSOR: &str = "0x30e143b606fc6845a1f518c2f8b06d20fe58ed63aa547968fe2771aca683ef60";
 
-fn main() -> Result<()> {
-    let args = env::args().skip(1).map(PathBuf::from).collect::<Vec<_>>();
-    let [output] = args.as_slice() else {
-        anyhow::bail!("usage: sign_fixed_cases NEW_OUTPUT_DIR");
-    };
+pub fn signed_cases() -> Result<Vec<(&'static str, SignedTransaction)>> {
     let mut keys = aptos_keygen::KeyGen::from_seed([71; 32]);
     let publisher = Account::new_from_seed(&mut keys);
     let creator = Account::new_from_seed(&mut keys);
@@ -96,8 +92,16 @@ fn main() -> Result<()> {
             )?,
         ),
     ];
+    Ok(cases.into_iter().collect())
+}
+
+fn main() -> Result<()> {
+    let args = env::args().skip(1).map(PathBuf::from).collect::<Vec<_>>();
+    let [output] = args.as_slice() else {
+        anyhow::bail!("usage: sign_fixed_cases NEW_OUTPUT_DIR");
+    };
     fs::create_dir(output)?;
-    for (name, tx) in cases {
+    for (name, tx) in signed_cases()? {
         let bytes = bcs::to_bytes(&tx)?;
         fs::write(output.join(name), &bytes)?;
         println!("{name} sha3={:x}", HashValue::sha3_256_of(&bytes));
