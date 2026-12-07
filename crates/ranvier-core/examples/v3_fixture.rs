@@ -133,6 +133,7 @@ fn main() -> ExitCode {
     };
     let values = t.bytes();
     assert_eq!(values.len(), ranvier_core::v3_transition::ENCODED_LEN);
+    fs::create_dir_all(&args[2]).expect("create output directory");
     fs::write(format!("{}/public_values.bin", args[2]), &values).expect("write public_values.bin");
     fs::write(format!("{}/envelope.bcs", args[2]), f.get("envelope")).expect("write envelope.bcs");
     println!("public_values {} bytes, head sha256 {}", values.len(), sha256::hex(&t.digest()));
