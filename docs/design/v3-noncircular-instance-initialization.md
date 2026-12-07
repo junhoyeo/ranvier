@@ -221,8 +221,10 @@ publication/upgrades, privileged signers, native entrypoints and all indirect
 paths to cursor mutation. Bind the build-owned spec and exact verification key
 without embedding the runtime instance in the guest image.
 
-Required tests include: bind-only empty first user batch; bind plus zero/one/many
-eligible deposits; forced inputs and first-batch ordering; bind failure and
+Required tests include: bind-only empty first user batch; reject deposits and
+forced inputs staged before initialization under the closed-intake rule; if a
+future version permits staging, separately test zero/one/many eligible deposits
+and forced-input first-batch ordering under that version; bind failure and
 rollback; second bind with same and different instance; cross-vault/chain/spec
 proof substitution; competing first proofs and stale retries; exact native
 output/root/version/count/DA bytes; no-progress replay; cursor gap/replay and
