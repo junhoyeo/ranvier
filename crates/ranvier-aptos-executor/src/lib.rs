@@ -26,6 +26,7 @@ pub mod fee_allocation;
 mod vm;
 pub mod wire;
 pub mod withdrawal_effects;
+pub mod withdrawal_events;
 pub use snapshot::{apply_outputs, state_commitment, StateSnapshot};
 pub use vm::AptosExecutor;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]

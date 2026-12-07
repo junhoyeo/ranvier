@@ -136,6 +136,47 @@ pub fn move_prefix(state: &impl StateView, instance: &[u8; 32]) -> Result<Deposi
     })
 }
 
+#[cfg(test)]
+mod move_prefix_tests {
+    use super::*;
+    use aptos_types::state_store::state_value::StateValue;
+
+    #[test]
+    fn reads_prefix_and_rejects_malformed_or_wrong_instance() {
+        let mut state = Parent {
+            tag: super::super::PARENT_V1,
+            version: 0,
+            values: Default::default(),
+        };
+        let key = StateKey::resource(
+            &AccountAddress::ONE,
+            &"0x1::tao_deposit::Consumed".parse().unwrap(),
+        )
+        .unwrap();
+        let valid = bcs::to_bytes(&(vec![1u8; 32], 3u64, 7u128, vec![2u8; 32])).unwrap();
+        state
+            .values
+            .insert(key.clone(), StateValue::new_legacy(valid.clone().into()));
+        let prefix = move_prefix(&state, &[1; 32]).unwrap();
+        assert_eq!(
+            (prefix.count, prefix.cumulative_rao, prefix.digest),
+            (3, 7, [2; 32])
+        );
+        assert!(move_prefix(&state, &[3; 32]).is_err());
+        let short = bcs::to_bytes(&(vec![1u8; 32], 3u64, 7u128, vec![2u8; 31])).unwrap();
+        state
+            .values
+            .insert(key.clone(), StateValue::new_legacy(short.into()));
+        assert!(move_prefix(&state, &[1; 32]).is_err());
+        let mut trailing = valid;
+        trailing.push(0);
+        state
+            .values
+            .insert(key, StateValue::new_legacy(trailing.into()));
+        assert!(move_prefix(&state, &[1; 32]).is_err());
+    }
+}
+
 /// Execute a bounded contiguous suffix from the actual pinned v0 state. Returns computed
 /// public values only after all records succeed; does not accept a batch or persist writes.
 /// A later-head continuation requires its own independently authenticated predecessor.

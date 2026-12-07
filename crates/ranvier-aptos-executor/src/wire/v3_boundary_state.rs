@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Strict v3 plain-supply reads. Callers must authenticate the state and profile.
+//! Adapted from the v3 genesis diagnostic; not settlement admission.
+use crate::profile::TaoCoinType;
+use anyhow::{ensure, Context, Result};
+use aptos_types::{
+    account_address::create_derived_object_address,
+    account_config::{
+        CoinInfoResource, ConcurrentFungibleBalanceResource, ConcurrentSupplyResource,
+        FungibleStoreResource, ObjectGroupResource, TypeInfoResource,
+    },
+    state_store::{state_key::StateKey, StateView},
+};
+use move_core_types::{account_address::AccountAddress, move_resource::MoveStructType};
+
+fn read(state: &impl StateView, key: &StateKey) -> Result<Vec<u8>> {
+    Ok(state
+        .get_state_value(key)?
+        .context("missing supply state")?
+        .bytes()
+        .to_vec())
+}
+
+pub fn supply(state: &impl StateView) -> Result<u128> {
+    let info: CoinInfoResource<TaoCoinType> = bcs::from_bytes(&read(
+        state,
+        &StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)?,
+    )?)?;
+    ensure!(
+        info.decimals() == 9 && info.symbol()? == "TAO",
+        "invalid gas metadata"
+    );
+    let track = info.supply().as_ref().context("untracked Coin supply")?;
+    let coin: u128 = match (&track.aggregator, &track.integer) {
+        (Some(a), None) => bcs::from_bytes(&read(state, &a.state_key())?)?,
+        (None, Some(i)) => i.value,
+        _ => anyhow::bail!("unsupported Coin supply representation"),
+    };
+    let group: ObjectGroupResource = bcs::from_bytes(&read(
+        state,
+        &StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag()),
+    )?)?;
+    let pair = TypeInfoResource::try_from_bytes(
+        group
+            .group
+            .get(&"0x1::coin::PairedCoinType".parse()?)
+            .context("no paired coin type")?,
+    )?;
+    ensure!(
+        pair.account_address == AccountAddress::ONE
+            && pair.module_name == b"tao_coin"
+            && pair.struct_name == b"TaoCoin",
+        "incorrect reverse pairing"
+    );
+    let map_handle = bcs::from_bytes(&read(
+        state,
+        &StateKey::resource(
+            &AccountAddress::ONE,
+            &"0x1::coin::CoinConversionMap".parse()?,
+        )?,
+    )?)?;
+    let mapped: AccountAddress = bcs::from_bytes(&read(
+        state,
+        &StateKey::table_item(&map_handle, &bcs::to_bytes(&pair)?),
+    )?)?;
+    ensure!(mapped == AccountAddress::TEN, "incorrect forward pairing");
+    ensure!(
+        group
+            .group
+            .get(&ConcurrentSupplyResource::struct_tag())
+            .is_none(),
+        "unexpected concurrent FA supply"
+    );
+    let (current, maximum): (u128, Option<u128>) = bcs::from_bytes(
+        group
+            .group
+            .get(&"0x1::fungible_asset::Supply".parse()?)
+            .context("missing plain FA supply")?,
+    )?;
+    ensure!(
+        maximum.map_or(true, |max| current <= max),
+        "invalid supply maximum"
+    );
+    coin.checked_add(current).context("supply overflow")
+}
+/// Require the actual plain primary FA store used by the v3 fee epilogue.
+/// The legacy CoinStore balance is not backing for this purpose.
+pub fn holding_fa_balance(state: &impl StateView, holder: AccountAddress) -> Result<u64> {
+    let key = StateKey::resource_group(
+        &create_derived_object_address(holder, AccountAddress::TEN),
+        &ObjectGroupResource::struct_tag(),
+    );
+    let group: ObjectGroupResource = bcs::from_bytes(&read(state, &key)?)?;
+    ensure!(
+        group
+            .group
+            .get(&ConcurrentFungibleBalanceResource::struct_tag())
+            .is_none(),
+        "unexpected concurrent FA balance"
+    );
+    let store: FungibleStoreResource = bcs::from_bytes(
+        group
+            .group
+            .get(&FungibleStoreResource::struct_tag())
+            .context("missing holding FA store")?,
+    )?;
+    ensure!(
+        store.metadata == AccountAddress::TEN,
+        "wrong holding metadata"
+    );
+    Ok(store.balance)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::{Parent, PARENT_V1};
+    use aptos_types::{
+        account_config::TypeInfoResource,
+        state_store::{state_value::StateValue, table::TableHandle},
+    };
+
+    fn put(state: &mut Parent, key: StateKey, value: Vec<u8>) {
+        state
+            .values
+            .insert(key, StateValue::new_legacy(value.into()));
+    }
+    fn group_key(address: AccountAddress) -> StateKey {
+        StateKey::resource_group(&address, &ObjectGroupResource::struct_tag())
+    }
+    fn fixture(
+        coin: u128,
+        fa: u128,
+    ) -> (Parent, ObjectGroupResource, TypeInfoResource, TableHandle) {
+        let mut state = Parent {
+            tag: PARENT_V1,
+            version: 0,
+            values: Default::default(),
+        };
+        let aggregator: Option<(
+            Option<(AccountAddress, AccountAddress, u128)>,
+            Option<(u128, u128)>,
+        )> = Some((None, Some((coin, u128::MAX))));
+        put(
+            &mut state,
+            StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)
+                .unwrap(),
+            bcs::to_bytes(&(b"Tao".to_vec(), b"TAO".to_vec(), 9u8, aggregator)).unwrap(),
+        );
+        let pair = TypeInfoResource {
+            account_address: AccountAddress::ONE,
+            module_name: b"tao_coin".to_vec(),
+            struct_name: b"TaoCoin".to_vec(),
+        };
+        let handle = TableHandle(AccountAddress::ONE);
+        put(
+            &mut state,
+            StateKey::resource(
+                &AccountAddress::ONE,
+                &"0x1::coin::CoinConversionMap".parse().unwrap(),
+            )
+            .unwrap(),
+            bcs::to_bytes(&handle).unwrap(),
+        );
+        put(
+            &mut state,
+            StateKey::table_item(&handle, &bcs::to_bytes(&pair).unwrap()),
+            bcs::to_bytes(&AccountAddress::TEN).unwrap(),
+        );
+        let mut group = ObjectGroupResource::default();
+        group.group.insert(
+            "0x1::coin::PairedCoinType".parse().unwrap(),
+            bcs::to_bytes(&pair).unwrap(),
+        );
+        group.group.insert(
+            "0x1::fungible_asset::Supply".parse().unwrap(),
+            bcs::to_bytes(&(fa, Some(u128::MAX))).unwrap(),
+        );
+        put(
+            &mut state,
+            group_key(AccountAddress::TEN),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        (state, group, pair, handle)
+    }
+    #[test]
+    fn reads_aggregator_backed_coin_supply() {
+        let (mut state, _, _, _) = fixture(17, 23);
+        let handle = AccountAddress::ONE;
+        let key = AccountAddress::TEN;
+        let aggregator: Option<(
+            Option<(AccountAddress, AccountAddress, u128)>,
+            Option<(u128, u128)>,
+        )> = Some((Some((handle, key, u128::MAX)), None));
+        put(
+            &mut state,
+            StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)
+                .unwrap(),
+            bcs::to_bytes(&(b"Tao".to_vec(), b"TAO".to_vec(), 9u8, aggregator)).unwrap(),
+        );
+        put(
+            &mut state,
+            StateKey::table_item(&TableHandle(handle), key.as_ref()),
+            bcs::to_bytes(&17u128).unwrap(),
+        );
+        assert_eq!(supply(&state).unwrap(), 40);
+    }
+    #[test]
+    fn strict_supply_rejects_ambiguous_or_invalid_state() {
+        let (mut state, mut group, pair, handle) = fixture(17, 23);
+        assert_eq!(supply(&state).unwrap(), 40);
+        let map_key = StateKey::table_item(&handle, &bcs::to_bytes(&pair).unwrap());
+        put(
+            &mut state,
+            map_key.clone(),
+            bcs::to_bytes(&AccountAddress::ONE).unwrap(),
+        );
+        assert!(supply(&state).is_err());
+        put(
+            &mut state,
+            map_key,
+            bcs::to_bytes(&AccountAddress::TEN).unwrap(),
+        );
+        let pair_tag = "0x1::coin::PairedCoinType".parse().unwrap();
+        group.group.insert(
+            pair_tag,
+            bcs::to_bytes(&(AccountAddress::ONE, b"wrong".to_vec(), b"TaoCoin".to_vec())).unwrap(),
+        );
+        put(
+            &mut state,
+            group_key(AccountAddress::TEN),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(supply(&state).is_err());
+        let (mut state, mut group, _, _) = fixture(17, 23);
+        group
+            .group
+            .insert(ConcurrentSupplyResource::struct_tag(), vec![]);
+        put(
+            &mut state,
+            group_key(AccountAddress::TEN),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(supply(&state).is_err());
+        group.group.remove(&ConcurrentSupplyResource::struct_tag());
+        let tag = "0x1::fungible_asset::Supply".parse().unwrap();
+        group
+            .group
+            .insert(tag, bcs::to_bytes(&(24u128, Some(23u128))).unwrap());
+        put(
+            &mut state,
+            group_key(AccountAddress::TEN),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(supply(&state).is_err());
+        assert!(supply(&fixture(u128::MAX, 1).0).is_err());
+        group.group.clear();
+        put(
+            &mut state,
+            group_key(AccountAddress::TEN),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(supply(&state).is_err());
+        put(&mut state, group_key(AccountAddress::TEN), vec![255]);
+        assert!(supply(&state).is_err());
+    }
+    #[test]
+    fn holding_requires_the_correct_plain_fa_store() {
+        let (mut state, _, _, _) = fixture(17, 23);
+        let holder = AccountAddress::ONE;
+        let key = group_key(create_derived_object_address(holder, AccountAddress::TEN));
+        assert!(holding_fa_balance(&state, holder).is_err());
+        let mut group = ObjectGroupResource::default();
+        let tag = FungibleStoreResource::struct_tag();
+        group.group.insert(
+            tag.clone(),
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::TEN, 9, false)).unwrap(),
+        );
+        put(&mut state, key.clone(), bcs::to_bytes(&group).unwrap());
+        assert_eq!(holding_fa_balance(&state, holder).unwrap(), 9);
+        group.group.insert(
+            tag.clone(),
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::ONE, 9, false)).unwrap(),
+        );
+        put(&mut state, key.clone(), bcs::to_bytes(&group).unwrap());
+        assert!(holding_fa_balance(&state, holder).is_err());
+        group.group.insert(
+            tag,
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::TEN, 9, false)).unwrap(),
+        );
+        group
+            .group
+            .insert(ConcurrentFungibleBalanceResource::struct_tag(), vec![]);
+        put(&mut state, key, bcs::to_bytes(&group).unwrap());
+        assert!(holding_fa_balance(&state, holder).is_err());
+    }
+}
