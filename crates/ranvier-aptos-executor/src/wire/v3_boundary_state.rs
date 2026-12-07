@@ -123,10 +123,71 @@ pub fn tao_balance(state: &impl StateView, owner: AccountAddress) -> Result<u64>
         .context("receiver balance overflow")
 }
 
-/// Require the actual plain primary FA store used by the v3 fee epilogue.
+/// Require a plain primary FA store in the earlier diagnostic profile.
+/// This is not the named secondary store used by the draft #276 profile.
 /// The legacy CoinStore balance is not backing for this purpose.
 pub fn holding_fa_balance(state: &impl StateView, holder: AccountAddress) -> Result<u64> {
     plain_fa_balance(state, holder)?.context("missing holding FA store")
+}
+
+/// State readback for the draft #276 secondary-holder layout. The caller must
+/// authenticate the state, framework and exact execution profile separately.
+/// This does not prove that the holder cannot be changed by other paths.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SecondaryEscrow {
+    pub balance: u64,
+    pub reserved: u64,
+    pub earned: u64,
+}
+
+#[derive(serde::Deserialize)]
+struct SecondaryEscrowResource {
+    reserved: u64,
+    earned: u64,
+    holder: AccountAddress,
+    transfer_ref: AccountAddress,
+}
+
+pub fn secondary_escrow(state: &impl StateView) -> Result<SecondaryEscrow> {
+    let expected: AccountAddress =
+        "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d".parse()?;
+    let key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::transaction_fee::StorageEscrow".parse()?,
+    )?;
+    let escrow: SecondaryEscrowResource = bcs::from_bytes(&read(state, &key)?)?;
+    ensure!(
+        escrow.holder == expected && escrow.transfer_ref == AccountAddress::TEN,
+        "wrong escrow authority identity"
+    );
+    let key = StateKey::resource_group(&expected, &ObjectGroupResource::struct_tag());
+    let group: ObjectGroupResource = bcs::from_bytes(&read(state, &key)?)?;
+    ensure!(
+        group
+            .group
+            .get(&ConcurrentFungibleBalanceResource::struct_tag())
+            .is_none(),
+        "unexpected concurrent secondary balance"
+    );
+    let store: FungibleStoreResource = bcs::from_bytes(
+        group
+            .group
+            .get(&FungibleStoreResource::struct_tag())
+            .context("missing secondary store")?,
+    )?;
+    ensure!(
+        store.metadata == AccountAddress::TEN && store.frozen,
+        "wrong secondary store metadata or frozen state"
+    );
+    ensure!(
+        u128::from(store.balance) == u128::from(escrow.reserved) + u128::from(escrow.earned),
+        "secondary allocation mismatch"
+    );
+    Ok(SecondaryEscrow {
+        balance: store.balance,
+        reserved: escrow.reserved,
+        earned: escrow.earned,
+    })
 }
 
 #[cfg(test)]
@@ -385,6 +446,94 @@ mod tests {
         .unwrap();
         assert_eq!(tao_balance(&complete, owner).unwrap(), 0);
         complete.ensure_no_extra().unwrap();
+    }
+    #[test]
+    fn secondary_escrow_requires_correct_raw_store_and_backing() {
+        let (mut state, _, _, _) = fixture(17, 23);
+        let holder: AccountAddress =
+            "0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d"
+                .parse()
+                .unwrap();
+        let escrow_key = StateKey::resource(
+            &AccountAddress::ONE,
+            &"0x1::transaction_fee::StorageEscrow".parse().unwrap(),
+        )
+        .unwrap();
+        let holder_key = group_key(holder);
+        assert!(secondary_escrow(&state).is_err());
+        put(
+            &mut state,
+            escrow_key.clone(),
+            bcs::to_bytes(&(4u64, 5u64, holder, AccountAddress::TEN)).unwrap(),
+        );
+        let mut group = ObjectGroupResource::default();
+        let tag = FungibleStoreResource::struct_tag();
+        group.group.insert(
+            tag.clone(),
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::TEN, 9, true)).unwrap(),
+        );
+        put(
+            &mut state,
+            holder_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert_eq!(
+            secondary_escrow(&state).unwrap(),
+            SecondaryEscrow {
+                balance: 9,
+                reserved: 4,
+                earned: 5
+            }
+        );
+        group.group.insert(
+            tag.clone(),
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::TEN, 9, false)).unwrap(),
+        );
+        put(
+            &mut state,
+            holder_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
+        group.group.insert(
+            tag.clone(),
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::ONE, 9, true)).unwrap(),
+        );
+        put(
+            &mut state,
+            holder_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
+        group.group.insert(
+            tag,
+            bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::TEN, 9, true)).unwrap(),
+        );
+        group
+            .group
+            .insert(ConcurrentFungibleBalanceResource::struct_tag(), vec![]);
+        put(
+            &mut state,
+            holder_key.clone(),
+            bcs::to_bytes(&group).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
+        group
+            .group
+            .remove(&ConcurrentFungibleBalanceResource::struct_tag());
+        put(&mut state, holder_key, bcs::to_bytes(&group).unwrap());
+        put(
+            &mut state,
+            escrow_key.clone(),
+            bcs::to_bytes(&(4u64, 6u64, holder, AccountAddress::TEN)).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
+        put(
+            &mut state,
+            escrow_key,
+            bcs::to_bytes(&(4u64, 5u64, holder, AccountAddress::ONE)).unwrap(),
+        );
+        assert!(secondary_escrow(&state).is_err());
     }
     #[test]
     fn holding_requires_the_correct_plain_fa_store() {
