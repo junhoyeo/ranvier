@@ -176,14 +176,16 @@ fn main() -> Result<()> {
                     }
                     AccessPathKind::ResourceGroup(tag) => {
                         counts[2] += 1;
+                        // Aptos resource groups serialize as a StructTag-to-BCS map.
+                        // List members even for non-ObjectGroup types; their values
+                        // remain opaque unless a known member is decoded below.
+                        let group: ObjectGroupResource = bcs::from_bytes(value.bytes())?;
                         if tag != group_tag {
                             println!(
-                                "opaque_group address={} tag={} key_sha3={} value_sha3={}",
-                                ap.address, tag, key_hash, value_hash
+                                "non_object_group address={} tag={} member_values_opaque=true",
+                                ap.address, tag
                             );
-                            continue;
                         }
-                        let group: ObjectGroupResource = bcs::from_bytes(value.bytes())?;
                         println!(
                             "group address={} tag={} members={} key_sha3={} value_sha3={}",
                             ap.address,
