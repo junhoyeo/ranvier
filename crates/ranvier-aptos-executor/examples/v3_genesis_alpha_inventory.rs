@@ -6,9 +6,9 @@ use aptos_crypto::HashValue;
 use aptos_types::{
     access_path::Path as AccessPathKind,
     account_config::{FungibleStoreResource, ObjectGroupResource, TypeInfoResource},
+    chain_id::ChainId,
     state_store::{
         state_key::{inner::StateKeyInner, StateKey},
-        state_value::StateValue,
         table::TableHandle,
     },
 };
@@ -16,9 +16,16 @@ use move_binary_format::CompiledModule;
 use move_core_types::{
     account_address::AccountAddress, language_storage::StructTag, move_resource::MoveStructType,
 };
-use ranvier_aptos_executor::wire::decode_snapshot;
-use serde::Deserialize;
-use std::{collections::BTreeMap, env, fs};
+use ranvier_aptos_executor::{state_commitment, StateSnapshot};
+use serde::{Deserialize, Serialize};
+use std::{env, fs};
+
+#[derive(Serialize, Deserialize)]
+struct Parent {
+    tag: [u8; 8],
+    version: u64,
+    values: StateSnapshot,
+}
 
 const EXPECTED_PARENT_SHA3: &str =
     "35bf4f9d2c83579c79d3504942bcbd14a0621c084cab55d0b7f018ecc969e94e";
@@ -67,17 +74,20 @@ fn main() -> Result<()> {
     );
     let bytes = fs::read(&args[1])?;
     ensure!(hash(&bytes) == EXPECTED_PARENT_SHA3, "wrong parent bytes");
-    let snapshot = decode_snapshot(&bytes)?;
+    let snapshot: Parent = bcs::from_bytes(&bytes)?;
     ensure!(
-        snapshot.root == EXPECTED_ROOT && snapshot.version == 0 && snapshot.chain_id == 184,
-        "wrong root/version/chain"
+        snapshot.tag == *b"RVAPAR01" && snapshot.version == 0 && bcs::to_bytes(&snapshot)? == bytes,
+        "invalid parent encoding"
     );
-    let mut rows = BTreeMap::new();
-    for (key, value) in snapshot.entries {
-        let key: StateKey = bcs::from_bytes(&key)?;
-        let value: StateValue = bcs::from_bytes(&value)?;
-        ensure!(rows.insert(key, value).is_none(), "duplicate state key");
-    }
+    let root = state_commitment(&snapshot.values)?;
+    ensure!(format!("{root:x}") == EXPECTED_ROOT, "wrong root");
+    let chain_value = snapshot
+        .values
+        .get(&StateKey::on_chain_config::<ChainId>()?)
+        .context("missing chain ID")?;
+    let chain: ChainId = bcs::from_bytes(chain_value.bytes())?;
+    ensure!(chain.id() == 184, "wrong chain ID");
+    let rows = snapshot.values;
     println!(
         "parent_sha3={} root={} chain=184 version=0 rows={}",
         EXPECTED_PARENT_SHA3,
