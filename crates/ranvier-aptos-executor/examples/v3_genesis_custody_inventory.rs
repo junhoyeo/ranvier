@@ -259,9 +259,9 @@ fn main() -> Result<()> {
                     let account: AccountResource = bcs::from_bytes(val.bytes())?;
                     if let Some(recipient) = account.signer_capability_offer() {
                         active_offers += 1;
-                        println!("active_signer_offer offerer={} recipient={} self_offer={} offerer_framework_reserved={} recipient_framework_reserved={} offerer_auth_key_all_zero={}",
+                        println!("active_signer_offer offerer={} recipient={} self_offer={} offerer_is_special={} recipient_is_special={} offerer_auth_key_zero32={}",
                             ap.address, recipient, ap.address == recipient, ap.address.is_special(), recipient.is_special(),
-                            account.authentication_key().iter().all(|v| *v == 0));
+                            account.authentication_key() == &[0u8; 32]);
                     }
                 }
             }
