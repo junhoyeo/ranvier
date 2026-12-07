@@ -1142,7 +1142,7 @@
 +}
 --- /dev/null
 +++ b/src/diagnostic_v3.rs
-@@ -0,0 +1,1625 @@
+@@ -0,0 +1,1628 @@
 +// Copyright © Aptos Foundation
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -2227,7 +2227,10 @@
 +                );
 +                return Err(anyhow::Error::new(status));
 +            }
-+            _ => anyhow::bail!("unexpected diagnostic step outcome"),
++            _ => anyhow::bail!(
++                "unexpected diagnostic step outcome: kind={kind:?}, vm={status:?}, output={:?}",
++                output.status()
++            ),
 +        }
 +        let successful = matches!(&status, VMStatus::Executed);
 +        let protected = [
