@@ -56,27 +56,49 @@ fn walk(
             let t = &s.ty_tag;
             let target = t.address == AccountAddress::ONE
                 && match t.module.as_str() {
-                    "account" => t.name.as_str() == "SignerCapability",
+                    "account" => matches!(
+                        t.name.as_str(),
+                        "SignerCapability" | "RotationCapability" | "CapabilityOffer"
+                    ),
                     "coin" => matches!(
                         t.name.as_str(),
                         "MintCapability" | "BurnCapability" | "FreezeCapability"
                     ),
                     "fungible_asset" => {
-                        matches!(t.name.as_str(), "MintRef" | "BurnRef" | "TransferRef")
+                        matches!(
+                            t.name.as_str(),
+                            "MintRef"
+                                | "BurnRef"
+                                | "TransferRef"
+                                | "MutateMetadataRef"
+                                | "RawBalanceRef"
+                                | "RawSupplyRef"
+                        )
                     }
                     "object" => {
-                        matches!(t.name.as_str(), "ExtendRef" | "TransferRef" | "DeleteRef")
+                        matches!(
+                            t.name.as_str(),
+                            "ExtendRef" | "TransferRef" | "DeleteRef" | "DeriveRef"
+                        )
                     }
                     _ => false,
                 };
             if target {
                 *found += 1;
                 println!(
-                    "capability custodian={} path={} type={}",
+                    "candidate storage_location={} path={} type={}",
                     owner,
                     path,
                     t.to_canonical_string()
                 );
+            }
+            // Name-based detection is an additional warning, not an exhaustive
+            // classifier of authority-bearing types.
+            if !target
+                && (t.name.as_str().contains("Capability") || t.name.as_str().ends_with("Ref"))
+            {
+                *unknown += 1;
+                println!("unknown storage_location={} path={} reason=unclassified_candidate_type type={}", owner, path, t.to_canonical_string());
             }
             for (field, child) in &s.value {
                 walk(child, owner, &format!("{path}.{field}"), unknown, found);
@@ -90,7 +112,7 @@ fn walk(
         AnnotatedMoveValue::RawStruct(_) | AnnotatedMoveValue::Closure(_) => {
             *unknown += 1;
             println!(
-                "unknown custodian={} path={} reason=untyped_closure_or_raw",
+                "unknown storage_location={} path={} reason=untyped_closure_or_raw",
                 owner, path
             );
         }
@@ -109,22 +131,19 @@ fn classify(
 ) {
     match annotator.view_value(ty, bytes) {
         Ok(value) => walk(&value, owner, "$", unknown, found),
-        Err(e) => {
+        Err(_) => {
             *unknown += 1;
-            println!(
-                "unknown custodian={} reason=layout_or_value error={:?}",
-                owner, e
-            );
+            println!("unknown storage_location={} reason=layout_or_value", owner);
             return;
         }
     }
     let mut tables: Vec<MoveTableInfo> = Vec::new();
-    if let Err(e) = annotator.collect_table_info(ty, bytes, &mut tables) {
+    if annotator
+        .collect_table_info(ty, bytes, &mut tables)
+        .is_err()
+    {
         *unknown += 1;
-        println!(
-            "unknown custodian={} reason=table_discovery error={:?}",
-            owner, e
-        );
+        println!("unknown storage_location={} reason=table_discovery", owner);
         return;
     }
     for t in tables {
@@ -212,13 +231,12 @@ fn main() -> Result<()> {
                 AccessPathKind::ResourceGroup(tag) => {
                     let group: ObjectGroupResource = match bcs::from_bytes(val.bytes()) {
                         Ok(v) => v,
-                        Err(e) => {
+                        Err(_) => {
                             unknown += 1;
                             println!(
-                                "unknown group@{}:{} error={:?}",
+                                "unknown group@{}:{} reason=decode",
                                 ap.address,
-                                tag.to_canonical_string(),
-                                e
+                                tag.to_canonical_string()
                             );
                             continue;
                         }
@@ -301,13 +319,13 @@ fn main() -> Result<()> {
         }
     }
     println!(
-        "summary capabilities={} unknown={} tables={} typed_tables={}",
+        "summary candidate_values={} unknown={} table_rows={} attempted_table_rows={}",
         found,
         unknown,
         tables.len(),
         handled.len()
     );
-    println!("SCOPE: actual typed values only; public/friend access reachability, creator and upgrades require separate bytecode/source review");
+    println!("SCOPE: selected and name-matched types only, not exhaustive authority detection; byte vectors and access reachability need separate review; storage location is not effective authority");
     ensure!(unknown == 0, "incomplete custody inventory");
     Ok(())
 }
