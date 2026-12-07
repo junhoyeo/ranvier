@@ -27,7 +27,20 @@ block.chainid, address(this), vkey, genesisRoot))`. The constructor then uses
 the same instance for its inbox. A genesis root that already commits to that
 instance asks for a hash fixed point: choosing the instance requires the root,
 and choosing the root requires the instance. A different instance after
-contract deployment cannot simply be substituted into existing Move state.
+contract deployment cannot simply be substituted into existing Move state. The
+proposed dependency break works only if the actual genesis, guest executable,
+vkey and full specification preimages are all instance-independent, and L1
+independently enforces the resulting public instance. An unexamined build-time
+constant or spec field can reintroduce the cycle.
+
+Before implementation, draw and review the complete dependency graph for the
+chain ID, deployment method/address, CREATE2 deployer/salt/init-code hash,
+constructor arguments, queue/inbox addresses, genesis root, spec and policy
+preimages, guest image/vkey, verifier address/codehash, and instance. For each
+edge, identify whether the value is computed before deployment, at construction,
+or from public runtime context. Any path returning to its own preimage blocks
+this proposal. The exact #272 instance formula above is illustrative of its pinned
+snapshot; changing the graph or domain requires a versioned reviewed protocol.
 
 ## Proposed construction
 
@@ -35,9 +48,14 @@ contract deployment cannot simply be substituted into existing Move state.
    `Unbound` cursor state. Do not use an all-zero instance or digest as an
    unbound sentinel. Mint authority and any v3 escrow resources have their
    independently audited genesis state; cursor count, cumulative amount and
-   prefix digest are zero. The genesis bytes, module code, state root, version,
-   verifier program and vkey must not include a per-vault instance. Verify all
-   genesis supply, live-storage principal and escrow assumptions separately.
+   prefix digest are zero and match the paired inbox's exact prefix at index 0
+   (count 0, cumulative 0, digest 32 zero bytes). The accepted old boundary
+   must equal a fully specified, independently checked genesis baseline, including
+   supply, issuance, fee, escrow and obligations; do not assume a zero value for
+   an independently nonzero genesis. The genesis bytes, module code, state root,
+   version, complete spec/policy preimages, guest program and vkey must not
+   include a per-vault instance. Verify all genesis supply, live-storage
+   principal, holder/escrow backing and mint-capability assumptions separately.
 2. Deploy the vault with that root, version, execution-spec commitment and
    vkey. It derives the instance using its existing formula, after its address
    is known. The paired inbox uses this same instance. The verifier identity,
@@ -51,8 +69,15 @@ contract deployment cannot simply be substituted into existing Move state.
    `Unbound`, the pinned genesis root/version, zero cursor and zero accepted old
    boundary under the chosen genesis policy, and the expected mint authority.
    It changes the cursor to `Bound(instance)` exactly once; it emits a complete
-   real VM output, including writes and status. Any failed bind aborts the entire
-   proposed transition; it cannot publish a partially bound head.
+   real VM output, including writes and status. Only the build-pinned guest/VM
+   dispatch selected by verified execution may invoke it: an ordered envelope
+   is data, not authority to invoke a privileged function. Reject user attempts,
+   alternate host entry points and visibility bypasses outside that runtime.
+   If binding aborts, discards, retries, fails cleanup or yields unexpected
+   writes/events, reject the entire proposed transition; publish no output, root,
+   version, queue or inbox mutation. Run no later item after a failed bind. Only
+   a successful bind output, applied first, may feed subsequent items. If any
+   later validation or proof fails, all proposed effects roll back atomically.
 4. The first proof commits to the complete ordered inputs, system operation,
    VM outputs, pre/post roots and versions, old/new boundaries, deployment
    instance and execution identity. The vault independently checks the proof's
@@ -74,7 +99,11 @@ Its state metadata, execution cost, system writes and potential storage principa
 must be accounted for by the actual pinned VM policy. It must not silently
 change the holder, escrow, supply, or deposit prefix. If system writes create
 principal, specify its funding and authenticated accounting before qualification;
-zero is not assumed merely because the operation is unmetered.
+zero is not assumed merely because the operation is unmetered. Define actual
+system gas/work charges, size/count limits, liveness under bounded mandatory
+queues and all mint/burn/refund behavior. The operation must not mint or burn,
+including through cleanup or a hidden framework/native side effect; verify this
+against the complete final output and both full supply branches.
 
 ## First transition, empty batches and versions
 
@@ -95,9 +124,13 @@ mandatory, explicitly typed system item in the first transition's committed
 ordered input; count it in both `inputCount` and `keptCount` only on successful
 execution, and advance native version once. Define its exact BCS/DA encoding,
 ordering relative to mandatory forced/deposit items, output encoding, limits,
-gas/work charging and proof constraints in a new reviewed specification. It is
-not a user-signed item and cannot be submitted as an arbitrary public system
-transaction. The current admission, envelope and guest do not implement this
+gas/work charging and proof constraints in a new reviewed specification. The
+item's canonical typed encoding must be injective and uniquely identify its
+position, exact instance and operation; the guest must bind that item, complete
+ordered output vector, roots, status, counts and DA bytes to the same public
+statement. Reject omissions, duplicates, reordered items and noncanonical
+encodings. It is not a user-signed item and cannot be submitted as an arbitrary
+public system transaction. The current admission, envelope and guest do not implement this
 choice; they must change together. If instead system operations are excluded
 from those counts, a separately versioned explicit system count and revised
 vault version rule are required. Neither approach may hide an extra version or
@@ -109,18 +142,24 @@ deposit must not be skipped simply to allow an empty batch: all existing
 maturity, ordering and deadline constraints remain in force. Define explicitly
 whether a permitted canonical empty *user* envelope still has the mandatory
 system item; the present `envelope.length != 0` rule alone does not answer it.
-If escape/freeze occurs before any first accepted proof, resolve exits against
-the instance-independent genesis and refund unconsumed inbox deposits under the
-existing vault/inbox rules; do not invent an accepted bound state.
+If escape/freeze occurs before any first accepted proof, do not invent an
+accepted bound state. The current #272 trigger requires an overdue forced-queue
+item; it is not an immediate pre-bind escape. Define and review the precise
+pre-bind liveness, frozen-root exit and unconsumed-inbox refund behavior under
+that trigger, including any required resolver support; this note does not claim
+those paths are implemented or available.
 
 ## Replay and cross-instance separation
 
 * A state rooted at `Bound(A)` cannot be rebound to A or B. A later guest must
   compare its authenticated cursor instance to the vault-bound public instance.
-* Two vaults may share the same genesis root and vkey. They derive distinct
-  instances from their own address/chain context; each first proof must match its
-  own on-chain immutable instance. A witness or proof for A cannot initialize B.
-  Before binding, equal roots alone do not distinguish the vaults.
+* Two vaults may share the same genesis root and vkey. Different input tuples
+  `(chain ID, vault address, vkey, genesis root)` produce different instances
+  only under the hash collision-resistance assumption. Each first proof must
+  match its own on-chain immutable instance. Before binding, equal roots alone
+  do not distinguish the vaults. Same chain ID, address and other tuple values
+  on a fork reproduce the same instance; separation then needs an independently
+  specified fork/finality domain and verified finality, not this hash alone.
 * A proof tied to a stale predecessor/root/version fails after another first
   transition wins. Vault acceptance and inbox/queue mutations must be atomic;
   a failed proof or transaction leaves all of them unchanged. Same-ID retries
@@ -150,5 +189,10 @@ rollback; second bind with same and different instance; cross-vault/chain/spec
 proof substitution; competing first proofs and stale retries; exact native
 output/root/version/count/DA bytes; no-progress replay; cursor gap/replay and
 post-bind continuity; missing or changed mint authority; system storage-fee and
-holder-write cases; and escape before initialization. Native/guest differential
+holder-write cases; all unbound baseline and exact inbox-prefix-0 mismatches;
+missing/duplicated/reordered/ambiguous bind item and DA mutations; failure,
+discard, cleanup and later-item rollback; private-dispatch impersonation;
+same-tuple chain forks and finality policy; CREATE2/deployment graph cycles;
+mandatory queue saturation, capacity/cost limits and pre-bind escape liveness.
+Native/guest differential
 and independently reproduced wire vectors are required before a proof claim.
