@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Recursive aggregation v3
 
-Status: experimental codec/composition helpers, a native cold-replay primitive,
-and a disabled SP1 aggregation guest with its host input adapter. This document
-does not change L1 admission, deploy a verifier, or claim that a generic v3
-child proof exists today. This is the first implementation slice of issue #326.
+Status: local integration of one generic serial Move guest, compressed child
+proofs, a recursive aggregate Groth16 runner, and a concrete native Subtensor
+vault. The execution profile remains provisional. Actual verification evidence
+is recorded separately from the implementation in
+[the local report](../evidence/recursive-aggregation-326-local.md).
 
 The fixed-width aggregate public value is `1041` bytes under
 `ranvier/v3/aggregate/v1\0`. It represents a contiguous list of canonical
@@ -15,7 +16,7 @@ vectors use this same layout.
 
 ## What the helper establishes
 
-The helper accepts at most 64 diagnostic children, all under one caller-pinned
+The composer accepts at most 64 children, all under one source-pinned
 generic Move VM child guest and its SP1 deferred-verification key represented
 by eight canonical KoalaBear field words. It rejects an all-zero key and a word
 at or above `0x7f000001`. This word array is not automatically interchangeable
@@ -43,27 +44,46 @@ with SHA-256 raw concatenation and big-endian integers. The child fold commits
 the child key, count, index, and hash of every raw child value. Independent
 folds commit each height's outbox descriptor, DA commitment, output digest,
 and Alpha-effects digest. A separate forced-checkpoint fold commits every
-child's `(index, forced_to, forced_acc_to)` endpoint, so an eventual queue-aware
-verifier cannot silently skip an interior forced membership check.
+child's `(index, forced_to, forced_acc_to)` endpoint, so admission checks every interior forced checkpoint against the queue.
 
-The DA fold is an integrity commitment only. A future L1 verifier must
-recompute DA from the exact envelopes it receives; it cannot infer availability
-from this aggregate digest.
+The vault receives every exact envelope in calldata and recomputes its DA
+commitment before comparing the aggregate composition. The aggregate digest
+alone does not establish availability.
 
-## Required future admission work
+## Generic execution and admission
 
-This codec is non-admissible until a generic guest proves sequential
-deposit-prefix derivation from exact DA-bound records and L1 checks every
-child's policy and context. In particular, future admission needs the exact
-per-height outbox list and the typed per-child forced checkpoint list, followed
-by queue authentication for every checkpoint.
+`proofs/general-move-v3` embeds one execution profile and executes arbitrary
+signed Move entry functions serially. Requests supply the context, exact DA
+envelope, and authenticated sparse JMT witness. The guest authenticates the
+state boundary, executes deposits and user transactions, derives storage
+principal and fee changes, extracts withdrawal obligations from actual events,
+and commits the next root and all 906 public bytes. Kept aborts and out-of-gas
+transactions retain their actual epilogue accounting.
 
-An initial generic Move guest can perform full bytecode verification when it
-loads modules. Verify-once is an optional optimization: skipping that work
-requires a verified genesis under the exact verifier/configuration identity
-`G` and full verification of every later publication under that same identity.
-It never replaces cryptographic verification of child SP1 proofs. None of those
-conditions is provided by the codec, vectors, or diagnostic composition helper.
+The genesis has zero TaoCoin supply and an unbound deposit cursor. A bind-only
+first child writes the deployment instance without moving funds. Its aggregate
+opens the L1 inbox; subsequent deposits are checked against L1 prefix records.
+A failed issuance advances the authenticated deposit prefix only when its typed
+VM error is eligible for refund, preserving supply and creating a deposit-refund
+outbox obligation. Witness, invariant, and materialization failures do not take
+that fallback.
+
+Forced items are bounded and authenticated in queue order, including malformed
+or policy-invalid items that consume their queue position without a kept VM
+output. The queue's byte/work reservations match the embedded profile. Valid
+forced transactions execute under the bounded gas policy.
+
+`contracts/v3-settlement` authenticates every child context, DA envelope,
+deposit prefix, forced checkpoint, and outbox descriptor. The immutable
+codehash-pinned composer constructs the same aggregate bytes as Rust. The vault
+makes one Groth16 verifier call, advances by the child count, and records each
+child outbox for native TAO redemption and replay protection. A separate
+composer keeps the vault within EIP-170 and EIP-3860 deployment limits.
+
+Module loading performs cold bytecode verification. Verify-once remains an
+optional optimization requiring a verified genesis under the exact
+verifier/configuration identity and full verification of every new publication.
+It never replaces cryptographic verification of child SP1 proofs.
 
 ## Reproducing the vector
 
@@ -82,29 +102,22 @@ SP1's recursion circuit performs the cryptographic child verification. Only
 the aggregate needs the final wrap and Groth16 stages; per-child compression
 remains part of the cost.
 
-`proofs/settlement-aggregator/child_identity.rs` is source-controlled and has no
-qualified child key yet, so the checked-in shell fails closed. The generic
-cold replay helper has a separate diagnostic domain and cannot be substituted
-for a 906-byte v3 child. No production key, L1 aggregate admission, or recursive
-proof qualification is introduced by this change.
+`proofs/settlement-aggregator/child_identity.rs` pins the generic ELF SHA-256
+and its machine key. Host stages reject a substituted ELF or key; the guest
+uses that key for deferred verification. L1 separately pins the aggregate
+program's BN254 `bytes32` key. These key encodings are not interchangeable.
 
-## Remaining implementation sequence
+The [local integration tools](../../tools/recursive-integration/README.md)
+implement bind proof → vault initialization → actual deposit → two consecutive
+application children → recursive Groth16 → head advancement → native withdrawal.
+Every proof stage preserves independent native output, input digests, the SDK
+proof, and exported L1 bytes. Stored GRANDPA evidence supplements RPC receipts.
 
-1. Derive every 906-byte transition field inside one serial generic Move guest:
-   authenticated TAO accounting and no-Alpha effects, pinned execution policy,
-   exact DA envelopes, forced inputs, deposit-prefix records, and outboxes.
-   Authenticate the external ledger version and storage-usage assumptions of
-   the current diagnostic replay. Qualify publish-then-call and kept failures.
-2. Produce two consecutive compressed child proofs from that guest, record the
-   actual ELF and machine key, and review the source pin before enabling it.
-3. Prove the aggregator with those children through Groth16, independently
-   verify it, and reject substituted keys/public values, reordered or missing
-   children, and broken state/accounting continuity at the proof level.
-4. Add L1 admission that authenticates each typed DA/forced/outbox descriptor,
-   advances the height by the child count, and records the last child digest
-   as the accepted head. Test deposits and claims against the actual proof.
-5. Measure child compression, aggregation, wrap/Groth16, and L1 costs for
-   2/8/32/64 children before claiming throughput or cost improvements.
+## Remaining qualification
 
-The old v2 payment guest remains a regression fixture. Neither its successful
-Groth16 proof nor the synthetic aggregate vector satisfies steps 1–3.
+Real execution, proof generation, recursive verification, L1 acceptance and
+native payout are distinct gates. The evidence report records which completed.
+The profile's provisional values require separate policy finalization and audit.
+Measure child compression, aggregation, wrap/Groth16, and L1 costs at 2/8/32/64
+children before claiming a throughput or cost improvement. A distributed GPU
+scheduler is a separate service; it is not required for the local integration.

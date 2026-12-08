@@ -1,12 +1,62 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Issue #326: local foundation validation
+# Issue #326: local integration validation
 
-Validated on an Apple Silicon Mac on 2026-12-08, starting from main
-`f7cbf0b1540f8aa2da0567bb0a91d8e3e6d7cd32`. This branch is independent of
-PR #324. It implements the first aggregation slice; it does not complete
-issue #326's two-child proof or L1 acceptance milestones.
+The generic serial Move guest, recursive host and concrete native vault are
+implemented on `feat/recursive-aggregation-326`, independently of PR #324.
+This report distinguishes executed checks from proof and settlement results.
+The execution profile remains provisional and has not received an external audit.
 
-## Implemented scope
+## Integration checks on December 9, 2026
+
+- One source-pinned generic RV64 ELF executes bind and two consecutive mixed
+  application chunks with exact native equality of all 906 output bytes.
+  Chunk A consumes a deposit and executes signed publish/open. Chunk B executes
+  increase, a kept abort, a storage deletion/refund, and a nested 40,000-rao
+  withdrawal. These captures use diagnostic addresses; they are execution
+  qualification, not native settlement receipts.
+- The final child ELF SHA-256 is
+  `e650bfd1d00f7c008d907b385490d6c9eaf71be9e48864e496b9c8380684b6dc`.
+  The eight syscall words are pinned in `child_identity.rs`; its L1-form key is
+  `0x00322ee92454b3128eb3ebbfe9c3fa1f873d158ea1cddc12782877494ae3ea1e`.
+- The enabled aggregate program key is
+  `0x00527aca2411687f28f042d9968568258454f9d914b2a5e72f9a79983d55560f`.
+  The RV64 build receipt records unchanged source during compilation.
+- Source-pinned host tests: 22 passed. Contract suite: 36 passed using mock
+  verifier/transfers; independent targeted contract rerun: 9 passed.
+- Forced inclusion: a signed call at sequence 2 and maximum gas 100 produced
+  `Keep(Success)` with gas 5. Malformed, invalid-signature, fee-payer and
+  over-limit cases advance the authenticated prefix through policy discard.
+- Failed deposit regression `[u64::MAX, 1]`: count 2, cumulative 2^64,
+  supply u64::MAX and one refund obligation of 1, with native/sparse equality.
+- Fresh materialization matches all 293 source hashes. Replaying the compiled
+  genesis reproduces `bundle.bcs`, `parent.bcs`, `genesis-changes.bcs` and
+  `manifest.json` byte for byte. The root is
+  `e8dfb7107d87ee20740d5233afd616f079b57fbf7eca5d642fb05079ceeec2f3`.
+- A native spec-498/chain-42 Subtensor instance has the real v6.1.0-498 verifier,
+  composer and concrete aggregate vault deployed. Deployment is not proof
+  acceptance. At this report revision the actual compressed bind proof is
+  running; no recursive Groth16, accepted aggregate or native withdrawal is
+  claimed yet.
+
+Current local receipts live under
+`/Users/junhoyeo/ranvier-worktrees/defi-pr324-evidence/326-integration/`:
+`bind-final-sp1-execute-3`, `mixed-profile4-first-sp1`,
+`mixed-profile4-second-sp1`, `forced-cases-3.json`,
+`genesis-repro-326-1/VERIFICATION.md`, `final-key-setup-1`,
+`native-deployment-1`, and `native-bind-compressed-attempt-1`.
+
+Direct generated-VM unit tests could not link the upstream test modules because
+its minimized manifest omits their dev-dependencies. The disposable retry was
+stopped to preserve disk headroom. Actual native/sparse/RV64 withdrawal and
+refund execution checks passed. Solidity formatting reports differences in the
+imported prototype sources; deployed source bytes are retained for provenance.
+Patch files retain blank context lines required by unified diff syntax; whitespace
+checks exclude those `*.patch` files and pass for the implementation sources.
+
+The original foundation checks below are historical evidence for the earlier
+commit, not a description of the now-enabled integration.
+
+## Historical foundation scope
 
 - Strict 906-byte v3 transition decoding and a separate 1041-byte aggregate
   codec. Rust and Solidity compose the same independent Python vectors.
