@@ -1,0 +1,18 @@
+[workspace]
+[package]
+name = "wallet-auth-cost-stock-keccak"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+# The same guest with crates.io tiny-keccak (software keccak-f), to show what
+# the existing precompile routing already saves.
+[dependencies]
+sp1-zkvm = "=6.10.0"
+libsecp256k1 = { version = "=0.7.2", default-features = false, features = ["static-context"] }
+tiny-keccak = { version = "=2.0.2", features = ["keccak"] }
+
+[[bin]]
+name = "wallet-auth-cost-stock-keccak"
+path = "../src/main.rs"

@@ -1,0 +1,19 @@
+[workspace]
+[package]
+name = "wallet-auth-cost-k256-precompile"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+# Comparison only: the same recovery through k256 with Succinct's patch, which
+# routes secp256k1 field and curve arithmetic to SP1 precompiles. The pinned
+# Aptos native does not use k256; see README.md.
+[dependencies]
+sp1-zkvm = "=6.10.0"
+k256 = { version = "=0.13.4", default-features = false, features = ["ecdsa"] }
+tiny-keccak = { version = "=2.0.2", features = ["keccak"] }
+
+[patch.crates-io]
+tiny-keccak = { path = "../../../patches/tiny-keccak" }
+k256 = { git = "https://github.com/sp1-patches/elliptic-curves", tag = "patch-k256-13.4-sp1-6.10.0" }
