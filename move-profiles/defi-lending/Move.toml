@@ -1,0 +1,23 @@
+[package]
+name = "RanvierDefiLending"
+version = "0.1.0"
+license = "AGPL-3.0-or-later"
+authors = ["Junho Yeo <i@junho.io>"]
+
+[addresses]
+defi_lending = "0xd1207"
+
+# Build against the materialized Ranvier framework produced by
+# `tools/materialize_taocoin_framework.py`, so `0x1::tao_coin::TaoCoin` exists:
+#
+#   RanvierFramework = { local = "/tmp/ranvier-taocoin-test/aptos-move/framework/aptos-framework" }
+#   RanvierStdlib    = { local = "/tmp/ranvier-taocoin-test/aptos-move/framework/aptos-stdlib" }
+#   MoveStdlib       = { local = "/tmp/ranvier-taocoin-test/aptos-move/framework/move-stdlib" }
+#
+# The default below keeps the upstream framework so the package parses in a
+# plain checkout; the TaoCoin type is named through the module alias in
+# `lending.move` and only exists in the materialized profile.
+[dependencies]
+AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+AptosStdlib = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-stdlib", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+MoveStdlib = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/move-stdlib", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
