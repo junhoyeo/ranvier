@@ -51,7 +51,7 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   proof-bound forced Discard: charge `D_discard + B * signed_bytes`, consume the
   cursor and leave the state root unchanged. Ordinary-only sponsored Ed25519 is
   `FeePayer` with an Ed25519 sender and payer and exactly zero secondary
-  signers. In schema v5, `AuthKind` assigns `SingleEd25519 = 0` and
+  signers. In schema v6 (#284), `AuthKind` assigns `SingleEd25519 = 0` and
   `FeePayerEd25519 = 1`, with provisional authentication allowances `A` and
   `3A`, respectively, in addition to the other cost terms. Other authenticators
   are rejected as ordinary transactions. A shape classifier does not verify a
@@ -69,10 +69,10 @@ The queue neither parses signed transactions nor accepts a relayer's work limit.
   enters the sealed batch. The L1 reservation fee is separate from L2 gas and
   never replaces it; there is no zero-fee execution path. These semantics are
   required but not implemented by this component.
-- The authoritative owner-selected v5 cost and forced-liveness model is
-  [`docs/design/PROVING-COST-BOUND.md` at #218 commit `fec8a3e`](https://github.com/junhoyeo/ranvier/blob/fec8a3e/docs/design/PROVING-COST-BOUND.md).
-  It includes separate execution and IO gas coefficients, `D_issue_batch`, and
-  forced caps. Follow its units, checked arithmetic and complete formula rather
+- The current provisional model is the [v6 proving-cost design](../../docs/design/PROVING-COST-BOUND.md)
+  from #284. It includes separate execution and IO gas coefficients, an
+  issuance charge `D_issue(deposit_count)`, and forced caps. Follow its units,
+  checked arithmetic and complete formula rather
   than deriving a bound from this prototype's reservation. The model and all
   coefficients remain uncalibrated and unenforced here. The mandatory due FIFO
   items form part of the full prefix before ordinary transactions; early items
