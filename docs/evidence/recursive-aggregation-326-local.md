@@ -45,8 +45,13 @@ The execution profile remains provisional and has not received an external audit
   verification and the actual native verifier call; changed proof/public bytes
   reverted. The vault accepted it at block 702, height 1, with the child hash
   as its head. Replay was rejected. A real 1,000,000,000-rao deposit followed
-  at block 703. Two-child application proving and native withdrawal remain
-  pending. Stored GRANDPA at block 512 verifies ancestry of deployment blocks
+  at block 703. The first application child's actual compressed proof completed
+  in 11,413.56 seconds and passed SDK verification against the native 906 bytes,
+  SHA-256 `61659fa948b5dd10f4e546f643acb0b52ab9251e02c84ced213bb3059323223f`.
+  Peak sampled RSS was 31,117,475,840 bytes and footprint 46,522,347,968 bytes;
+  all input hashes remained unchanged. It consumes the real deposit and executes
+  signed publish/open. The second child is proving; two-child aggregation and
+  native withdrawal remain pending. Stored GRANDPA at block 512 verifies ancestry of deployment blocks
   78, 335 and 336. A later stored justification at block 1024, hash
   `0x5ee1357cc5f3ebfcc5ecb312b539cd476e6d5d438be5af99790856739f99afbf`,
   independently authenticates the bind/deposit parent and post headers. The
