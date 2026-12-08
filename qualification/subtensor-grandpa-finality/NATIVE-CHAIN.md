@@ -77,6 +77,12 @@ checks fail, investigate manually. It does not delete data. Restarting a node is
 not continuation evidence:
 the entire qualification must retain the same live process and chain history.
 
+For an in-process integration, `checked_node(directory, validated_meta=meta)`
+uses a copy of the caller's already validated manifest instead of reopening
+`native-chain.json`. The caller must validate that manifest's origin and contents;
+this API does not authenticate it. The same live identity, listener and discard
+checks still apply. Without that argument, the CLI reads the manifest as usual.
+
 The RPC and proof commands are read-only; transaction submission needs a separate
 reviewed development-key helper. `capture` reuses the existing export format.
 All captures are raw, `verified: false`, and require independent verification

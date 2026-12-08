@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Draft macOS loopback node runner. Captures are raw, not verified."""
 import argparse
+import copy
 import ctypes
 import hashlib
 import ipaddress
@@ -73,8 +74,11 @@ def wait_for_exit(meta):
     raise RuntimeError('node did not exit after SIGTERM; inspect manually')
 
 
-def checked_process(directory):
-    meta = json.loads((directory / 'native-chain.json').read_text())
+def checked_process(directory, validated_meta=None):
+    # A caller supplying metadata must have validated its origin and contents.
+    # Keep its snapshot; do not reopen a mutable manifest after validation.
+    meta = (json.loads((directory / 'native-chain.json').read_text())
+            if validated_meta is None else copy.deepcopy(validated_meta))
     binary = Path(meta['binary'])
     c.check(digest(binary) == meta['binary_sha256'], 'binary changed')
     c.check(digest(directory / 'spec.json') == meta['spec_sha256'], 'spec changed')
@@ -114,8 +118,8 @@ class RpcNotReady(RuntimeError):
     pass
 
 
-def checked_node(directory):
-    meta = checked_process(directory)
+def checked_node(directory, validated_meta=None):
+    meta = checked_process(directory, validated_meta=validated_meta)
     marker = directory / 'isolation-violation.json'
     c.check(not marker.exists(), 'run discarded after isolation violation')
 
