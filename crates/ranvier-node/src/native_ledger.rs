@@ -60,9 +60,9 @@ pub struct CapturedWitness {
     pub bytes: Vec<u8>,
 }
 
-// Detect accidental changes to any stored field. This is not an authentication
-// mechanism; consumers must pin the spec and verify the witness against the head.
-fn capture_checksum(witness: &CapturedWitness) -> Result<String> {
+// Detect accidental changes to the stored capture or receipt. This is not
+// authentication; consumers must pin the spec and verify the witness and head.
+fn capture_checksum(witness: &CapturedWitness, receipt: &Receipt) -> Result<String> {
     let bytes = bcs::to_bytes(&(
         b"ranvier/native-witness-storage/v1".as_slice(),
         witness.parent_version,
@@ -70,6 +70,7 @@ fn capture_checksum(witness: &CapturedWitness) -> Result<String> {
         &witness.batch_digest,
         &witness.execution_spec_id,
         &witness.bytes,
+        receipt,
     ))?;
     Ok(wire::batch_digest(&bytes))
 }
@@ -336,7 +337,7 @@ impl Ledger {
                 && witness.batch_digest == receipt.batch_digest
                 && !witness.execution_spec_id.is_empty()
                 && !witness.bytes.is_empty()
-                && capture_checksum(&witness)? == digest,
+                && capture_checksum(&witness, &receipt)? == digest,
             "corrupt committed witness"
         );
         Ok(WitnessLookup::Captured(witness))
@@ -486,7 +487,7 @@ impl Ledger {
                     witness.batch_digest,
                     witness.execution_spec_id,
                     witness.bytes,
-                    capture_checksum(&witness)?
+                    capture_checksum(&witness, &receipt)?
                 ],
             )?;
             tx.execute(
@@ -736,6 +737,12 @@ mod witness_storage_tests {
         assert!(ledger.lookup_witness("one", &parent, &batch).is_err());
         c.execute("INSERT INTO window_witness_markers VALUES (1)", [])?;
         let mut bad_receipt = receipt.clone();
+        bad_receipt.head.state_root = "different successor".into();
+        c.execute(
+            "UPDATE windows SET receipt=? WHERE sequence=1",
+            [bcs::to_bytes(&bad_receipt)?],
+        )?;
+        assert!(ledger.lookup_witness("one", &parent, &batch).is_err());
         bad_receipt.head.sequence = 2;
         c.execute(
             "UPDATE windows SET receipt=? WHERE sequence=1",
