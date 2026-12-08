@@ -8,7 +8,7 @@ const INSTANCE: &str = "888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286a
 const PUBLIC: &[u8] = b"ranvier/tao-proof/publication/v2\0";
 const PUBLICATION: &[u8] = b"ranvier/local-native-inbox-publication/v1\0";
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct BoundaryInput {
     pub deposits_count: u64, pub deposits_digest: [u8; 32], pub deposits_cumulative: u128,
     pub supply: u128, pub issued_withdrawals: u128, pub issued_deposit_refunds: u128,
@@ -23,21 +23,21 @@ impl From<BoundaryInput> for TaoBoundary {
         escrow_refunded: b.escrow_refunded,
     }}
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Publication {
     pub chain_id: [u8; 32], pub inbox: [u8; 20],
     pub ordered_inputs: [u8; 32], pub input_count: u64, pub predecessor: [u8; 32],
     pub epoch: u64, pub mode: u8, pub visible_count: u64, pub eligible_count: u64,
     pub height: [u8; 32], pub timestamp: [u8; 32], pub cutoff: [u8; 32],
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Context {
     pub vkey: [u8; 32], pub predecessor: [u8; 32], pub height: u64, pub epoch: u64,
     pub mode: u8, pub pre_root: [u8; 32], pub pre_version: u64, pub old: BoundaryInput,
     pub publication: Publication,
 }
 fn digest32(s: &str) -> Result<[u8; 32]> { Ok(*HashValue::from_hex(s)?.as_ref()) }
-fn publication_id(p: &Publication, instance: &[u8; 32]) -> [u8; 32] {
+pub(crate) fn publication_id(p: &Publication, instance: &[u8; 32]) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(PUBLICATION); h.update(&p.chain_id); h.update(&p.inbox); h.update(instance);
     h.update(&p.ordered_inputs); h.update(&p.input_count.to_be_bytes()); h.update(&p.predecessor);

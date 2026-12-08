@@ -1,0 +1,12 @@
+{
+  "finalized_head": "0xdeaa7a1fb6a956be415269346bbf6cc7080ffc0941d3b379d39feedb35e0ac94",
+  "finalized_number": 1,
+  "genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "proof_keys": [
+    "0x20d87d155b8660279cd539f3787891707f2c3d8844cf5f8061dabe50000f60e24a27d0a6a8a54b048460e2526b17a5e2970951a12f975e6762482aca81e57d5a2a4e73f4",
+    "0x3a636f6465"
+  ],
+  "rpc_finalized_head": "0x949afecd9629dafd2c68dbd9cffd1cb397cb36f6433c3008d0454cde30e8fbb7",
+  "rpc_finalized_number": 50,
+  "verified": false
+}

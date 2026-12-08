@@ -1,0 +1,11 @@
+{
+  "files": {
+    "code-parent61.json": "df9d6405979a55d3e8748cb48d7108d089f69a26424e4b3f7c15aefaf5c0ecbc",
+    "pending-parent61.json": "e1906fe8e7ce43cb40f536440bb547e7fc701681909651c2ec41df9bea91d839",
+    "pending-parent62.json": "69aa5cf19171259737bd1827431f78f0bf25565ca0e29f0392ac06a014adf8e5",
+    "pending-post63.json": "126e77a04945fa0155754660cb3aea473bfbb6db78abbdc99a90457b0dee8d14",
+    "receipts62.json": "cc785fd66c411a7756f80e9f6e1234581b202800a4fccebb7aa4dcc3086cbc66",
+    "receipts63.json": "bb94cde9c56c983cef216280911137c2678f2ecdf383f2752b69fc03267fb08f"
+  },
+  "note": "raw RPC proofs; no finality or trie verification yet"
+}

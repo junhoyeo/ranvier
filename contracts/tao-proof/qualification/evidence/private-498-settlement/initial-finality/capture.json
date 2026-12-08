@@ -1,0 +1,11 @@
+{
+  "finalized_head": "0x346382519fdc7dd9a5f77fe39a7414a5e2ca6ce7694c6badc2e08babcd1a6fc2",
+  "finalized_number": 1,
+  "genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "proof_keys": [
+    "0x3a636f6465"
+  ],
+  "rpc_finalized_head": "0xb0a189c6fb6581c26e5dd7498eee2d784cf2d15c9ebdc59619fc6423df8961de",
+  "rpc_finalized_number": 2,
+  "verified": false
+}

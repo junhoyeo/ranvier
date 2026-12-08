@@ -1,0 +1,11 @@
+{
+  "instance": "0x888aae7782d1d362495064d9e347b67ec10d21cffe8b5defa896286ab85b9bdb",
+  "epoch": 7,
+  "height": 2,
+  "index": 0,
+  "intent": "0x7c226e9fd31b7818f7aec69e97123a3f3b25b1e9029488c9ac8424ed8138290c",
+  "kind": 0,
+  "amount": 40000,
+  "beneficiary": "0x0101010101010101010101010101010101010101010101010101010101010101",
+  "siblings": []
+}
