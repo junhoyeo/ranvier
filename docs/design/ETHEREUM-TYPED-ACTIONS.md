@@ -1,5 +1,9 @@
 # Ethereum typed actions: offline proposal
 
+> **Status: proposal with a local prototype.** On main: the golden vectors in `examples/typed-actions/`, the probes in `tools/aa-context-probe/` and the Move prototype in `move-profiles/ethereum-typed-actions/` (PR #198, merged 2026-12-05). The wrapper is a no-op, only the Supply message is specified, and the existing settlement guest rejects account-abstraction authenticators. Last verified against commit `63def1e` (2026-12-06).
+
+**In short.** This document asks how an Ethereum wallet could authorize a Move action on Ranvier by signing an EIP-712 message that shows the user what they approve. The proposal derives a Move account from the wallet's 20 address bytes, defines one typed `Supply` message, and binds it to the exact Aptos transaction digest. A local prototype accepts the golden vector and rejects the altered fields, bad gas metadata, an expired authorization, a high-S signature and a replay. It has not been run on the chain-184 profile, no wallet rendering was checked, and nothing here is wired into settlement.
+
 **Status: experimental and unimplemented for production.** This document and the local-only probes do not authorize funds, describe a deployable protocol, or change the settlement guest. The sample addresses and key are public test values. No wallet rendering or end-to-end settlement has been verified.
 
 ## Identity
@@ -41,3 +45,65 @@ Derivable AA registration requires an initialized framework registry and framewo
 ## Future actions
 
 Withdraw, borrow, repay and AMM actions are proposed and unimplemented. Any future schema must bind its exact permitted entry function, destination instance and chain, sender, asset identifiers and base-unit amounts, recipient or beneficiary, fees, deadline and Aptos digest. Borrow also needs debt asset and rate mode; repay needs the debt beneficiary and mode. A swap needs input/output assets, exact input or output amount, minimum output or maximum input, recipient and deadline. Liquidity actions need pool, assets, amounts and slippage bounds. These are design requirements, not finalized EIP-712 schemas or deployable formats. Each must reconstruct and check the executed call from signed fields rather than accept an independent payload.
+
+## Chain-184 profile overlay
+
+`move-profiles/taocoin-ethereum-wallet-experiment` hosts the authenticator at `0x1::eip712_account` inside the combined TaoCoin framework, registers it from `account_abstraction::initialize` during genesis, and reads the signed instance from `0x1::tao_deposit::instance()`, the field the chain-184 guests already pin. The identity change gives different derived addresses and a different domain salt from the `0xcafe` prototype. The genesis is built and committed; its identity and the full list of what is untested are in that profile's README. This is a local experiment: no settlement guest admits it and the existing chain-184 fixtures and proofs do not apply to it.
+
+### Transfer
+
+`transfer` is the first action that changes state: a TaoCoin payment from the wallet-derived account. Its EIP-712 type and domain name (`Ranvier Transfer`) are in the profile README. The entry function takes the BCS action as its only argument, aborts unless the action names the signer, and moves only the signer's own balance, so calling it with an Ed25519 signer gains nothing.
+
+### Native admission (`wire::chain184_wallet`)
+
+Decision: a wallet transaction is `SingleSender { Abstract(DerivableV1) }` and the wallet-derived account pays its own gas. Admission is a new module beside the existing ones; the four Ed25519 `FeePayer` admission paths are not edited, and the module is excluded from zkVM builds.
+
+Why this envelope: the Move authenticator already requires `gas_payer == sender` and no secondary signers, and the earlier probe showed an explicit self `FeePayer` fails with `ACCOUNT_AUTHENTICATION_GAS_LIMIT_EXCEEDED`. `SingleSender` is the only variant that can carry an abstract authenticator without a second signer.
+
+Rejected: `FeePayer { Abstract, Ed25519 }` with a sponsor, matching today's sponsored shape. It needs the authenticator to accept a payer other than the sender and the typed message to show who pays; a wallet user would otherwise sign a fee they cannot see being charged to someone else, and a sponsor could be drained by wallet-signed transactions it never agreed to. That is a second design, not a smaller change. Consequence of the choice: a wallet account must hold TAO before its first transaction.
+
+Also rejected: widening the `FeePayer { Ed25519, Ed25519 }` match arms in `ledger.rs`, `chain184_batch.rs`, `chain184_sparse_alpha.rs` and `withdrawal_projection.rs`. Those functions are pinned to the payment-vault fixtures and two of them compile into guests.
+
+Address derivation: `account = SHA3-256(BCS(FunctionInfo(0x1, eip712_account, authenticate)) || BCS(BCS(vector<u8>("ranvier.ethereum.eoa.v1" || wallet20))) || 0x05)`, the framework's derivable-abstraction rule. Admission recomputes it from the wallet bytes in the action and requires it to equal the sender.
+
+Before the VM runs, admission checks: parent bytes, version and root against the caller's pins; chain 184; the profile's framework digest; features 36 off and 85, 88 on; the deposit-cursor instance equals the pinned instance; canonical batch bytes; per-sender consecutive sequence numbers starting at the parent's; and per transaction either the sponsored shape calling `0x1::aptos_account::transfer`, or the wallet shape, for which it checks the authentication function, canonical action bytes, that the action in the proof equals the action in the payload, a 65-byte signature, the derived sender, instance, destination chain, asset `0xa`, nonzero amount and gas terms equal to the transaction's. It does not verify the secp256k1 signature or the EIP-712 hash: the authenticator does that in the prologue, and a rejected transaction comes back as a discard, which fails the batch.
+
+After execution it requires every output to be kept, no write to modules, features, gas schedule, clock, chain id, deposit cursor or the authenticator registry, zero storage refund, each touched balance to move by exactly the signed amount and the fee, unchanged TaoCoin supply and unchanged framework digest.
+
+Tested in `crates/ranvier-aptos-executor/tests/chain184_wallet.rs` (9 passed): a batch of one sponsored Ed25519 transfer and one wallet transfer signed by ethers executes under `ParallelOnly` with two workers and `SequentialOnly` with one, with equal output bytes, output digest, final root and post-state; the plain VM gives the same output bytes; balances read through `0x1::coin::balance` change by the amount and fee. Rejected: destination chain 83 in the message, a transaction built for chain 83, an EVM domain chain id other than 1, another instance in the message, another instance pin, replay within a batch, replay against the committed head, a skipped sequence, a payload amount different from the signed one, a changed amount with a stale signature, an amount inconsistent with its display string, another key signing for the account, the SIWE authenticator, non-derivable abstraction, a single Ed25519 sender, and a sponsored call to the wallet entry point. Each wallet-shaped negative is also run on the plain VM and discarded with no writes.
+
+### Node flow (`ranvier-node`, `native_ledger`, `ranvier-native-http`)
+
+Decision: the profile a ledger and its three roles serve is named by the anchor domain, `ranvier/chain184-ethereum-wallet-experiment/v1/<instance hex>`. That is where the node already separates a legacy ledger from a test-TaoCoin one, it is in the configuration every role loads, and it is hashed into the deployment digest the role signatures bind. The instance pin comes from that operator-supplied string, not from the state being checked. No flag or environment variable was added. Rejected: a `--backend` value. `--backend` exists only on the offline `execute` and `benchmark` commands; the HTTP roles and the ledger have never read it, so a value there would not reach the miner/validator/ledger flow.
+
+What changed: `chain184_wallet` gained a batch tag (`RVWBAT01`), `encode_batch`, `decode_snapshot` and `execute_native`, all ending in the admission described above. `native_ledger` dispatches on the domain in four places (genesis image check, stored build identity, the coordinator's own transition, and the new `execute_for_anchor` that the miner and validator roles call). For every other domain the calls and checks are the ones that were there before; the Ed25519 fixtures and the existing tests are untouched.
+
+Tested in `crates/ranvier-node/tests/native_wallet.rs` (3 passed) on committed files: (1) in process, the miner call (`ParallelOnly`, 2 workers) and the validator call (`SequentialOnly`, 1) return equal batch digest, final root, output digest and output bytes, the coordinator's transition equals them, the ledger commits, reopens, and commits the wallet's next transfer; (2) the wallet parent is refused under a legacy domain, a test-TaoCoin domain, another instance and a malformed domain, a transfer signed by another key and a batch relabeled as either existing profile commit nothing; (3) the three real processes over loopback HTTP refuse the other-key transfer, commit the wallet transfer with the expected receipt, refuse its replay on the new head and commit the next one. Expected outputs and heads come from `chain184_wallet::execute` called directly in the executor test, which also fails if the committed files drift.
+
+Limits: loopback, one host, no restart or crash-recovery run on this profile, and the offline `execute`/`benchmark` commands have no value for it. The funded parent in the test is the profile genesis plus three recorded system-deposit write sets; the deposits themselves are not replayed by the node.
+
+### What a settlement guest would need (not implemented)
+
+The guest was not changed. To prove a range containing a wallet transfer it would need:
+
+1. **Admission.** The checks of `chain184_wallet::admit_wallet` inside the guest's admission loop (`chain184_batch.rs`, `chain184_sparse_alpha.rs`), with the authentication function, module address and identity tag as constants. `CheckedForExecution::check` already handles an abstract authenticator: upstream `verify` only recomputes the SHA3 AA digest for it.
+2. **A new profile identity.** The framework digest differs (`f58ce46b…` instead of `1f6d96ba…`), so the execution spec, the pinned genesis root and the program vkey all change. Existing chain-184 fixtures do not carry over.
+3. **Witness rows.** Per wallet transaction, in addition to the transfer's own rows: the `eip712_account` module and every module it loads (`account_abstraction`, `auth_data`, `function_info`, `transaction_context`, `bcs_stream`, `from_bcs`, `secp256k1`, `aptos_hash`, `timestamp`, `tao_deposit`, `fungible_asset`, `object`, `aptos_account` and their dependencies), the `DerivableDispatchableAuthenticator` registry resource, the `tao_deposit::Consumed` resource, the `0xa` metadata group, the clock, and an opening (inclusion or non-inclusion) for the sender's `Account` resource. The exact key set was not captured; `chain184_sparse_capture` would have to be run on this profile.
+4. **Natives.** `secp256k1::ecdsa_recover` (upstream uses `libsecp256k1` 0.7.2, pure Rust, no SP1 precompile patch exists in `patches/`), `aptos_hash::keccak256` (upstream uses `tiny-keccak`, which `patches/tiny-keccak` already routes to the SP1 keccak-f precompile), the account-abstraction dispatch native and the `transaction_context` natives. Whether the last two are present in the guest's restricted native table was not checked.
+5. **Statement.** The fee payer is the sender, not a pinned sponsor, so the per-range fee and balance facts need a per-transaction payer. TaoCoin transfer effects need rows in the public statement if they are to be bound.
+
+### Measured executor cost of the two natives
+
+Measured with a small standalone guest, `proofs/wallet-auth-cost`, not with a wallet-profile settlement guest: that guest does not exist and the production guest was not changed. The standalone guest makes the calls the authenticator makes of its natives for one typed action (12 `keccak256` for a `Transfer`, 13 for a `Supply`, one `secp256k1::ecdsa_recover`) with the same crates and versions (`libsecp256k1` 0.7.2, `tiny-keccak` 2.0.2 through `patches/tiny-keccak`), on the ethers vectors, and its public output must equal the vector's digest and wallet address. SP1 6.10.0 executor only, no proof.
+
+| per wallet `Transfer` | executor cycles |
+|---|---:|
+| EIP-712 hashing, 11 `keccak256` | 19,878 |
+| one recovery plus the address `keccak256` | 1,870,335 |
+| total | **1,890,213** |
+
+Against one payment in the current guest at about 38.6M cycles, that is 4.9% more (5.6% against the 33,858,653 recorded for one payment in `BATCH-PROFILE.md`). The recovery is 98.9% of it. Hashing is small because keccak-f already goes through the precompile; with software keccak-f the same hashing is 136,818 cycles.
+
+This is a floor, not the cost of a wallet transaction. It leaves out interpreting the authenticator's Move bytecode, loading and verifying `eip712_account` and the modules it pulls in, BCS parsing in Move, the AA dispatch, and the extra witness openings listed above. Those need a wallet-profile guest to measure.
+
+What a secp256k1 precompile would save: the same recovery through `k256` 0.13.4 with Succinct's patch (`sp1-patches/elliptic-curves`, tag `patch-k256-13.4-sp1-6.10.0`, commit `cd63f2b5a832e15fa98cedb73df2ce89bb1a032a`) measured 35,073 cycles and returned the same address, 1,835,262 fewer (98.1%); hashing plus that recovery is 54,951 cycles, 0.14% of 38.6M. That figure is for a different library than the one the pinned Aptos native calls. There is no SP1 patch for `libsecp256k1`, so getting it means replacing the native's library and qualifying that both agree on every input, including malformed and high-S signatures; the patched `k256` also takes inverses and square roots from host hints, which was not reviewed. Cycles are not proving cost: precompile calls add their own chips, and `proofs/keccak-qualification/RESULTS.md` has a case where fewer cycles gave a larger, slower proof. No trace area, precompile event count or proof was taken. Commands and the full table are in `proofs/wallet-auth-cost/README.md`.

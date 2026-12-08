@@ -31,11 +31,13 @@ cargo run --example v3_genesis_jmt_export -- /path/to/parent.bcs /new/path/genes
 
 ## Incomplete qualification
 
-No generated JSON is committed yet. No compilation or tests have been run for
-this draft. It does not execute a signed recipient registration, deposit, coin
-conversion or transfer. It therefore cannot establish a present registered
-recipient, funded CoinStore, funded primary balance, concurrent balance, or
-nonzero inline balance. No expected balance, synthetic row or proof is
-presented as native evidence. Authentic operation capture, output review,
-Solidity cross-checks and frozen-commit tests remain required. Genesis is a local
-candidate, not a chain deployment or authority to pay funds.
+A historical run from `7a3c688b` with Rust 1.91.1, locked offline, exited
+successfully. It verified four members and three absent keys against the
+pinned pre-escrow genesis and produced a 13,695-byte JSON report with SHA3-256
+`3f8d6e9cb0ccc24df94e45d2e74b36c5ebfeb4dfcf44ab716443d45012b27269`.
+The original report and build log are retained separately. It did not execute
+a signed recipient registration, deposit, coin conversion, or transfer. It
+cannot establish a registered recipient, funded balance, or post-genesis
+ownership. The input is a historical local candidate, not the escrow genesis,
+a chain deployment, or authority to pay funds. The resolved merge candidate
+still requires a fresh offline run and byte-for-byte comparison.

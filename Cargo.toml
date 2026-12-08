@@ -24,4 +24,7 @@ panic = "abort"
 merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
 
 [patch."https://github.com/aptos-labs/aptos-core"]
+"aptos-block-executor" = { path = "patches/aptos-block-executor-verify-once" }
+"aptos-vm-environment" = { path = "patches/aptos-vm-environment-boundary" }
 "move-bytecode-verifier" = { path = "patches/move-bytecode-verifier" }
+"move-vm-runtime" = { path = "patches/move-vm-runtime" }

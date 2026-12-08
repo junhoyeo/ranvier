@@ -97,6 +97,8 @@ jobs:
           cd tools/aa-context-probe
           cargo test --locked --offline
           cargo run --locked --offline --bin vector -- ../../examples/typed-actions/golden.json
+          cargo run --locked --offline --bin vector -- ../../examples/typed-actions/golden-chain184.json 0x1
+          cargo run --locked --offline --bin vector -- ../../examples/typed-actions/golden-chain184-transfer.json 0x1
           cargo run --locked --offline --bin aa-context-probe -- move/build/AAContextProbe
           cargo run --locked --offline --bin auth -- ../../move-profiles/ethereum-typed-actions/build/EthereumTypedActionsProbe ../../examples/typed-actions/golden.json
       - name: Test, compile, and publish the local Aave packages
@@ -149,3 +151,22 @@ jobs:
           RANVIER_TEST_LEDGER_FIXTURES="$RUNNER_TEMP/fixtures" \
             cargo test --locked -p ranvier-node --features aptos-backend --test native_ledger -- --ignored
           python3 tools/native_http_acceptance.py "$CARGO_TARGET_DIR/debug/ranvier-native-http" "$RUNNER_TEMP/fixtures"
+      - name: Qualify CLMM publication, calls, and upgrades through ledger and HTTP
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          "$aptos" move compile --package-dir move-profiles/clmm-rollback-fixture --skip-fetch-latest-git-deps --save-metadata
+          python3 tools/generate_clmm_upgrade_fixtures.py "$RUNNER_TEMP/clmm-upgrades"
+          "$aptos" move compile --package-dir "$RUNNER_TEMP/clmm-upgrades/compatible" --skip-fetch-latest-git-deps --save-metadata
+          "$aptos" move compile --package-dir "$RUNNER_TEMP/clmm-upgrades/incompatible" --skip-fetch-latest-git-deps --save-metadata
+          RANVIER_CLMM_EXPORT="$RUNNER_TEMP/clmm-http-export" \
+            cargo run --locked --offline --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+              --example clmm_rollback -- \
+              move-profiles/defi-local/build/RanvierDefiLocal \
+              move-packages/ranvier-clmm/build/RanvierCLMM \
+              move-profiles/clmm-rollback-fixture/build/CLMMRollbackFixture \
+              target/aave-profile-staging/build/Staging \
+              "$RUNNER_TEMP/clmm-upgrades/compatible/build/RanvierCLMM" \
+              "$RUNNER_TEMP/clmm-upgrades/incompatible/build/RanvierCLMM"
+          python3 tools/native_defi_acceptance.py "$CARGO_TARGET_DIR/debug/ranvier-native-http" \
+            "$RUNNER_TEMP/clmm-http-export" --require-upgrade

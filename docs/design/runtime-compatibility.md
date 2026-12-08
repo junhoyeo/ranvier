@@ -1,5 +1,11 @@
 # Runtime compatibility: v498 cannot authorize a funded instance
 
+> **Status: decision record with implemented local checks.** The policy model (`docs/design/check_runtime_compatibility.py`), the private upgrade harness (`contracts/alpha/qualification/upgrade/`) and the recorded evidence JSON are on main (PR #59, merged 2026-12-03). The guarded funded design in the last section is a proposal and is not implemented. Last verified against commit `63def1e` (2026-12-06).
+
+**In short.** This document asks whether a contract on Subtensor's EVM can tell, inside a transaction, which runtime is executing it, because a funded vault would need that to stay safe across runtime upgrades. On runtime v498 it cannot: none of the inspected precompiles exposes the executing Wasm digest, and a raw `:code` read was rejected with `Invalid key`. The decision is to keep public execution unfunded and to refuse every value-bearing operation while compatibility cannot be established. A real private v497 to v498 upgrade showed three synthetic rights surviving byte-identical, which demonstrates the refusal policy, not detection of the upgrade.
+
+**Needed but not in this repository:** the published v497 and v498 `subtensor.wasm` release assets, solc 0.8.30, the localnet Docker image named in the report, a local Docker daemon and `uv`.
+
 **Decision:** keep public execution unfunded. Restrict native experiments to disposable positions on a private runtime. A successful read of `:code` by an RPC client is not a check a vault can perform before accepting a deposit or paying a claim. Neither a monitor nor an administrator can grant an exception.
 
 ## What the EVM can see

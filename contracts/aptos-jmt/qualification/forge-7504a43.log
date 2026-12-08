@@ -1,0 +1,41 @@
+Detached commit 7504a43; forge fmt --check then forge test --offline; FIPS responses mocked.
+The trailing `False` is the REPL printout of the bash handle's `running` flag, not Forge output.
+
+Preparing worktree (detached HEAD 7504a43)
+HEAD is now at 7504a43 test: verify sparse proof boundary failures
+Compiling 3 files with Solc 0.8.30
+Solc 0.8.30 finished in 275.01ms
+Compiler run successful with warnings:
+Warning (2319): This declaration shadows a builtin symbol.
+  --> src/AptosSparseMerkle.sol:24:5:
+   |
+24 |     function sha3(bytes memory input) internal view returns (bytes32 digest) {
+   |     ^ (Relevant source part starts here and spans across multiple lines).
+
+Warning (2018): Function state mutability can be restricted to view
+   --> test/AptosSparseMerkle.t.sol:137:5:
+    |
+137 |     function testWrongRootAndValueFail() public {
+    |     ^ (Relevant source part starts here and spans across multiple lines).
+
+Warning (2018): Function state mutability can be restricted to view
+   --> test/AptosSparseMerkle.t.sol:297:5:
+    |
+297 |     function testNoncanonicalRejected() public {
+    |     ^ (Relevant source part starts here and spans across multiple lines).
+
+
+Ran 9 tests for test/AptosSparseMerkle.t.sol:AptosSparseMerkleTest
+[PASS] testAbsentEmptyTreeAndPathLimit() (gas: 66373)
+[PASS] testBadHashResponsesRejected() (gas: 30051)
+[PASS] testCanonicalBounds() (gas: 12855)
+[PASS] testCanonicalWrongValueRejected() (gas: 18549)
+[PASS] testDerivedNeighborAbsence() (gas: 54582)
+[PASS] testNoncanonicalRejected() (gas: 10564)
+[PASS] testRealNativeInclusion() (gas: 36604)
+[PASS] testValid256SiblingPath() (gas: 824232)
+[PASS] testWrongRootAndValueFail() (gas: 47826)
+Suite result: ok. 9 passed; 0 failed; 0 skipped; finished in 5.92ms (11.75ms CPU time)
+
+Ran 1 test suite in 9.14ms (5.92ms CPU time): 9 tests passed, 0 failed, 0 skipped (9 total tests)
+ False

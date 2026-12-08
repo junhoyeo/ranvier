@@ -1,5 +1,7 @@
 # Chain184 Alpha native projection (local qualification)
 
+**In short.** This note asks whether the chain-184 two-transaction payment window (one success, one kept abort 204) re-executes natively to exactly the recorded outputs, and what fee and Alpha effects it has. It does: outputs and post-state match the independent recordings, the payer lost 146,100 and then 700 rao, the holding account received the same amounts, and the Alpha vault and grant went from 100 to 83. The parent root, genesis context and pins are supplied by the caller, so this is a local replay and not a proof of lineage or an accepted head. *Last checked against commit `63def1e` (2026-12-06).*
+
 This is a separate, unbacked local chain-184 fixture, not chain83 relabeled, a
 funded profile, an accepted head, or a proof. Feature 36 is disabled in its
 actual on-chain features config. The adapter reuses the restricted Alpha
@@ -53,6 +55,8 @@ event set creates zero TAO withdrawal obligations and its canonical empty
 outbox root; this says nothing about other kinds of input.
 
 ## Reproduce
+
+The absolute paths in the commands are machine-local. All four recorded inputs are tracked under [`qualification/delayed-field-replay/fixtures/payment-artifacts/`](../../qualification/delayed-field-replay/fixtures/payment-artifacts/), and their SHA-256 values match the table above (checked 2026-12-06). `identity-target` was a warm Cargo target directory; any `CARGO_TARGET_DIR` works.
 
 From `crates/ranvier-aptos-executor`, with the pinned native cache already local:
 
