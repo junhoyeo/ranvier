@@ -10,6 +10,7 @@ pub(crate) static VERIFIER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::n
 #[cfg(test)]
 mod verify_once_tests;
 
+pub mod archive_replay;
 pub mod authenticated_state;
 pub mod execution_spec;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
