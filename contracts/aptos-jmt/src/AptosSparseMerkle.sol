@@ -47,7 +47,7 @@ library AptosSparseMerkle {
             shift += 7;
         }
         length = encoded;
-        if (length > persisted.length - offset) revert InvalidValue();
+        if (length > 0x7fffffff || length > persisted.length - offset) revert InvalidValue();
         uint256 end = offset + length;
         if (variant == 0) {
             if (end != persisted.length) revert InvalidValue();

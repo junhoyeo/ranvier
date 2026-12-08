@@ -6271,6 +6271,7 @@ dependencies = [
  "bcs 0.1.4",
  "bytes",
  "ed25519-dalek",
+ "libsecp256k1",
  "move-binary-format",
  "move-bytecode-verifier",
  "move-cli",
@@ -6286,6 +6287,8 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "sha3",
+ "tiny-keccak",
 ]
 
 [[package]]

@@ -15,12 +15,14 @@ use axum::{
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use http_body_util::Full;
 use hyper_util::rt::TokioIo;
-use ranvier_aptos_executor::{wire, APTOS_PIN};
+use ranvier_aptos_executor::APTOS_PIN;
 use ranvier_core::{
     sha256::{hex, hex_decode, sha256},
     Mode,
 };
-use ranvier_node::native_ledger::{Anchor, Head, Ledger, PinnedSnapshot, Receipt};
+use ranvier_node::native_ledger::{
+    execute_for_anchor, Anchor, Head, Ledger, PinnedSnapshot, Receipt,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -319,10 +321,12 @@ impl Service {
                         w.submission.parent.epoch == c.config.anchor.epoch,
                         "ledger epoch mismatch"
                     );
-                    let out =
-                        wire::execute_native(&w.snapshot, &w.submission.batch, mode, threads)?;
-                    ranvier_aptos_executor::profile::validate_ledger_domain(
-                        &c.config.anchor.domain, out.test_tao.as_ref(),
+                    let out = execute_for_anchor(
+                        &c.config.anchor,
+                        &w.snapshot,
+                        &w.submission.batch,
+                        mode,
+                        threads,
                     )?;
                     ensure!(
                         out.parent_version == w.submission.parent.version

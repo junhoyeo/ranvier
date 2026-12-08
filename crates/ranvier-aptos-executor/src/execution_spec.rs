@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 /// Separate from all legacy profile identity domains.
 pub const EXECUTION_SPEC_V1_DOMAIN: &[u8] = b"ranvier/canonical-execution-spec/v1\0";
 
+/// V3 public-value component commitment domain, without a trailing NUL.
+pub const V3_SPEC_COMMITMENT_V1_DOMAIN: &[u8] = b"ranvier/v3-spec-commitment/v1";
+
 /// Draft wire representation. This type does not authorize finalization.
 /// No deployment address is included: those are pinned by the instance domain.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +41,8 @@ pub struct ExecutionSpecV1 {
     pub witness: WitnessLimitsV1,
     pub proving_work: ProvingCostPolicy,
     pub data_availability: DataAvailabilitySpecV1,
+    /// Provisional escape witness encoding and resource limits.
+    pub exit: Calibrated<ExitSpecV1>,
 }
 
 /// Block-STM is not permitted by the draft v3 execution profile.
@@ -53,10 +58,11 @@ pub fn provisional_proving_cost_policy() -> ProvingCostPolicy {
     use crate::proving_cost_policy::{AuthAllowance, AuthKind, PROVISIONAL_COST_ESTIMATES as e};
     let v = Calibrated::Value;
     ProvingCostPolicy {
-        schema_version: 5,
+        schema_version: 6,
         batch_fixed: v(e.batch_fixed),
-        issuance_batch_cost: v(e.issuance_item),
-        max_issuance_items: v(e.max_issuance_items),
+        issuance_base: v(e.issuance_base),
+        issuance_per_deposit: v(e.issuance_per_deposit),
+        max_deposits: v(e.max_deposits),
         witness_byte: v(e.witness_byte),
         authenticators: vec![
             AuthAllowance {
@@ -121,7 +127,7 @@ impl CompiledExecutionSpecV1 {
         let spec: ExecutionSpecV1 = bcs::from_bytes(bytes)?;
         anyhow::ensure!(spec.version == 1, "unsupported execution spec version");
         anyhow::ensure!(
-            spec.proving_work.schema_version == 5,
+            spec.proving_work.schema_version == 6,
             "unsupported proving policy schema"
         );
         anyhow::ensure!(
@@ -332,6 +338,39 @@ pub struct WitnessLimitsV1 {
 }
 
 impl ExecutionSpecV1 {
+    /// Check draft declarations against the owner-selected exit candidate.
+    /// This does not parse calldata, verify JMT openings, bind a vault, or
+    /// authorize a payout. The expected spec must be independently pinned.
+    pub fn check_provisional_exit_policy(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.exit == Calibrated::Value(provisional_exit_spec()),
+            "exit policy missing or differs from provisional candidate"
+        );
+        Ok(())
+    }
+
+    /// Build the proposed #270 spec public value from this one spec object.
+    /// Both components are derived locally; neither is selected by a witness.
+    /// This does not authenticate the spec, qualify the policy, or authorize a
+    /// deployment. The outer hash and policy hash are Keccak-256, not SHA3-256.
+    pub fn v3_spec_commitment(&self) -> anyhow::Result<[u8; 32]> {
+        use sha3::{Digest, Keccak256};
+        self.check_provisional_exit_policy()?;
+        let Calibrated::Value(policy) = &self.exit else {
+            unreachable!()
+        };
+        let policy_bcs = bcs::to_bytes(policy)?;
+        let policy_hash = Keccak256::digest(&policy_bcs);
+        let mut preimage = Vec::with_capacity(V3_SPEC_COMMITMENT_V1_DOMAIN.len() + 64);
+        preimage.extend_from_slice(V3_SPEC_COMMITMENT_V1_DOMAIN);
+        preimage.extend_from_slice(&self.draft_hash()?);
+        preimage.extend_from_slice(&policy_hash);
+        let digest = Keccak256::digest(&preimage);
+        let mut commitment = [0; 32];
+        commitment.copy_from_slice(&digest);
+        Ok(commitment)
+    }
+
     /// Check the declared mode and requested execution mode. This does not
     /// route execution or authorize a profile.
     pub fn check_v3_execution_mode(&self, requested: ranvier_core::Mode) -> anyhow::Result<()> {
@@ -542,6 +581,56 @@ pub struct DataAvailabilitySpecV1 {
     pub forced_fee_per_work: Calibrated<u128>,
 }
 
+/// The six authenticated openings used by the proposed fixed escape ABI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExitRowKindV1 {
+    LegacyCoinStore,
+    ConversionMap,
+    ConversionTableItem,
+    PrimaryObjectGroup,
+    MetadataObjectGroup,
+    ExitRecipient,
+}
+
+/// Exact proposed entrypoint and canonical ABI, including pre-decode bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExitCallEncodingV1 {
+    ClaimEscapeBytes32BytesCanonicalAbi,
+}
+
+/// Owner-selected limits are provisional and cannot authorize an exit.
+/// The calldata cap includes the four-byte function selector. The row ceiling
+/// is an independent bound; it does not make the fixed six-row ABI variable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExitSpecV1 {
+    pub encoding: ExitCallEncodingV1,
+    /// Five balance Row tuples, followed by separate recipient bytes and proof.
+    pub openings: [ExitRowKindV1; 6],
+    pub max_rows: u64,
+    pub max_calldata_bytes: u64,
+    pub max_value_bytes: u64,
+    pub max_siblings_per_proof: u64,
+}
+
+/// Candidate only. The vault and proof verifier have not been qualified.
+pub fn provisional_exit_spec() -> ExitSpecV1 {
+    ExitSpecV1 {
+        encoding: ExitCallEncodingV1::ClaimEscapeBytes32BytesCanonicalAbi,
+        openings: [
+            ExitRowKindV1::LegacyCoinStore,
+            ExitRowKindV1::ConversionMap,
+            ExitRowKindV1::ConversionTableItem,
+            ExitRowKindV1::PrimaryObjectGroup,
+            ExitRowKindV1::MetadataObjectGroup,
+            ExitRowKindV1::ExitRecipient,
+        ],
+        max_rows: 8,
+        max_calldata_bytes: 81_920,
+        max_value_bytes: 4_096,
+        max_siblings_per_proof: 256,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -587,10 +676,11 @@ mod tests {
                 max_proof_nodes: Calibrated::Placeholder,
             },
             proving_work: ProvingCostPolicy {
-                schema_version: 5,
+                schema_version: 6,
                 batch_fixed: Calibrated::Placeholder,
-                issuance_batch_cost: Calibrated::Placeholder,
-                max_issuance_items: Calibrated::Placeholder,
+                issuance_base: Calibrated::Placeholder,
+                issuance_per_deposit: Calibrated::Placeholder,
+                max_deposits: Calibrated::Placeholder,
                 witness_byte: Calibrated::Placeholder,
                 authenticators: vec![],
                 signed_byte: Calibrated::Placeholder,
@@ -625,6 +715,7 @@ mod tests {
                 forced_fixed_bytes_overhead: Calibrated::Placeholder,
                 forced_fee_per_work: Calibrated::Placeholder,
             },
+            exit: Calibrated::Placeholder,
         }
     }
 
@@ -695,6 +786,11 @@ mod tests {
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_writes = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.witness.max_proof_nodes = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.batch_fixed = Calibrated::Value(1));
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.issuance_base = Calibrated::Value(1));
+        changes_hash!(
+            |s: &mut ExecutionSpecV1| s.proving_work.issuance_per_deposit = Calibrated::Value(1)
+        );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.max_deposits = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.witness_byte = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.signed_byte = Calibrated::Value(1));
         changes_hash!(|s: &mut ExecutionSpecV1| s.proving_work.execution_gas = Calibrated::Value(1));
@@ -782,6 +878,7 @@ mod tests {
             |s: &mut ExecutionSpecV1| s.data_availability.forced_fee_per_work =
                 Calibrated::Value(1)
         );
+        changes_hash!(|s: &mut ExecutionSpecV1| s.exit = Calibrated::Value(provisional_exit_spec()));
     }
 
     #[test]
@@ -858,30 +955,30 @@ mod tests {
             51, 51, 51, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 85, 85, 85, 85, 85, 85, 85, 85,
             85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85,
             85, 85, 1, 21, 0, 0, 0, 0, 0, 0, 0, 1, 22, 0, 0, 0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0,
-            0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 5, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32, 0,
-            1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0, 1,
-            36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1, 39,
-            0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0,
-            0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0, 0,
-            0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0, 1, 25, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 1, 5, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 0, 1, 32,
+            0, 1, 33, 0, 0, 0, 0, 0, 0, 0, 1, 34, 0, 0, 0, 0, 0, 0, 0, 1, 35, 0, 0, 0, 0, 0, 0, 0,
+            1, 36, 0, 0, 0, 0, 0, 0, 0, 1, 37, 0, 0, 0, 0, 0, 0, 0, 1, 38, 0, 0, 0, 0, 0, 0, 0, 1,
+            39, 0, 0, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0, 0, 0, 0, 0, 1, 41, 0, 0, 0, 0, 0, 0, 0, 1, 42,
+            0, 0, 0, 0, 0, 0, 0, 1, 43, 0, 0, 0, 0, 0, 0, 0, 1, 44, 0, 0, 0, 0, 0, 0, 0, 1, 45, 0,
+            0, 0, 0, 0, 0, 0, 1, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         assert_eq!(spec.canonical_bytes().unwrap(), expected);
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                43, 107, 46, 145, 90, 200, 78, 164, 44, 4, 83, 24, 163, 189, 237, 158, 113, 191,
-                13, 27, 17, 30, 37, 70, 248, 102, 42, 141, 157, 208, 147, 176
+                43, 3, 140, 185, 139, 226, 248, 178, 48, 166, 139, 199, 148, 45, 239, 135, 47, 8,
+                249, 51, 164, 10, 140, 16, 45, 178, 4, 170, 86, 86, 19, 150
             ]
         );
-        // Synthetic outer fields with the selected v5 policy. This is a test
+        // Synthetic outer fields with the selected v6 policy. This is a test
         // vector, not an approved spec pin.
         spec.proving_work = provisional_proving_cost_policy();
         assert_eq!(
             spec.draft_hash().unwrap(),
             [
-                165, 150, 60, 136, 157, 184, 43, 130, 214, 154, 237, 27, 77, 34, 235, 224, 168, 83,
-                234, 63, 232, 2, 223, 148, 188, 159, 47, 213, 143, 78, 109, 50
+                247, 2, 217, 166, 193, 34, 196, 113, 44, 249, 33, 140, 3, 197, 62, 254, 88, 248,
+                193, 47, 72, 5, 79, 203, 33, 69, 178, 29, 25, 157, 19, 88
             ]
         );
     }
@@ -1034,7 +1131,7 @@ mod tests {
     fn provisional_cost_policy_binds_selected_values_without_qualification() {
         use crate::proving_cost_policy::{AuthKind, PolicyError};
         let policy = provisional_proving_cost_policy();
-        assert_eq!(policy.schema_version, 5);
+        assert_eq!(policy.schema_version, 6);
         assert_eq!(policy.authenticators[0].kind, AuthKind::SingleEd25519);
         assert_eq!(
             policy.authenticators[0].forced_keep_allowed,
@@ -1122,6 +1219,109 @@ mod tests {
         verifier.scope = VerificationScopeV1::Nothing;
         spec.verifier_config = Calibrated::Value(verifier);
         assert!(spec.v3_verifier_config().is_err());
+    }
+
+    #[test]
+    fn v3_spec_commitment_matches_cross_language_vector() {
+        let embedded = CompiledExecutionSpecV1::from_embedded(
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec.bcs"),
+            include_bytes!("../fixtures/v3-diagnostic-spec/spec-digest.bin"),
+        )
+        .unwrap();
+        let mut spec = embedded.spec().clone();
+        assert!(spec.v3_spec_commitment().is_err());
+        spec.exit = Calibrated::Value(provisional_exit_spec());
+        let vector: serde_json::Value = serde_json::from_str(include_str!(
+            "../fixtures/v3-diagnostic-spec/v3-spec-commitment.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            vector["spec_sha3_domain_utf8"].as_str().unwrap().as_bytes(),
+            EXECUTION_SPEC_V1_DOMAIN
+        );
+        assert_eq!(
+            vector["commitment_domain_utf8"]
+                .as_str()
+                .unwrap()
+                .as_bytes(),
+            V3_SPEC_COMMITMENT_V1_DOMAIN
+        );
+        assert_eq!(vector["commitment_domain_has_nul"].as_bool(), Some(false));
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(&spec.canonical_bytes().unwrap()),
+            vector["spec_bcs_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex(&spec.draft_hash().unwrap()),
+            vector["spec_sha3_256_hex"].as_str().unwrap()
+        );
+        let Calibrated::Value(policy) = &spec.exit else {
+            unreachable!()
+        };
+        let policy_bcs = bcs::to_bytes(policy).unwrap();
+        assert_eq!(
+            hex(&policy_bcs),
+            vector["exit_policy_bcs_hex"].as_str().unwrap()
+        );
+        use sha3::{Digest, Keccak256};
+        assert_eq!(
+            hex(&Keccak256::digest(&policy_bcs)),
+            vector["exit_policy_keccak256_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex(&spec.v3_spec_commitment().unwrap()),
+            vector["v3_spec_commitment_keccak256_hex"].as_str().unwrap()
+        );
+        let original = spec.v3_spec_commitment().unwrap();
+        spec.chain_id = Calibrated::Value(5);
+        assert_ne!(spec.v3_spec_commitment().unwrap(), original);
+        let Calibrated::Value(ref mut policy) = spec.exit else {
+            unreachable!()
+        };
+        policy.max_calldata_bytes += 1;
+        assert!(spec.v3_spec_commitment().is_err());
+    }
+
+    #[test]
+    fn provisional_exit_policy_is_fixed_and_bound_but_unqualified() {
+        let mut spec = draft();
+        assert!(spec.check_provisional_exit_policy().is_err());
+        spec.exit = Calibrated::Value(provisional_exit_spec());
+        spec.check_provisional_exit_policy().unwrap();
+        let pin = spec.draft_hash().unwrap();
+        assert!(spec.validate_for_finalization(&pin).is_err());
+        let Calibrated::Value(exit) = &spec.exit else {
+            unreachable!()
+        };
+        assert_eq!(exit.openings.len(), 6);
+        assert_eq!(exit.max_rows, 8);
+        assert_eq!(exit.max_calldata_bytes, 81_920);
+        assert_eq!(exit.max_value_bytes, 4_096);
+        assert_eq!(exit.max_siblings_per_proof, 256);
+        // Enum discriminants, six fixed openings, then four little-endian u64s.
+        let expected: &[u8] = &[
+            0, 0, 1, 2, 3, 4, 5, 8, 0, 0, 0, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0,
+            0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(bcs::to_bytes(exit).unwrap(), expected);
+        assert_eq!(bcs::from_bytes::<ExitSpecV1>(expected).unwrap(), *exit);
+        macro_rules! reject_change {
+            ($change:expr) => {{
+                let mut altered = spec.clone();
+                let Calibrated::Value(ref mut candidate) = altered.exit else {
+                    unreachable!()
+                };
+                $change(candidate);
+                assert!(altered.check_provisional_exit_policy().is_err());
+                assert_ne!(altered.draft_hash().unwrap(), pin);
+            }};
+        }
+        reject_change!(|e: &mut ExitSpecV1| e.openings.swap(0, 1));
+        reject_change!(|e: &mut ExitSpecV1| e.max_rows = 6);
+        reject_change!(|e: &mut ExitSpecV1| e.max_calldata_bytes += 1);
+        reject_change!(|e: &mut ExitSpecV1| e.max_value_bytes += 1);
+        reject_change!(|e: &mut ExitSpecV1| e.max_siblings_per_proof += 1);
     }
 
     #[test]

@@ -48,7 +48,6 @@
 //! digest variants, non-`FRNK` engines, non-canonical compacts, trailing
 //! bytes, unknown authorities and targets that do not descend from the
 //! spec-derived genesis.
-#![cfg(test)]
 use parity_scale_codec::{Compact, Decode, Encode};
 use sp_core::{
     crypto::Pair as _,
@@ -56,7 +55,7 @@ use sp_core::{
     hashing::{blake2_256, sha2_256, twox_128},
     Blake2Hasher,
 };
-use sp_trie::{LayoutV1, TrieConfiguration};
+use sp_trie::{LayoutV0, LayoutV1, TrieConfiguration};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -157,6 +156,9 @@ fn parse_header(data: &[u8], offset: &mut usize) -> Option<Header> {
     let state_root = read_hash(data, offset)?;
     let extrinsics_root = read_hash(data, offset)?;
     let log_count = read_compact(data, offset)? as usize;
+    if log_count > data.len().saturating_sub(*offset) {
+        return None;
+    }
     let mut scale = Vec::new();
     scale.extend_from_slice(&parent);
     scale.extend_from_slice(&compact_bytes(number));
@@ -174,15 +176,15 @@ fn parse_header(data: &[u8], offset: &mut usize) -> Option<Header> {
                 scale.extend_from_slice(&engine);
                 let length = read_compact(data, offset)? as usize;
                 scale.extend_from_slice(&compact_bytes(length as u64));
-                let payload = data.get(*offset..*offset + length)?;
-                *offset += length;
+                let payload = data.get(*offset..offset.checked_add(length)?)?;
+                *offset = offset.checked_add(length)?;
                 scale.extend_from_slice(payload);
             }
             0 => {
                 let length = read_compact(data, offset)? as usize;
                 scale.extend_from_slice(&compact_bytes(length as u64));
-                let payload = data.get(*offset..*offset + length)?;
-                *offset += length;
+                let payload = data.get(*offset..offset.checked_add(length)?)?;
+                *offset = offset.checked_add(length)?;
                 scale.extend_from_slice(payload);
             }
             8 => {}
@@ -200,28 +202,39 @@ fn parse_header(data: &[u8], offset: &mut usize) -> Option<Header> {
 
 struct SignedBlock {
     header: Header,
+    // Each item is the complete SCALE encoding, including its compact length.
+    extrinsics: Vec<Vec<u8>>,
     justifications: Vec<([u8; 4], Vec<u8>)>,
 }
 
 fn parse_signed_block(data: &[u8], offset: &mut usize) -> Option<SignedBlock> {
     let header = parse_header(data, offset)?;
     let extrinsic_count = read_compact(data, offset)? as usize;
+    if extrinsic_count > data.len().saturating_sub(*offset) {
+        return None;
+    }
+    let mut extrinsics = Vec::new();
     for _ in 0..extrinsic_count {
-        let length = read_compact(data, offset)? as usize;
-        data.get(*offset..*offset + length)?;
-        *offset += length;
+        let start = *offset;
+        let length = u32::try_from(read_compact(data, offset)?).ok()? as usize;
+        data.get(*offset..offset.checked_add(length)?)?;
+        *offset = offset.checked_add(length)?;
+        extrinsics.push(data[start..*offset].to_vec());
     }
     let option = *data.get(*offset)?;
     *offset += 1;
     let mut justifications = Vec::new();
     if option == 1 {
         let count = read_compact(data, offset)? as usize;
+        if count > data.len().saturating_sub(*offset) {
+            return None;
+        }
         for _ in 0..count {
             let engine: [u8; 4] = data.get(*offset..*offset + 4)?.try_into().ok()?;
             *offset += 4;
             let length = read_compact(data, offset)? as usize;
-            let blob = data.get(*offset..*offset + length)?.to_vec();
-            *offset += length;
+            let blob = data.get(*offset..offset.checked_add(length)?)?.to_vec();
+            *offset = offset.checked_add(length)?;
             justifications.push((engine, blob));
         }
     } else if option != 0 {
@@ -229,6 +242,7 @@ fn parse_signed_block(data: &[u8], offset: &mut usize) -> Option<SignedBlock> {
     }
     Some(SignedBlock {
         header,
+        extrinsics,
         justifications,
     })
 }
@@ -257,6 +271,9 @@ fn parse_justification(data: &[u8]) -> Option<Justification> {
     let target_hash = read_hash(data, &mut offset)?;
     let target_number = read_u32(data, &mut offset)?;
     let count = read_compact(data, &mut offset)? as usize;
+    if count > data.len().saturating_sub(offset) {
+        return None;
+    }
     let mut precommits = Vec::new();
     for _ in 0..count {
         let pre_target = read_hash(data, &mut offset)?;
@@ -272,6 +289,9 @@ fn parse_justification(data: &[u8]) -> Option<Justification> {
         });
     }
     let ancestry_count = read_compact(data, &mut offset)? as usize;
+    if ancestry_count > data.len().saturating_sub(offset) {
+        return None;
+    }
     let mut votes_ancestries = Vec::new();
     for _ in 0..ancestry_count {
         votes_ancestries.push(parse_header(data, &mut offset)?);
@@ -360,22 +380,34 @@ struct Chain {
     by_hash: HashMap<[u8; 32], Header>,
 }
 
-fn export_chain() -> (Vec<SignedBlock>, Chain) {
-    let export = fixture_bytes("export.bin");
+fn parse_export(export: &[u8]) -> Result<(Vec<SignedBlock>, Chain), String> {
     let mut offset = 0;
-    // `export_blocks` writes the u64 block count with plain `Encode`
-    // (`output.write_all(&len.encode())`), not a Vec compact prefix.
-    let count = read_u64(&export, &mut offset).unwrap() as usize;
+    // `export_blocks` writes a plain u64 block count, not a Vec prefix.
+    let count = read_u64(export, &mut offset).ok_or("missing block count")?;
+    if count == 0 || count > export.len() as u64 {
+        return Err("invalid block count".into());
+    }
     let mut blocks = Vec::new();
-    for _ in 0..count {
-        blocks.push(parse_signed_block(&export, &mut offset).unwrap());
-    }
-    assert_eq!(offset, export.len());
     let mut by_hash = HashMap::new();
-    for block in &blocks {
-        by_hash.insert(block.header.hash(), clone_header(&block.header));
+    for _ in 0..count {
+        let block = parse_signed_block(export, &mut offset).ok_or("invalid signed block")?;
+        if by_hash
+            .insert(block.header.hash(), clone_header(&block.header))
+            .is_some()
+        {
+            return Err("duplicate block".into());
+        }
+        blocks.push(block);
     }
-    (blocks, Chain { by_hash })
+    if offset != export.len() {
+        return Err("trailing export bytes".into());
+    }
+    Ok((blocks, Chain { by_hash }))
+}
+
+#[cfg(test)]
+fn export_chain() -> (Vec<SignedBlock>, Chain) {
+    parse_export(&fixture_bytes("export.bin")).unwrap()
 }
 
 fn clone_header(header: &Header) -> Header {
@@ -545,6 +577,228 @@ fn verify_justification(
         return Err("unused votes-ancestry headers".into());
     }
     Ok(())
+}
+
+/// Verify an export ending at the claimed finalized hash against the pinned
+/// spec-derived genesis and its genesis GRANDPA authority set. This accepts
+/// only a contiguous chain beginning at block 1 and a valid FRNK justification
+/// attached to the claimed final block. Authority-set changes are unsupported.
+pub struct VerifiedHeader {
+    pub block_number: u64,
+    pub block_hash: [u8; 32],
+    pub state_root: [u8; 32],
+    pub extrinsics_root: [u8; 32],
+}
+
+pub struct VerifiedFinality {
+    pub block_number: u64,
+    pub block_hash: [u8; 32],
+    pub state_root: [u8; 32],
+    pub extrinsics_root: [u8; 32],
+    pub ancestor: Option<VerifiedHeader>,
+}
+
+pub fn verify_export(export: &[u8], finalized_hash: [u8; 32]) -> Result<VerifiedFinality, String> {
+    verify_export_with_ancestor(export, finalized_hash, None)
+}
+
+/// Also authenticate one requested header from the contiguous finalized chain.
+/// The pinned genesis itself is not in the export and cannot be selected.
+pub fn verify_export_with_ancestor(
+    export: &[u8],
+    finalized_hash: [u8; 32],
+    ancestor_hash: Option<[u8; 32]>,
+) -> Result<VerifiedFinality, String> {
+    let anchors = anchors();
+    let (blocks, chain) = parse_export(export)?;
+    let mut previous = anchors.genesis_hash;
+    for (index, block) in blocks.iter().enumerate() {
+        if block.header.number != index as u64 + 1 || block.header.parent != previous {
+            return Err("export is not contiguous from the pinned genesis".into());
+        }
+        previous = block.header.hash();
+    }
+    if previous != finalized_hash {
+        return Err("finalized hash does not match export tip".into());
+    }
+    let tip = blocks.last().ok_or("empty export")?;
+    let mut found = false;
+    for block in &blocks {
+        for (engine, blob) in &block.justifications {
+            let proof = parse_justification(blob).ok_or("justification did not decode")?;
+            if proof.target_hash != block.header.hash()
+                || proof.target_number as u64 != block.header.number
+            {
+                return Err("justification target differs from its block".into());
+            }
+            verify_justification(&anchors, &chain, *engine, blob, GENESIS_SET_ID)?;
+            if proof.target_hash == finalized_hash {
+                found = true;
+            }
+        }
+    }
+    if !found {
+        return Err("finalized block has no verified justification".into());
+    }
+    let ancestor = match ancestor_hash {
+        Some(hash) => {
+            let header = chain
+                .by_hash
+                .get(&hash)
+                .ok_or("ancestor hash not in export")?;
+            Some(VerifiedHeader {
+                block_number: header.number,
+                block_hash: hash,
+                state_root: header.state_root,
+                extrinsics_root: header.extrinsics_root,
+            })
+        }
+        None => None,
+    };
+    Ok(VerifiedFinality {
+        block_number: tip.header.number,
+        block_hash: finalized_hash,
+        state_root: tip.header.state_root,
+        extrinsics_root: tip.header.extrinsics_root,
+        ancestor,
+    })
+}
+
+/// Authenticate the exact SCALE-encoded extrinsic at `index` in `block_hash`.
+///
+/// `extrinsic` includes the compact byte-length prefix, as in `chain_getBlock`
+/// and the exported `OpaqueExtrinsic`. This authenticates bytes and position,
+/// not their meaning or their relationship to an Ethereum transaction.
+/// The complete exported block body is needed to recompute the ordered trie.
+/// The pinned runtime's system version 1 uses V0 for the extrinsics trie:
+/// see `RuntimeVersion::extrinsics_root_state_version`, `frame_system::
+/// extrinsics_root` and `sp_io` in SDK revision cacb431. A future incompatible
+/// layout fails closed on the root comparison rather than being inferred.
+pub fn verify_extrinsic_inclusion(
+    export: &[u8],
+    finalized_hash: [u8; 32],
+    block_hash: [u8; 32],
+    index: usize,
+    extrinsic: &[u8],
+) -> Result<VerifiedHeader, String> {
+    let verified = verify_export_with_ancestor(export, finalized_hash, Some(block_hash))?;
+    let header = verified.ancestor.ok_or("missing verified block")?;
+    let (blocks, _) = parse_export(export)?;
+    let block = blocks
+        .iter()
+        .find(|block| block.header.hash() == block_hash)
+        .ok_or("block hash not in export")?;
+    let root = <LayoutV0<Blake2Hasher> as TrieConfiguration>::ordered_trie_root(
+        block.extrinsics.iter().map(|xt| xt.as_slice()),
+    );
+    if root.as_bytes() != &header.extrinsics_root {
+        return Err("extrinsics root mismatch".into());
+    }
+    if block.extrinsics.get(index).map(Vec::as_slice) != Some(extrinsic) {
+        return Err("extrinsic bytes or index mismatch".into());
+    }
+    Ok(header)
+}
+
+#[test]
+fn reusable_export_verifier_checks_tip_and_input() {
+    let export = fixture_bytes("export.bin");
+    let evidence: serde_json::Value = serde_json::from_str(&fixture_str("evidence.json")).unwrap();
+    let hash: [u8; 32] = unhex(evidence["finalized_head"].as_str().unwrap())
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        verify_export(&export, hash).unwrap().block_number,
+        evidence["finalized_number"].as_u64().unwrap()
+    );
+    let verified = verify_export(&export, hash).unwrap();
+    let (blocks, _) = parse_export(&export).unwrap();
+    assert_eq!(
+        verified.state_root,
+        blocks.last().unwrap().header.state_root
+    );
+    let first = &blocks.first().unwrap().header;
+    let with_ancestor = verify_export_with_ancestor(&export, hash, Some(first.hash())).unwrap();
+    let ancestor = with_ancestor.ancestor.unwrap();
+    assert_eq!(ancestor.block_hash, first.hash());
+    assert_eq!(ancestor.block_number, first.number);
+    assert_eq!(ancestor.state_root, first.state_root);
+    assert!(verify_export_with_ancestor(&export, hash, Some([0; 32])).is_err());
+    let tip = blocks.last().unwrap();
+    let mut suffix = vec![1];
+    suffix.extend_from_slice(&compact_bytes(tip.justifications.len() as u64));
+    for (engine, blob) in &tip.justifications {
+        suffix.extend_from_slice(engine);
+        suffix.extend_from_slice(&compact_bytes(blob.len() as u64));
+        suffix.extend_from_slice(blob);
+    }
+    assert!(export.ends_with(&suffix));
+    let mut no_tip_proof = export[..export.len() - suffix.len()].to_vec();
+    no_tip_proof.push(0);
+    assert!(verify_export(&no_tip_proof, hash).is_err());
+    assert!(verify_export(&export, [0; 32]).is_err());
+    assert!(verify_export(&export[..export.len() - 1], hash).is_err());
+    let mut trailing = export.clone();
+    trailing.push(0);
+    assert!(verify_export(&trailing, hash).is_err());
+}
+
+#[test]
+fn extrinsic_inclusion_authenticates_full_scale_bytes_and_body() {
+    let export = fixture_bytes("export.bin");
+    let evidence: serde_json::Value = serde_json::from_str(&fixture_str("evidence.json")).unwrap();
+    let finalized: [u8; 32] = unhex(evidence["finalized_head"].as_str().unwrap())
+        .try_into()
+        .unwrap();
+    let (blocks, _) = parse_export(&export).unwrap();
+    for block in &blocks {
+        let root = <LayoutV0<Blake2Hasher> as TrieConfiguration>::ordered_trie_root(
+            block.extrinsics.iter().map(|xt| xt.as_slice()),
+        );
+        assert_eq!(root.as_bytes(), &block.header.extrinsics_root);
+    }
+    let block = blocks
+        .iter()
+        .find(|b| b.extrinsics.len() >= 2)
+        .expect("fixture has a block with at least two extrinsics");
+    let xt = &block.extrinsics[0];
+    let hash = block.header.hash();
+    assert_eq!(
+        verify_extrinsic_inclusion(&export, finalized, hash, 0, xt)
+            .unwrap()
+            .extrinsics_root,
+        block.header.extrinsics_root
+    );
+    assert!(
+        verify_extrinsic_inclusion(&export, finalized, hash, block.extrinsics.len(), xt).is_err()
+    );
+    let mut changed = xt.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    assert!(verify_extrinsic_inclusion(&export, finalized, hash, 0, &changed).is_err());
+    assert!(verify_extrinsic_inclusion(&export, finalized, [0; 32], 0, xt).is_err());
+    // Mutating the body without touching the signed header must fail the root check.
+    let mut corrupt = export.clone();
+    let start = corrupt
+        .windows(block.header.scale.len())
+        .position(|w| w == block.header.scale)
+        .unwrap();
+    let body_start =
+        start + block.header.scale.len() + compact_bytes(block.extrinsics.len() as u64).len();
+    assert_eq!(&corrupt[body_start..body_start + xt.len()], xt);
+    let other = &block.extrinsics[1];
+    let other_start = body_start + xt.len();
+    assert_eq!(&corrupt[other_start..other_start + other.len()], other);
+    corrupt[other_start + other.len() - 1] ^= 1;
+    assert_eq!(
+        verify_extrinsic_inclusion(&corrupt, finalized, hash, 0, xt)
+            .err()
+            .as_deref(),
+        Some("extrinsics root mismatch")
+    );
+    // Omitting the SCALE length prefix cannot authenticate the item.
+    let mut prefix = 0;
+    read_compact(xt, &mut prefix).unwrap();
+    assert!(verify_extrinsic_inclusion(&export, finalized, hash, 0, &xt[prefix..]).is_err());
 }
 
 #[test]

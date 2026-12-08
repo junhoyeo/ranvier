@@ -32,6 +32,7 @@ move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha3 = "0.9"
 rayon = "1"
 anyhow = "1"
 num_cpus = "1"
@@ -68,6 +69,9 @@ aptos-vm-logging = { git = "https://github.com/aptos-labs/aptos-core", rev = "e3
 aptos-keygen = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-transaction-simulation = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 move-binary-format = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+# Test-only wallet signer for the chain-184 Ethereum wallet experiment.
+libsecp256k1 = "0.7.2"
+tiny-keccak = { version = "2.0.2", features = ["keccak"] }
 
 # Patches on the upstream workspace root do not propagate to git dependents.
 # aptos-dkg passes dynamically borrowed labels, unsupported by crates.io merlin.

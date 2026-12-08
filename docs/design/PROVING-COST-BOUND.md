@@ -5,7 +5,7 @@
 for an accepted batch is:
 
 ```text
-batch_cost = F + D_issue_batch * issuance_item_count
+batch_cost = F + D_issue(deposit_count)
            + W * total_batch_witness_bytes + Σ consumed_item(item_cost)
 
 Kept transaction: item_cost = A[auth_kind] + B * signed_bytes + C_exec * execution_gas + C_io * io_gas
@@ -13,7 +13,7 @@ Forced Discard:   item_cost = D_discard + B * signed_bytes
 ```
 
 The sum contains each user Kept transaction and each separately proven forced
-Discard exactly once. System issuance enters only through D_issue_batch, not
+Discard exactly once. System issuance enters only through D_issue(deposit_count), not
 through the user A/B/C terms. Ordinary discarded candidates are excluded. D_discard is
 an uncalibrated, pinned constant for re-verifying a forced discard reason.
 
@@ -26,8 +26,8 @@ proving bound or authorization to open deployments.
 ## Meaning and authoritative inputs
 
 The single independently pinned `ExecutionSpec` binds F, W, each permitted
-`A[auth_kind]`, B, C_exec, C_io, D_discard, D_issue_batch,
-the maximum issuance-item count, their units and rounding, budget and structural caps,
+`A[auth_kind]`, B, C_exec, C_io, D_discard, D_issue_base, D_issue_per_deposit,
+the maximum deposit count, their units and rounding, budget and structural caps,
 authenticator allowlist/count, exact gas schedule, feature/verifier config,
 implementation identity and outcome rules. Coefficients are nonnegative;
 both the liveness inequality and settlement check use the same pinned,
@@ -35,20 +35,20 @@ fixed-width checked arithmetic and rounding. F, W and B must cover the
 applicable DA and framing work, not just the fixed hash base. A witness never supplies spec
 values. A v3 vault pins the spec hash and the guest commits it. Calibration
 fields remain `Placeholder` and finalization fails closed until qualification.
-The policy's version 5 BCS schema replaces all earlier draft layouts, including
-intermediate version 2, 3 and 4 drafts. Those drafts are abandoned; their spec digests
+The policy's version 6 BCS schema replaces all earlier draft layouts, including
+intermediate version 2, 3, 4 and 5 drafts. Those drafts are abandoned; their spec digests
 are not valid for this layout. A new execution-spec digest is required and
 there is no implicit migration.
 
 * `F` is the per-batch fixed allowance for setup, root/witness verification
   base and DA hash base. It must also account for any fixed finalization work.
-* `D_issue_batch` covers one current-profile system issuance item, which has
-  exactly two deposits. It is distinct from user-transaction authentication
-  and gas. F is the general batch allowance, distinct from this item charge.
-  At most one issuance item is permitted per batch; the actual item count and
-  shape need deterministic enforcement. A variable-count guest
-  requires new calibration. Its whole-wrapper sample overlaps other work, so
-  this additive model does not independently identify issuance cost.
+* `D_issue(0) = 0`; for positive n, `D_issue(n) = D_issue_base + n *
+  D_issue_per_deposit`. The selected cap is four ordered deposits per batch.
+  F is the general batch allowance, distinct from issuance. The guest must
+  authenticate each record, its maturity and the old prefix and enforce the
+  count. These provisional terms are not calibrated by a variable-count guest.
+  Historical whole-wrapper samples overlap other work, so this additive model
+  does not independently identify issuance cost.
 * `total_batch_witness_bytes` is the byte length of the canonical sealed witness
   the guest receives and authenticates. This is one batch-wide charge, not a
   sum of per-transaction estimates. Specify exact byte framing and ensure the
@@ -147,7 +147,7 @@ The selected liveness condition pins K, the maximum forced items consumed per
 batch, and requires the spec-level checked inequality:
 
 ```text
-F + D_issue_batch * max_issuance_items
+F + D_issue(max_deposits)
   + W * max_batch_witness_bytes
   + K * (B * max_forced_tx_bytes + max(D_discard, A_forced_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas))
   <= batch_budget
@@ -172,10 +172,10 @@ Generic structural validation permits a single-only inventory and arbitrary
 allowance amounts; finalization must separately compare the complete owner-
 selected inventory and A/3A amounts against the independently pinned profile.
 
-The pinned issuance item cap is at most one for the current guest. The
-nonnegative item cost and cap use checked multiplication and addition; the
-reservation includes one item whenever issuance is allowed. The actual
-issuance path, item shape and count still need deterministic enforcement.
+The pinned deposit cap is at most four. The nonnegative base and per-deposit
+cost use checked multiplication and addition; the reservation uses the maximum
+permitted count, and is zero if that maximum is zero. The actual issuance path,
+record authentication and count still need deterministic enforcement.
 
 `max_forced_execution_gas` and `max_forced_io_gas` are independently justified
 upper bounds on the reported components for every admissible forced Keep,
@@ -255,7 +255,8 @@ Owner-designated provisional diagnostic scenarios are F = 85,535,726 PGU/batch,
 A = 85,535,726 PGU once per Kept transaction of the pinned authenticator kind,
 not per signer, B = 4,518 PGU/signed byte, W = 119 PGU/witness byte, and
 C_exec = 1,237,514 PGU/external execution gas, C_io = 202,106 PGU/external
-IO gas, D_issue_batch = 229,320,068 PGU and budget = 1,500,000,000 PGU. The
+IO gas, D_issue_base = 85,535,726 PGU, D_issue_per_deposit = 115,000,000 PGU
+and budget = 1,500,000,000 PGU. The
 proposed verifier cap is 2,048 function definitions per module, to be pinned
 in the effective verifier configuration, not enforced by this cost schema.
 C_io is a residual from one read/write comparison, not a bound on other IO
@@ -268,7 +269,7 @@ unqualified. These checks do not establish an
 independent loading coefficient, a near-cap result, or failure-path coverage.
 No separate loading allowance or gas-schedule change is selected. The owner
 also specified provisional K = 2, D_discard = 85,535,726 PGU, witness cap
-4,194,304 bytes and one issuance item; user byte/exec/IO caps are
+2,097,152 bytes and four deposits; user byte/exec/IO caps are
 65,536/500/2,000, and forced caps are 4,096/100/200. The gas caps refer to
 external FeeStatement components, not signed max gas. D_discard is unmeasured,
 the caps are unqualified, and these scenarios do not activate a policy or
@@ -295,7 +296,7 @@ only loader/body gas, with a 1,000,000 internal/external scale. These are not
 coefficients for C_exec or C_io, proof time, a worst case, or evidence that other paths fit.
 See `docs/evidence/proving-work-real-gas-61c133a.md` and its extended note.
 
-Calibrate F, D_issue_batch, every A, B, W, C_exec, C_io, D_discard, the margin and all required caps only after
+Calibrate F, D_issue_base, D_issue_per_deposit, every A, B, W, C_exec, C_io, D_discard, the margin and all required caps only after
 production-relevant signed native/guest runs, authenticator shapes, witness
 extremes, publish successes/failures, OOG/cleanup and held-out adversarial
 workloads are measured. Separately qualify proofs, memory and economic

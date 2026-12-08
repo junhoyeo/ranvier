@@ -26,14 +26,14 @@ requirement, not an implemented or qualified v3 path. The DA queue's `N` and
 `K`, envelope schema, and resource limits are not pinned here. The provisional
 proving-work policy separately selects a forced-item count of 2 and diagnostic
 resource estimates. That count is not an authenticated DA queue `K`; their
-relationship must be resolved before a final spec pin. The v5 wire format and
+relationship must be resolved before a final spec pin. The v6 wire format and
 values remain provisional and do not authorize finalization.
 
 The draft binds v3 to sequential-only execution. Block-STM execution is not
 allowed for v3 until separately proven and selected. A diagnostic check rejects
 parallel and comparison modes; it is not wired into the native or guest runtime.
 
-The draft embeds the v5 `ProvingCostPolicy` as its sole proving-cost section.
+The draft embeds the v6 `ProvingCostPolicy` as its sole proving-cost section.
 The provisional constructor binds the selected numerical estimates and the two
 protocol authenticator kinds: legacy or SingleSender Ed25519 at A, and an
 Ed25519 sender plus Ed25519 fee payer with no secondary signers at 3A. The
@@ -42,11 +42,13 @@ provisional estimates, not qualified bounds. Only the single kind is eligible
 for a forced Keep. Unsupported forced shapes require an authenticated Discard;
 unsupported ordinary shapes are rejected. The shape classifier itself does not
 verify signatures or authenticate a transaction or queue item. The reservation
-is 1,350,406,078 against a 1,500,000,000 budget, but this arithmetic does not
+is 1,417,060,648 against a 1,500,000,000 budget, but this arithmetic does not
 establish liveness or cost coverage. The spec binds a minimum user gas-unit
 price of at least 1; a zero-price user transaction must be rejected at
-admission. Only fixed system issuance uses zero price, without user-slot
-refunds. A draft observer checks the SHA3-256 of the authenticated canonical
+admission. Only system issuance uses zero price, without user-slot refunds. The draft
+permits at most four deposits; its provisional cost is zero at count zero and
+85,535,726 + 115,000,000 × count for positive counts. These values are not
+calibrated on the variable-count guest. A draft observer checks the SHA3-256 of the authenticated canonical
 GasScheduleV2 bytes, compares its effective minimum with the declared minimum,
 and checks the VM environment's effective minimum. Callers must independently
 pin the state root and version and bind that same state to execution. This does
@@ -64,6 +66,35 @@ responsibility. The observer compares the effective runtime config and bytes.
 The upstream default remains unchanged. Native draft execution is unqualified;
 the guest path and finalization are not wired. The #273 global research overlay
 is not per-environment integration and must not be treated as one.
+
+The provisional exit section commits to `claimEscape(bytes32,bytes)` with a
+fixed six-opening ABI: legacy CoinStore, conversion-map resource, conversion
+table item, primary ObjectGroup, metadata ObjectGroup, and the persisted
+ExitRecipient value and JMT proof. The inner ABI is the fixed tuple of five
+balance `Row` values, followed by separate persisted-recipient bytes and proof;
+it is not six interchangeable `Row` tuples. Eight rows is only an upper
+ceiling; it does not permit a variable-row ABI. The candidate caps total `msg.data` at 81,920
+bytes including the four-byte selector, each value at 4,096 bytes, and each
+proof at 256 siblings. Canonical calldata has length 4 modulo 32. Bounds,
+offsets, lengths, order and padding must be checked before `abi.decode`. These
+are draft declarations, not an implemented vault, authenticated proof, parser,
+or authority to pay. The spec pin must be independently trusted, never supplied
+by the exit witness. Parser review and vault/spec integration remain open.
+
+The proposed #270 v3 public-value spec field uses a versioned component
+commitment, not the bare execution-spec SHA3 digest:
+
+`Keccak256(b"ranvier/v3-spec-commitment/v1" || full_spec_sha3_256 || Keccak256(exit_policy_bcs))`
+
+The commitment domain has no trailing NUL. `full_spec_sha3_256` is the existing
+SHA3-256 digest over the execution-spec domain (which does have a trailing NUL)
+and the full canonical spec BCS. `exit_policy_bcs` is the canonical 39-byte
+`ExitSpecV1`, not its outer `Calibrated` tag. The guest must derive both
+components from the same build-owned spec and expose their commitment in public
+values; the vault must derive the same commitment from its constructor inputs
+and check every proof's public value against it. Equality alone does not approve
+the constructor inputs, authenticate a profile, qualify a guest or authorize a
+deployment. The guest and vault integrations are not implemented here.
 
 Its staged-module `S` term, total-item and admission bounds, and outcome
 policies are not yet represented. The relationship between its limits and the

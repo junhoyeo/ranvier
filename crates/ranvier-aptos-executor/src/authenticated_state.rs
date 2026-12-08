@@ -26,6 +26,10 @@ use std::{
     sync::Mutex,
 };
 
+/// Current sparse decoder bounds. A future execution spec may set lower bounds.
+pub const MAX_WITNESS_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_WITNESS_ROWS: usize = 4096;
+
 /// One authenticated parent-state row. `internal_children` is parallel to the
 /// root-to-leaf siblings. Non-placeholder opaque siblings need a full internal
 /// node preimage: a verified hash alone does not authenticate its node type.
@@ -108,13 +112,13 @@ impl WitnessState {
     /// Parse canonical bounded bytes, verify every row and authenticate sibling types.
     pub fn new(root: HashValue, version: u64, bytes: &[u8]) -> Result<Self> {
         ensure!(version < u64::MAX, "exhausted version");
-        ensure!(bytes.len() <= 8 * 1024 * 1024, "oversized state witness");
+        ensure!(bytes.len() <= MAX_WITNESS_BYTES, "oversized state witness");
         #[cfg(all(target_os = "zkvm", target_arch = "riscv64"))]
         let witness = crate::fast_witness::decode(bytes)?;
         #[cfg(not(all(target_os = "zkvm", target_arch = "riscv64")))]
         let witness: Vec<WitnessRow> = bcs::from_bytes(bytes)?;
         ensure!(
-            !witness.is_empty() && witness.len() <= 4096,
+            !witness.is_empty() && witness.len() <= MAX_WITNESS_ROWS,
             "invalid witness row count"
         );
         ensure!(bcs::to_bytes(&witness)? == bytes, "noncanonical witness");

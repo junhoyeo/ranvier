@@ -1,0 +1,44 @@
+--- a/aptos-framework/sources/tao_deposit.move
++++ b/aptos-framework/sources/tao_deposit.move
+@@ -97,7 +97,14 @@
+         out
+     }
+ 
++    /// The 32-byte settlement instance fixed at genesis. `consume` never
++    /// rewrites it; the settlement guest pins the same `Consumed.instance`.
+     #[view]
++    public fun instance(): vector<u8> acquires Consumed {
++        borrow_global<Consumed>(@aptos_framework).instance
++    }
++
++    #[view]
+     public fun next_index(): u64 acquires Consumed {
+         borrow_global<Consumed>(@aptos_framework).next_index
+     }
+--- a/aptos-framework/sources/account/account_abstraction.move
++++ b/aptos-framework/sources/account/account_abstraction.move
+@@ -192,12 +192,23 @@
+         );
+     }
+ 
+-    public entry fun initialize(aptos_framework: &signer) {
++    public entry fun initialize(aptos_framework: &signer) acquires DerivableDispatchableAuthenticator {
+         system_addresses::assert_aptos_framework(aptos_framework);
+         move_to(
+             aptos_framework,
+             DerivableDispatchableAuthenticator::V1 { auth_functions: big_ordered_map::new_with_config(0, 0, false) }
+         );
++        // Ranvier local experiment: the genesis host calls this once with the
++        // framework signer, so the typed-action authenticator is registered by
++        // framework authority before any user transaction exists.
++        DerivableDispatchableAuthenticator[@aptos_framework].auth_functions.add(
++            function_info::new_function_info_from_address(
++                @aptos_framework,
++                string::utf8(b"eip712_account"),
++                string::utf8(b"authenticate"),
++            ),
++            DerivableRegisterValue::Empty,
++        );
+     }
+ 
+     inline fun resource_addr(source: address): address {
