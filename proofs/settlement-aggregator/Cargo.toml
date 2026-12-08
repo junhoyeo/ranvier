@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[workspace]
+
+[package]
+name = "ranvier-settlement-aggregator"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# Both declarations are intentional. `verify` must remain enabled through the
+# final RV64 guest graph; the call below is otherwise unavailable or inert.
+sp1-zkvm = { version = "=6.10.0", default-features = false, features = ["lib", "verify", "bump"] }
+sp1-lib = { version = "=6.10.0", default-features = false, features = ["verify"] }
+ranvier-core = { path = "../../crates/ranvier-core" }

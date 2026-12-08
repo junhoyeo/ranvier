@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[workspace]
+
+[package]
+name = "ranvier-settlement-aggregator-host"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+ranvier-core = { path = "../../crates/ranvier-core" }
+sp1-sdk = { version = "=6.10.0", default-features = false }
+
+[dev-dependencies]
+slop-algebra = "=6.10.0"
+sp1-hypercube = "=6.10.0"
+sp1-primitives = "=6.10.0"

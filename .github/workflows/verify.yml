@@ -75,6 +75,7 @@ jobs:
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir tools/aa-context-probe/move --fetch-deps-only
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ranvier-aptos-executor/Cargo.toml
+          cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path proofs/settlement-aggregator-host/Cargo.toml
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path tools/aa-context-probe/Cargo.toml
       - name: Compile and test the Move vault
         shell: bash .github/ci/loopback-only {0}
@@ -140,6 +141,10 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --tests -j 2 -- --test-threads=1
+      - name: Test compressed-proof aggregation input framing
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path proofs/settlement-aggregator-host/Cargo.toml -j 2
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |
