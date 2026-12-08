@@ -177,7 +177,11 @@ Not verifiable here, and not claimed:
 - **EVM contracts.** `contracts/aptos-jmt` and `contracts/v3-settlement` need
   Foundry (`forge`), which is not installed; the Solidity tests were not run.
 - **Testnet.** No publish, no transaction, no funded key. The HTTP acceptance
-  path from #214 was not exercised end to end here; it runs in CI.
+  path from #214 was not exercised end to end here; the workflow runs it.
+- **Hosted CI.** The `Verify Ranvier` workflow does not start on this account
+  right now. Both jobs fail within three seconds with no runner assigned, and
+  every recent run on every branch, including documentation-only branches,
+  fails the same way. The results above are local.
 
 ## 5. Still open for a follow-up
 
