@@ -34,14 +34,15 @@ mod runtime_type_checks;
 mod runtime_type_checks_async;
 pub use runtime_type_checks_async::TypeChecker;
 mod storage;
-pub use storage::{mark_module_hashes_verified, take_verified_module_cache_misses};
+pub use storage::take_verified_module_cache_misses;
 
 pub use loader::{Function, LoadedFunction, LoadedFunctionOwner, Module, Script};
 pub use storage::{
     code_storage::CodeStorage,
     dependencies_gas_charging::check_dependencies_and_charge_gas,
     environment::{
-        ambassador_impl_WithRuntimeEnvironment, RuntimeEnvironment, WithRuntimeEnvironment,
+        ambassador_impl_WithRuntimeEnvironment, AssumedVerifiedParentModules, RuntimeEnvironment,
+        VerifierIdentity, WithRuntimeEnvironment,
     },
     implementations::{
         unsync_code_storage::{AsUnsyncCodeStorage, UnsyncCodeStorage},

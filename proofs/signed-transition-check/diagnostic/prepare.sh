@@ -19,12 +19,13 @@ tar -xzf rand-0.7.3.crate -C "$out"
 tar -xzf rand_core-0.5.1.crate -C "$out"
 cd "$out"
 patch -p1 < "$probe/diagnostic/rand-no-guest-os-entropy.patch"
-# Mirror the two relative dependency paths in the probe manifest.
+# Mirror the relative dependency paths in the historical probe manifest.
 mkdir proofs
 ln -s "$repo/crates" crates
 ln -s "$repo/Cargo.toml" Cargo.toml  # ranvier-core inherits the workspace package metadata.
 mkdir -p proofs/signed-transition-check/src
-cp "$probe/Cargo.toml" "$probe/Cargo.lock" proofs/signed-transition-check/
+# Keep the measured probe graph independent of current workspace patches.
+cp "$probe/diagnostic/Cargo.toml" "$probe/diagnostic/Cargo.lock" proofs/signed-transition-check/
 cp "$probe/src/main.rs" proofs/signed-transition-check/src/
 cat >> proofs/signed-transition-check/Cargo.toml <<'PATCHES'
 rand = { path = "../../rand-0.7.3" }

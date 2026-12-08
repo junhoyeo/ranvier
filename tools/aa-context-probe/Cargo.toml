@@ -19,3 +19,8 @@ sha3 = "0.10"
 hex = "0.4"
 [patch.crates-io]
 merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+
+[patch."https://github.com/aptos-labs/aptos-core"]
+"aptos-block-executor" = { path = "../../patches/aptos-block-executor-verify-once" }
+"aptos-vm-environment" = { path = "../../patches/aptos-vm-environment-boundary" }
+"move-vm-runtime" = { path = "../../patches/move-vm-runtime" }

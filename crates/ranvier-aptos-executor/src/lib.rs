@@ -5,18 +5,31 @@
 //! This crate does not submit transactions on-chain.
 //! See this crate's README for the native build instructions.
 
+#[cfg(test)]
+pub(crate) static VERIFIER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(test)]
+mod verify_once_tests;
+
+pub mod archive_replay;
 pub mod authenticated_state;
+pub mod execution_spec;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 mod fast_witness;
 pub mod profile;
+pub mod proving_cost_policy;
+pub mod proving_work_spec;
+pub mod verifier_spec;
 mod snapshot;
 pub mod storage_principal;
 pub mod tao_system_dispatch;
+pub mod fee_allocation;
 mod vm;
 pub mod wire;
 pub mod withdrawal_effects;
 pub use snapshot::{apply_outputs, state_commitment, StateSnapshot};
 pub use vm::AptosExecutor;
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+pub use move_vm_runtime::VerifierIdentity;
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

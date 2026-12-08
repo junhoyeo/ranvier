@@ -1,5 +1,7 @@
 # Chain184 sparse signed-block native experiment
 
+**In short.** This note asks whether the chain-184 payment window can be executed against only the state rows it touches, each proven against the parent root, instead of the full snapshot. Natively it can: the VM read 78 distinct keys (73 present, 5 absent), the openings were 259,848 bytes against a 590,752-byte full parent, and the outputs and every intermediate root matched full-state execution. This is a native experiment with the original RNG. No guest ran and nothing was proven. *Last checked against commit `63def1e` (2026-12-06).*
+
 This local no-network experiment executes the exact chain184 v7 two-transaction signed block in the pinned native VM, with the **original native RNG unchanged**. The strict namespace-erased guest overlay is a separate qualification; it was not used here. This is not an accepted head, a proof, a complete #123 public statement, or funded L1 authority.
 
 The first run uses a recording StateView over the complete independently pinned parent. It captures all state keys read by the VM, including code and configuration, and unions all materialized write keys. It exports each opening against the same full v7 root using the typed Aptos extended-proof exporter from the local sparse deposit experiment. The sparse run executes the **same two-input block once**, preserving its original block context and transaction indices 0 and 1; it checks complete TransactionOutput equality with both the full execution and the independent recorded output BCS. It then applies ordered outputs on the single authenticated parent scratchpad, retaining the preceding in-memory state between updates. A write to a previously changed key is validated against the previous output's value, not a stale original row. Every written key still requires an authenticated original opening. The result roots and state after each output are compared with independent full snapshot recomputation, and the final full snapshot with the independently retained poststate. Before each output, the storage-principal observer is checked using values and metadata authenticated from the sparse parent, accounting for preceding outputs.
@@ -17,7 +19,7 @@ The host exporter rejects wrong parent roots, altered values, missing opened row
 
 ## Reproduce
 
-Use the retained independent `delayed-field-payment-artifacts/{parent,transactions,outputs,poststate}.bcs` and a new output path. From `crates/ranvier-aptos-executor` with the pinned native dependencies cached:
+Use the retained independent [`qualification/delayed-field-replay/fixtures/payment-artifacts/{parent,transactions,outputs,poststate}.bcs`](../../qualification/delayed-field-replay/fixtures/payment-artifacts/) (hashes in [the projection note](chain184-alpha-native-projection.md#reproduce)) and a new output path. From `crates/ranvier-aptos-executor` with the pinned native dependencies cached:
 
 ```sh
 cargo +1.90.0 test --locked --offline --test sparse_differential

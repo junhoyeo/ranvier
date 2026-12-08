@@ -11,6 +11,7 @@ pub mod alpha_effects;
 pub mod executor;
 pub mod json;
 pub mod models;
+pub mod proving_work;
 pub mod rpc;
 pub mod settlement;
 pub mod settlement_v2;
@@ -20,6 +21,7 @@ pub mod tao_deposit_witness;
 pub mod tao_deposits;
 pub mod tao_reserves;
 pub mod tao_statement;
+pub mod v3_transition;
 
 pub use executor::{
     ExecError, ExecutionOutcome, Mode, ReferenceExecutor, TracedOutcome, TransactionTrace,

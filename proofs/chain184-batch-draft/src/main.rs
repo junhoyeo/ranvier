@@ -36,9 +36,13 @@ pub fn main() {
         epoch: pins.epoch,
         height: pins.height,
     };
-    let observation =
-        chain184_batch::execute_batch(&witness, &signed_bcs, &pins.trusted(), &context)
-            .expect("batch");
+    // Measurement-only assumption: the authenticated parent modules have
+    // already been verified under this effective config. The caller-supplied
+    // root and identity do not establish that provenance.
+    let identity = witness.diagnostic_verifier_identity().expect("verifier config");
+    let observation = chain184_batch::execute_batch_assuming_verified_parent(
+        &witness, &signed_bcs, &pins.trusted(), &context, identity,
+    ).expect("batch");
     witness.ensure_no_extra().expect("unused witness row");
     let outputs_sha3 = *HashValue::sha3_256_of(&observation.outputs_bcs).as_ref();
     let count = observation.statuses.len() as u64;

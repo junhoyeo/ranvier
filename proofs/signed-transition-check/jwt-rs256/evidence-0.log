@@ -1,0 +1,2 @@
+stderr: WARNING: Using insecure random number generator.
+SP1 execution: exit=0, global_clk=1056130, elapsed_ms=205, public_bytes=8
