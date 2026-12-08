@@ -14,6 +14,8 @@ pub mod chain184_qualification;
 // Source-only batched settlement prototype: no qualified guest uses it yet.
 pub mod chain184_batch;
 pub mod general_user_output;
+// Diagnostic-only generic serial replay; not a v3 public-value codec.
+pub mod general_chunk;
 // Local Ethereum-wallet experiment: native only, never part of a guest build.
 #[cfg(not(target_os = "zkvm"))]
 pub mod chain184_wallet;
