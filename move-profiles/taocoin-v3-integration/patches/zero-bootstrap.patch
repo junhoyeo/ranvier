@@ -1,0 +1,8 @@
+--- a/aptos-framework/sources/genesis.move
++++ b/aptos-framework/sources/genesis.move
+@@ -145 +145 @@
+-        let (burn_cap, mint_cap) = tao_coin::initialize(aptos_framework);
++        let (burn_cap, freeze_cap, mint_cap) = tao_coin::initialize_with_fee_freeze_cap(aptos_framework);
+@@ -148,0 +149,2 @@
++        // Diagnostic-only genesis handoff: the capability is consumed once.
++        transaction_fee::initialize_storage_escrow(aptos_framework, freeze_cap);
