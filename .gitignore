@@ -1,5 +1,6 @@
 # Rust
 target/
+native-target/
 **/*.rs.bk
 
 # Python
@@ -20,3 +21,9 @@ ranvier-worker-linux-x86_64
 
 # Reconstructed chain184 guest overlays
 .chain184-guest/
+.v3-guest/
+
+# Foundry build outputs for the native recursive integration.
+contracts/tao-proof/out-native-326/
+contracts/v3-settlement/out/
+contracts/v3-settlement/cache/
