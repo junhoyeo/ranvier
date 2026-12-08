@@ -57,9 +57,19 @@ native-chain finality.
 The execution profile retains provisional cost coefficients. Local integration
 evidence does not finalize production policy or establish an external audit.
 
+Deposit maturity is checked at the child's anchor. `context` selects the latest
+block minus one, so wait until the chain is at least three blocks beyond the
+deposit's receipt block before capturing the application context. Waiting only
+before submission does not repair an immature anchor already bound by a proof.
+
 For the main multi-child qualification, `settlement-inputs` in the native tool
 combines the actual L1 deposit record with signed application transactions:
 child A consumes the deposit and executes publish/open; child B executes
 increase, kept abort, deletion/refund and a nested TAO withdrawal. They use
 one generic ELF and consecutive authenticated states. The bind-only bootstrap
 is a separate one-child aggregate that opens intake before the deposit.
+
+`verify_native_controls.py` uses read-only calls for valid admission, changed
+proof/envelope, reordered/missing/duplicated children, accepted-head replay,
+claim replay and native reserve checks. It exits nonzero on a failed applicable
+control; transport errors never count as proof rejection.

@@ -41,9 +41,13 @@ The execution profile remains provisional and has not received an external audit
   3539.04 seconds (31,016,828,928 bytes peak tree RSS; 44,200,418,816 bytes
   peak footprint). Its 906-byte public-value SHA-256 is
   `3001479017e162eb4bcc44de678ce333b581201f3498c891c0367c38d0af0899`.
-  Recursive Groth16 is running; no accepted aggregate or native withdrawal is
-  claimed yet. Stored GRANDPA at block 512 verifies ancestry of the verifier,
-  composer and vault deployment blocks 78, 335 and 336.
+  The one-child recursive Groth16 completed in 743.53 seconds, passed SDK
+  verification and the actual native verifier call; changed proof/public bytes
+  reverted. The vault accepted it at block 702, height 1, with the child hash
+  as its head. Replay was rejected. A real 1,000,000,000-rao deposit followed
+  at block 703. Two-child application proving and native withdrawal remain
+  pending. Stored GRANDPA at block 512 verifies ancestry of deployment blocks
+  78, 335 and 336; it does not yet cover acceptance or the deposit.
 
 Current local receipts live under
 `/Users/junhoyeo/ranvier-worktrees/defi-pr324-evidence/326-integration/`:

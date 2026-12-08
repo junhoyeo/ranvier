@@ -64,7 +64,9 @@ def main():
         run = subprocess.run(command, capture_output=True, text=True, timeout=60)
         success = run.returncode == 0
         # A transport/CLI failure is not evidence of cryptographic rejection.
-        reverted = "execution reverted" in run.stderr.lower()
+        error = run.stderr.lower()
+        reverted = ("execution reverted" in error
+                    or "vm exception while processing transaction: revert" in error)
         passed = success if expected else (not success and reverted)
         results.append({"case": name, "exit_code": run.returncode,
                         "expected_success": expected, "passed": passed,
