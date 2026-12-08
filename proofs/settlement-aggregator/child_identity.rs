@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Source-controlled authorization for the one generic child program.
 //!
-//! This module is included by both the guest and the host adapter. It starts
-//! disabled: no existing payment-specific guest and no diagnostic replay guest
-//! is an eligible child. Qualification must replace `None` with the SHA-256
-//! of one audited generic-child ELF and the exact eight canonical KoalaBear
-//! words returned by that program's SP1 machine verification key.
+//! This module is included by both the guest and the host adapter. It pins the
+//! general-move-v3 serial VM program, including its execution profile. Changing
+//! that program requires rebuilding the ELF and deriving its machine key again.
+//! Local integration qualification does not imply an external security audit.
 //!
 //! The word digest is the argument used by SP1's deferred-proof syscall. It
 //! is deliberately distinct from SP1's BN254 `bytes32()` representation.
@@ -42,7 +41,17 @@ impl QualifiedChildIdentity {
     }
 }
 
-/// There is no qualified generic child at this revision. This intentionally
-/// fails closed; it is not a zero-key placeholder and cannot be configured by
-/// environment variables or a host allowlist.
-pub const QUALIFIED_CHILD: Option<QualifiedChildIdentity> = None;
+/// Generic serial Move ELF with exact native/RV64 agreement for bind and two
+/// consecutive application chunks (publish, calls, abort, refund, withdrawal).
+/// There is no environment override or host-controlled program allowlist.
+pub const QUALIFIED_CHILD: Option<QualifiedChildIdentity> = Some(QualifiedChildIdentity {
+    elf_sha256: [
+        0xe6, 0x50, 0xbf, 0xd1, 0xd0, 0x0f, 0x7c, 0x00, 0x8d, 0x90, 0x7b, 0x38, 0x54, 0x90, 0xd6,
+        0xc9, 0xea, 0xf7, 0x1b, 0xe9, 0xe4, 0x88, 0x64, 0xe4, 0x96, 0xb9, 0xc8, 0x38, 0x06, 0x84,
+        0xb6, 0xdc,
+    ],
+    machine_vk_hash_u32: [
+        0x19177492, 0x152cc4a3, 0x567d77fd, 0x1c3fa1f8, 0x39e8ac75, 0x07377049, 0x7050ee92,
+        0x4ae3ea1e,
+    ],
+});

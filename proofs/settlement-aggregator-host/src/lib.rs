@@ -9,7 +9,7 @@
 use std::fmt;
 
 use ranvier_core::{
-    sha256::sha256,
+    sha256::{sha256, Sha256},
     v3_aggregate::MAX_CHILDREN,
     v3_transition::{DecodeError, Transition},
 };
@@ -21,6 +21,16 @@ use sp1_sdk::{
 mod child_identity;
 
 pub use child_identity::{QualifiedChildIdentity, KOALABEAR_MODULUS};
+
+pub mod artifacts;
+
+/// Return the one source-controlled child authorization, if this revision has
+/// been qualified.  The host runner exposes this read-only accessor so it can
+/// hard-gate proving without copying a caller-supplied allowlist.
+#[must_use]
+pub const fn qualified_child_identity() -> Option<QualifiedChildIdentity> {
+    child_identity::QUALIFIED_CHILD
+}
 
 /// A child proof plus the independent raw public-values bytes the guest will
 /// decode and bind. `raw_public_values` is intentionally not inferred from
@@ -47,6 +57,10 @@ pub struct AggregationMetadata {
     /// This is not SP1's BN254 `bytes32()` representation.
     pub child_machine_vk_words_be_display: [u8; 32],
     pub child_count: u32,
+    /// SHA-256 of the exact raw `write_vec` frames for the aggregation guest.
+    /// The queued recursion proofs are intentionally not serialized here;
+    /// callers bind them through their verified child artifacts.
+    pub stdin_frames_sha256: [u8; 32],
     pub children: Vec<ChildMetadata>,
 }
 
@@ -72,6 +86,12 @@ impl PreparedAggregationInput {
     #[must_use]
     pub fn into_stdin(self) -> SP1Stdin {
         self.stdin
+    }
+
+    /// Inspect the immutable audit metadata before consuming the checked stdin.
+    #[must_use]
+    pub const fn metadata(&self) -> &AggregationMetadata {
+        &self.metadata
     }
 }
 
@@ -216,9 +236,13 @@ fn prepare_with_identity(
     }
 
     let mut stdin = SP1Stdin::new();
+    let mut stdin_frames = Vec::with_capacity(count + 1);
     // `write_vec`, rather than `write`, preserves the raw four-byte frame.
-    stdin.write_vec((count as u32).to_be_bytes().to_vec());
+    let count_frame = (count as u32).to_be_bytes().to_vec();
+    stdin_frames.push(count_frame.clone());
+    stdin.write_vec(count_frame);
     for child in children {
+        stdin_frames.push(child.raw_public_values.clone());
         let proof = match child.proof_with_public_values.proof {
             SP1Proof::Compressed(proof) => *proof,
             // Validation above already made this exhaustive. Keep this branch
@@ -256,6 +280,7 @@ fn prepare_with_identity(
             child_machine_vk_hash_u32: identity.machine_vk_hash_u32,
             child_machine_vk_words_be_display: vk_words_to_be_bytes(identity.machine_vk_hash_u32),
             child_count: count as u32,
+            stdin_frames_sha256: stdin_frames_sha256(&stdin_frames),
             children: child_metadata,
         },
     })
@@ -343,6 +368,21 @@ pub fn vk_words_to_be_bytes(words: [u32; 8]) -> [u8; 32] {
         bytes[index * 4..(index + 1) * 4].copy_from_slice(&word.to_be_bytes());
     }
     bytes
+}
+
+/// Commit a sequence of exact `SP1Stdin::write_vec` frames with unambiguous
+/// count and length delimiters.  This is shared by the adapter, artifact
+/// writer, and runner so audit checks cannot drift from the constructed input.
+#[must_use]
+pub fn stdin_frames_sha256(frames: &[Vec<u8>]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"ranvier/settlement-aggregator-host/stdin-frames/v1\0");
+    hasher.update(&(frames.len() as u64).to_be_bytes());
+    for frame in frames {
+        hasher.update(&(frame.len() as u64).to_be_bytes());
+        hasher.update(frame);
+    }
+    hasher.finish()
 }
 
 fn proof_kind(proof: &SP1Proof) -> &'static str {
@@ -455,6 +495,10 @@ mod tests {
             .expect("canonical compressed children should frame");
         assert_eq!(prepared.metadata.child_count, 2);
         assert_eq!(
+            prepared.metadata.stdin_frames_sha256,
+            stdin_frames_sha256(&[vec![0, 0, 0, 2], first_raw.clone(), second_raw.clone(),])
+        );
+        assert_eq!(
             prepared.metadata.aggregator_elf_sha256,
             sha256(b"test aggregator ELF")
         );
@@ -536,14 +580,15 @@ mod tests {
     }
 
     #[test]
-    fn public_adapter_fails_closed_without_a_qualified_child() {
+    fn public_adapter_rejects_a_child_outside_the_source_pin() {
         let machine_vk = mock_machine_vk();
         let bundle = compressed_bundle(&machine_vk, child_0(), 17);
 
         assert!(matches!(
             prepare_aggregation_input(b"test aggregator ELF", vec![bundle]),
-            Err(AggregationInputError::NoQualifiedChild)
+            Err(AggregationInputError::ChildMachineKeyMismatch { index: 0 })
         ));
+        assert!(qualified_child_identity().unwrap().has_canonical_words());
     }
 
     #[test]
