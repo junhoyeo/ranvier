@@ -13,6 +13,7 @@ pub mod chain184_sparse_qualification;
 pub mod chain184_qualification;
 // Source-only batched settlement prototype: no qualified guest uses it yet.
 pub mod chain184_batch;
+pub mod general_user_output;
 // Local Ethereum-wallet experiment: native only, never part of a guest build.
 #[cfg(not(target_os = "zkvm"))]
 pub mod chain184_wallet;

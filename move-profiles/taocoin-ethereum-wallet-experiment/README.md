@@ -150,6 +150,39 @@ aptos move test --package-dir /path/to/source-with-tests/aptos-move/framework/ap
   1070 gas units (107000 rao at price 100); the sponsored Ed25519 transfer in
   the same batch cost 103400 rao.
 
+## Revalidate after #291
+
+The results above predate the merge from `main`. Before advancing the draft,
+run these checks on the exact candidate commit with Rust 1.97.1 and loopback-only
+networking. Use the checked-in wallet fixtures; do not regenerate them as part
+of this check.
+
+- Resolve the full graph with `cargo metadata --offline --locked --format-version 1`
+  from the repository root, from `crates/ranvier-aptos-executor`, and from
+  `tools/aa-context-probe`. Repeat from the root with
+  `--features ranvier-node/aptos-backend`. The standalone executor uses its
+  own lock and overlays; the workspace and probe do not inherit its test-only
+  dependency edges.
+- From `crates/ranvier-aptos-executor`, run
+  `cargo test --offline --locked --no-fail-fast`. This covers wallet
+  admission and the current executor guards. From the root, run
+  `cargo test --offline --locked --workspace --no-fail-fast` and
+  `cargo test --offline --locked -p ranvier-node --features aptos-backend --no-fail-fast`.
+  The second command covers the wallet's SQLite and three-process loopback
+  tests, including retrying a wallet receipt without creating witness storage.
+  It also covers the ledger's separate witness storage tests. Recheck the
+  legacy Ed25519 replay and HTTP acceptance with an
+  approved local vault export, if available, as described in the
+  [native HTTP guide](../../crates/ranvier-node/NATIVE_HTTP.md).
+- From `tools/aa-context-probe`, use `cargo run --offline --locked --bin vector --`
+  to check `../../examples/typed-actions/golden.json` at the default `0xcafe`,
+  and `golden-chain184.json` and `golden-chain184-transfer.json` in the same
+  directory at `0x1`. Verify that running each vector with the other address
+  fails with `domain salt mismatch`.
+
+These gates cover native admission only. This profile has no settlement guest
+or proof and is not approved for deployment or funding.
+
 ## Not tested
 
 - No real wallet (MetaMask or other) rendered or signed the Transfer type.

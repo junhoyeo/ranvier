@@ -16,6 +16,7 @@ publish = false
 ranvier-core = { path = "../ranvier-core" }
 aptos-vm = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-scratchpad = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-gas-schedule = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-block-executor = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-storage-interface = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
@@ -24,12 +25,14 @@ aptos-logger = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c
 aptos-metrics-core = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-vm-environment = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-bytecode-verifier = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 move-core-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 move-vm-runtime = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha3 = "0.9"
 rayon = "1"
 anyhow = "1"
 num_cpus = "1"
@@ -47,7 +50,6 @@ name = "native_aggregator_v1"
 required-features = ["prepared-entry-reference"]
 
 [dev-dependencies]
-move-bytecode-verifier = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 bytes = "1"
 aptos-vm = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16", features = ["testing"] }
 move-cli = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
@@ -60,7 +62,6 @@ aptos-gas-meter = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33
 move-vm-metrics = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 once_cell = "1"
 aptos-gas-algebra = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
-aptos-gas-schedule = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-move-stdlib = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-native-interface = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
 aptos-vm-genesis = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
@@ -82,5 +83,7 @@ merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c
 # guest-only module-aware resolver call. The latter requires the paired guest
 # move-vm-types patch; native use retains the upstream resolver path.
 [patch."https://github.com/aptos-labs/aptos-core"]
+"aptos-vm-environment" = { path = "../../patches/aptos-vm-environment-boundary" }
+"move-bytecode-verifier" = { path = "../../patches/move-bytecode-verifier" }
 "aptos-block-executor" = { path = "../../patches/aptos-block-executor-verify-once" }
 "move-vm-runtime" = { path = "../../patches/move-vm-runtime" }

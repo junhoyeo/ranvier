@@ -237,7 +237,6 @@ dependencies = [
 [[package]]
 name = "aptos-block-executor"
 version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 dependencies = [
  "ambassador",
  "anyhow",
@@ -265,6 +264,7 @@ dependencies = [
  "fail",
  "hashbrown 0.14.5",
  "move-binary-format",
+ "move-bytecode-verifier",
  "move-core-types",
  "move-vm-runtime",
  "move-vm-types",
@@ -905,7 +905,6 @@ dependencies = [
 [[package]]
 name = "aptos-vm-environment"
 version = "0.0.1"
-source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 dependencies = [
  "aptos-framework",
  "aptos-gas-algebra",
@@ -4536,7 +4535,6 @@ dependencies = [
 [[package]]
 name = "move-vm-runtime"
 version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
 dependencies = [
  "ambassador",
  "better_any",
@@ -5921,13 +5919,17 @@ dependencies = [
  "anyhow",
  "aptos-block-executor",
  "aptos-crypto",
+ "aptos-gas-schedule",
  "aptos-logger",
  "aptos-metrics-core",
  "aptos-scratchpad",
  "aptos-storage-interface",
  "aptos-types",
  "aptos-vm",
+ "aptos-vm-environment",
+ "aptos-vm-types",
  "bcs 0.1.4",
+ "move-bytecode-verifier",
  "move-core-types",
  "move-vm-runtime",
  "move-vm-types",
@@ -5936,6 +5938,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "sha3",
 ]
 
 [[package]]

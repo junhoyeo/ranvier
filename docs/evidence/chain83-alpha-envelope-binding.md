@@ -1,5 +1,7 @@
 # Chain83 Alpha envelope composition: local native evidence
 
+**In short.** This note asks whether the chain-83 payment window can be executed from its canonical batch envelope, so that the Alpha-effects digest is bound to the exact ordered inputs. It can, natively: the envelope is checked against an explicit anchor and the real parent, execution reaches the expected v9 root, and the digest is computed. Mismatched parent and envelope pairs are rejected. The instance, epoch and height are illustrative inputs, so no settlement statement is built and nothing is proven. *Last checked against commit `63def1e` (2026-12-06).*
+
 This stacks the #152 native Alpha adapter with the #158 chain83 local envelope.
 `wire::chain83_alpha_envelope::execute` independently checks the envelope
 against an explicit `LocalBatchAnchor` and the actual parent snapshot, matches
@@ -12,6 +14,8 @@ statement or authenticate any of that external context. No proof or funded
 instance is claimed.
 
 ## Local replay
+
+The commands below retain historical machine-local paths. All three `$P` inputs are tracked under [`qualification/delayed-field-replay/fixtures/chain83-payment/`](../../qualification/delayed-field-replay/fixtures/chain83-payment/): `parent.bcs`, `outputs.bcs`, and `poststate.bcs` correspond respectively to `payment-parent.bcs`, `payment-outputs.bcs`, and `parent.bcs` below. Their SHA-256 values match the [native bridge](chain83-alpha-native-bridge.md) input table (checked 2026-12-06). Any `CARGO_TARGET_DIR` works.
 
 With the existing fixture and pinned native cache, from
 `crates/ranvier-aptos-executor`:

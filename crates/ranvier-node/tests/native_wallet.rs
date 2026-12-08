@@ -10,7 +10,7 @@
 use anyhow::{ensure, Context, Result};
 use ranvier_aptos_executor::{wire, StateSnapshot};
 use ranvier_core::Mode;
-use ranvier_node::native_ledger::{execute_for_anchor, Anchor, Head, Ledger, Receipt};
+use ranvier_node::native_ledger::{execute_for_anchor, Anchor, Head, Ledger, Receipt, WitnessLookup};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -117,6 +117,16 @@ fn miner_and_validator_agree_and_the_ledger_commits_a_wallet_transfer() -> Resul
     assert_eq!(ledger.commit(prepared)?.head, flow.b_head);
     // An exact retry of A returns its original receipt after the head moved.
     assert_eq!(ledger.lookup("wallet-a", &flow.genesis_head, &a)?, Some(receipt));
+    assert_eq!(
+        ledger.lookup_witness("wallet-a", &flow.genesis_head, &a)?,
+        WitnessLookup::Unavailable,
+    );
+    let witness_tables: u64 = rusqlite::Connection::open(&db)?.query_row(
+        "SELECT count(*) FROM sqlite_schema WHERE name IN ('window_witnesses','window_witness_markers')",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(witness_tables, 0);
     // Replaying A on the new head is refused before execution and by admission.
     assert!(ledger.prepare("replay", &flow.b_head, &a, Mode::SequentialOnly, 1).is_err());
     Ok(())
