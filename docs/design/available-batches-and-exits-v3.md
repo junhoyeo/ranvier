@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Version 3: available batches and permissionless exits
 
-Status: design in progress. The existing version 2 private qualification pair
-is immutable and is not changed by this proposal. Version 3 requires a fresh
-private-chain deployment and a new guest, verifier key, and execution spec.
-Nothing here establishes that version 3 has been implemented or proved.
+Status: supporting design notes and measurements, not a deployable protocol.
+The [v3 integration plan](V3-INTEGRATION.md) describes normal admission; the
+[initialization design](v3-noncircular-instance-initialization.md) describes
+the separate bootstrap proposal. The existing v2 qualification pair remains
+unchanged. The v3 guest, proof, and custody paths remain unqualified.
 
 ## Published data and replay
 
@@ -40,9 +41,10 @@ size dominates hash cost in these controls. Guest evidence is recorded in
 reviewed L1 probe and raw results are in #217 at commit `d3f4ef7`.
 The replay encoding must include the execution and fee spec identities, parent
 root and version, ordered signed transaction bytes, all required L1 deposit and
-forced-inclusion records, and deterministic block context. The precise replay
-codec and full public-values layout remain to be frozen; the commitment needs
-independent cross-language vectors.
+forced-inclusion records, and deterministic block context. The exact replay codec and deployed profile remain to be finalized. #270
+provides the v3 public-values codec, but its presence does not establish
+execution or proof compatibility. The commitment needs independent
+cross-language vectors.
 
 A replay tool starts from the pinned, independently available genesis and
 processes finalized L1 data in canonical order. It checks every accepted proof
@@ -98,7 +100,7 @@ the forced reservation. There is no per-transaction witness attribution: the
 proving bound uses the sealed batch's total witness bytes, including rows used
 to verify forced discards outside the sealed transaction list. The canonical
 provisional proving-cost and forced-capacity equations are in
-[#218's schema v5 design](https://github.com/junhoyeo/ranvier/blob/fec8a3e8f7bcb8b2760f1529045858565402c360/docs/design/PROVING-COST-BOUND.md).
+[the v6 proving-cost design](PROVING-COST-BOUND.md), updated in #284.
 They include the issuance allowance, separate execution and IO gas terms, and
 forced-specific bounds. K counts kept forced items and forced Discards. The
 independently pinned forced gas limits apply to the Keep branch; malformed
@@ -135,9 +137,11 @@ the deposit FIFO and anchor staleness without allowing a deadline to reset.
 
 ## Escape
 
-The proposed inactivity threshold is 21,600 L1 blocks after the last accepted
-proof. This is a proposal, not a measured value. Once escape is activated, the
-accepted state root is frozen permanently and no later proof may advance it.
+Escape is triggered by an overdue unconsumed forced item, not by inactivity
+since the last accepted proof. It is eligible only when the current L1 block
+is strictly greater than `enqueue_block + delay + N + grace`, as specified
+in the integration plan. Timing constants remain unqualified. Once escape is
+activated, the accepted state root is frozen and no later proof may advance it.
 Each payment is permissionless to relay but can pay only the L1 recipient
 recorded in the frozen L2 state. Account owners register that recipient by an
 ordinary authorized L2 transaction before freeze. There is no default recipient,
@@ -154,8 +158,9 @@ FIPS SHA3-256 precompile. It verifies the required inclusion and absence proofs
 directly; no prover is needed to exit. The verified recipient and amount are
 bound to the same account and frozen root, and the vault nullifies each account
 across claims. Account balances
-may span the legacy coin store and the primary fungible store, including
-concurrent balance state; proving the sum requires the appropriate authenticated
+may span the legacy coin store and the primary fungible store. The current
+inline-balance candidate disables concurrent balances; the resolver must reject
+unsupported layouts. Proving the sum requires the appropriate authenticated
 inclusion and absence witnesses. The exact layouts, domains, and trusted token
 metadata must be pinned and checked against upstream implementations. Aptos
 sparse Merkle nodes use FIPS SHA3-256, not EVM Keccak-256. The chain's 0x0400
@@ -181,9 +186,9 @@ stores. Contract and object accounts may register a recipient if their code can
 act with that account's signer; absent registration their balances remain
 backed but may be stranded. A protocol may maintain separately provable,
 non-overlapping per-user claims; this proposal does not create or assume such
-rights. The fee account can escape to its recorded recipient under the same rules as
-other accounts. Escrow balances remain stranded unless explicitly supported by
-future protocol rights.
+rights. Do not assume that the fee-holding account can exit. The secondary fee holder
+proposed in #276 is outside the account balance locations above, and this plan
+does not create a right to withdraw escrow balances.
 
 ## Authority and migration
 
