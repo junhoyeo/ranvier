@@ -1,4 +1,9 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Design note: generalizing the settlement guest for DeFi
+
+This is a historical snapshot from PR #208. Its open-PR references describe the
+2026-12-05 snapshot, not current merge status. The original research harness is
+not part of this archive.
 
 Status: research proposal, 2026-12-05. No implementation, proof, production admission, or approval to use funds. Evidence is anchored to main `c24b773a8e35bc28a78736d36d5fffbdfd2096b7` and PR heads below. These branches are separate experiments; their union is not an integrated or qualified program. Assumption: the intended target is the existing chain184/TaoCoin settlement path, not an ordinary full-node VM.
 

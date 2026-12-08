@@ -1,4 +1,9 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Ranvier DeFi: proposed external security audit scope
+
+This is a historical snapshot from PR #208. Its open-PR references describe the
+2026-12-05 snapshot, not current merge status. The original research harness is
+not part of this archive.
 
 Snapshot: 2026-12-05. Prepared from repository snapshots and PR descriptions; **no builds or tests were run for this document**. This is a proposed review scope, not an audit result or deployment approval. All three PRs were open at snapshot time. Pin exact commits before commissioning; changes invalidate the scope and require a delta review. Do not use with funds.
 
