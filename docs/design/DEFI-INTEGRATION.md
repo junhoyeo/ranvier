@@ -5,7 +5,8 @@ publication drafts onto current `main` and fills the three gaps that had no
 draft: the lending coordinator, wallet-authorized DeFi actions, and the AMM
 check beside them.
 
-Current base: `origin/main` at `ccafd009` (2026-12-08). The branch was first
+Current base: `origin/main` at `f7cbf0b1` (2026-12-08), including #325's
+SP1 precompile overlays. The branch was first
 assembled on `56b524a2`; the second merge brought in the 251 commits that
 landed on `main` afterwards, including the exit recipient, witness capture,
 shared batch, exit balance, v3 forced queue, and archive PRs.
@@ -84,7 +85,7 @@ Skipped for a concrete reason on this branch:
     aborts on zero, future-dated, stale, or over-precise prices.
   - `coordinator.move` is the signed lifecycle: one coordinator per account,
     exclusive deadline against chain time, 75% max LTV, 80% liquidation
-    threshold, 5% bonus, SHA3-256 chained receipt per applied entry. The risk
+    threshold, 5% bonus, SHA-256 chained receipt per applied entry. The risk
     math (`health`, `max_ltv`, withdrawal coverage, liquidation seizure) runs
     through `mul_div`, which computes `floor(a * b / c)` over a `u256` product
     because a 10^18 collateral at a 10^18 price overflows `u128` before the
@@ -94,19 +95,31 @@ Skipped for a concrete reason on this branch:
     the repayment at what the remaining collateral covers, so a liquidator can
     never take more collateral than the position holds.
   - `lending.move` exposes `supply`, `borrow`, `repay`, `withdraw`,
-    `liquidate`, and `close`; each takes `Coin<CoinType>`, requires the flat
-    `ENTRY_FEE`, deposits it to the protocol account, then applies the action.
+    `liquidate`, and `close`; each takes a signer and `fee_amount: u64`,
+    withdraws at least the flat `ENTRY_FEE` from that signer, deposits it to the
+    protocol account, then applies the action. Move aborts roll all of these
+    writes back. Receipts and the reference model use `u128` accounting.
     On chain 184 the client passes `0x1::tao_coin::TaoCoin`, so the entry fee is
     paid in the same coin the framework burns for gas.
 - `crates/ranvier-core/src/lending.rs` is the executable reference model of the
   same rules, including atomic entries (an aborted entry charges no fee and
   records no receipt), the 256-bit `mul_div` the Move side mirrors with a native
   `u256`, and receipt-chain verification.
-- `crates/ranvier-core/tests/lending_lifecycle.rs` holds 14 integration tests:
+- `crates/ranvier-core/tests/lending_lifecycle.rs` holds 19 integration tests:
   full lifecycle, receipt chain, tampering, stale/future/zero price, LTV,
   withdrawal coverage, liquidation gating and seizure conversion, the 10^18
   scale-invariance and liquidation-cap cases, `mul_div` exactness, deadline, and
-  close rules.
+  close rules, arithmetic/fee/sequence overflow atomicity, oracle precision,
+  and eight receipt vectors shared with actual Move lifecycle executions.
+
+The canonical receipt preimage is raw ASCII `ranvier.lending.receipt.v1`,
+then the previous 32-byte digest (all zero for the first receipt), followed by
+`sequence:u64`, `action:u8`, `amount:u128`, `fee:u128`, `price:u128`,
+`price_updated_at:u64`, `timestamp:u64`, `phase_after:u8`, `collateral:u128`,
+and `debt:u128`. All integers use fixed-width little-endian encoding. The raw
+domain and previous digest have no BCS vector-length prefix. Rust and Move
+execute the same two scenarios against independently generated Python
+`hashlib` vectors; capped repayment records the applied amount.
 
 ### 3.2 Wallet-authorized DeFi actions (#191 / #291, after #246)
 
@@ -139,71 +152,36 @@ who signed it.
 - The `AmmSwap` typed action uses the same domain, digest binding, and display
   checks as the Aave actions, so one wallet surface covers both.
 
-## 4. Verification on this host
+## 4. Local Mac validation (2026-12-08)
 
-Run on 2026-12-08 against the merge commit that brings `main` to `ccafd009`,
-and re-run the same day after the overflow-safe health factor and the
-collateral-denominated liquidation seizure.
-The workspace gates ran on Rust 1.90.0, which is the `rust-version` the
-manifests declare. The executor gate ran on stable Rust 1.100.1 because its
-lockfile pins `sp1-lib 6.10.0` / `sp1-zkvm 6.10.0`, which require 1.91.1 or
-later; that pin is inherited from `main`. The host has no system C toolchain,
-so builds used the `zig cc` driver wrappers and `zig ar` for the C build
-scripts.
+The original sandbox checks did not compile the new Move package. The local
+Mac review reproduced compiler errors, receipt/oracle policy mismatches, and
+Rust abort paths that charged fees before returning an error. This revision
+fixes those defects, restores the two dropped general-output guard tests, and
+adds the lending compile/test and independent receipt-vector gates to CI.
 
-| Command | Result |
-| --- | --- |
-| `cargo check --workspace --all-targets` | passes, one pre-existing warning (`unused import: Sha256` in `crates/ranvier-core/tests/tao_statement_wire.rs`) |
-| `cargo test --workspace` | 24 suites, 287 passed, 0 failed, 1 ignored |
-| `cargo test -p ranvier-core --test lending_lifecycle` | 14 passed |
-| `cargo test -p ranvier-core --test eip712_vectors` | 6 passed |
-| `cd crates/ranvier-aptos-executor && cargo check --lib` | passes, one warning from the local `keccak` and `tiny-keccak` patch crates (dead code) |
-| `cd python && python3 -m pytest` | 195 passed, 12 skipped (`bittensor` not installed) |
-| `cd tools/clmm-reference && python3 -m pytest` | 14 passed |
-| `python3 tools/eip712_reference.py` | prints the pinned vectors |
-| `python3 tools/check_move_structure.py move-profiles/defi-lending move-packages/ranvier-clmm move-profiles/defi-local move` | 35 files, 0 problems |
+The local validation uses Rust 1.97.1, Aptos CLI 7.11.1, SP1 6.10.0's RV64
+toolchain and Foundry 1.5.1. The standalone executor runs with
+`--test-threads=1`, matching CI, because cache-miss diagnostic counters are
+process-global. Results and proof-scope limits are recorded in
+[the local validation report](../evidence/defi-pr324-local-validation.md).
+Hosted CI remains blocked by the account's Actions budget; local checks must
+not be described as a hosted CI pass.
 
-Not verifiable here, and not claimed:
-
-- **Move compilation.** No `aptos` CLI or Move compiler on the host, and the
-  materialized Ranvier framework is not present. `move-profiles/defi-lending`
-  and its tests are reviewed by reading only; `move-packages/ranvier-clmm` Move
-  tests (`aptos move test`) were not run. What did run is
-  `python3 tools/check_move_structure.py move-profiles/defi-lending
-  move-packages/ranvier-clmm move-profiles/defi-local move` returning 35 files
-  and 0 problems (balanced delimiters, no merge markers, module/script
-  declaration, no duplicate functions). It is not a parser or a type checker.
-- **Executor unit tests.** `crates/ranvier-aptos-executor` is excluded from the
-  workspace. `cargo check --lib` on it passes, so every merged conflict in
-  `wire.rs`, `chain184_batch.rs`, and `Cargo.toml` type-checks against the
-  pinned `aptos-core`. `cargo test --lib` was not re-run in this pass; on the
-  previous pass it could not link, because the `aptos-cached-packages` build
-  script exceeds the host's 512 MiB maximum file size (`ld.lld: error: ...
-  File too large`). The host still enforces that cap (`ulimit -f` is 524288
-  KiB). CI runs the standalone executor suite with `CARGO_PROFILE_TEST_DEBUG=0`
-  and `--tests`, which keeps the test binaries under the cap. The lending
-  lifecycle test runs over the reference model in `ranvier-core`, not inside
-  the VM.
-- **SP1 zkVM guest and Groth16 proving.** `proofs/minimal-amm-groth16-local`
-  needs the SP1 toolchain and a prover; nothing in this branch was proven or
-  published, and no proof artifacts were regenerated.
-- **EVM contracts.** `contracts/aptos-jmt` and `contracts/v3-settlement` need
-  Foundry (`forge`), which is not installed; the Solidity tests were not run.
-- **Testnet.** No publish, no transaction, no funded key. The HTTP acceptance
-  path from #214 was not exercised end to end here; the workflow runs it.
-- **Hosted CI.** The `Verify Ranvier` workflow does not start on this account
-  right now. Both jobs fail within three seconds with no runner assigned, and
-  every recent run on every branch, including documentation-only branches,
-  fails the same way. The results above are local.
+The final architecture is one general serial Move VM execution guest. Payments,
+lending, swaps and new contract publication must use that same guest program
+and verification key. Existing component guests are diagnostic experiments.
+Issue [#326](https://github.com/junhoyeo/ranvier/issues/326) adds a separate
+lightweight recursive aggregator; it does not justify application-specific
+production guests. No test here establishes real lending settlement, full v3
+accounting or eligibility for public deployment.
 
 ## 5. Still open for a follow-up
 
 1. `#224` and its stack need the `.chain184-guest` patch tree; then #235, #236,
    #257, and #261 can be replayed on top of this branch.
-2. Move toolchain in CI for `move-profiles/defi-lending`. The current workflow
-   already compiles and tests `move`, `move-profiles/defi-local`,
-   `move-profiles/ethereum-typed-actions`, the local Aave packages and
-   `move-packages/ranvier-clmm`, but not the lending package.
+2. Qualify arbitrary publication and DeFi calls under the general v3 guest,
+   including authenticated accounting, forced inclusion, DA and exits.
 3. Wire `eip712::Action` into `wire::chain184_wallet`'s admission so a signed
    DeFi action reaches a Move entrypoint, once the guest profile admits one.
 4. Move from the coordinator mock to the Aave port's `supply_logic` /
