@@ -80,6 +80,7 @@ tiny-keccak = { version = "2.0.2", features = ["keccak"] }
 merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
 "keccak" = { path = "../../patches/keccak" }
 "tiny-keccak" = { path = "../../patches/tiny-keccak" }
+"ed25519-dalek" = { path = "../../patches/ed25519-dalek" }
 # Local move-vm-runtime copy exposing the verified-module-cache warm-up and
 # guest-only module-aware resolver call. The latter requires the paired guest
 # move-vm-types patch; native use retains the upstream resolver path.

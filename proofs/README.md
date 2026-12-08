@@ -41,6 +41,11 @@ recurring patterns are:
   [`docs/evidence/sp1-guest-dependency.md`](../docs/evidence/sp1-guest-dependency.md).
   READMEs use host Cargo 1.97.1 for guests and 1.98.0 for the SP1 SDK host
   drivers; the native Aptos adapter examples they call use 1.90.0.
+- **SP1 precompile overlays.** A guest that links the Aptos crypto crates selects
+  `patches/keccak`, `patches/tiny-keccak` and `patches/ed25519-dalek` in its own
+  `[patch.crates-io]` table; the coverage list and the crates that stay on the
+  software path are in
+  [`docs/design/SP1-PRECOMPILE-COVERAGE.md`](../docs/design/SP1-PRECOMPILE-COVERAGE.md).
 - **`prepare.py` / `prepare.sh` first.** Several component crates materialize
   pinned Aptos sources from a local `aptos-core` Git checkout before Cargo can
   resolve them. The scripts read Git objects at the pinned revision and refuse
