@@ -19,3 +19,9 @@ move-vm-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3
 
 [target.'cfg(target_os = "zkvm")'.dependencies]
 sp1-zkvm = "=6.10.0"
+
+[patch.crates-io]
+# Hashing and signature checks inside the RV64 guest use the SP1 precompiles
+# through the overlays in patches/; every other target keeps the software path.
+"keccak" = { path = "../../patches/keccak" }
+"ed25519-dalek" = { path = "../../patches/ed25519-dalek" }

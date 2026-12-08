@@ -10,3 +10,9 @@ ed25519-dalek = { version = "=1.0.1", default-features = false, features = ["u64
 curve25519-dalek = { version = "=3.2.0", default-features = false, features = ["u64_backend"] }
 sha3 = "=0.9.1"
 sp1-zkvm = "=6.10.0"
+
+[patch.crates-io]
+# Hashing and signature checks inside the RV64 guest use the SP1 precompiles
+# through the overlays in patches/; every other target keeps the software path.
+"keccak" = { path = "../../patches/keccak" }
+"ed25519-dalek" = { path = "../../patches/ed25519-dalek" }

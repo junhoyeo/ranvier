@@ -12,6 +12,9 @@ sp1-zkvm = "=6.10.0"
 
 [patch.crates-io]
 merlin = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+"keccak" = { path = "../../patches/keccak" }
+"tiny-keccak" = { path = "../../patches/tiny-keccak" }
+"ed25519-dalek" = { path = "../../patches/ed25519-dalek" }
 
 [patch."https://github.com/aptos-labs/aptos-core"]
 "aptos-block-executor" = { path = "../../patches/aptos-block-executor-verify-once" }

@@ -23,9 +23,10 @@ that digest.
 | Consumer | Overlays it patches in |
 | --- | --- |
 | Root [`Cargo.toml`](../Cargo.toml) workspace | `move-bytecode-verifier` |
-| [`crates/ranvier-aptos-executor/Cargo.toml`](../crates/ranvier-aptos-executor/Cargo.toml) (standalone native adapter) | `keccak`, `tiny-keccak`, `aptos-block-executor-verify-once`, `move-vm-runtime`, `move-bytecode-verifier` |
+| [`crates/ranvier-aptos-executor/Cargo.toml`](../crates/ranvier-aptos-executor/Cargo.toml) (standalone native adapter) | `keccak`, `tiny-keccak`, `ed25519-dalek`, `aptos-block-executor-verify-once`, `move-vm-runtime`, `move-bytecode-verifier` |
 | [`proofs/chain184-settlement-draft/Cargo.toml`](../proofs/chain184-settlement-draft/Cargo.toml) | `keccak`, `tiny-keccak`, `ed25519-dalek`, `bcs`, `move-vm-runtime` |
 | [`proofs/chain184-batch-draft/Cargo.toml`](../proofs/chain184-batch-draft/Cargo.toml) | `keccak`, `tiny-keccak`, `ed25519-dalek`, `bcs`, `move-vm-runtime` |
+| The other guests under `proofs/` that link the Aptos crypto crates | `keccak`, `tiny-keccak` and `ed25519-dalek`, as each graph requires. The current list is [`docs/design/SP1-PRECOMPILE-COVERAGE.md`](../docs/design/SP1-PRECOMPILE-COVERAGE.md). |
 | `proofs/chain184-settlement-draft/ed25519-parity/{guest,legacy,native}` | `ed25519-verify`, `ed25519-dalek`, `keccak`, `tiny-keccak` |
 | `proofs/chain184-settlement-draft/tiny-keccak-parity` | `tiny-keccak` (direct path dependency) |
 

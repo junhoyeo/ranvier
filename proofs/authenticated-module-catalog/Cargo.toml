@@ -12,3 +12,8 @@ ranvier-authenticated-module-read = { path = "../authenticated-module-read" }
 
 [target.'cfg(target_os = "zkvm")'.dev-dependencies]
 sp1-zkvm = "=6.10.0"
+
+[patch.crates-io]
+# Hashing and signature checks inside the RV64 guest use the SP1 precompiles
+# through the overlays in patches/; every other target keeps the software path.
+"keccak" = { path = "../../patches/keccak" }
