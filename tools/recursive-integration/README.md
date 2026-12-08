@@ -73,3 +73,42 @@ is a separate one-child aggregate that opens intake before the deposit.
 proof/envelope, reordered/missing/duplicated children, accepted-head replay,
 claim replay and native reserve checks. It exits nonzero on a failed applicable
 control; transport errors never count as proof rejection.
+
+## Stored finality and native payout
+
+`verify_finalized_receipts.py capture` retains the bind/aggregate acceptance or
+deposit transaction, signed submission journal, canonical expected events, and
+Frontier receipt proof inputs. Its `verify` stage checks a later stored GRANDPA
+export and the Rust Frontier receipt verifier. A live RPC finalized-head response
+alone does not satisfy that stage.
+
+`verify_finalized_payout.py capture` retains the claim's parent/post-state proofs.
+Its offline verifier authenticates the receipt and `OutboxPaid` event, native
+vault/beneficiary balances, both spent nullifiers, packed payout counters, inbox
+principal, and the exact reserve equation. Storage keys come from the original
+outbox and deployment; compiler layout and immutable identities bind the vault
+code to the interpreted words.
+
+After a successful claim, use new directories for every capture/verification:
+
+```sh
+uv run --offline tools/recursive-integration/verify_finalized_payout.py capture \
+  "$CHAIN" "$DEPLOYMENT" "$OUTBOX" "$CLAIM_RECEIPT" --out "$PAYOUT_CAPTURE"
+uv run --offline qualification/subtensor-grandpa-finality/native_chain.py capture \
+  "$CHAIN" "$FINALITY_CAPTURE" --minimum "$CLAIM_BLOCK"
+uv run --offline tools/recursive-integration/verify_finalized_payout.py verify \
+  "$PAYOUT_CAPTURE" "$FINALITY_CAPTURE" --out "$PAYOUT_VERIFIED" \
+  --finality "$FINALITY_BIN" --membership "$READ_PROOF_BIN" \
+  --frontier-receipt "$RECEIPT_BIN"
+```
+
+The finality export requires a persisted justification at or beyond the claim;
+retry capture only after one exists. Keep the same isolated node alive through
+capture. `FINALITY_BIN`, `READ_PROOF_BIN`, and `RECEIPT_BIN` are built from
+`qualification/subtensor-grandpa-finality`, `qualification/subtensor-trie-proof`,
+and `qualification/subtensor-frontier-receipt`. The payout verifier additionally
+needs the installed Foundry/Solidity compiler used for the deployed artifact.
+
+The actual one-child bind proof is also checked with the stock v6.1.0 Solidity
+verifier in `contracts/tao-proof/test/RecursiveGroth16Local.t.sol`; this portable
+fixture establishes proof validity separately from native receipt finality.

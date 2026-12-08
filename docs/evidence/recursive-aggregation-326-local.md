@@ -48,6 +48,16 @@ The execution profile remains provisional and has not received an external audit
   at block 703. Two-child application proving and native withdrawal remain
   pending. Stored GRANDPA at block 512 verifies ancestry of deployment blocks
   78, 335 and 336; it does not yet cover acceptance or the deposit.
+- The real one-child bind Groth16 is retained as a 1041-byte public-value
+  fixture and 356-byte proof in `contracts/tao-proof/test/vectors/recursive-326-bind.*`.
+  The stock v6.1.0 Solidity verifier accepts it and rejects changed public
+  values, proof and verification key (one Foundry regression test passed).
+- Offline payout-verifier binding regressions: seven passed, including
+  substituted beneficiary/vault/storage keys, mismatched outbox leaf, false
+  compiler storage slot and an oversized prefix inventory. Bind/deposit
+  receipt captures rebind the original inputs and signed transaction bytes;
+  altered expected events reject. These checks do not substitute for the
+  pending actual payout and its stored GRANDPA verification.
 
 Current local receipts live under
 `/Users/junhoyeo/ranvier-worktrees/defi-pr324-evidence/326-integration/`:
@@ -87,7 +97,7 @@ The replay fixture is a captured payment. Publish-then-call is not qualified;
 the native replay does not emit v3 public values or authenticate all settlement
 accounting, DA, external version, and storage-usage assumptions.
 
-## Local checks
+## Historical foundation checks
 
 Rust commands use `+1.97.1` and `--offline --locked`. Workspace/executor runs
 use two build jobs, disabled incremental compilation, and zero development/test
@@ -147,17 +157,20 @@ Local full logs are retained under
 under `sp1-precompile-325-evidence/` with prefix
 `proofs_settlement-aggregator_Cargo.toml-326-final.rv64-`.
 
-## Qualification boundaries
+## Historical foundation boundaries
 
-There is no qualified generic 906-byte producer, genuine two-child recursive
-proof, aggregate Groth16, aggregate L1 admission, or GPU/cost measurement in
-this change. The Solidity library is pure encoding/composition logic and
-cannot advance a vault or move funds.
+The original foundation commit did not include a qualified generic 906-byte
+producer, genuine two-child recursive proof, aggregate Groth16, aggregate L1
+admission, or GPU/cost measurement. Its Solidity library provided pure
+encoding/composition logic. The integration checks above supersede that scope:
+the generic producer and concrete vault now exist, and the real recursive bind
+proof has been accepted. Final two-child settlement and payout remain separate
+qualification gates until their receipts are recorded.
 
 The separate fresh payment Groth16 validation recorded in PR #324 is a frozen
 historical regression. It is not evidence for general-v3 or recursive proofs.
 
 GitHub Actions currently cannot start jobs because the repository's Actions
 budget is exhausted. Local evidence is reported independently of hosted CI.
-See [the implementation sequence](../design/RECURSIVE-AGGREGATION-V3.md) for
-the remaining prerequisites.
+See [the architecture](../design/RECURSIVE-AGGREGATION-V3.md) for the current
+integration and remaining qualification work.

@@ -19,6 +19,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import rlp
 from eth_utils import keccak
 
 from native_settlement import Chain, artifact, call_data, load_artifact, raw, require
@@ -60,14 +61,30 @@ def normalized_log(value):
     return {"address": value["address"].lower(), "topics": [x.lower() for x in value["topics"]], "data": value["data"].lower()}
 
 
-def submitted_intent(receipt_path, tx):
+def legacy_signed_transaction(signed):
+    require(signed and signed[0] >= 0xc0, "only legacy signed transactions are supported")
+    fields = rlp.decode(signed, strict=True)
+    require(isinstance(fields, list) and len(fields) == 9 and all(isinstance(field, bytes) for field in fields),
+            "bad legacy signed transaction field count")
+    return {"nonce": int.from_bytes(fields[0], "big"), "gas_price": int.from_bytes(fields[1], "big"),
+            "gas": int.from_bytes(fields[2], "big"), "to": hx(fields[3]), "value": int.from_bytes(fields[4], "big"),
+            "data": hx(fields[5]), "v": int.from_bytes(fields[6], "big"), "r": int.from_bytes(fields[7], "big"),
+            "s": int.from_bytes(fields[8], "big")}
+
+
+def submitted_intent(receipt_path, tx, expected, target):
     path = receipt_path.with_suffix(".submitted.json")
     require(path.is_file(), f"missing signed transaction journal: {path}")
     value = json.loads(path.read_text())
     signed = raw(value.get("signed_raw", ""))
-    require(signed and hx(keccak(signed)).lower() == tx["hash"].lower(), "signed journal hash mismatch")
-    require(value.get("transaction", "").lower() == tx["hash"].lower(), "journal transaction mismatch")
-    require(value.get("input_sha256") == hashlib.sha256(raw(tx.get("input", tx.get("data", "")))).hexdigest(), "journal input hash mismatch")
+    signed_hash = hx(keccak(signed))
+    decoded = legacy_signed_transaction(signed)
+    require(signed_hash.lower() == tx["hash"].lower(), "signed journal hash mismatch")
+    require(value.get("transaction", "").lower() == signed_hash.lower(), "journal transaction mismatch")
+    require(decoded["to"].lower() == target.lower() and decoded["data"].lower() == expected["calldata"].lower(), "signed transaction intent mismatch")
+    require(decoded["value"] == expected.get("value", 0), "signed transaction value mismatch")
+    require(value.get("input_sha256") == hashlib.sha256(raw(decoded["data"])).hexdigest(), "journal input hash mismatch")
+    require(tx.get("to", "").lower() == decoded["to"].lower() and tx.get("input", tx.get("data")).lower() == decoded["data"].lower() and int(tx.get("value", "0"), 16) == decoded["value"], "RPC transaction differs from signed raw transaction")
     return {"path": str(path.resolve()), "sha256": sha(path), "transaction": value["transaction"], "input_sha256": value["input_sha256"], "signed_raw_sha256": hashlib.sha256(signed).hexdigest()}
 
 
@@ -100,8 +117,8 @@ def expected_submit(deployment, aggregate_dir, children):
     if transitions[0]["height"] == 1:
         first = transitions[0]
         logs.append(event(deployment["vault"], "Initialized(uint64,bytes32,bytes32,uint64)", [word(first["height"]), bytes32(aggregate["successor"])], raw(first["postRoot"]) + int(first["postVersion"]).to_bytes(32, "big")))
-    for child in transitions:
-        logs.append(event(deployment["vault"], "HeadAccepted(uint64,bytes32,bytes32)", [word(child["height"])], raw("0x" + hashlib.sha256((next(item for item in children if item[3] is child)[1]).read_bytes()).hexdigest()) + raw(child["daCommitment"])))
+    for _, public, _, child in children:
+        logs.append(event(deployment["vault"], "HeadAccepted(uint64,bytes32,bytes32)", [word(child["height"])], hashlib.sha256(public.read_bytes()).digest() + raw(child["daCommitment"])))
     logs.append(event(deployment["vault"], "AggregateAccepted(uint64,uint64,bytes32,uint64,bytes32)", [word(aggregate["firstHeight"]), word(aggregate["lastHeight"]), aggregate["successor"]], int(aggregate["childCount"]).to_bytes(32, "big") + hashlib.sha256(aggregate_path.read_bytes()).digest()))
     return {"kind": "submission", "calldata": hx(calldata), "expected_logs": logs, "aggregate": {"path": str(aggregate_dir.resolve()), "public_values_sha256": sha(aggregate_path), "proof_sha256": sha(proof_path)}, "children": [{"path": str(item[0].resolve()), "public_values_sha256": sha(item[1]), "envelope_sha256": sha(item[2]), "height": item[3]["height"], "digest": "0x" + hashlib.sha256(item[1].read_bytes()).hexdigest()} for item in children]}
 
@@ -128,6 +145,20 @@ def intent(args, deployment):
     return expected_submit(deployment, args.aggregate, child_files(args.children))
 
 
+def reconstructed_expected(meta, deployment):
+    stored = meta.get("expected")
+    require(isinstance(stored, dict), "missing recorded expected intent")
+    if meta["kind"] == "deposit":
+        record = Path(stored.get("record", {}).get("path", ""))
+        rebuilt = expected_deposit(deployment, record)
+    else:
+        aggregate = Path(stored.get("aggregate", {}).get("path", ""))
+        children = [Path(item.get("path", "")) for item in stored.get("children", [])]
+        rebuilt = expected_submit(deployment, aggregate, child_files(children))
+    require(rebuilt == stored, "recorded expected intent differs from source artifacts")
+    return rebuilt
+
+
 def capture(args):
     require(not args.out.exists(), "output directory exists")
     deployment = json.loads(args.deployment.read_text())
@@ -143,7 +174,7 @@ def capture(args):
     require(tx.get("to", "").lower() == target.lower() == receipt.get("to", "").lower(), "receipt target mismatch")
     require(tx.get("input", tx.get("data")).lower() == expected["calldata"].lower(), "transaction calldata differs from canonical expected intent")
     require(int(tx.get("value", "0"), 16) == expected.get("value", 0), "transaction value differs from expected intent")
-    journal = submitted_intent(args.receipt, tx)
+    journal = submitted_intent(args.receipt, tx, expected, target)
     journal_source = json.loads(Path(journal["path"]).read_text())
     require(Path(journal_source.get("chain", "")).resolve() == args.chain.resolve(), "journal chain mismatch")
     height = int(receipt["blockNumber"], 16)
@@ -195,6 +226,16 @@ def verify(args):
     require(finality_meta.get("genesis") == GENESIS, "wrong GRANDPA genesis")
     deployment = Path(meta["deployment"])
     require(sha(deployment) == meta["deployment_sha256"], "deployment changed since capture")
+    deployment_data = json.loads(deployment.read_text())
+    expected = reconstructed_expected(meta, deployment_data)
+    receipt_source = Path(meta["receipt_source"])
+    require(sha(receipt_source) == meta["receipt_source_sha256"], "receipt source changed since capture")
+    captured_receipt = json.loads((capture / "receipt.json").read_text())
+    require(json.loads(receipt_source.read_text()) == captured_receipt, "captured receipt differs from source receipt")
+    captured_tx = json.loads((capture / "transaction.json").read_text())
+    require(captured_receipt.get("transactionHash", "").lower() == meta["transaction_hash"].lower() == captured_tx.get("hash", "").lower(), "captured transaction identity mismatch")
+    target = deployment_data["inbox" if meta["kind"] == "deposit" else "vault"]
+    require(submitted_intent(receipt_source, captured_tx, expected, target) == meta["journal"], "recorded signed journal binding mismatch")
     journal = Path(meta["journal"]["path"])
     require(sha(journal) == meta["journal"]["sha256"], "signed journal changed since capture")
     export, head = finality / "export.bin", finality_meta["finalized_head"]
@@ -209,8 +250,8 @@ def verify(args):
     write_new(input_path, receipt_input(meta, capture, finality))
     receipt = json.loads(subprocess.check_output([str(args.frontier_receipt), str(input_path)], text=True))
     require(receipt["status"] == 1 and receipt["transaction_hash"].lower() == meta["transaction_hash"].lower() and receipt["block_hash"].lower() == meta["block_hash"].lower(), "authenticated receipt identity mismatch")
-    expected = [normalized_log(value) for value in meta["expected"]["expected_logs"]]
-    target = json.loads(deployment.read_text())["inbox" if meta["kind"] == "deposit" else "vault"].lower()
+    expected = [normalized_log(value) for value in expected["expected_logs"]]
+    target = target.lower()
     observed = [normalized_log(value) for value in receipt["logs"] if value["address"].lower() == target]
     require(observed == expected, "authenticated target event logs differ from canonical intent")
     result = {"outcome": "PASS", "scope": "offline GRANDPA-finalized Frontier receipt and canonical #326 event intent", "kind": meta["kind"], "finalized_head": head, "finalized_number": finality_meta["finalized_number"], "parent": parent, "post": post, "receipt": receipt, "expected_logs": expected, "journal": meta["journal"]}
