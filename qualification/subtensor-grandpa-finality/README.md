@@ -1,5 +1,35 @@
 # Private Subtensor 498 GRANDPA finality capture (development only)
 
+## Offline verifier CLI
+
+The verifier accepts a `SignedBlock` SCALE export and an independently chosen
+finalized hash, without contacting a node:
+
+```sh
+cargo run --release -- --export /path/to/export.bin --finalized-hash 0x<64-hex-digits>
+```
+
+The export starts with a little-endian `u64` block count followed by that many
+SCALE `SignedBlock` records, as in `export-blocks --binary`. An RPC capture may
+produce the same bytes. It must include a contiguous chain from block 1 through
+the claimed final block, and the final block must carry a GRANDPA `FRNK`
+justification targeting that block. Success prints JSON with `block_number`,
+`block_hash`, and `state_root` authenticated by the finalized header. The
+command exits nonzero on failure. To authenticate an exported ancestor's state
+root, add `--ancestor-hash 0x<64-hex-digits>`. The output then includes an
+`ancestor` object with the same three fields. An unknown hash is rejected;
+the genesis header is not in the export and cannot be selected.
+
+The genesis state and authority are derived from this crate's existing
+`fixtures/genesis-top.json` and `fixtures/subtensor.wasm`, with pinned hash
+checks. These files must remain present at the crate's build-time manifest path.
+The verifier supports only the pinned genesis authority set and rejects
+`FRNK` digest logs, authority-set changes, and precommits to descendants of the
+commit target. The node-supplied hash is a claim, not a trust anchor. A valid
+proof establishes finality for that claimed hash under this restricted model;
+it does not establish freshness or that the claim is the latest finalized block.
+
+
 This is a **new disposable authority dev chain**, not a relabel of the manual-seal
 chain captured for #180. It runs the pinned localnet image with the pinned
 release runtime and the node's **real authority configuration**: no
