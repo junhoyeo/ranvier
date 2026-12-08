@@ -1,0 +1,18 @@
+{
+  "aptos-crypto": "db82f18aa01f74afb857fe9283f11785e6061151bb30262bcf9f4f1023ecbfe3",
+  "aptos-dkg": "d8e39a592f8ae74aced73ee381cc4e8be0a94535c087b7445a10d97c6194e8c4",
+  "aptos-experimental-layered-map": "1491d9d3e32f836e0761ac9118f70672b148ded17c4f3a52221b66f4e1c254fd",
+  "aptos-framework": "de1f6a165fb1e013798ceabdc80e019fad1189bca7de70da9ebc119fbc431ca7",
+  "aptos-logger": "9bc1a6a7b55b33be7adfa7307a8ff5b1fb6b292326a1dcf1b8f5e5275ce4b435",
+  "aptos-runtimes": "874402db325d5c4706aa7c16411b670e9446f4d6dc9fc39f9e396c3f52607862",
+  "aptos-scratchpad": "4e5cbd489323d5c81be6c70a45d4e5504323a3645a99092a6ba554e8e9f0be58",
+  "aptos-storage-interface": "3b5beffb002bc461a922123379b9b7eb0d033f77faa4b12bb5b567901decfb58",
+  "aptos-types": "40c7a78ea6ab5ab6ad1ee9598d63da44a61ec29a07c7571532da42cf76d5ae6c",
+  "aptos-vm-types": "60db2a9e94bcd34206ecd424f2d0102e5acabb8384716f20a3e37ef1ad07dcfd",
+  "jsonwebtoken-rs256": "35cae59ecbf6ab6ea087920a5490d60508f7a1eabf7ba713353a0a1989191c4c",
+  "move-command-line-common": "c07f6647eadf60186b12c518fde7bda548cb835e516ede4555199120bfd2aac8",
+  "move-vm-metrics": "a2ff47a8261b7229692c570f9444bd3d7311f51ee615cae06b80426f37c14934",
+  "rand-0.7.3": "e5b364ad2722eb6e026fd9526c3d325ffbceb94134ccc6c114da2c48c08c502c",
+  "rand_core-0.5.1": "d40ab8e1c660a19c6685a2d62305aab8cb18d2702245606107bcf5f52abdb3b9",
+  "ring-0.16.20": "2c68a067450dfba029455c8f09b53deabae8dd6ff6f5eaf7a0b5408a40e642d2"
+}

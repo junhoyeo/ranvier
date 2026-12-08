@@ -1,0 +1,7 @@
+Profiling enabled
+Profiling sample rate: 100
+stderr: WARNING: Using insecure random number generator.
+stderr: SCRATCH_AA_EXECUTION_DONE
+Writing profile, this can take awhile
+Profile written successfully
+exit=0 global_clk=160205128 elapsed_ms=6236 public_bytes=1487

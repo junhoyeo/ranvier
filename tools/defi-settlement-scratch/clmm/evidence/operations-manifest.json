@@ -1,0 +1,54 @@
+{
+  "cold_elf_sha256": "e20357e983119677201b8e97bdfb588a9c7d715ea2d852585111f8a5231c7f74",
+  "cases": [
+    {
+      "case": "pool-create",
+      "witness_rows": 55,
+      "witness_bytes": 184376,
+      "sha256": {
+        "root.bcs": "49145c16c262f649f25c2cd3f5f8d3d5aa8ce878b9fda501649d2c6e82b124ce",
+        "transaction.bcs": "d707d40614645f49c7e4d13bda2f9e63e09782cdc3206dfcf575f9fca62dc3bd",
+        "output.bcs": "c6dba185aa6b4fedd8487089a3b41e5a1c17417b2caf4b8b6c8acfe8510d8e64",
+        "witness.bcs": "2973309cf9dc0e4a3aac99d893eb4f1d7488937926f5dc3caa32d3bca6602ee9",
+        "profile.log": "a6ce91a4d4a41626e1445aacd34b5924d4974eda45100e7a5edfaf5d33eca5bd"
+      }
+    },
+    {
+      "case": "mint",
+      "witness_rows": 63,
+      "witness_bytes": 203482,
+      "sha256": {
+        "root.bcs": "b9558a3f64dc9731198d94d620aa86c47be61c10a943b90d41e86e37ba214cca",
+        "transaction.bcs": "8bc511f251831356248aa4695d5658aaa502746bfaf9dceb4f4c3b25aeeb3291",
+        "output.bcs": "a323f12a406d64ed9977ecc97dde6c6fe9538a8af11b4750c1d07c6a9a1203c6",
+        "witness.bcs": "46fdfbc575b1746b9efb3a6dbea5d4b8b6be4a4bffa4d8db6da0c642866ac2c5",
+        "profile.log": "6c3cd9fbaf8022e69a2835d4beb9f99953793b220ef86357cd4dc84206769f57"
+      }
+    },
+    {
+      "case": "burn",
+      "witness_rows": 47,
+      "witness_bytes": 171360,
+      "sha256": {
+        "root.bcs": "5d985be600d4d7ce9af655e5ed678fd174ba7f4970ee065adee5e817934188eb",
+        "transaction.bcs": "3db912d8fec8bcc72b5ed6123c726f00e1995b561b7910199d40ef08725114fd",
+        "output.bcs": "de1728758cc3c759c0d4be3b1096ca1f3bf284a49e078162dbbf8754ded1eee0",
+        "witness.bcs": "cf971cff7b11c124fb0c1ac3bd07d34438e028aab996bc0e2162c58c4b837ca7",
+        "profile.log": "1560d6d8be641ac412c42af5bbff923dc1b140ad676432177160104e1edbb726"
+      }
+    },
+    {
+      "case": "collect",
+      "witness_rows": 54,
+      "witness_bytes": 181170,
+      "sha256": {
+        "root.bcs": "3548b2b9557b99206532e163c171c63c8aa777be5c0132339fe32d6631cf9017",
+        "transaction.bcs": "1159c984b47efd0989b9db6987b5d2b1b3b89af439fa468b0150869f288cd19f",
+        "output.bcs": "c7b804293050fdbfd121f2f4388f39ed23a38dd47e05642db1fdff5799633731",
+        "witness.bcs": "660065347e3f9f3c81d147f365c616d780b89ec4ed7fa07a45ce3a8aa780d63f",
+        "profile.log": "aa86eec8c06cc7778c7b595054751d8b422394484f651ddbf764259b1ce30e81"
+      }
+    }
+  ],
+  "notes": "one signed transaction; SP1 mock execute; raw output exact native parity; no settlement proof"
+}
