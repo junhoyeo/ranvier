@@ -47,7 +47,12 @@ The execution profile remains provisional and has not received an external audit
   as its head. Replay was rejected. A real 1,000,000,000-rao deposit followed
   at block 703. Two-child application proving and native withdrawal remain
   pending. Stored GRANDPA at block 512 verifies ancestry of deployment blocks
-  78, 335 and 336; it does not yet cover acceptance or the deposit.
+  78, 335 and 336. A later stored justification at block 1024, hash
+  `0x5ee1357cc5f3ebfcc5ecb312b539cd476e6d5d438be5af99790856739f99afbf`,
+  independently authenticates the bind/deposit parent and post headers. The
+  Rust Frontier receipt verifier authenticates their successful execution and
+  exact canonical vault/inbox events. Bind admission used 581,537 gas; the
+  deposit used 126,945 gas.
 - The real one-child bind Groth16 is retained as a 1041-byte public-value
   fixture and 356-byte proof in `contracts/tao-proof/test/vectors/recursive-326-bind.*`.
   The stock v6.1.0 Solidity verifier accepts it and rejects changed public
@@ -65,6 +70,13 @@ Current local receipts live under
 `mixed-profile4-second-sp1`, `forced-cases-3.json`,
 `genesis-repro-326-1/VERIFICATION.md`, `final-key-setup-1`,
 `native-deployment-1`, and `native-bind-compressed-attempt-1`.
+The finalized bind/deposit results are in
+`finalized-receipts-bind-1024-verified-1/verification.json` and
+`finalized-receipts-deposit-1024-verified-1/verification.json`, using
+`bind-deposit-grandpa-1/export.bin`. Raw receipt captures ending in `-2`
+supersede the preserved `-1` captures whose expected bind event encoding/order
+was wrong. The corrected capture checks actual target events immediately;
+two portable regression tests cover their encoding and signed-intent binding.
 
 Direct generated-VM unit tests could not link the upstream test modules because
 its minimized manifest omits their dev-dependencies. The disposable retry was
