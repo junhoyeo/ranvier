@@ -114,11 +114,11 @@ def expected_submit(deployment, aggregate_dir, children):
     vault = load_artifact(artifact("AggregateNativeJmtVaultV3"))
     calldata = call_data(vault, "submitAggregateV3", [transitions, [item[2].read_bytes() for item in children], proof_path.read_bytes()])
     logs = []
+    for _, public, _, child in children:
+        logs.append(event(deployment["vault"], "HeadAccepted(uint64,bytes32,bytes32)", [word(child["height"]), "0x" + hashlib.sha256(public.read_bytes()).hexdigest()], raw(child["daCommitment"])))
     if transitions[0]["height"] == 1:
         first = transitions[0]
         logs.append(event(deployment["vault"], "Initialized(uint64,bytes32,bytes32,uint64)", [word(first["height"]), bytes32(aggregate["successor"])], raw(first["postRoot"]) + int(first["postVersion"]).to_bytes(32, "big")))
-    for _, public, _, child in children:
-        logs.append(event(deployment["vault"], "HeadAccepted(uint64,bytes32,bytes32)", [word(child["height"])], hashlib.sha256(public.read_bytes()).digest() + raw(child["daCommitment"])))
     logs.append(event(deployment["vault"], "AggregateAccepted(uint64,uint64,bytes32,uint64,bytes32)", [word(aggregate["firstHeight"]), word(aggregate["lastHeight"]), aggregate["successor"]], int(aggregate["childCount"]).to_bytes(32, "big") + hashlib.sha256(aggregate_path.read_bytes()).digest()))
     return {"kind": "submission", "calldata": hx(calldata), "expected_logs": logs, "aggregate": {"path": str(aggregate_dir.resolve()), "public_values_sha256": sha(aggregate_path), "proof_sha256": sha(proof_path)}, "children": [{"path": str(item[0].resolve()), "public_values_sha256": sha(item[1]), "envelope_sha256": sha(item[2]), "height": item[3]["height"], "digest": "0x" + hashlib.sha256(item[1].read_bytes()).hexdigest()} for item in children]}
 
@@ -177,6 +177,9 @@ def capture(args):
     journal = submitted_intent(args.receipt, tx, expected, target)
     journal_source = json.loads(Path(journal["path"]).read_text())
     require(Path(journal_source.get("chain", "")).resolve() == args.chain.resolve(), "journal chain mismatch")
+    expected_logs = [normalized_log(value) for value in expected["expected_logs"]]
+    observed_logs = [normalized_log(value) for value in receipt["logs"] if value["address"].lower() == target.lower()]
+    require(observed_logs == expected_logs, "checked-chain target event logs differ from canonical intent")
     height = int(receipt["blockNumber"], 16)
     post_hash, post_block, post_scale = block(node, height)
     parent_hash = post_block["header"]["parentHash"]
