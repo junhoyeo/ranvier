@@ -27,12 +27,15 @@ Rust 1.97.1, Aptos CLI 7.11.1, SP1 6.10.0 RV64, Foundry 1.5.1.
 | Lending lifecycle, within workspace | 19 passed |
 | EIP-712 cross-implementation vectors | 6 passed |
 | Aptos lending tests and compile | 13 passed; compile succeeded |
+| CLMM Move tests and compile | 393 passed; compile succeeded |
+| Local DeFi / typed-action Move tests and compile | 5 / 4 passed; both compile |
 | Independent receipt generator `--check` | Eight vectors match |
 | Standalone Aptos executor, `--lib --tests -- --test-threads=1` | 135 passed, 0 failed, 8 ignored |
 | Python suite | 195 passed, 12 skipped because `bittensor` is absent |
 | `contracts/tao-proof`, offline Forge | 53 passed, 3 skipped |
 | `contracts/v3-settlement`, offline Forge | 27 passed |
 | Ed25519 RV64 build and interpreter | Fresh ELF; valid input matches Python SHA3 output; signature/raw/scalar mutations reject |
+| SHA3 Move-native RV64 build and interpreter | Ten boundary vectors match retained independent expectations; wrong expected digest rejects |
 | Deployed real Groth16 wrapper on loopback Anvil | Tracked payment proof accepted; altered public bytes and proof both revert `ProofInvalid()` |
 
 Executor tests run serially as in CI. Parallel execution can make the existing
