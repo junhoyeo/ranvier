@@ -45,6 +45,7 @@ jobs:
           "$py" -c 'import bittensor.sp_core'
           cargo build --locked -p ranvier-node --bin ranvier-node
           "$py" tools/generate_parity_fixture.py --node "$CARGO_TARGET_DIR/debug/ranvier-node"
+          "$py" tools/generate_lending_receipt_vectors.py --check
           git diff --exit-code HEAD -- fixtures/
           cargo test --locked --workspace
           cd python
@@ -71,6 +72,7 @@ jobs:
           "$RUNNER_TEMP/aptos-bin/aptos" --version
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move --fetch-deps-only
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move-profiles/ethereum-typed-actions --fetch-deps-only
+          "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move-profiles/defi-lending --fetch-deps-only
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir tools/aa-context-probe/move --fetch-deps-only
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ranvier-aptos-executor/Cargo.toml
@@ -83,6 +85,13 @@ jobs:
           "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
           "$aptos" move test --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
+      - name: Compile and test lending receipt parity
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          python3 tools/generate_lending_receipt_vectors.py --check
+          "$aptos" move test --package-dir move-profiles/defi-lending --skip-fetch-latest-git-deps
+          "$aptos" move compile --package-dir move-profiles/defi-lending --skip-fetch-latest-git-deps --save-metadata
       - name: Compile and test typed action Move packages
         shell: bash .github/ci/loopback-only {0}
         run: |

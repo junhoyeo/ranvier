@@ -13,18 +13,18 @@ module defi_lending::oracle_guard {
     use aptos_std::table::{Self, Table};
     use aptos_framework::timestamp;
 
-    public const E_NOT_ADMIN: u64 = 1;
-    public const E_UNKNOWN_ASSET: u64 = 2;
-    public const E_STALE: u64 = 3;
-    public const E_FUTURE: u64 = 4;
-    public const E_ZERO_PRICE: u64 = 5;
-    public const E_DECIMALS: u64 = 6;
+    const E_NOT_ADMIN: u64 = 1;
+    const E_UNKNOWN_ASSET: u64 = 2;
+    const E_STALE: u64 = 3;
+    const E_FUTURE: u64 = 4;
+    const E_ZERO_PRICE: u64 = 5;
+    const E_DECIMALS: u64 = 6;
 
     /// Oldest acceptable observation, inclusive, in seconds.
-    public const MAX_AGE_SECS: u64 = 60;
+    const MAX_AGE_SECS: u64 = 60;
 
     /// Above this many decimals a price is unusable for the u128 math here.
-    public const MAX_DECIMALS: u8 = 6;
+    const MAX_DECIMALS: u8 = 6;
 
     struct Price has copy, drop, store {
         value: u128,
@@ -65,7 +65,7 @@ module defi_lending::oracle_guard {
     }
 
     /// Fresh value or abort. `now` must come from the frame, never the caller.
-    public fun read_fresh(asset: address, now: u64): u128 acquires Oracle {
+    public fun read_fresh(asset: address, now: u64): (u128, u8, u64) acquires Oracle {
         let oracle = borrow_global<Oracle>(@defi_lending);
         assert!(table::contains(&oracle.prices, asset), E_UNKNOWN_ASSET);
         let price = *table::borrow(&oracle.prices, asset);
@@ -73,13 +73,7 @@ module defi_lending::oracle_guard {
         assert!(price.last_update <= now, E_FUTURE);
         assert!(now - price.last_update <= MAX_AGE_SECS, E_STALE);
         assert!(price.decimals <= MAX_DECIMALS, E_DECIMALS);
-        price.value
-    }
-
-    public fun decimals_of(asset: address): u8 acquires Oracle {
-        let oracle = borrow_global<Oracle>(@defi_lending);
-        assert!(table::contains(&oracle.prices, asset), E_UNKNOWN_ASSET);
-        table::borrow(&oracle.prices, asset).decimals
+        (price.value, price.decimals, price.last_update)
     }
 
     #[test_only]

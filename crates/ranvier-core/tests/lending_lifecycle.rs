@@ -17,9 +17,81 @@ fn config() -> RiskConfig {
     RiskConfig::default()
 }
 
+fn assert_unchanged_after_error(before: &Coordinator, after: &Coordinator) {
+    assert_eq!(after, before, "an aborted entry must be fully atomic");
+}
+
+#[test]
+fn default_oracle_precision_matches_move_policy() {
+    assert_eq!(RiskConfig::default().oracle.max_decimals, 6);
+}
+
+#[test]
+fn supply_overflow_does_not_charge_or_record() {
+    let config = config();
+    let mut c = coordinator(100);
+    let p = price(1_000_000, 100);
+    c.supply(u128::MAX, config.entry_fee, &p, 100, &config)
+        .unwrap();
+    let before = c.clone();
+
+    assert_eq!(
+        c.supply(1, config.entry_fee, &p, 101, &config),
+        Err(LendingError::ArithmeticOverflow)
+    );
+    assert_unchanged_after_error(&before, &c);
+}
+
+#[test]
+fn failed_underwater_liquidation_does_not_charge_or_record() {
+    let config = config();
+    let mut c = coordinator(100);
+    // A tiny collateral balance at a six-decimal price rounds to zero value,
+    // while outstanding debt keeps the position underwater.
+    c.phase = Phase::Borrowed;
+    c.collateral = 1;
+    c.debt = 1;
+    let before = c.clone();
+    let p = price(1, 100);
+
+    assert!(matches!(
+        c.liquidate(1, config.entry_fee, &p, 101, &config),
+        Err(LendingError::InsufficientCollateral { .. })
+    ));
+    assert_unchanged_after_error(&before, &c);
+}
+
+#[test]
+fn fee_and_sequence_overflow_do_not_partially_mutate() {
+    let config = config();
+    let p = price(1_000_000, 100);
+
+    let mut fee_overflow = coordinator(100);
+    fee_overflow.fees_paid = u128::MAX;
+    let before_fee = fee_overflow.clone();
+    assert_eq!(
+        fee_overflow.supply(1, config.entry_fee, &p, 100, &config),
+        Err(LendingError::ArithmeticOverflow)
+    );
+    assert_unchanged_after_error(&before_fee, &fee_overflow);
+
+    let mut sequence_overflow = coordinator(100);
+    sequence_overflow.sequence = u64::MAX;
+    let before_sequence = sequence_overflow.clone();
+    assert_eq!(
+        sequence_overflow.supply(1, config.entry_fee, &p, 100, &config),
+        Err(LendingError::ArithmeticOverflow)
+    );
+    assert_unchanged_after_error(&before_sequence, &sequence_overflow);
+}
+
 fn price(value: u128, at: u64) -> OraclePrice {
     // 6 decimals: value 1_000_000 is one debt unit per collateral unit.
-    OraclePrice { value, decimals: 6, last_update: at }
+    OraclePrice {
+        value,
+        decimals: 6,
+        last_update: at,
+    }
 }
 
 fn owner() -> [u8; 32] {
@@ -28,6 +100,78 @@ fn owner() -> [u8; 32] {
 
 fn coordinator(now: u64) -> Coordinator {
     Coordinator::open([0xaa; 32], owner(), now, DEADLINE).expect("open")
+}
+
+fn parse_hex_digest(text: &str) -> [u8; 32] {
+    assert_eq!(text.len(), 64, "receipt digest must be 32 bytes");
+    let mut digest = [0u8; 32];
+    for (index, byte) in digest.iter_mut().enumerate() {
+        *byte =
+            u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).expect("fixture digest hex");
+    }
+    digest
+}
+
+#[test]
+fn coordinator_receipts_match_independent_cross_language_vectors() {
+    let config = config();
+    let fee = config.entry_fee;
+    let normal = price(1_000_000, 100);
+    let crashed = price(600_000, 103);
+
+    let mut first = coordinator(100);
+    let scenario_zero = vec![
+        first.supply(5_000_000, fee, &normal, 100, &config).unwrap(),
+        first.borrow(3_000_000, fee, &normal, 110, &config).unwrap(),
+        // The input exceeds the debt; the receipt records the clamped amount.
+        first.repay(9_000_000, fee, &normal, 120, &config).unwrap(),
+        first
+            .withdraw(5_000_000, fee, &normal, 130, &config)
+            .unwrap(),
+        first.close(fee, 140, &config).unwrap(),
+    ];
+    assert!(first.verify_chain());
+
+    let mut second = coordinator(100);
+    let scenario_one = vec![
+        second
+            .supply(5_000_000, fee, &normal, 100, &config)
+            .unwrap(),
+        second
+            .borrow(3_000_000, fee, &normal, 101, &config)
+            .unwrap(),
+        second
+            .liquidate(1_000_000, fee, &crashed, 104, &config)
+            .unwrap(),
+    ];
+    assert!(second.verify_chain());
+    let scenarios = [scenario_zero, scenario_one];
+
+    let vectors = include_str!("../../../fixtures/lending/receipt-vectors.tsv");
+    let mut seen = 0usize;
+    for line in vectors
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    {
+        let columns: Vec<_> = line.split('\t').collect();
+        assert_eq!(columns.len(), 12, "fixture must have 12 columns: {line}");
+        let scenario: usize = columns[0].parse().expect("fixture scenario");
+        let sequence: u64 = columns[1].parse().expect("fixture sequence");
+        let receipt = &scenarios[scenario][sequence as usize - 1];
+        assert_eq!(receipt.sequence, sequence, "{line}");
+        assert_eq!(receipt.action.code().to_string(), columns[2], "{line}");
+        assert_eq!(receipt.amount.to_string(), columns[3], "{line}");
+        assert_eq!(receipt.fee.to_string(), columns[4], "{line}");
+        assert_eq!(receipt.price.to_string(), columns[5], "{line}");
+        assert_eq!(receipt.price_updated_at.to_string(), columns[6], "{line}");
+        assert_eq!(receipt.timestamp.to_string(), columns[7], "{line}");
+        assert_eq!(receipt.phase_after.code().to_string(), columns[8], "{line}");
+        assert_eq!(receipt.collateral.to_string(), columns[9], "{line}");
+        assert_eq!(receipt.debt.to_string(), columns[10], "{line}");
+        assert_eq!(receipt.digest, parse_hex_digest(columns[11]), "{line}");
+        seen += 1;
+    }
+    assert_eq!(seen, 8, "all independent vectors must be consumed");
 }
 
 #[test]
@@ -43,16 +187,25 @@ fn full_lifecycle_records_a_verifiable_receipt_chain() {
 
     // 75% LTV on a 1:1 price allows 3_750_000.
     let borrow_error = c.borrow(3_750_001, fee, &p, 110, &config).unwrap_err();
-    assert!(matches!(borrow_error, LendingError::InsufficientCollateral { .. }));
+    assert!(matches!(
+        borrow_error,
+        LendingError::InsufficientCollateral { .. }
+    ));
     c.borrow(3_000_000, fee, &p, 110, &config).expect("borrow");
     assert_eq!(c.phase, Phase::Borrowed);
     assert_eq!(c.debt, 3_000_000);
 
-    let repay = c.repay(9_000_000, fee, &p, 120, &config).expect("repay clamps");
-    assert_eq!(repay.amount, 3_000_000, "repay records only what was applied");
+    let repay = c
+        .repay(9_000_000, fee, &p, 120, &config)
+        .expect("repay clamps");
+    assert_eq!(
+        repay.amount, 3_000_000,
+        "repay records only what was applied"
+    );
     assert_eq!(c.debt, 0);
 
-    c.withdraw(5_000_000, fee, &p, 130, &config).expect("withdraw");
+    c.withdraw(5_000_000, fee, &p, 130, &config)
+        .expect("withdraw");
     assert_eq!(c.collateral, 0);
 
     let close = c.close(fee, 140, &config).expect("close");
@@ -86,26 +239,49 @@ fn stale_future_and_zero_prices_abort() {
     );
     assert_eq!(
         read_fresh(&price(1_000_000, 100), 101 + policy.max_age_secs, policy),
-        Err(OracleError::Stale { last_update: 100, max_age_secs: policy.max_age_secs })
+        Err(OracleError::Stale {
+            last_update: 100,
+            max_age_secs: policy.max_age_secs
+        })
     );
     assert_eq!(
         read_fresh(&price(1_000_000, 200), 199, policy),
-        Err(OracleError::FutureDated { last_update: 200, now: 199 })
+        Err(OracleError::FutureDated {
+            last_update: 200,
+            now: 199
+        })
     );
-    assert_eq!(read_fresh(&price(0, 100), 100, policy), Err(OracleError::ZeroPrice));
-    let precise = OraclePrice { value: 1, decimals: 19, last_update: 100 };
+    assert_eq!(
+        read_fresh(&price(0, 100), 100, policy),
+        Err(OracleError::ZeroPrice)
+    );
+    let precise = OraclePrice {
+        value: 1,
+        decimals: 19,
+        last_update: 100,
+    };
     assert_eq!(
         read_fresh(&precise, 100, policy),
-        Err(OracleError::DecimalsTooLarge { decimals: 19, max_decimals: policy.max_decimals })
+        Err(OracleError::DecimalsTooLarge {
+            decimals: 19,
+            max_decimals: policy.max_decimals
+        })
     );
 
     let mut c = coordinator(100);
     let stale = price(1_000_000, 0);
     assert_eq!(
-        c.supply(1_000, config.entry_fee, &stale, 100, &config).unwrap_err(),
-        LendingError::Oracle(OracleError::Stale { last_update: 0, max_age_secs: 60 })
+        c.supply(1_000, config.entry_fee, &stale, 100, &config)
+            .unwrap_err(),
+        LendingError::Oracle(OracleError::Stale {
+            last_update: 0,
+            max_age_secs: 60
+        })
     );
-    assert!(c.receipts.is_empty(), "an aborted entry must not record a receipt");
+    assert!(
+        c.receipts.is_empty(),
+        "an aborted entry must not record a receipt"
+    );
 }
 
 #[test]
@@ -119,7 +295,8 @@ fn fee_below_the_pinned_minimum_is_rejected() {
     );
     assert_eq!(c.fees_paid, 0);
     assert_eq!(
-        c.supply(1_000, config.entry_fee - 1, &p, 100, &config).unwrap_err(),
+        c.supply(1_000, config.entry_fee - 1, &p, 100, &config)
+            .unwrap_err(),
         LendingError::FeeRequired
     );
 }
@@ -131,7 +308,10 @@ fn borrow_before_supply_is_a_phase_error() {
     let p = price(1_000_000, 100);
     assert_eq!(
         c.borrow(1, config.entry_fee, &p, 100, &config).unwrap_err(),
-        LendingError::WrongPhase { expected: Phase::Supplied, actual: Phase::Open }
+        LendingError::WrongPhase {
+            expected: Phase::Supplied,
+            actual: Phase::Open
+        }
     );
 }
 
@@ -140,12 +320,17 @@ fn withdraw_cannot_leave_debt_uncovered() {
     let config = config();
     let mut c = coordinator(100);
     let p = price(1_000_000, 100);
-    c.supply(5_000_000, config.entry_fee, &p, 100, &config).unwrap();
-    c.borrow(3_000_000, config.entry_fee, &p, 101, &config).unwrap();
+    c.supply(5_000_000, config.entry_fee, &p, 100, &config)
+        .unwrap();
+    c.borrow(3_000_000, config.entry_fee, &p, 101, &config)
+        .unwrap();
     // Liquidation threshold is 80%: 3.75M collateral covers exactly 3M of debt.
-    let error = c.withdraw(2_000_000, config.entry_fee, &p, 102, &config).unwrap_err();
+    let error = c
+        .withdraw(2_000_000, config.entry_fee, &p, 102, &config)
+        .unwrap_err();
     assert!(matches!(error, LendingError::InsufficientCollateral { .. }));
-    c.withdraw(1_250_000, config.entry_fee, &p, 103, &config).expect("boundary is allowed");
+    c.withdraw(1_250_000, config.entry_fee, &p, 103, &config)
+        .expect("boundary is allowed");
     assert_eq!(c.collateral, 3_750_000);
 }
 
@@ -154,15 +339,21 @@ fn liquidation_requires_an_underwater_position() {
     let config = config();
     let mut c = coordinator(100);
     let p = price(1_000_000, 100);
-    c.supply(5_000_000, config.entry_fee, &p, 100, &config).unwrap();
-    c.borrow(3_000_000, config.entry_fee, &p, 101, &config).unwrap();
+    c.supply(5_000_000, config.entry_fee, &p, 100, &config)
+        .unwrap();
+    c.borrow(3_000_000, config.entry_fee, &p, 101, &config)
+        .unwrap();
 
-    let healthy = c.liquidate(1_000, config.entry_fee, &p, 102, &config).unwrap_err();
+    let healthy = c
+        .liquidate(1_000, config.entry_fee, &p, 102, &config)
+        .unwrap_err();
     assert!(matches!(healthy, LendingError::PositionHealthy { .. }));
 
     // A 40% price drop makes the health factor 0.8 * 0.6 / 0.6 of the debt.
     let crashed = price(600_000, 103);
-    let receipt = c.liquidate(1_000_000, config.entry_fee, &crashed, 104, &config).unwrap();
+    let receipt = c
+        .liquidate(1_000_000, config.entry_fee, &crashed, 104, &config)
+        .unwrap();
     assert_eq!(receipt.amount, 1_000_000);
     assert_eq!(c.debt, 2_000_000);
     // The repaid debt is converted at the observation price: 1_000_000 debt
@@ -178,13 +369,18 @@ fn deadline_and_closed_states_are_terminal() {
     let mut c = coordinator(100);
     let p = price(1_000_000, 100);
     assert_eq!(
-        c.supply(1_000, config.entry_fee, &p, DEADLINE, &config).unwrap_err(),
-        LendingError::DeadlinePassed { now: DEADLINE, deadline: DEADLINE }
+        c.supply(1_000, config.entry_fee, &p, DEADLINE, &config)
+            .unwrap_err(),
+        LendingError::DeadlinePassed {
+            now: DEADLINE,
+            deadline: DEADLINE
+        }
     );
     c.supply(1_000, config.entry_fee, &p, 100, &config).unwrap();
     c.close(config.entry_fee, 110, &config).unwrap();
     assert_eq!(
-        c.supply(1_000, config.entry_fee, &p, 111, &config).unwrap_err(),
+        c.supply(1_000, config.entry_fee, &p, 111, &config)
+            .unwrap_err(),
         LendingError::AlreadyClosed
     );
     assert_eq!(
@@ -198,8 +394,10 @@ fn close_is_blocked_by_outstanding_debt() {
     let config = config();
     let mut c = coordinator(100);
     let p = price(1_000_000, 100);
-    c.supply(5_000_000, config.entry_fee, &p, 100, &config).unwrap();
-    c.borrow(1_000_000, config.entry_fee, &p, 101, &config).unwrap();
+    c.supply(5_000_000, config.entry_fee, &p, 100, &config)
+        .unwrap();
+    c.borrow(1_000_000, config.entry_fee, &p, 101, &config)
+        .unwrap();
     assert_eq!(
         c.close(config.entry_fee, 102, &config).unwrap_err(),
         LendingError::OutstandingDebt { debt: 1_000_000 }
@@ -211,13 +409,19 @@ fn tampering_with_a_receipt_breaks_the_chain() {
     let config = config();
     let mut c = coordinator(100);
     let p = price(1_000_000, 100);
-    c.supply(5_000_000, config.entry_fee, &p, 100, &config).unwrap();
-    c.borrow(1_000_000, config.entry_fee, &p, 101, &config).unwrap();
+    c.supply(5_000_000, config.entry_fee, &p, 100, &config)
+        .unwrap();
+    c.borrow(1_000_000, config.entry_fee, &p, 101, &config)
+        .unwrap();
     assert!(c.verify_chain());
 
     let mut tampered = c.clone();
     tampered.receipts[1].amount = 999_999;
     assert!(!tampered.verify_chain());
+
+    let mut phase_tampered = c.clone();
+    phase_tampered.receipts[1].phase_after = Phase::Supplied;
+    assert!(!phase_tampered.verify_chain());
 
     let mut dropped = c.clone();
     dropped.receipts.remove(0);
@@ -233,8 +437,10 @@ fn health_factor_is_scale_invariant() {
     let config = config();
     let mut c = coordinator(100);
     let p = price(1_000_000, 100);
-    c.supply(1_000_000, config.entry_fee, &p, 100, &config).unwrap();
-    c.borrow(500_000, config.entry_fee, &p, 101, &config).unwrap();
+    c.supply(1_000_000, config.entry_fee, &p, 100, &config)
+        .unwrap();
+    c.borrow(500_000, config.entry_fee, &p, 101, &config)
+        .unwrap();
     // 1.0 collateral at the 80% threshold against 0.5 debt is 1.6.
     let health = c.health(1_000_000, 6, &config);
     assert_eq!(health, HEALTH_SCALE * 8 / 5);
@@ -242,17 +448,34 @@ fn health_factor_is_scale_invariant() {
 
 #[test]
 fn price_decimals_change_the_value_not_the_policy() {
-    let policy = OraclePolicy { max_age_secs: 30, max_decimals: 6 };
-    let eighteen = OraclePrice { value: 1_000_000_000_000_000_000, decimals: 18, last_update: 10 };
-    assert_eq!(read_fresh(&eighteen, 10, policy), Err(OracleError::DecimalsTooLarge {
-        decimals: 18,
+    let policy = OraclePolicy {
+        max_age_secs: 30,
         max_decimals: 6,
-    }));
-    let six = OraclePrice { value: 1_000_000, decimals: 6, last_update: 10 };
+    };
+    let eighteen = OraclePrice {
+        value: 1_000_000_000_000_000_000,
+        decimals: 18,
+        last_update: 10,
+    };
+    assert_eq!(
+        read_fresh(&eighteen, 10, policy),
+        Err(OracleError::DecimalsTooLarge {
+            decimals: 18,
+            max_decimals: 6,
+        })
+    );
+    let six = OraclePrice {
+        value: 1_000_000,
+        decimals: 6,
+        last_update: 10,
+    };
     assert_eq!(read_fresh(&six, 40, policy), Ok(1_000_000));
     assert_eq!(
         read_fresh(&six, 41, policy),
-        Err(OracleError::Stale { last_update: 10, max_age_secs: 30 })
+        Err(OracleError::Stale {
+            last_update: 10,
+            max_age_secs: 30
+        })
     );
 }
 
@@ -265,25 +488,40 @@ fn health_factor_survives_e18_positions() {
     let entry = config.entry_fee;
     let mut c = coordinator(100);
     let p = price(1_000_000, 100);
-    c.supply(1_000_000_000_000_000_000, entry, &p, 100, &config).unwrap();
-    c.borrow(500_000_000_000_000_000, entry, &p, 101, &config).unwrap();
+    c.supply(1_000_000_000_000_000_000, entry, &p, 100, &config)
+        .unwrap();
+    c.borrow(500_000_000_000_000_000, entry, &p, 101, &config)
+        .unwrap();
 
     // 1.0 collateral at the 80% threshold against 0.5 debt is 1.6, and the
     // position is healthy at 10^18 scale.
     assert_eq!(c.health(p.value, p.decimals, &config), HEALTH_SCALE * 8 / 5);
     let healthy = c.liquidate(1, entry, &p, 102, &config).unwrap_err();
-    assert_eq!(healthy, LendingError::PositionHealthy { health: HEALTH_SCALE * 8 / 5 });
+    assert_eq!(
+        healthy,
+        LendingError::PositionHealthy {
+            health: HEALTH_SCALE * 8 / 5
+        }
+    );
     assert_eq!(c.collateral, 1_000_000_000_000_000_000);
     assert_eq!(c.debt, 500_000_000_000_000_000);
 
     // A 40% drop leaves 0.8 * 0.6 / 0.5 = 0.96.
     let crashed = price(600_000, 103);
-    assert_eq!(c.health(crashed.value, crashed.decimals, &config), HEALTH_SCALE * 24 / 25);
-    let receipt = c.liquidate(100_000_000_000_000_000, entry, &crashed, 104, &config).unwrap();
+    assert_eq!(
+        c.health(crashed.value, crashed.decimals, &config),
+        HEALTH_SCALE * 24 / 25
+    );
+    let receipt = c
+        .liquidate(100_000_000_000_000_000, entry, &crashed, 104, &config)
+        .unwrap();
     assert_eq!(receipt.amount, 100_000_000_000_000_000);
     assert_eq!(c.debt, 400_000_000_000_000_000);
     // 10^17 debt at 0.6 is 1.666... * 10^17 collateral, plus the 5% bonus.
-    assert_eq!(c.collateral, 1_000_000_000_000_000_000 - 175_000_000_000_000_000);
+    assert_eq!(
+        c.collateral,
+        1_000_000_000_000_000_000 - 175_000_000_000_000_000
+    );
     assert!(c.verify_chain());
 }
 
@@ -300,12 +538,17 @@ fn liquidation_caps_the_repayment_at_the_available_collateral() {
 
     // At 0.1 the collateral is worth 100_000 debt units against 750_000 debt.
     let crashed = price(100_000, 102);
-    let receipt = c.liquidate(1_000_000, entry, &crashed, 103, &config).unwrap();
+    let receipt = c
+        .liquidate(1_000_000, entry, &crashed, 103, &config)
+        .unwrap();
     // Repayable is floor(100_000 * 10_000 / 10_500) = 95_238, not the 750_000
     // the caller asked for.
     assert_eq!(receipt.amount, 95_238);
     assert_eq!(c.debt, 750_000 - 95_238);
-    assert_eq!(c.collateral, 10, "the position keeps only the rounding dust");
+    assert_eq!(
+        c.collateral, 10,
+        "the position keeps only the rounding dust"
+    );
     assert_ne!(c.phase, Phase::Liquidated, "debt remains");
 }
 
@@ -319,7 +562,11 @@ fn wide_mul_div_is_exact_and_reports_overflow() {
     assert_eq!(mul_div(u128::MAX, 2, 1), None);
     assert_eq!(mul_div(u128::MAX, u128::MAX, u128::MAX - 1), None);
     assert_eq!(
-        mul_div(1_000_000_000_000_000_000, 8_000 * HEALTH_SCALE, 10_000 * 500_000_000_000_000_000),
+        mul_div(
+            1_000_000_000_000_000_000,
+            8_000 * HEALTH_SCALE,
+            10_000 * 500_000_000_000_000_000
+        ),
         Some(HEALTH_SCALE * 8 / 5)
     );
 

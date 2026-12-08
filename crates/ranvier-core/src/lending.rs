@@ -15,7 +15,7 @@
 //! Nothing here is admitted by a guest, custodies funds, or authorizes a real
 //! lending market. Prices are unsigned local fixtures.
 
-use crate::sha256::Sha256;
+use crate::sha256::sha256;
 
 /// Basis points denominator.
 pub const BPS: u128 = 10_000;
@@ -183,6 +183,18 @@ pub enum Phase {
     Liquidated,
 }
 
+impl Phase {
+    pub fn code(self) -> u8 {
+        match self {
+            Phase::Open => 0,
+            Phase::Supplied => 1,
+            Phase::Borrowed => 2,
+            Phase::Closed => 3,
+            Phase::Liquidated => 4,
+        }
+    }
+}
+
 /// A per-action receipt. The digest chains each receipt to the previous one so
 /// an auditor can prove ordering and detect a dropped or reordered entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -223,7 +235,10 @@ impl Default for RiskConfig {
             liquidation_threshold_bps: 8_000,
             liquidation_bonus_bps: 500,
             entry_fee: 1_000,
-            oracle: OraclePolicy { max_age_secs: 60, max_decimals: 18 },
+            oracle: OraclePolicy {
+                max_age_secs: 60,
+                max_decimals: 6,
+            },
         }
     }
 }
@@ -262,7 +277,12 @@ pub struct Coordinator {
 impl Coordinator {
     /// Open a coordinator. The caller must already have verified the signature
     /// and the deadline against trusted time.
-    pub fn open(id: [u8; 32], owner: [u8; 32], now: u64, deadline: u64) -> Result<Self, LendingError> {
+    pub fn open(
+        id: [u8; 32],
+        owner: [u8; 32],
+        now: u64,
+        deadline: u64,
+    ) -> Result<Self, LendingError> {
         if deadline <= now {
             return Err(LendingError::DeadlinePassed { now, deadline });
         }
@@ -293,12 +313,21 @@ impl Coordinator {
         Ok(())
     }
 
-    fn charge(&mut self, fee: u128, config: &RiskConfig) -> Result<(), LendingError> {
+    /// Validate every fallible shared entry mutation before changing state.
+    /// The returned values are committed by the callers only after all
+    /// action-specific validation has also succeeded.
+    fn preflight_entry(&self, fee: u128, config: &RiskConfig) -> Result<(u128, u64), LendingError> {
         if fee < config.entry_fee {
             return Err(LendingError::FeeRequired);
         }
-        self.fees_paid = self.fees_paid.checked_add(fee).ok_or(LendingError::ArithmeticOverflow)?;
-        Ok(())
+        Ok((
+            self.fees_paid
+                .checked_add(fee)
+                .ok_or(LendingError::ArithmeticOverflow)?,
+            self.sequence
+                .checked_add(1)
+                .ok_or(LendingError::ArithmeticOverflow)?,
+        ))
     }
 
     /// Collateral value in the debt asset's base units. `price` carries
@@ -326,7 +355,9 @@ impl Coordinator {
             .liquidation_threshold_bps
             .checked_mul(HEALTH_SCALE)
             .ok_or(LendingError::ArithmeticOverflow)?;
-        let denominator = BPS.checked_mul(self.debt).ok_or(LendingError::ArithmeticOverflow)?;
+        let denominator = BPS
+            .checked_mul(self.debt)
+            .ok_or(LendingError::ArithmeticOverflow)?;
         mul_div(value, threshold, denominator).ok_or(LendingError::ArithmeticOverflow)
     }
 
@@ -335,11 +366,42 @@ impl Coordinator {
     /// collateral-to-debt ratio above 10^33); entries that must not guess use
     /// [`Self::health_checked`] instead.
     pub fn health(&self, price: u128, decimals: u8, config: &RiskConfig) -> u128 {
-        self.health_checked(price, decimals, config).unwrap_or(u128::MAX)
+        self.health_checked(price, decimals, config)
+            .unwrap_or(u128::MAX)
+    }
+
+    fn receipt_digest(
+        previous_digest: &[u8; 32],
+        sequence: u64,
+        action: LendingAction,
+        amount: u128,
+        fee: u128,
+        price: u128,
+        price_updated_at: u64,
+        now: u64,
+        phase_after: Phase,
+        collateral: u128,
+        debt: u128,
+    ) -> [u8; 32] {
+        let mut bytes = Vec::with_capacity(158);
+        bytes.extend_from_slice(b"ranvier.lending.receipt.v1");
+        bytes.extend_from_slice(previous_digest);
+        bytes.extend_from_slice(&sequence.to_le_bytes());
+        bytes.push(action.code());
+        bytes.extend_from_slice(&amount.to_le_bytes());
+        bytes.extend_from_slice(&fee.to_le_bytes());
+        bytes.extend_from_slice(&price.to_le_bytes());
+        bytes.extend_from_slice(&price_updated_at.to_le_bytes());
+        bytes.extend_from_slice(&now.to_le_bytes());
+        bytes.push(phase_after.code());
+        bytes.extend_from_slice(&collateral.to_le_bytes());
+        bytes.extend_from_slice(&debt.to_le_bytes());
+        sha256(&bytes)
     }
 
     fn record(
         &mut self,
+        sequence: u64,
         action: LendingAction,
         amount: u128,
         fee: u128,
@@ -347,20 +409,19 @@ impl Coordinator {
         price_updated_at: u64,
         now: u64,
     ) -> Receipt {
-        let sequence = self.sequence + 1;
-        let mut hasher = Sha256::new();
-        hasher.update(b"ranvier.lending.receipt.v1");
-        hasher.update(&self.previous_digest);
-        hasher.update(&sequence.to_be_bytes());
-        hasher.update(&[action.code()]);
-        hasher.update(&amount.to_be_bytes());
-        hasher.update(&fee.to_be_bytes());
-        hasher.update(&price.to_be_bytes());
-        hasher.update(&price_updated_at.to_be_bytes());
-        hasher.update(&now.to_be_bytes());
-        hasher.update(&self.collateral.to_be_bytes());
-        hasher.update(&self.debt.to_be_bytes());
-        let digest = hasher.finish();
+        let digest = Self::receipt_digest(
+            &self.previous_digest,
+            sequence,
+            action,
+            amount,
+            fee,
+            price,
+            price_updated_at,
+            now,
+            self.phase,
+            self.collateral,
+            self.debt,
+        );
         let receipt = Receipt {
             sequence,
             action,
@@ -380,7 +441,12 @@ impl Coordinator {
         receipt
     }
 
-    fn fresh(&self, price: &OraclePrice, now: u64, config: &RiskConfig) -> Result<u128, LendingError> {
+    fn fresh(
+        &self,
+        price: &OraclePrice,
+        now: u64,
+        config: &RiskConfig,
+    ) -> Result<u128, LendingError> {
         read_fresh(price, now, config.oracle).map_err(LendingError::Oracle)
     }
 
@@ -398,10 +464,23 @@ impl Coordinator {
             return Err(LendingError::ZeroAmount);
         }
         let value = self.fresh(price, now, config)?;
-        self.charge(fee, config)?;
-        self.collateral = self.collateral.checked_add(amount).ok_or(LendingError::ArithmeticOverflow)?;
+        let collateral = self
+            .collateral
+            .checked_add(amount)
+            .ok_or(LendingError::ArithmeticOverflow)?;
+        let (fees_paid, sequence) = self.preflight_entry(fee, config)?;
+        self.fees_paid = fees_paid;
+        self.collateral = collateral;
         self.phase = Phase::Supplied;
-        Ok(self.record(LendingAction::Supply, amount, fee, value, price.last_update, now))
+        Ok(self.record(
+            sequence,
+            LendingAction::Supply,
+            amount,
+            fee,
+            value,
+            price.last_update,
+            now,
+        ))
     }
 
     /// `borrow(asset, amount)` — rejected above the max LTV at the fresh price.
@@ -418,10 +497,16 @@ impl Coordinator {
             return Err(LendingError::ZeroAmount);
         }
         if self.phase == Phase::Open {
-            return Err(LendingError::WrongPhase { expected: Phase::Supplied, actual: self.phase });
+            return Err(LendingError::WrongPhase {
+                expected: Phase::Supplied,
+                actual: self.phase,
+            });
         }
         let value = self.fresh(price, now, config)?;
-        let new_debt = self.debt.checked_add(amount).ok_or(LendingError::ArithmeticOverflow)?;
+        let new_debt = self
+            .debt
+            .checked_add(amount)
+            .ok_or(LendingError::ArithmeticOverflow)?;
         let value_now = self.collateral_value(value, price.decimals)?;
         let max_debt =
             mul_div(value_now, config.max_ltv_bps, BPS).ok_or(LendingError::ArithmeticOverflow)?;
@@ -429,10 +514,19 @@ impl Coordinator {
             let health = self.health(value, price.decimals, config);
             return Err(LendingError::InsufficientCollateral { health });
         }
-        self.charge(fee, config)?;
+        let (fees_paid, sequence) = self.preflight_entry(fee, config)?;
+        self.fees_paid = fees_paid;
         self.debt = new_debt;
         self.phase = Phase::Borrowed;
-        Ok(self.record(LendingAction::Borrow, amount, fee, value, price.last_update, now))
+        Ok(self.record(
+            sequence,
+            LendingAction::Borrow,
+            amount,
+            fee,
+            value,
+            price.last_update,
+            now,
+        ))
     }
 
     /// `repay(asset, amount)`. Repaying more than the debt is clamped so the
@@ -451,9 +545,19 @@ impl Coordinator {
         }
         let value = self.fresh(price, now, config)?;
         let applied = amount.min(self.debt);
-        self.charge(fee, config)?;
-        self.debt -= applied;
-        Ok(self.record(LendingAction::Repay, applied, fee, value, price.last_update, now))
+        let debt = self.debt - applied;
+        let (fees_paid, sequence) = self.preflight_entry(fee, config)?;
+        self.fees_paid = fees_paid;
+        self.debt = debt;
+        Ok(self.record(
+            sequence,
+            LendingAction::Repay,
+            applied,
+            fee,
+            value,
+            price.last_update,
+            now,
+        ))
     }
 
     /// `withdraw(asset, amount)`. Blocked while the remaining collateral would
@@ -489,9 +593,18 @@ impl Coordinator {
                 });
             }
         }
-        self.charge(fee, config)?;
+        let (fees_paid, sequence) = self.preflight_entry(fee, config)?;
+        self.fees_paid = fees_paid;
         self.collateral = remaining;
-        Ok(self.record(LendingAction::Withdraw, amount, fee, value, price.last_update, now))
+        Ok(self.record(
+            sequence,
+            LendingAction::Withdraw,
+            amount,
+            fee,
+            value,
+            price.last_update,
+            now,
+        ))
     }
 
     /// `liquidation_call(collateral, debt_asset, user, amount)`. Only a position
@@ -514,7 +627,6 @@ impl Coordinator {
         if health >= HEALTH_SCALE {
             return Err(LendingError::PositionHealthy { health });
         }
-        self.charge(fee, config)?;
         let bonus_numerator = BPS
             .checked_add(config.liquidation_bonus_bps)
             .ok_or(LendingError::ArithmeticOverflow)?;
@@ -540,12 +652,26 @@ impl Coordinator {
             .collateral
             .checked_sub(seized)
             .ok_or(LendingError::InsufficientCollateral { health })?;
-        self.debt -= applied;
+        let debt = self.debt - applied;
+        let phase = if debt == 0 && collateral == 0 {
+            Phase::Liquidated
+        } else {
+            self.phase
+        };
+        let (fees_paid, sequence) = self.preflight_entry(fee, config)?;
+        self.fees_paid = fees_paid;
+        self.debt = debt;
         self.collateral = collateral;
-        if self.debt == 0 && self.collateral == 0 {
-            self.phase = Phase::Liquidated;
-        }
-        Ok(self.record(LendingAction::Liquidate, applied, fee, value, price.last_update, now))
+        self.phase = phase;
+        Ok(self.record(
+            sequence,
+            LendingAction::Liquidate,
+            applied,
+            fee,
+            value,
+            price.last_update,
+            now,
+        ))
     }
 
     /// Close only when nothing is owed.
@@ -559,9 +685,10 @@ impl Coordinator {
         if self.debt != 0 {
             return Err(LendingError::OutstandingDebt { debt: self.debt });
         }
-        self.charge(fee, config)?;
+        let (fees_paid, sequence) = self.preflight_entry(fee, config)?;
+        self.fees_paid = fees_paid;
         self.phase = Phase::Closed;
-        Ok(self.record(LendingAction::Close, 0, fee, 0, 0, now))
+        Ok(self.record(sequence, LendingAction::Close, 0, fee, 0, 0, now))
     }
 
     /// Recompute the receipt chain and confirm it matches the stored digests.
@@ -571,19 +698,19 @@ impl Coordinator {
             if receipt.sequence != index as u64 + 1 {
                 return false;
             }
-            let mut hasher = Sha256::new();
-            hasher.update(b"ranvier.lending.receipt.v1");
-            hasher.update(&previous);
-            hasher.update(&receipt.sequence.to_be_bytes());
-            hasher.update(&[receipt.action.code()]);
-            hasher.update(&receipt.amount.to_be_bytes());
-            hasher.update(&receipt.fee.to_be_bytes());
-            hasher.update(&receipt.price.to_be_bytes());
-            hasher.update(&receipt.price_updated_at.to_be_bytes());
-            hasher.update(&receipt.timestamp.to_be_bytes());
-            hasher.update(&receipt.collateral.to_be_bytes());
-            hasher.update(&receipt.debt.to_be_bytes());
-            let digest = hasher.finish();
+            let digest = Self::receipt_digest(
+                &previous,
+                receipt.sequence,
+                receipt.action,
+                receipt.amount,
+                receipt.fee,
+                receipt.price,
+                receipt.price_updated_at,
+                receipt.timestamp,
+                receipt.phase_after,
+                receipt.collateral,
+                receipt.debt,
+            );
             if digest != receipt.digest {
                 return false;
             }

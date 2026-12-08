@@ -3,9 +3,9 @@
 /// market.
 ///
 /// The Move side of `ranvier_core::lending`: one coordinator per account, a
-/// single phase machine, an inclusive deadline against chain time, a health
+/// single phase machine, an exclusive deadline against chain time, a health
 /// factor at the liquidation threshold, and one receipt per applied entry. The
-/// receipt digest chains to the previous one with SHA3-256, so dropping,
+/// receipt digest chains to the previous one with SHA-256, so dropping,
 /// reordering, or editing an entry breaks the chain.
 ///
 /// Local and private testing only. The market here is a mock: it tracks
@@ -21,16 +21,16 @@ module defi_lending::coordinator {
 
     friend defi_lending::lending;
 
-    public const E_ALREADY_OPEN: u64 = 1;
-    public const E_CLOSED: u64 = 2;
-    public const E_DEADLINE: u64 = 3;
-    public const E_PHASE: u64 = 4;
-    public const E_DEBT: u64 = 5;
-    public const E_ZERO: u64 = 6;
-    public const E_COLLATERAL: u64 = 7;
-    public const E_HEALTHY: u64 = 8;
-    public const E_OVERFLOW: u64 = 9;
-    public const E_FEE: u64 = 10;
+    const E_ALREADY_OPEN: u64 = 1;
+    const E_CLOSED: u64 = 2;
+    const E_DEADLINE: u64 = 3;
+    const E_PHASE: u64 = 4;
+    const E_DEBT: u64 = 5;
+    const E_ZERO: u64 = 6;
+    const E_COLLATERAL: u64 = 7;
+    const E_HEALTHY: u64 = 8;
+    const E_OVERFLOW: u64 = 9;
+    const E_FEE: u64 = 10;
 
     const PHASE_OPEN: u8 = 0;
     const PHASE_SUPPLIED: u8 = 1;
@@ -45,11 +45,11 @@ module defi_lending::coordinator {
     const ACTION_LIQUIDATE: u8 = 5;
     const ACTION_CLOSE: u8 = 6;
 
-    public const BPS: u128 = 10000;
-    public const MAX_LTV_BPS: u128 = 7500;
-    public const LIQUIDATION_THRESHOLD_BPS: u128 = 8000;
-    public const LIQUIDATION_BONUS_BPS: u128 = 500;
-    public const HEALTH_SCALE: u128 = 1000000000000000000;
+    const BPS: u128 = 10000;
+    const MAX_LTV_BPS: u128 = 7500;
+    const LIQUIDATION_THRESHOLD_BPS: u128 = 8000;
+    const LIQUIDATION_BONUS_BPS: u128 = 500;
+    const HEALTH_SCALE: u128 = 1000000000000000000;
     const U128_MAX: u128 = 340282366920938463463374607431768211455;
 
     /// The pinned risk parameters for this local market.
@@ -63,6 +63,7 @@ module defi_lending::coordinator {
         amount: u128,
         fee: u128,
         price: u128,
+        price_updated_at: u64,
         timestamp: u64,
         phase_after: u8,
         collateral: u128,
@@ -70,13 +71,10 @@ module defi_lending::coordinator {
         digest: vector<u8>,
     }
 
+    #[event]
     struct ReceiptEvent has drop, store {
         owner: address,
         receipt: Receipt,
-    }
-
-    struct ReceiptLog has key {
-        events: event::EventHandle<ReceiptEvent>,
     }
 
     struct Coordinator has key {
@@ -90,9 +88,9 @@ module defi_lending::coordinator {
         previous_digest: vector<u8>,
     }
 
-    /// One log per publisher, so a verifier can read the receipt stream.
+    /// Module events make receipts observable without a deprecated event handle.
     public entry fun initialize(publisher: &signer) {
-        move_to(publisher, ReceiptLog { events: event::new_event_handle<ReceiptEvent>(publisher) });
+        assert!(signer::address_of(publisher) == @defi_lending, E_ALREADY_OPEN);
     }
 
     /// Open with an exclusive deadline. The caller has already verified the
@@ -112,7 +110,7 @@ module defi_lending::coordinator {
                 debt: 0,
                 fees_paid: 0,
                 sequence: 0,
-                previous_digest: vector::empty<u8>(),
+                previous_digest: x"0000000000000000000000000000000000000000000000000000000000000000",
             },
         );
     }
@@ -132,6 +130,11 @@ module defi_lending::coordinator {
 
     public fun receipt_count(owner: address): u64 acquires Coordinator {
         borrow_global<Coordinator>(owner).sequence
+    }
+
+    /// SHA-256 digest of the latest receipt, or 32 zero bytes before the first action.
+    public fun current_digest(owner: address): vector<u8> acquires Coordinator {
+        *&borrow_global<Coordinator>(owner).previous_digest
     }
 
     fun check_live(c: &mut Coordinator, now: u64) {
@@ -186,7 +189,9 @@ module defi_lending::coordinator {
         amount: u128,
         fee: u128,
         price: u128,
+        price_updated_at: u64,
         at: u64,
+        phase_after: u8,
         collateral: u128,
         debt: u128,
     ): vector<u8> {
@@ -198,10 +203,12 @@ module defi_lending::coordinator {
         vector::append(&mut preimage, bcs::to_bytes(&amount));
         vector::append(&mut preimage, bcs::to_bytes(&fee));
         vector::append(&mut preimage, bcs::to_bytes(&price));
+        vector::append(&mut preimage, bcs::to_bytes(&price_updated_at));
         vector::append(&mut preimage, bcs::to_bytes(&at));
+        vector::append(&mut preimage, bcs::to_bytes(&phase_after));
         vector::append(&mut preimage, bcs::to_bytes(&collateral));
         vector::append(&mut preimage, bcs::to_bytes(&debt));
-        hash::sha3_256(preimage)
+        hash::sha2_256(preimage)
     }
 
     fun record(
@@ -211,8 +218,9 @@ module defi_lending::coordinator {
         amount: u128,
         fee: u128,
         price: u128,
+        price_updated_at: u64,
         at: u64,
-    ): Receipt acquires ReceiptLog {
+    ): Receipt {
         let sequence = c.sequence + 1;
         let digest = digest_of(
             &c.previous_digest,
@@ -221,7 +229,9 @@ module defi_lending::coordinator {
             amount,
             fee,
             price,
+            price_updated_at,
             at,
+            c.phase,
             c.collateral,
             c.debt,
         );
@@ -231,6 +241,7 @@ module defi_lending::coordinator {
             amount,
             fee,
             price,
+            price_updated_at,
             timestamp: at,
             phase_after: c.phase,
             collateral: c.collateral,
@@ -239,8 +250,7 @@ module defi_lending::coordinator {
         };
         c.sequence = sequence;
         c.previous_digest = digest;
-        let log = borrow_global_mut<ReceiptLog>(@defi_lending);
-        event::emit_event(&mut log.events, ReceiptEvent { owner, receipt });
+        event::emit(ReceiptEvent { owner, receipt });
         receipt
     }
 
@@ -248,7 +258,7 @@ module defi_lending::coordinator {
         c.fees_paid = c.fees_paid + fee;
     }
 
-    public(friend) fun supply(owner: address, amount: u128, fee: u128, price: u128, decimals: u8, fee_min: u128): Receipt acquires Coordinator, ReceiptLog {
+    public(friend) fun supply(owner: address, amount: u128, fee: u128, price: u128, decimals: u8, price_updated_at: u64, fee_min: u128): Receipt acquires Coordinator {
         let now = timestamp::now_seconds();
         let c = borrow_global_mut<Coordinator>(owner);
         check_live(c, now);
@@ -261,10 +271,10 @@ module defi_lending::coordinator {
         c.collateral = next;
         c.phase = PHASE_SUPPLIED;
         charge(c, fee);
-        record(owner, c, ACTION_SUPPLY, amount, fee, price, now)
+        record(owner, c, ACTION_SUPPLY, amount, fee, price, price_updated_at, now)
     }
 
-    public(friend) fun borrow(owner: address, amount: u128, fee: u128, price: u128, decimals: u8, fee_min: u128): Receipt acquires Coordinator, ReceiptLog {
+    public(friend) fun borrow(owner: address, amount: u128, fee: u128, price: u128, decimals: u8, price_updated_at: u64, fee_min: u128): Receipt acquires Coordinator {
         let now = timestamp::now_seconds();
         let c = borrow_global_mut<Coordinator>(owner);
         check_live(c, now);
@@ -278,10 +288,10 @@ module defi_lending::coordinator {
         c.debt = next;
         c.phase = PHASE_BORROWED;
         charge(c, fee);
-        record(owner, c, ACTION_BORROW, amount, fee, price, now)
+        record(owner, c, ACTION_BORROW, amount, fee, price, price_updated_at, now)
     }
 
-    public(friend) fun repay(owner: address, amount: u128, fee: u128, price: u128, fee_min: u128): Receipt acquires Coordinator, ReceiptLog {
+    public(friend) fun repay(owner: address, amount: u128, fee: u128, price: u128, price_updated_at: u64, fee_min: u128): Receipt acquires Coordinator {
         let now = timestamp::now_seconds();
         let c = borrow_global_mut<Coordinator>(owner);
         check_live(c, now);
@@ -290,10 +300,10 @@ module defi_lending::coordinator {
         let applied = if (amount < c.debt) { amount } else { c.debt };
         c.debt = c.debt - applied;
         charge(c, fee);
-        record(owner, c, ACTION_REPAY, applied, fee, price, now)
+        record(owner, c, ACTION_REPAY, applied, fee, price, price_updated_at, now)
     }
 
-    public(friend) fun withdraw(owner: address, amount: u128, fee: u128, price: u128, decimals: u8, fee_min: u128): Receipt acquires Coordinator, ReceiptLog {
+    public(friend) fun withdraw(owner: address, amount: u128, fee: u128, price: u128, decimals: u8, price_updated_at: u64, fee_min: u128): Receipt acquires Coordinator {
         let now = timestamp::now_seconds();
         let c = borrow_global_mut<Coordinator>(owner);
         check_live(c, now);
@@ -307,10 +317,10 @@ module defi_lending::coordinator {
         };
         c.collateral = remaining;
         charge(c, fee);
-        record(owner, c, ACTION_WITHDRAW, amount, fee, price, now)
+        record(owner, c, ACTION_WITHDRAW, amount, fee, price, price_updated_at, now)
     }
 
-    public(friend) fun liquidate(owner: address, amount: u128, fee: u128, price: u128, decimals: u8, fee_min: u128): Receipt acquires Coordinator, ReceiptLog {
+    public(friend) fun liquidate(owner: address, amount: u128, fee: u128, price: u128, decimals: u8, price_updated_at: u64, fee_min: u128): Receipt acquires Coordinator {
         let now = timestamp::now_seconds();
         let c = borrow_global_mut<Coordinator>(owner);
         check_live(c, now);
@@ -338,10 +348,10 @@ module defi_lending::coordinator {
             c.phase = PHASE_LIQUIDATED;
         };
         charge(c, fee);
-        record(owner, c, ACTION_LIQUIDATE, applied, fee, price, now)
+        record(owner, c, ACTION_LIQUIDATE, applied, fee, price, price_updated_at, now)
     }
 
-    public(friend) fun close(owner: address, fee: u128, fee_min: u128): Receipt acquires Coordinator, ReceiptLog {
+    public(friend) fun close(owner: address, fee: u128, fee_min: u128): Receipt acquires Coordinator {
         let now = timestamp::now_seconds();
         let c = borrow_global_mut<Coordinator>(owner);
         check_live(c, now);
@@ -349,6 +359,6 @@ module defi_lending::coordinator {
         assert!(c.debt == 0, E_DEBT);
         c.phase = PHASE_CLOSED;
         charge(c, fee);
-        record(owner, c, ACTION_CLOSE, 0, fee, 0, now)
+        record(owner, c, ACTION_CLOSE, 0, fee, 0, 0, now)
     }
 }

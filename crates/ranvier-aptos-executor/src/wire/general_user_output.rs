@@ -250,6 +250,56 @@ mod tests {
         }
     }
     #[test]
+    fn rejects_both_epoch_event_encodings() {
+        use aptos_types::{
+            contract_event::ContractEvent,
+            event::EventKey,
+            transaction::{ExecutionStatus, TransactionAuxiliaryData, TransactionStatus},
+        };
+        let v1 = ContractEvent::new_v1(
+            EventKey::new(0, AccountAddress::ONE),
+            0,
+            "0x1::reconfiguration::NewEpochEvent".parse().unwrap(),
+            vec![],
+        )
+        .unwrap();
+        let v2 = ContractEvent::new_v2("0x1::reconfiguration::NewEpoch".parse().unwrap(), vec![])
+            .unwrap();
+        for event in [v1, v2] {
+            let output = TransactionOutput::new(
+                Default::default(),
+                vec![event],
+                0,
+                TransactionStatus::Keep(ExecutionStatus::Success),
+                TransactionAuxiliaryData::None,
+            );
+            assert!(check_user_output(&empty_state(), &output, &[]).is_err());
+        }
+    }
+    #[test]
+    fn output_guard_reads_the_immediate_keyless_prestate() {
+        use aptos_types::state_store::state_value::StateValue;
+        use move_core_types::language_storage::StructTag;
+        use std::collections::BTreeMap;
+        let key = StateKey::resource_group(
+            &AccountAddress::ONE,
+            &"0x1::keyless_account::Group".parse().unwrap(),
+        );
+        let mut state = empty_state();
+        let mut members = BTreeMap::<StructTag, Vec<u8>>::new();
+        members.insert(
+            "0x1::keyless_account::Configuration".parse().unwrap(),
+            vec![1],
+        );
+        state.values.insert(
+            key.clone(),
+            StateValue::new_legacy(bcs::to_bytes(&members).unwrap().into()),
+        );
+        assert!(check_user_output(&state, &output(key.clone()), &[]).is_err());
+        state.values.remove(&key);
+        assert!(check_user_output(&state, &output(key), &[]).is_ok());
+    }
+    #[test]
     fn reserved_modules_and_config_only() {
         let id = ModuleId::new(AccountAddress::ONE, Identifier::new("m").unwrap());
         assert!(check_user_output(&empty_state(), &output(StateKey::module_id(&id)), &[]).is_err());
