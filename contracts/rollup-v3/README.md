@@ -8,9 +8,9 @@ vault, sequencer, proof verifier, settlement contract, or production protocol.
 The length is the number of envelope bytes, not outer calldata. Values exceeding
 u64 are rejected; the final ExecutionSpec must also pin a tighter practical cap.
 `ReplayPublication` records this commitment and the L1 block context separately,
-and emits the envelope for this abstract experiment. It does not make that
-publication authoritative; the future acceptance path is not required to emit
-the full envelope.
+and emits the envelope for this standalone experiment. The recorder is not a
+drop-in vault component. Normal v3 admission uses the top-level submission
+calldata and does not emit the full envelope.
 
 The future vault must recompute the commitment from the exact DA calldata in
 the **same proof submission**. The selected design requires a direct EOA
@@ -33,8 +33,10 @@ All of these requirements are absent here. This component does not authenticate
 an execution spec, decode or validate an envelope, check finality, or guarantee
 long-term archival availability. It must not be deployed or funded as-is.
 
-The canonical ExecutionSpec, replay envelope, publication ID/public-values
-format, guest key and accepted proof association are not frozen. In particular,
+The replay envelope, selected ExecutionSpec, guest key and accepted proof
+association are not finalized. #270 supplies the 906-byte public-values codec,
+but the proof binding is still open. Deployment also depends on resolving the
+genesis and instance dependency described in #289. In particular,
 this temporary sequential ID and Solidity struct are internal bookkeeping, not
 a proposed cross-language wire encoding. Publication time and height are
 captured by L1 and are not included in the caller's precomputed envelope.
@@ -83,7 +85,10 @@ Items that first become due after the anchor are not required in this batch;
 if already enqueued by the anchor they may be consumed early, otherwise they
 wait for a later batch. The prover does not need to predict a future L1 block. If the oldest item remains
 unconsumed when `current_block > enqueue_height + delay + N + grace`, anyone
-may trigger objective escape. Equality is not yet eligible. `N` must cover qualified proving latency. `N` and the grace
+may trigger objective escape. Once the oldest item is objectively overdue, the
+future vault must reject proof admission and enqueues even before anyone calls
+the escape trigger. Equality is not yet eligible. `N` must cover qualified
+proving latency. `N` and the grace
 period are uncalibrated placeholders; liveness is not unconditional when a batch
 or prover is unavailable. Future tests must cover due exactly at and one block
 before the anchor, accepted early entries, rejected post-anchor entries, `n > K`,
@@ -91,8 +96,8 @@ before the anchor, accepted early entries, rejected post-anchor entries, `n > K`
 and the exact escape-expiry boundary.
 
 This primitive implements none of the anchor, queue, proof, age or accepted-head
-checks. The exact public-values encoding and queue-prefix authentication still
-need to be specified with the guest and vault. Until then no record in this module
+checks. The guest and vault must still implement and qualify the bindings to the
+public-values codec and the queue prefix. Until then no record in this module
 is proof acceptance or authorization to advance a cursor.
 
 ## Required future replay semantics
@@ -113,18 +118,20 @@ secondary signers** is ordinary-only. It has at most two signers but up to
 three signature-verification attempts, so its fixed allowance is `3A`. Reject
 all other authenticator shapes from ordinary batches; on the forced path they
 are a proof-bound Discard. This primitive does not implement or verify these
-semantics. The draft #218 schema v5 at `fec8a3e` assigns `SingleEd25519 = 0`
+semantics. The v6 policy (#218, updated by #284) assigns `SingleEd25519 = 0`
 and `FeePayerEd25519 = 1`, with provisional fixed allowances `A` and `3A`.
-The prior v4 digest is retired; this v5 policy remains `NotQualified`, not a
+The v6 policy remains `NotQualified`, not a
 finalized or deployed policy. Classification checks shape only: it does not
 verify a signature or authenticate a queue item.
 
 The owner-selected cost proposal in [#218](https://github.com/junhoyeo/ranvier/pull/218)
-is uncalibrated and unenforced. The batch cost is `F + D_issue_batch *
-issuance_item_count + W * total_batch_witness_bytes + sum(item_cost)`. Each
+as updated by #284 is uncalibrated and unenforced. The batch cost is
+`F + D_issue(deposit_count) + W * total_batch_witness_bytes + sum(item_cost)`. Each
 user Keep costs `A[auth_kind] + B * signed_bytes + C_exec * execution_gas +
 C_io * io_gas`; a forced Discard costs `D_discard + B * signed_bytes`. System
-issuance enters only through its own fixed item charge, not user A/B/C terms.
+issuance enters only through its own charge, not user A/B/C terms. The
+provisional deposit cap is four. `D_issue(0) = 0`; for positive counts,
+`D_issue(n) = D_issue_base + n * D_issue_per`.
 Ordinary Discards are excluded. Each item is counted once.
 The batch-wide `W` term covers the canonical total batch witness bytes,
 including rows used for forced Discards, with no per-item witness attribution
@@ -134,7 +141,7 @@ satisfying `m <= n <= K` before ordinary work, then admit ordinary items only
 while the same checked sum fits.
 
 The proposed liveness inequality is
-`F + D_issue_batch * max_issuance_items + W * max_batch_witness_bytes + K * (B * max_forced_tx_bytes + max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas)) <= batch_budget`.
+`F + D_issue(max_deposits) + W * max_batch_witness_bytes + K * (B * max_forced_tx_bytes + max(D_discard, A_max + C_exec * max_forced_execution_gas + C_io * max_forced_io_gas)) <= batch_budget`.
 `K` caps consumed forced items, including both Keep and Discard. The independently
 pinned forced byte cap applies to both, while the separately pinned execution and
 IO gas component maxima bound the Keep branch only; gas components are not
