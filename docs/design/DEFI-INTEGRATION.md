@@ -106,13 +106,18 @@ who signed it.
 | `cd python && python3 -m pytest` | 195 passed, 12 skipped (`bittensor` not installed) |
 | `cd tools/clmm-reference && python3 -m pytest` | 14 passed |
 | `python3 tools/eip712_reference.py` | prints the pinned vectors |
+| `python3 tools/check_move_structure.py move-profiles/defi-lending move-packages/ranvier-clmm move-profiles/defi-local move` | 35 files, 0 problems |
 
 Not verifiable here, and not claimed:
 
 - **Move compilation.** No `aptos` CLI or Move compiler on the host, and the
   materialized Ranvier framework is not present. `move-profiles/defi-lending`
   and its tests are reviewed by reading only; `move-packages/ranvier-clmm` Move
-  tests (`aptos move test`) were not run.
+  tests (`aptos move test`) were not run. What did run is
+  `python3 tools/check_move_structure.py move-profiles/defi-lending
+  move-packages/ranvier-clmm move-profiles/defi-local move` → 35 files, 0
+  problems (balanced delimiters, no merge markers, module/script declaration,
+  no duplicate functions). It is not a parser or a type checker.
 - **Executor unit tests.** `crates/ranvier-aptos-executor` is excluded from the
   workspace. `cargo check --lib` on it passes on this host, so every merged
   conflict in `wire.rs`, `chain184_batch.rs`, and `Cargo.toml` type-checks
