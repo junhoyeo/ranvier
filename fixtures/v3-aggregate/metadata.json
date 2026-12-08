@@ -1,0 +1,27 @@
+{
+  "scope": "Synthetic composition only; not executed or proven Move transitions.",
+  "child_vk_words": [
+    16909060,
+    287454020,
+    1432778632,
+    430619596,
+    1575943936,
+    195948557,
+    1861074671,
+    1588444911
+  ],
+  "child_sha256": [
+    "adba7fa95ef64a575b4a45c83af8cc347c72c4f354c41f45e5146b4770af3097",
+    "d078f600fa40561d8bef8f7510a33a63d222bacb5915d6cca38e8d9861907053"
+  ],
+  "aggregate_sha256": "b4b7a79bc8d94b3c7befe6e3951a5f1a3be41ccf8d8a65d128b2eb0650edb471",
+  "aggregate_length": 1041,
+  "folds": {
+    "children": "d52310f7d938a380ff945ac720210380ee9c3f082dce7399eb2c002d0d4477c2",
+    "outboxes": "bd1419d75a96e90759c4381a867e00379bf04ed16312daeeccd6fc9cfaa612e3",
+    "da": "4fb464f5a84451b5ea0177d3ea64c08554367f2628f67ffd3a24a1cec8ffab4f",
+    "outputs": "ab01045ffa8201d264398881055ce8773e3075876bc1e15a616f7f78f58d8c4b",
+    "alpha_effects": "678759556539e42cd1863aad35f4e80255dfb2c90f609b162eecacc44db3b1bb",
+    "forced_checkpoints": "fa5e958338523f8c5e89fcc1af8de105cb71ba1bf7fc43664e7fbaa2d2ed8284"
+  }
+}
