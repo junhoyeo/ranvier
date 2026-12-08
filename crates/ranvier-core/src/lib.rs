@@ -8,8 +8,11 @@
 //! the coordination layer.
 
 pub mod alpha_effects;
+pub mod eip712;
 pub mod executor;
 pub mod json;
+pub mod keccak256;
+pub mod lending;
 pub mod models;
 pub mod proving_work;
 pub mod rpc;
