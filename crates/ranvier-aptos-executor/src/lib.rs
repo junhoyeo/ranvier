@@ -19,6 +19,7 @@ pub mod proving_cost_policy;
 pub mod proving_work_spec;
 pub mod verifier_spec;
 mod snapshot;
+pub mod sparse_openings;
 pub mod storage_principal;
 pub mod tao_system_dispatch;
 pub mod fee_allocation;
