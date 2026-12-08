@@ -7,8 +7,8 @@
 //! package while no Move toolchain is available on this host.
 
 use ranvier_core::lending::{
-    read_fresh, Coordinator, LendingAction, LendingError, OracleError, OraclePolicy, OraclePrice,
-    Phase, RiskConfig, HEALTH_SCALE,
+    mul_div, read_fresh, Coordinator, LendingAction, LendingError, OracleError, OraclePolicy,
+    OraclePrice, Phase, RiskConfig, HEALTH_SCALE,
 };
 
 const DEADLINE: u64 = 2_000;
@@ -165,8 +165,10 @@ fn liquidation_requires_an_underwater_position() {
     let receipt = c.liquidate(1_000_000, config.entry_fee, &crashed, 104, &config).unwrap();
     assert_eq!(receipt.amount, 1_000_000);
     assert_eq!(c.debt, 2_000_000);
-    // 5% bonus: 1_000_000 * 1.05 seized.
-    assert_eq!(c.collateral, 5_000_000 - 1_050_000);
+    // The repaid debt is converted at the observation price: 1_000_000 debt
+    // units at 0.6 are 1_666_667 collateral units, and the 5% bonus lifts that
+    // to 1_750_000. A debt-denominated seizure of 1_050_000 would be wrong.
+    assert_eq!(c.collateral, 5_000_000 - 1_750_000);
     assert_ne!(c.phase, Phase::Liquidated, "debt remains");
 }
 
@@ -252,4 +254,114 @@ fn price_decimals_change_the_value_not_the_policy() {
         read_fresh(&six, 41, policy),
         Err(OracleError::Stale { last_update: 10, max_age_secs: 30 })
     );
+}
+
+/// The 10^18-scale lifecycle from the Codex review. `collateral * price` is
+/// 10^36 and the threshold times [`HEALTH_SCALE`] pushes the product past
+/// `u128`, so a saturating multiply reports this position as liquidatable.
+#[test]
+fn health_factor_survives_e18_positions() {
+    let config = config();
+    let entry = config.entry_fee;
+    let mut c = coordinator(100);
+    let p = price(1_000_000, 100);
+    c.supply(1_000_000_000_000_000_000, entry, &p, 100, &config).unwrap();
+    c.borrow(500_000_000_000_000_000, entry, &p, 101, &config).unwrap();
+
+    // 1.0 collateral at the 80% threshold against 0.5 debt is 1.6, and the
+    // position is healthy at 10^18 scale.
+    assert_eq!(c.health(p.value, p.decimals, &config), HEALTH_SCALE * 8 / 5);
+    let healthy = c.liquidate(1, entry, &p, 102, &config).unwrap_err();
+    assert_eq!(healthy, LendingError::PositionHealthy { health: HEALTH_SCALE * 8 / 5 });
+    assert_eq!(c.collateral, 1_000_000_000_000_000_000);
+    assert_eq!(c.debt, 500_000_000_000_000_000);
+
+    // A 40% drop leaves 0.8 * 0.6 / 0.5 = 0.96.
+    let crashed = price(600_000, 103);
+    assert_eq!(c.health(crashed.value, crashed.decimals, &config), HEALTH_SCALE * 24 / 25);
+    let receipt = c.liquidate(100_000_000_000_000_000, entry, &crashed, 104, &config).unwrap();
+    assert_eq!(receipt.amount, 100_000_000_000_000_000);
+    assert_eq!(c.debt, 400_000_000_000_000_000);
+    // 10^17 debt at 0.6 is 1.666... * 10^17 collateral, plus the 5% bonus.
+    assert_eq!(c.collateral, 1_000_000_000_000_000_000 - 175_000_000_000_000_000);
+    assert!(c.verify_chain());
+}
+
+/// A deeply underwater position cannot hand the liquidator more collateral
+/// than it holds: the repayment is capped at what the collateral covers.
+#[test]
+fn liquidation_caps_the_repayment_at_the_available_collateral() {
+    let config = config();
+    let entry = config.entry_fee;
+    let mut c = coordinator(100);
+    let p = price(1_000_000, 100);
+    c.supply(1_000_000, entry, &p, 100, &config).unwrap();
+    c.borrow(750_000, entry, &p, 101, &config).unwrap();
+
+    // At 0.1 the collateral is worth 100_000 debt units against 750_000 debt.
+    let crashed = price(100_000, 102);
+    let receipt = c.liquidate(1_000_000, entry, &crashed, 103, &config).unwrap();
+    // Repayable is floor(100_000 * 10_000 / 10_500) = 95_238, not the 750_000
+    // the caller asked for.
+    assert_eq!(receipt.amount, 95_238);
+    assert_eq!(c.debt, 750_000 - 95_238);
+    assert_eq!(c.collateral, 10, "the position keeps only the rounding dust");
+    assert_ne!(c.phase, Phase::Liquidated, "debt remains");
+}
+
+#[test]
+fn wide_mul_div_is_exact_and_reports_overflow() {
+    assert_eq!(mul_div(0, u128::MAX, 1), Some(0));
+    assert_eq!(mul_div(1, 1, 0), None);
+    assert_eq!(mul_div(7, 7, 3), Some(16));
+    assert_eq!(mul_div(u128::MAX, u128::MAX, u128::MAX), Some(u128::MAX));
+    // The quotient does not fit: 10^18 collateral times 8000 * 10^18 is 8 * 10^39.
+    assert_eq!(mul_div(u128::MAX, 2, 1), None);
+    assert_eq!(mul_div(u128::MAX, u128::MAX, u128::MAX - 1), None);
+    assert_eq!(
+        mul_div(1_000_000_000_000_000_000, 8_000 * HEALTH_SCALE, 10_000 * 500_000_000_000_000_000),
+        Some(HEALTH_SCALE * 8 / 5)
+    );
+
+    // Products above u128, with the exact floor computed independently.
+    let wide = [
+        (
+            134351473349708985578604307872871789624u128,
+            279465158934149700935886463558486303824u128,
+            198312484241472401536209650552541253675u128,
+            189330268320352262764558626986114669928u128,
+        ),
+        (
+            73058006044257005900892087411535316085,
+            142296611445275798544334485869926371544,
+            187511663845513135275015529792981306255,
+            55441386876131694765482888365971965799,
+        ),
+        (
+            194271862749270911701471291964587370148,
+            232073492410828643875980809038366026296,
+            194370781444533333649553552910296814987,
+            231955386145557370517915753065717660038,
+        ),
+    ];
+    for (a, b, c, expected) in wide {
+        assert_eq!(mul_div(a, b, c), Some(expected), "{a} * {b} / {c}");
+    }
+
+    // Whenever the plain product fits, the wide path must agree with it.
+    let mut state: u128 = 0x2545_f491_4f6c_dd1d;
+    for _ in 0..512 {
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            state
+        };
+        let a = next() >> 1;
+        let b = next() >> 1;
+        let c = next() >> 1;
+        if let Some(product) = a.checked_mul(b) {
+            assert_eq!(mul_div(a, b, c), Some(product / c), "{a} * {b} / {c}");
+        }
+    }
 }

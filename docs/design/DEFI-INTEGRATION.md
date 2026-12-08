@@ -84,7 +84,15 @@ Skipped for a concrete reason on this branch:
     aborts on zero, future-dated, stale, or over-precise prices.
   - `coordinator.move` is the signed lifecycle: one coordinator per account,
     exclusive deadline against chain time, 75% max LTV, 80% liquidation
-    threshold, 5% bonus, SHA3-256 chained receipt per applied entry.
+    threshold, 5% bonus, SHA3-256 chained receipt per applied entry. The risk
+    math (`health`, `max_ltv`, withdrawal coverage, liquidation seizure) runs
+    through `mul_div`, which computes `floor(a * b / c)` over a `u256` product
+    because a 10^18 collateral at a 10^18 price overflows `u128` before the
+    threshold and `HEALTH_SCALE` are applied. A liquidation converts the repaid
+    debt into collateral units at the observation price,
+    `seized = applied * (BPS + bonus) * 10^decimals / (price * BPS)`, and caps
+    the repayment at what the remaining collateral covers, so a liquidator can
+    never take more collateral than the position holds.
   - `lending.move` exposes `supply`, `borrow`, `repay`, `withdraw`,
     `liquidate`, and `close`; each takes `Coin<CoinType>`, requires the flat
     `ENTRY_FEE`, deposits it to the protocol account, then applies the action.
@@ -92,10 +100,13 @@ Skipped for a concrete reason on this branch:
     paid in the same coin the framework burns for gas.
 - `crates/ranvier-core/src/lending.rs` is the executable reference model of the
   same rules, including atomic entries (an aborted entry charges no fee and
-  records no receipt) and receipt-chain verification.
-- `crates/ranvier-core/tests/lending_lifecycle.rs` holds 11 integration tests:
+  records no receipt), the 256-bit `mul_div` the Move side mirrors with a native
+  `u256`, and receipt-chain verification.
+- `crates/ranvier-core/tests/lending_lifecycle.rs` holds 14 integration tests:
   full lifecycle, receipt chain, tampering, stale/future/zero price, LTV,
-  withdrawal coverage, liquidation gating, deadline, and close rules.
+  withdrawal coverage, liquidation gating and seizure conversion, the 10^18
+  scale-invariance and liquidation-cap cases, `mul_div` exactness, deadline, and
+  close rules.
 
 ### 3.2 Wallet-authorized DeFi actions (#191 / #291, after #246)
 
@@ -130,7 +141,9 @@ who signed it.
 
 ## 4. Verification on this host
 
-Run on 2026-12-08 against the merge commit that brings `main` to `ccafd009`.
+Run on 2026-12-08 against the merge commit that brings `main` to `ccafd009`,
+and re-run the same day after the overflow-safe health factor and the
+collateral-denominated liquidation seizure.
 The workspace gates ran on Rust 1.90.0, which is the `rust-version` the
 manifests declare. The executor gate ran on stable Rust 1.100.1 because its
 lockfile pins `sp1-lib 6.10.0` / `sp1-zkvm 6.10.0`, which require 1.91.1 or
@@ -141,8 +154,8 @@ scripts.
 | Command | Result |
 | --- | --- |
 | `cargo check --workspace --all-targets` | passes, one pre-existing warning (`unused import: Sha256` in `crates/ranvier-core/tests/tao_statement_wire.rs`) |
-| `cargo test --workspace` | 24 suites, 284 passed, 0 failed, 1 ignored |
-| `cargo test -p ranvier-core --test lending_lifecycle` | 11 passed |
+| `cargo test --workspace` | 24 suites, 287 passed, 0 failed, 1 ignored |
+| `cargo test -p ranvier-core --test lending_lifecycle` | 14 passed |
 | `cargo test -p ranvier-core --test eip712_vectors` | 6 passed |
 | `cd crates/ranvier-aptos-executor && cargo check --lib` | passes, one warning from the local `keccak` and `tiny-keccak` patch crates (dead code) |
 | `cd python && python3 -m pytest` | 195 passed, 12 skipped (`bittensor` not installed) |

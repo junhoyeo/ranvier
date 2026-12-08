@@ -157,9 +157,68 @@ module defi_lending::lending_tests {
         lending::liquidate<TestCoin>(&user, signer::address_of(&user), ASSET, 1_000_000, fee(&h, entry));
         let (collateral, debt, _, count) = coordinator::totals(signer::address_of(&user));
         assert!(debt == 2_000_000, 20);
-        // 1_000_000 debt repaid seizes 1_050_000 collateral at the 5% bonus.
-        assert!(collateral == 3_950_000, 21);
+        // 1_000_000 debt units at 0.6 are 1_666_667 collateral units; the 5%
+        // bonus lifts the seizure to 1_750_000, not the debt-denominated
+        // 1_050_000.
+        assert!(collateral == 3_250_000, 21);
         assert!(count == 3, 22);
+    }
+
+    #[test(framework = @0x1, admin = @defi_lending, user = @0x1234)]
+    fun liquidation_at_e18_scale_converts_debt_to_collateral(framework: signer, admin: signer, user: signer) {
+        let h = setup(&framework, &admin, &user, 100);
+        let entry = lending::entry_fee();
+        oracle_guard::set_price_for_test(&admin, ASSET, 1_000_000, 6, 100);
+        coordinator::open(&user, DEADLINE);
+        lending::supply<TestCoin>(&user, ASSET, 1_000_000_000_000_000_000, fee(&h, entry));
+        lending::borrow<TestCoin>(&user, ASSET, 500_000_000_000_000_000, fee(&h, entry));
+
+        // A 40% drop leaves health at 0.8 * 0.6 / 0.5 = 0.96.
+        timestamp::update_global_time_for_test_secs(110);
+        oracle_guard::set_price_for_test(&admin, ASSET, 600_000, 6, 110);
+        lending::liquidate<TestCoin>(
+            &user, signer::address_of(&user), ASSET, 100_000_000_000_000_000, fee(&h, entry)
+        );
+        let (collateral, debt, _, count) = coordinator::totals(signer::address_of(&user));
+        // 10^17 debt at 0.6 seizes 1.75 * 10^17 collateral units. The health
+        // check above it multiplies 6 * 10^17 by 8000 * 10^18, which only fits
+        // in the u256 path.
+        assert!(collateral == 825_000_000_000_000_000, 30);
+        assert!(debt == 400_000_000_000_000_000, 31);
+        assert!(count == 3, 32);
+    }
+
+    #[test(framework = @0x1, admin = @defi_lending, user = @0x1234)]
+    #[expected_failure(abort_code = defi_lending::coordinator::E_HEALTHY)]
+    fun e18_healthy_position_aborts_liquidation(framework: signer, admin: signer, user: signer) {
+        let h = setup(&framework, &admin, &user, 100);
+        let entry = lending::entry_fee();
+        oracle_guard::set_price_for_test(&admin, ASSET, 1_000_000, 6, 100);
+        coordinator::open(&user, DEADLINE);
+        lending::supply<TestCoin>(&user, ASSET, 1_000_000_000_000_000_000, fee(&h, entry));
+        lending::borrow<TestCoin>(&user, ASSET, 500_000_000_000_000_000, fee(&h, entry));
+        // Health is 1.6 at 10^18 scale; the saturated u128 product used to run
+        // out of range and report this position as liquidatable.
+        lending::liquidate<TestCoin>(&user, signer::address_of(&user), ASSET, 1, fee(&h, entry));
+    }
+
+    #[test(framework = @0x1, admin = @defi_lending, user = @0x1234)]
+    fun liquidation_caps_the_repayment_at_the_available_collateral(framework: signer, admin: signer, user: signer) {
+        let h = setup(&framework, &admin, &user, 100);
+        let entry = lending::entry_fee();
+        oracle_guard::set_price_for_test(&admin, ASSET, 1_000_000, 6, 100);
+        coordinator::open(&user, DEADLINE);
+        lending::supply<TestCoin>(&user, ASSET, 1_000_000, fee(&h, entry));
+        lending::borrow<TestCoin>(&user, ASSET, 750_000, fee(&h, entry));
+
+        // At 0.1 the collateral covers 100_000 debt units, so the 1_000_000 the
+        // liquidator asks for is capped at floor(100_000 * 10_000 / 10_500).
+        timestamp::update_global_time_for_test_secs(110);
+        oracle_guard::set_price_for_test(&admin, ASSET, 100_000, 6, 110);
+        lending::liquidate<TestCoin>(&user, signer::address_of(&user), ASSET, 1_000_000, fee(&h, entry));
+        let (collateral, debt, _, _) = coordinator::totals(signer::address_of(&user));
+        assert!(debt == 654_762, 40);
+        assert!(collateral == 10, 41);
     }
 
     #[test(framework = @0x1, admin = @defi_lending, user = @0x1234)]

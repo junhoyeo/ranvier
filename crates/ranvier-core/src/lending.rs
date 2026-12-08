@@ -23,6 +23,73 @@ pub const BPS: u128 = 10_000;
 /// Fixed point scale for the health factor.
 pub const HEALTH_SCALE: u128 = 1_000_000_000_000_000_000;
 
+/// `10^decimals` as a `u128`, or `None` past the range a `u128` can hold.
+/// Mirrors `pow10` in `defi_lending::coordinator`, which aborts with
+/// `E_OVERFLOW` at the same point.
+pub fn pow10(decimals: u8) -> Option<u128> {
+    let mut value: u128 = 1;
+    let mut index: u8 = 0;
+    while index < decimals {
+        value = value.checked_mul(10)?;
+        index += 1;
+    }
+    Some(value)
+}
+
+/// `floor(a * b / c)` with the product computed in 256 bits.
+///
+/// A 10^18 collateral at a 10^18 price is 10^36, and multiplying that by the
+/// liquidation threshold and [`HEALTH_SCALE`] exceeds `u128` outright, so the
+/// naive form saturates and reports a healthy position as liquidatable. This
+/// keeps the full 256-bit intermediate. `None` when `c` is zero or the
+/// quotient does not fit in a `u128`; callers turn that into
+/// [`LendingError::ArithmeticOverflow`]. `defi_lending::coordinator::mul_div`
+/// computes the same value with a native `u256` and aborts where this returns
+/// `None`, so the two sides agree on every input the model admits.
+pub fn mul_div(a: u128, b: u128, c: u128) -> Option<u128> {
+    if c == 0 {
+        return None;
+    }
+    let (high, low) = mul_wide(a, b);
+    div_wide(high, low, c)
+}
+
+/// `a * b` as a 256-bit little-endian pair `(high, low)`.
+fn mul_wide(a: u128, b: u128) -> (u128, u128) {
+    const MASK: u128 = u64::MAX as u128;
+    let a_low = a & MASK;
+    let a_high = a >> 64;
+    let b_low = b & MASK;
+    let b_high = b >> 64;
+    let low_low = a_low * b_low;
+    let low_high = a_low * b_high;
+    let high_low = a_high * b_low;
+    let high_high = a_high * b_high;
+    let middle = (low_low >> 64) + (low_high & MASK) + (high_low & MASK);
+    let low = (middle << 64) | (low_low & MASK);
+    let high = high_high + (low_high >> 64) + (high_low >> 64) + (middle >> 64);
+    (high, low)
+}
+
+/// `floor((high * 2^128 + low) / divisor)`, or `None` when the quotient does
+/// not fit in a `u128`. Restoring division, one bit at a time.
+fn div_wide(high: u128, low: u128, divisor: u128) -> Option<u128> {
+    if high >= divisor {
+        return None;
+    }
+    let mut remainder = high;
+    let mut quotient: u128 = 0;
+    for bit in (0..128).rev() {
+        let carry = remainder >> 127;
+        remainder = (remainder << 1) | ((low >> bit) & 1);
+        if carry == 1 || remainder >= divisor {
+            remainder = remainder.wrapping_sub(divisor);
+            quotient |= 1u128 << bit;
+        }
+    }
+    Some(quotient)
+}
+
 /// One oracle observation. Mirrors `defi_local::price::Price`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OraclePrice {
@@ -237,21 +304,38 @@ impl Coordinator {
     /// Collateral value in the debt asset's base units. `price` carries
     /// `decimals`, so a 1e6 price with 6 decimals is one debt unit per
     /// collateral unit.
-    fn collateral_value(&self, price: u128, decimals: u8) -> u128 {
-        let scale = 10u128.saturating_pow(decimals as u32);
-        self.collateral.saturating_mul(price) / scale.max(1)
+    fn collateral_value(&self, price: u128, decimals: u8) -> Result<u128, LendingError> {
+        let scale = pow10(decimals).ok_or(LendingError::ArithmeticOverflow)?;
+        mul_div(self.collateral, price, scale).ok_or(LendingError::ArithmeticOverflow)
     }
 
-    /// Health factor scaled by [`HEALTH_SCALE`]. `u128::MAX` when there is no debt.
-    pub fn health(&self, price: u128, decimals: u8, config: &RiskConfig) -> u128 {
+    /// Health factor scaled by [`HEALTH_SCALE`], i.e.
+    /// `floor(collateral_value * threshold_bps * HEALTH_SCALE / (BPS * debt))`,
+    /// with the product in 256 bits.
+    fn health_checked(
+        &self,
+        price: u128,
+        decimals: u8,
+        config: &RiskConfig,
+    ) -> Result<u128, LendingError> {
         if self.debt == 0 {
-            return u128::MAX;
+            return Ok(u128::MAX);
         }
-        self.collateral_value(price, decimals)
-            .saturating_mul(config.liquidation_threshold_bps)
-            .saturating_mul(HEALTH_SCALE)
-            / BPS
-            / self.debt
+        let value = self.collateral_value(price, decimals)?;
+        let threshold = config
+            .liquidation_threshold_bps
+            .checked_mul(HEALTH_SCALE)
+            .ok_or(LendingError::ArithmeticOverflow)?;
+        let denominator = BPS.checked_mul(self.debt).ok_or(LendingError::ArithmeticOverflow)?;
+        mul_div(value, threshold, denominator).ok_or(LendingError::ArithmeticOverflow)
+    }
+
+    /// Health factor scaled by [`HEALTH_SCALE`]. `u128::MAX` when there is no
+    /// debt, and also when the ratio itself does not fit in a `u128` (a
+    /// collateral-to-debt ratio above 10^33); entries that must not guess use
+    /// [`Self::health_checked`] instead.
+    pub fn health(&self, price: u128, decimals: u8, config: &RiskConfig) -> u128 {
+        self.health_checked(price, decimals, config).unwrap_or(u128::MAX)
     }
 
     fn record(
@@ -338,10 +422,9 @@ impl Coordinator {
         }
         let value = self.fresh(price, now, config)?;
         let new_debt = self.debt.checked_add(amount).ok_or(LendingError::ArithmeticOverflow)?;
-        let max_debt = self
-            .collateral_value(value, price.decimals)
-            .saturating_mul(config.max_ltv_bps)
-            / BPS;
+        let value_now = self.collateral_value(value, price.decimals)?;
+        let max_debt =
+            mul_div(value_now, config.max_ltv_bps, BPS).ok_or(LendingError::ArithmeticOverflow)?;
         if new_debt > max_debt {
             let health = self.health(value, price.decimals, config);
             return Err(LendingError::InsufficientCollateral { health });
@@ -395,12 +478,11 @@ impl Coordinator {
         let value = self.fresh(price, now, config)?;
         let remaining = self.collateral - amount;
         if self.debt > 0 {
-            let scale = 10u128.saturating_pow(price.decimals as u32).max(1);
-            let covered = remaining
-                .saturating_mul(value)
-                / scale
-                * config.liquidation_threshold_bps
-                / BPS;
+            let scale = pow10(price.decimals).ok_or(LendingError::ArithmeticOverflow)?;
+            let remaining_value =
+                mul_div(remaining, value, scale).ok_or(LendingError::ArithmeticOverflow)?;
+            let covered = mul_div(remaining_value, config.liquidation_threshold_bps, BPS)
+                .ok_or(LendingError::ArithmeticOverflow)?;
             if covered < self.debt {
                 return Err(LendingError::InsufficientCollateral {
                     health: self.health(value, price.decimals, config),
@@ -428,17 +510,38 @@ impl Coordinator {
             return Err(LendingError::ZeroAmount);
         }
         let value = self.fresh(price, now, config)?;
-        let health = self.health(value, price.decimals, config);
+        let health = self.health_checked(value, price.decimals, config)?;
         if health >= HEALTH_SCALE {
             return Err(LendingError::PositionHealthy { health });
         }
         self.charge(fee, config)?;
-        let applied = amount.min(self.debt);
-        let seized = applied
-            .saturating_mul(BPS + config.liquidation_bonus_bps)
-            / BPS;
+        let bonus_numerator = BPS
+            .checked_add(config.liquidation_bonus_bps)
+            .ok_or(LendingError::ArithmeticOverflow)?;
+        let scale = pow10(price.decimals).ok_or(LendingError::ArithmeticOverflow)?;
+        let collateral_value_now = self.collateral_value(value, price.decimals)?;
+        // `amount` is in debt units; the collateral it can seize is capped by
+        // what the position still holds at the bonus rate.
+        let repayable = mul_div(collateral_value_now, BPS, bonus_numerator)
+            .ok_or(LendingError::ArithmeticOverflow)?;
+        let applied = amount.min(self.debt).min(repayable);
+        if applied == 0 {
+            return Err(LendingError::InsufficientCollateral { health });
+        }
+        // Debt units to collateral units: the bonus-adjusted repayment is
+        // converted at the observation price, `seized = applied * (BPS + bonus)
+        // * 10^decimals / (price * BPS)`, in two wide steps so no intermediate
+        // can overflow.
+        let debt_with_bonus =
+            mul_div(applied, bonus_numerator, BPS).ok_or(LendingError::ArithmeticOverflow)?;
+        let seized =
+            mul_div(debt_with_bonus, scale, value).ok_or(LendingError::ArithmeticOverflow)?;
+        let collateral = self
+            .collateral
+            .checked_sub(seized)
+            .ok_or(LendingError::InsufficientCollateral { health })?;
         self.debt -= applied;
-        self.collateral = self.collateral.saturating_sub(seized);
+        self.collateral = collateral;
         if self.debt == 0 && self.collateral == 0 {
             self.phase = Phase::Liquidated;
         }

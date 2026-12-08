@@ -141,14 +141,29 @@ module defi_lending::coordinator {
 
     /// Collateral value in debt base units at the observation's decimals.
     fun collateral_value(collateral: u128, price: u128, decimals: u8): u128 {
-        let scale = pow10(decimals);
-        (collateral * price) / scale
+        mul_div(collateral, price, pow10(decimals))
+    }
+
+    /// `floor(a * b / c)` with the product in a native `u256`, matching
+    /// `ranvier_core::lending::mul_div`.
+    ///
+    /// A 10^18 collateral at a 10^18 price is 10^36, and the health factor
+    /// multiplies that by the threshold and `HEALTH_SCALE`, so a plain `u128`
+    /// product overflows. Aborts with `E_OVERFLOW` exactly where the Rust side
+    /// returns `None`: a zero divisor, or a quotient that does not fit in
+    /// `u128`.
+    fun mul_div(a: u128, b: u128, c: u128): u128 {
+        assert!(c != 0, E_OVERFLOW);
+        let quotient = ((a as u256) * (b as u256)) / (c as u256);
+        assert!(quotient <= (U128_MAX as u256), E_OVERFLOW);
+        (quotient as u128)
     }
 
     fun pow10(decimals: u8): u128 {
         let value: u128 = 1;
         let i = 0;
         while (i < (decimals as u64)) {
+            assert!(value <= U128_MAX / 10, E_OVERFLOW);
             value = value * 10;
             i = i + 1;
         };
@@ -160,7 +175,8 @@ module defi_lending::coordinator {
             return U128_MAX
         };
         let value = collateral_value(c.collateral, price, decimals);
-        ((value * LIQUIDATION_THRESHOLD_BPS) * HEALTH_SCALE) / BPS / c.debt
+        assert!(c.debt <= U128_MAX / BPS, E_OVERFLOW);
+        mul_div(value, LIQUIDATION_THRESHOLD_BPS * HEALTH_SCALE, BPS * c.debt)
     }
 
     fun digest_of(
@@ -257,7 +273,7 @@ module defi_lending::coordinator {
         assert!(c.phase != PHASE_OPEN, E_PHASE);
         let next = c.debt + amount;
         assert!(next >= c.debt, E_OVERFLOW);
-        let max_debt = (collateral_value(c.collateral, price, decimals) * MAX_LTV_BPS) / BPS;
+        let max_debt = mul_div(collateral_value(c.collateral, price, decimals), MAX_LTV_BPS, BPS);
         assert!(next <= max_debt, E_COLLATERAL);
         c.debt = next;
         c.phase = PHASE_BORROWED;
@@ -286,7 +302,7 @@ module defi_lending::coordinator {
         assert!(amount <= c.collateral, E_COLLATERAL);
         let remaining = c.collateral - amount;
         if (c.debt > 0) {
-            let covered = (collateral_value(remaining, price, decimals) * LIQUIDATION_THRESHOLD_BPS) / BPS;
+            let covered = mul_div(collateral_value(remaining, price, decimals), LIQUIDATION_THRESHOLD_BPS, BPS);
             assert!(covered >= c.debt, E_COLLATERAL);
         };
         c.collateral = remaining;
@@ -301,11 +317,23 @@ module defi_lending::coordinator {
         assert!(amount > 0, E_ZERO);
         assert!(fee >= fee_min, E_FEE);
         assert!(health(c, price, decimals) < HEALTH_SCALE, E_HEALTHY);
-        let applied = if (amount < c.debt) { amount } else { c.debt };
-        let seized = (applied * (BPS + LIQUIDATION_BONUS_BPS)) / BPS;
-        let collateral = c.collateral;
+        let scale = pow10(decimals);
+        let bonus = BPS + LIQUIDATION_BONUS_BPS;
+        // `amount` is in debt units. The repayment is capped by the collateral
+        // the position still holds at the bonus rate, so a liquidator never
+        // takes more collateral than exists.
+        let wanted = if (amount < c.debt) { amount } else { c.debt };
+        let repayable = mul_div(collateral_value(c.collateral, price, decimals), BPS, bonus);
+        let applied = if (wanted < repayable) { wanted } else { repayable };
+        assert!(applied > 0, E_COLLATERAL);
+        // Debt units to collateral units: the bonus-adjusted repayment is
+        // converted at the observation price, so `applied` debt at `price`
+        // seizes `applied * (BPS + bonus) * 10^decimals / (price * BPS)`. A
+        // debt-denominated seizure would ignore the price entirely.
+        let seized = mul_div(mul_div(applied, bonus, BPS), scale, price);
+        assert!(seized <= c.collateral, E_COLLATERAL);
         c.debt = c.debt - applied;
-        c.collateral = if (seized > collateral) { 0 } else { collateral - seized };
+        c.collateral = c.collateral - seized;
         if (c.debt == 0 && c.collateral == 0) {
             c.phase = PHASE_LIQUIDATED;
         };
