@@ -36,7 +36,8 @@ Rust 1.97.1, Aptos CLI 7.11.1, SP1 6.10.0 RV64, Foundry 1.5.1.
 | `contracts/v3-settlement`, offline Forge | 27 passed |
 | Ed25519 RV64 build and interpreter | Fresh ELF; valid input matches Python SHA3 output; signature/raw/scalar mutations reject |
 | SHA3 Move-native RV64 build and interpreter | Ten boundary vectors match retained independent expectations; wrong expected digest rejects |
-| Deployed real Groth16 wrapper on loopback Anvil | Tracked payment proof accepted; altered public bytes and proof both revert `ProofInvalid()` |
+| Fresh frozen-payment Groth16 generation | 2,314.256 s; SDK accepts, altered public/proof reject; 356-byte Solidity proof |
+| Deployed real Groth16 wrapper on loopback Anvil | Both tracked and freshly generated payment proofs accepted; altered public bytes and proof both revert `ProofInvalid()` |
 
 Executor tests run serially as in CI. Parallel execution can make the existing
 process-global cache-miss diagnostics interfere. Ignored/fixture-dependent
@@ -54,9 +55,16 @@ those historical runs as a full-VM build on #324.
 
 Anvil is a local EVM regression, not a new Subtensor settlement or finality
 proof. The frozen payment ELF and proof do not prove lending execution or the
-future general v3 guest. Fresh proof generation is reported separately when
-completed; the validation table above only claims verification of the retained
-proof. No new lending or generic-v3 Groth16 proof is claimed.
+future general v3 guest. A fresh no-network run of the frozen payment ELF completed in 2,314.256 seconds
+with peak sampled process-tree RSS 26,437,795,840 bytes and physical footprint
+43,862,907,904 bytes (40.851 GiB). The host verified the proof with the SP1 SDK
+and rejected changed public values and changed proof bytes. A newly deployed
+loopback EVM wrapper independently accepted the fresh 356-byte proof and
+rejected both mutations. Fresh Solidity-proof SHA-256:
+`5d6583ebf9e1dab7611be2247fa021c04a617710a2351b09f35bea1123bd1929`.
+ELF SHA-256:
+`50722420fad5438e317ce26d168e7c7351cf2431d9d363580fbee0bb960d659d`.
+This is an actual new payment proof, not a new lending or generic-v3 proof.
 
 The production target is one serial, transaction-kind-agnostic Move VM guest
 plus a lightweight recursive aggregator (#326). Authenticated v3 boundary
