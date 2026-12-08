@@ -144,6 +144,16 @@ fn connection(path: &Path, create: bool) -> Result<Connection> {
     Ok(conn)
 }
 
+fn witness_storage_ready(c: &Connection) -> Result<bool> {
+    let tables: u64 = c.query_row(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('window_witnesses','window_witness_markers')",
+        [],
+        |row| row.get(0),
+    )?;
+    ensure!(tables == 0 || tables == 2, "incomplete witness storage schema");
+    Ok(tables == 2)
+}
+
 impl Ledger {
     /// Initialize exactly once. A second call fails without resetting state.
     pub fn initialize(path: &Path, anchor: &Anchor, genesis: &[u8]) -> Result<Self> {
@@ -206,12 +216,10 @@ impl Ledger {
                 .sync_all()
                 .context("sync native ledger directory after initialization")?;
         }
-        let ledger = Self {
+        Ok(Self {
             path: path.into(),
             anchor: anchor.clone(),
-        };
-        ledger.migrate_witness_storage()?;
-        Ok(ledger)
+        })
     }
 
     pub fn open(path: &Path, anchor: &Anchor) -> Result<Self> {
@@ -219,34 +227,8 @@ impl Ledger {
             path: path.into(),
             anchor: anchor.clone(),
         };
-        ledger.migrate_witness_storage()?;
+        ledger.head()?;
         Ok(ledger)
-    }
-
-    /// Add capture storage without modifying the existing windows schema.
-    fn migrate_witness_storage(&self) -> Result<()> {
-        fn ready(c: &Connection) -> Result<bool> {
-            let tables: u64 = c.query_row(
-                "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('window_witnesses','window_witness_markers')",
-                [], |row| row.get(0),
-            )?;
-            Ok(tables == 2)
-        }
-        let mut c = connection(&self.path, false)?;
-        self.read_head(&c)?;
-        if ready(&c)? {
-            return Ok(());
-        }
-        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        self.read_head(&tx)?;
-        if !ready(&tx)? {
-            tx.execute_batch(
-                "CREATE TABLE IF NOT EXISTS window_witnesses (sequence INTEGER PRIMARY KEY, parent_version INTEGER NOT NULL, parent_root TEXT NOT NULL, batch_digest TEXT NOT NULL, spec_id TEXT NOT NULL, witness BLOB NOT NULL, witness_digest TEXT NOT NULL, FOREIGN KEY(sequence) REFERENCES windows(sequence)) STRICT;
-                 CREATE TABLE IF NOT EXISTS window_witness_markers (sequence INTEGER PRIMARY KEY, FOREIGN KEY(sequence) REFERENCES windows(sequence)) STRICT;",
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
     }
 
     fn read_head(&self, c: &Connection) -> Result<Head> {
@@ -321,6 +303,9 @@ impl Ledger {
         let Some(receipt) = history(&tx, key, expected, batch, &wire::batch_digest(batch))? else {
             return Ok(WitnessLookup::NotFound);
         };
+        if !witness_storage_ready(&tx)? {
+            return Ok(WitnessLookup::Unavailable);
+        }
         let has_witness: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM window_witness_markers WHERE sequence=?)",
             [receipt.head.sequence],
@@ -484,6 +469,14 @@ impl Ledger {
                     && !witness.bytes.is_empty(),
                 "invalid captured witness binding"
             );
+            // The first capture installs the schema in the same transaction as
+            // its receipt, so ordinary opens never need a writer transaction.
+            if !witness_storage_ready(&tx)? {
+                tx.execute_batch(
+                    "CREATE TABLE window_witnesses (sequence INTEGER PRIMARY KEY, parent_version INTEGER NOT NULL, parent_root TEXT NOT NULL, batch_digest TEXT NOT NULL, spec_id TEXT NOT NULL, witness BLOB NOT NULL, witness_digest TEXT NOT NULL, FOREIGN KEY(sequence) REFERENCES windows(sequence)) STRICT;
+                     CREATE TABLE window_witness_markers (sequence INTEGER PRIMARY KEY, FOREIGN KEY(sequence) REFERENCES windows(sequence)) STRICT;",
+                )?;
+            }
             tx.execute(
                 "INSERT INTO window_witnesses VALUES (?,?,?,?,?,?,?)",
                 params![
@@ -553,7 +546,7 @@ mod witness_storage_tests {
     use super::*;
 
     #[test]
-    fn migrated_legacy_window_remains_retriable() -> Result<()> {
+    fn legacy_window_remains_retriable_without_migration() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("legacy.sqlite");
         let anchor = Anchor {
@@ -610,14 +603,19 @@ mod witness_storage_tests {
             ledger.lookup_witness("old", &parent, batch)?,
             WitnessLookup::Unavailable
         );
-        // Reopening an already migrated WAL ledger is read-only even while a
-        // different connection owns the writer lock.
+        // A legacy WAL ledger still opens while another connection holds the
+        // writer lock, without installing the optional capture schema.
         {
             let writer = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let reopened = Ledger::open(&path, &anchor)?;
             assert_eq!(reopened.head()?, head);
+            assert_eq!(
+                reopened.lookup_witness("old", &parent, batch)?,
+                WitnessLookup::Unavailable
+            );
             writer.rollback()?;
         }
+        assert!(!witness_storage_ready(&c)?);
         // Old binaries' positional inserts retain the original five-column schema.
         c.execute(
             "INSERT INTO windows VALUES (?,?,?,?,?)",
@@ -692,11 +690,7 @@ mod witness_storage_tests {
             ledger.lookup_witness("one", &parent, &batch)?,
             WitnessLookup::NotFound
         );
-        assert_eq!(
-            c.query_row("SELECT count(*) FROM window_witnesses", [], |r| r
-                .get::<_, u64>(0))?,
-            0
-        );
+        assert!(!witness_storage_ready(&c)?);
         c.execute_batch("DROP TRIGGER reject_head")?;
         ledger.commit(prepared())?;
         assert_eq!(
