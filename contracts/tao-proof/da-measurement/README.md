@@ -88,16 +88,15 @@ tracked sources. The output path must not already exist.
 
 ## Read-only native 498 hash execution
 
-`native-override-hash-evidence.json` preserves the raw checked-node RPC calls
-from runner commit `eae2c24`. Its transient `eth_call` override injects the
+`native-override-hash-evidence.json` preserves the raw checked-node RPC calls.
+It records transport commit `e8d5eaacadc323eacfcdc71aae7fad492ddd46c2`. Its transient `eth_call` override injects the
 `HashExecutionProbe` runtime without a deployment or transaction. The sampled
 Substrate head was finalized according to the local node; the EVM block was
 queried at the same height, without a hash-linked EVM finality proof. The
 sandboxed native node is trusted-local and loopback-only, not network-none.
 The source SHA-256 is `6b79c846b0cdf77fb7ade02371374b0eeec27f5433dcc3316a02b20bb3870911`;
 the 600-byte runtime SHA-256 is `903495c7a433428966c95a1ea257b128412d558d5f1bef8b557f71723181486b`.
-The Foundry artifact SHA-256 is `b7b35c671d324207c1aaf1e88d52a44e3853bce8b8905a881f7db42e2ed4c555`;
-compiler is Solidity 0.8.30, Paris, optimizer 200. The raw override bytes are
+The compiler configuration is Solidity 0.8.30, Paris, optimizer 200. The raw override bytes are
 retained in each request in the report.
 
 | Legacy input bytes | Keccak gasleft delta | SHA-256 gasleft delta | ABI calldata bytes | 4/16 calldata model |
