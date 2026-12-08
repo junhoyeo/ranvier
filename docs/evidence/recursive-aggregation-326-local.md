@@ -21,7 +21,9 @@ The execution profile remains provisional and has not received an external audit
 - The enabled aggregate program key is
   `0x00527aca2411687f28f042d9968568258454f9d914b2a5e72f9a79983d55560f`.
   The RV64 build receipt records unchanged source during compilation.
-- Source-pinned host tests: 22 passed. Contract suite: 36 passed using mock
+- Source-pinned host tests: 22 passed. Patched executor focused tests: 15
+  passed (refund error policy, accounting, fee statements, withdrawals, cache
+  environment isolation and forced-prefix commitments). Contract suite: 36 passed using mock
   verifier/transfers; independent targeted contract rerun: 9 passed.
 - Forced inclusion: a signed call at sequence 2 and maximum gas 100 produced
   `Keep(Success)` with gas 5. Malformed, invalid-signature, fee-payer and
@@ -30,7 +32,8 @@ The execution profile remains provisional and has not received an external audit
   supply u64::MAX and one refund obligation of 1, with native/sparse equality.
 - Fresh materialization matches all 293 source hashes. Replaying the compiled
   genesis reproduces `bundle.bcs`, `parent.bcs`, `genesis-changes.bcs` and
-  `manifest.json` byte for byte. The root is
+  `manifest.json` byte for byte. The application fixture also compiles against
+  the final framework with byte-identical module and package metadata. The root is
   `e8dfb7107d87ee20740d5233afd616f079b57fbf7eca5d642fb05079ceeec2f3`.
 - A native spec-498/chain-42 Subtensor instance has the real v6.1.0-498 verifier,
   composer and concrete aggregate vault deployed. Deployment is not proof

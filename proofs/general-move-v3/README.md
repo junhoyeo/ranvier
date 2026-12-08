@@ -89,6 +89,7 @@ just to make a stale artifact pass.
 cmp "$RUN_DIR/profile/profile.bcs" proofs/general-move-v3/profile/profile.bcs
 cmp "$RUN_DIR/profile/profile-sha3.bin" proofs/general-move-v3/profile/profile-sha3.bin
 cmp "$RUN_DIR/profile/exit-policy.bcs" proofs/general-move-v3/profile/exit-policy.bcs
+cmp "$RUN_DIR/profile/manifest.json" proofs/general-move-v3/profile/manifest.json
 python3 tools/build_sp1_guest.py proofs/general-move-v3/Cargo.toml \
   --rustc "$SP1_RUSTC" --target-dir "$RV64_TARGET" \
   --receipt "$RUN_DIR/guest-build.json"
