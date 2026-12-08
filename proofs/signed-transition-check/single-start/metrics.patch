@@ -1,0 +1,18 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -28,0 +29 @@
++#[cfg(not(target_os = "zkvm"))]
+@@ -50,0 +52,13 @@
++// RAII wall-clock measurements have no reader in the pinned execution path.
++// The guest has no wall clock. Do not synthesize a duration for any caller.
++#[cfg(target_os = "zkvm")]
++pub struct GuestTimer;
++#[cfg(target_os = "zkvm")]
++pub struct GuestSample;
++#[cfg(target_os = "zkvm")]
++impl GuestTimer {
++    pub fn timer_with_label(&self, _label: &str) -> GuestSample { GuestSample }
++}
++#[cfg(target_os = "zkvm")]
++pub static VM_TIMER: GuestTimer = GuestTimer;
++

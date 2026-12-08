@@ -1,0 +1,16 @@
+--- a/src/executor_utilities.rs
++++ b/src/executor_utilities.rs
+@@ -215,9 +215,10 @@
+             let value = match value_with_layout {
+                 ValueWithLayout::RawFromStorage(value) => value,
+                 ValueWithLayout::Exchanged(value, None) => value,
+-                ValueWithLayout::Exchanged(value, Some(layout)) => TriompheArc::new(
+-                    replace_ids_with_values(&value, layout.as_ref(), latest_view)?,
+-                ),
++                ValueWithLayout::Exchanged(value, Some(layout)) => {
++                    panic!("CONTROL REJECT group exchange");
++                    TriompheArc::new(replace_ids_with_values(&value, layout.as_ref(), latest_view)?)
++                },
+             };
+             patched_resource_vec.push((tag, value));
+         }

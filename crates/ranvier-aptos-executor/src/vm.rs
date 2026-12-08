@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 use crate::ExecutionSettings;
 use anyhow::{ensure, Result};
 use aptos_block_executor::{
@@ -30,6 +31,7 @@ enum ParentExecution {
     Assumed(AssumedVerifiedParentModules),
 }
 
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 pub(crate) fn reject_module_and_verifier_config_writes(outputs: &[TransactionOutput]) -> Result<()> {
     use aptos_types::{
         on_chain_config::{Features, GasSchedule, GasScheduleV2},
@@ -68,6 +70,8 @@ impl CheckedForExecution {
 pub struct AptosExecutor {
     pool: Arc<rayon::ThreadPool>,
     config: BlockExecutorConfig,
+    #[cfg(not(target_os = "zkvm"))]
+    draft_v3_verifier: Option<move_bytecode_verifier::verifier::VerifierConfig>,
 }
 
 impl AptosExecutor {
@@ -112,7 +116,33 @@ impl AptosExecutor {
         let mut config =
             BlockExecutorConfig::new_maybe_block_limit(workers, Some(settings.max_gas_per_block));
         config.local.allow_fallback = false;
-        Ok(Self { pool, config })
+        Ok(Self { pool, config, #[cfg(not(target_os = "zkvm"))] draft_v3_verifier: None })
+    }
+
+    /// Construct v3 execution only from the same qualified spec used by
+    /// admission and cost evaluation. Qualification is currently unavailable.
+    #[cfg(not(target_os = "zkvm"))]
+    pub fn new_v3(
+        settings: ExecutionSettings,
+        spec: &crate::execution_spec::QualifiedExecutionSpecV1,
+    ) -> Result<Self> {
+        Self::new_v3_draft(settings, spec.spec(), spec.digest())
+    }
+
+    /// Draft-only v3 execution. The pin must come from trusted local code or
+    /// configuration, never from a transaction or witness. This does not qualify
+    /// a profile, validate finalization, or establish genesis provenance.
+    #[cfg(not(target_os = "zkvm"))]
+    pub fn new_v3_draft(
+        settings: ExecutionSettings,
+        spec: &crate::execution_spec::ExecutionSpecV1,
+        trusted_pin: &[u8; 32],
+    ) -> Result<Self> {
+        ensure!(spec.version == 1 && spec.matches_trusted_pin(trusted_pin)?, "untrusted execution spec");
+        let verifier = spec.v3_verifier_config()?;
+        let mut executor = Self::new(settings)?;
+        executor.draft_v3_verifier = Some(verifier);
+        Ok(executor)
     }
 
     /// Local sparse qualification only: use the same upstream on-demand module
@@ -261,9 +291,21 @@ impl AptosExecutor {
         let mut config = self.config.clone();
         config.local.concurrency_level = workers;
         let manager = match assumption {
-            ParentExecution::Cold => AptosModuleCacheManager::new(),
+            ParentExecution::Cold => {
+                #[cfg(not(target_os = "zkvm"))]
+                let manager = if let Some(config) = &self.draft_v3_verifier {
+                    AptosModuleCacheManager::new_with_spec_verifier(config.clone())
+                } else { AptosModuleCacheManager::new() };
+                #[cfg(target_os = "zkvm")]
+                let manager = AptosModuleCacheManager::new();
+                manager
+            },
             #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-            ParentExecution::Assumed(qualification) => AptosModuleCacheManager::new_assuming_verified_parent(qualification),
+            ParentExecution::Assumed(qualification) => {
+                #[cfg(not(target_os = "zkvm"))]
+                ensure!(self.draft_v3_verifier.is_none(), "v3 assumed-parent execution is not implemented");
+                AptosModuleCacheManager::new_assuming_verified_parent(qualification)
+            },
         };
         let output = AptosVMBlockExecutorWrapper::execute_block_on_thread_pool::<
             _,

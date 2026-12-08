@@ -2,6 +2,10 @@
 
 **Local runtime result, not a funded bridge.** This fixture measures how much value reaches Solidity, how many native rao actually move, and whether a fixed-recipient FIFO can return exactly its original principal. It has no proof verifier, L2 mint authority, settlement role, recovery role or public intake. Do not deploy or fund it.
 
+**In short.** This note answers: when EVM value is sent to a contract on Subtensor runtime 498, how much native TAO actually moves, and can a fixed-recipient FIFO hand back exactly the principal it received? On a private development chain, Solidity saw the full wei amount while the native account gained only whole rao, so the fixture rejects any deposit that is not a multiple of 10^9 wei. Two deposits (100000 and 100001 rao) were queued and returned exactly, in order, and a deliberate outer revert rolled native balances and contract state back together. This is a local measurement of exact principal transport only; nothing here mints, proves or redeems an L2 balance.
+
+*Last verified against commit `63def1e`: the reproduce commands, the Wasm SHA-256 and the digest-pinned image match `contracts/tao-local/qualification/run.py`, and `forge build --offline --root contracts/tao-local` produces the artifact the script reads. The Docker run itself was not repeated.*
+
 ## What crossed the runtime boundary
 
 On a fresh private development chain, `200000000000001` EVM wei reached the payable probe as `msg.value == 200000000000001`, while the native account gained **200000 rao**, the same native amount as for `200000000000000` wei. The signed outer transaction VALUE was **not truncated before Solidity saw it**. The probe lives at a different address from the fixture holding the book. Its assets never covered the book.
@@ -34,5 +38,7 @@ Use the pinned `subtensor.wasm` release asset (SHA-256 `7521dae347c93a9d380c9216
 forge build --offline --root contracts/tao-local
 uv run --script contracts/tao-local/qualification/run.py /path/to/subtensor.wasm /tmp/new-tao-report.json
 ```
+
+**Needed but not in this repository:** the `subtensor.wasm` release asset, the localnet Docker image (the script uses `--pull=never`, so it must already be present), a running local Docker daemon, Foundry with solc 0.8.30 available offline, and `uv` (it installs the script's one pinned dependency, `eth-account==0.13.7`). The script takes exactly two positional arguments, `WASM REPORT`. It reads `contracts/tao-local/out/TaoFixture.sol/TaoFixture.json`, so run `forge build` first with the default output directory, and it stops with `use a new report path` if the report file already exists.
 
 The script accepts no endpoint or wallet. It uses a local Docker socket, `--pull=never`, `--network none`, no exposed ports, temporary storage, the unmodified development raw genesis with the release Wasm, and the public development fixture key. Before signing it checks the fresh genesis head, chain ID 42, zero peers, spec 498 and release `:code` hash. Only WASM and a generated chain spec are mounted read-only. Manual sealing is not public consensus. Runtime hash equality does not establish an independent source-to-Wasm build. Full local [transaction hashes, native snapshots and receipts](evidence/tao-local-498.json).

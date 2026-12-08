@@ -36,7 +36,7 @@ The next compile failure is not cryptographic. One normal path is `ranvier-aptos
 
 ## Reproduce offline
 
-Use the [pinned compiler and guest flags](../../docs/evidence/sp1-guest-dependency.md) and host Cargo 1.97.1. Set `RUSTC` to the extracted `succinct-1.96.0-64bit-v3/bin/rustc`, and use an existing `CARGO_TARGET_DIR` with room for guest checks. The Cargo home must already contain the dependencies in this guest's `Cargo.lock` (SHA-256 `8de5c12c9feeafde9033eff7d94a4e8ce5f2d73d1720e3d11afa132257ddaa8d`). From the repository root:
+Use the [pinned compiler and guest flags](../../docs/evidence/sp1-guest-dependency.md) and host Cargo 1.97.1. Set `RUSTC` to the extracted `succinct-1.96.0-64bit-v3/bin/rustc`, and use an existing `CARGO_TARGET_DIR` with room for guest checks. The recorded checks used the historical lockfile now retained at `diagnostic/Cargo.lock` (SHA-256 `8de5c12c9feeafde9033eff7d94a4e8ce5f2d73d1720e3d11afa132257ddaa8d`). The current top-level lockfile selects newer local overlays and is not the recorded graph. The diagnostic preparer uses the retained historical manifest and lockfile. The commands below describe the historical checks: run them from the historical adapter checkout used for those checks, not from the current checkout. Current source and dependency overlays have not been requalified against those results. From that checkout's repository root:
 
 ```sh
 export CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_DEBUG=0

@@ -198,20 +198,6 @@ mod replay_sequence_tests {
         assert_eq!(cold.final_root, warm.final_root);
         assert_eq!(cold.final_version, warm.final_version);
         assert_eq!(cold.outbox_root, warm.outbox_root);
-        let txns: Vec<SignedTransaction> = bcs::from_bytes(signed).unwrap();
-        let spec = crate::diagnostic_batch::DiagnosticBatchSpecV1 {
-            parent_root: root,
-            parent_version: 7,
-            chain_id: 184,
-            max_transactions: MAX_BATCH_TXNS,
-            max_gas_per_block: u64::try_from(txns.len()).unwrap() * 2_000_000,
-        };
-        let mut wrong_chain = spec;
-        wrong_chain.chain_id = 1;
-        assert!(crate::diagnostic_batch::execute_signed_v1(&wrong_chain, &make_state(), signed).is_err());
-        let mut too_few = spec;
-        too_few.max_transactions = txns.len() - 1;
-        assert!(crate::diagnostic_batch::execute_signed_v1(&too_few, &make_state(), signed).is_err());
         cold_state.ensure_no_extra().expect("cold witness closure");
         warm_state.ensure_no_extra().expect("warm witness closure");
     }
@@ -724,31 +710,23 @@ fn execute_batch_inner(
         }
         checked.push(CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
-    // Both diagnostic parent modes share one checked execution and root trace.
-    let max_gas_per_block = u64::try_from(txns.len())?
-        .checked_mul(2_000_000)
-        .context("block gas cap overflow")?;
-    let parent = match assumption {
+    // One executor, one VM/module cache, one gas schedule for the whole batch.
+    let executor = AptosExecutor::new_local_sparse_qualification(ExecutionSettings {
+        concurrency_level: 1,
+        max_gas_per_block: u64::try_from(txns.len())?
+            .checked_mul(2_000_000)
+            .context("block gas cap overflow")?,
+    })?;
+    let outputs = match assumption {
         #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-        Some(identity) => crate::diagnostic_batch::DiagnosticParent::Assumed(identity),
+        Some(identity) => executor.execute_checked_assuming_verified_parent(
+            witness, checked, Mode::SequentialOnly, identity,
+        )?,
         #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
         Some(()) => unreachable!("diagnostic assumption is unavailable on this target"),
-        None => crate::diagnostic_batch::DiagnosticParent::Cold,
+        None => executor.execute_checked(witness, checked, Mode::SequentialOnly)?,
     };
-    let result = crate::diagnostic_batch::execute_checked_v1(
-        &crate::diagnostic_batch::DiagnosticBatchSpecV1 {
-            parent_root: pins.parent_root,
-            parent_version: pins.parent_version,
-            chain_id: chain.id(),
-            max_transactions: MAX_BATCH_TXNS,
-            max_gas_per_block,
-        },
-        witness,
-        checked,
-        parent,
-    )?;
-    let outputs = result.outputs;
-    let roots = result.roots;
+    ensure!(outputs.len() == txns.len(), "VM output count");
     let statuses = outputs
         .iter()
         .map(|output| classify(output.status()))
@@ -757,6 +735,7 @@ fn execute_batch_inner(
     // deposit cursor, the clock or any module; a kept abort that touched them
     // is a protocol violation, not a payment failure.
     reject_profile_writes(&outputs)?;
+    let roots = witness.roots_after(&outputs)?;
     let mut state = CumulativeOverlay::new(witness);
     let mut fees = Vec::with_capacity(txns.len());
     let mut alpha_effects = Vec::with_capacity(txns.len());
@@ -772,6 +751,7 @@ fn execute_batch_inner(
         alpha_metadata(&state, pins.owner)?.context("Alpha metadata absent")?;
     let mut withdrawal = None;
     for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
+        super::general_user_output::check_user_output(&state, output, &[])?;
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
         capability_expirations.push(before.expiry);

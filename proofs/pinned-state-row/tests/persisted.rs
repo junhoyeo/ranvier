@@ -2,8 +2,51 @@ use ranvier_pinned_state_row::{
     hash::CryptoHash,
     on_chain_config::CurrentTimeMicroseconds,
     proof::{SparseMerkleLeafNode, SparseMerkleProof},
-    read_table_value, record, HashValue, StateKey, StateValue, StateValueMetadata, TableHandle,
+    read_state_value, read_table_value, record, HashValue, StateKey, StateValue,
+    StateValueMetadata, TableHandle,
 };
+
+#[test]
+fn authenticated_resource_inclusion_and_absence() {
+    use move_core_types::language_storage::StructTag;
+    use ranvier_pinned_state_row::{
+        account_address::AccountAddress, hash::SPARSE_MERKLE_PLACEHOLDER_HASH,
+    };
+
+    let tag: StructTag = "0x1::coin::CoinStore<0x1::tao_coin::TaoCoin>"
+        .parse()
+        .unwrap();
+    let owner = AccountAddress::ONE;
+    let other = AccountAddress::TWO;
+    let key = StateKey::resource(&owner, &tag).unwrap();
+    let missing = StateKey::resource(&other, &tag).unwrap();
+    let value = StateValue::new_legacy(vec![1, 2, 3].into());
+    let encoded = bcs::to_bytes(&value).unwrap();
+    let leaf = SparseMerkleLeafNode::new(key.hash(), value.hash());
+    let root = leaf.hash();
+    let inclusion = SparseMerkleProof::new(Some(leaf), vec![]);
+    let opening = bcs::to_bytes(&(Some(encoded.as_slice()), &inclusion)).unwrap();
+    assert_eq!(
+        read_state_value(root.as_ref(), &key, &opening).unwrap(),
+        Some(value)
+    );
+    assert!(read_state_value(root.as_ref(), &missing, &opening).is_err());
+    let neighbor = bcs::to_bytes(&(Option::<&[u8]>::None, &inclusion)).unwrap();
+    assert!(read_state_value(root.as_ref(), &missing, &neighbor)
+        .unwrap()
+        .is_none());
+    assert!(read_state_value(root.as_ref(), &key, &neighbor).is_err());
+    let empty = SparseMerkleProof::new(None, vec![]);
+    let empty_opening = bcs::to_bytes(&(Option::<&[u8]>::None, &empty)).unwrap();
+    assert!(read_state_value(
+        SPARSE_MERKLE_PLACEHOLDER_HASH.as_ref(),
+        &key,
+        &empty_opening
+    )
+    .unwrap()
+    .is_none());
+    assert!(read_state_value(root.as_ref(), &key, &empty_opening).is_err());
+}
 
 #[test]
 fn native_supply_inclusions() {

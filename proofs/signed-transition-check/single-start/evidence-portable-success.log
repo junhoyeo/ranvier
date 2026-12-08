@@ -1,0 +1,20 @@
+stderr: WARNING: Using insecure random number generator.
+stderr: DIAG ONLY output_sha3=
+stderr: ee39d66d18ffb7ba1dbfbd1d69f9572b7f7868790f44428f71b0816c990ec3c2
+stderr:  final_root=
+stderr: a42f7d245fffefd512884eb353be7dc3dd4bcbd4a45d0972969e9029ba41c364
+stderr:  parent_version=
+stderr: 5
+stderr:  post_version=
+stderr: 6
+stderr:  kept=
+stderr: 1
+stderr:
+stderr:
+stderr: thread '<unnamed>' (1) panicked at src/main.rs:25:5:
+stderr: NO-PUBLIC-OUTPUT single-start diagnostic must never succeed
+stderr: stack backtrace:
+stderr: note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+stderr: NO-PUBLIC-OUTPUT single-start diagnostic must never succeed
+SP1 execution: exit=1, global_clk=737284256, elapsed_ms=59718, public_bytes=0
+guest did not accept the input

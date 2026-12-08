@@ -1,0 +1,71 @@
+{
+  "profile": "local chain 184; non-redeemable, no proof public values",
+  "upstream": "e33e3c1b9e8c4780b488df66fed58ee990de8b16",
+  "prepared_baseline": "#169 c33c5c0 on #163 bc6d661",
+  "native_fixture_source": "#172 (experiment/delayed-field-observation)",
+  "elf_sha256": "22a15ceb30b080399fcdaed1e354c8e4b08b60b4d6635661e72f0bf75b692407",
+  "feature_36": false,
+  "controls": [
+    {
+      "control": "alpha-success-abort",
+      "samples": 339,
+      "peak_sampled_rss_bytes": 464912384,
+      "peak_sampled_footprint_bytes": 463456000,
+      "clocks": 490033733,
+      "comparison_matched": true,
+      "public_bytes": 0
+    },
+    {
+      "control": "withdrawal",
+      "samples": 330,
+      "peak_sampled_rss_bytes": 464846848,
+      "peak_sampled_footprint_bytes": 463390464,
+      "clocks": 472136938,
+      "comparison_matched": true,
+      "public_bytes": 0
+    },
+    {
+      "control": "feature-enabled",
+      "samples": 32,
+      "peak_sampled_rss_bytes": 445988864,
+      "peak_sampled_footprint_bytes": 444516032,
+      "clocks": 17011121,
+      "comparison_matched": false,
+      "public_bytes": 0
+    },
+    {
+      "control": "wrong-oracle",
+      "samples": 311,
+      "peak_sampled_rss_bytes": 464830464,
+      "peak_sampled_footprint_bytes": 463374080,
+      "clocks": 443607883,
+      "comparison_matched": false,
+      "public_bytes": 0
+    },
+    {
+      "control": "wrong-poststate",
+      "samples": 325,
+      "peak_sampled_rss_bytes": 466173952,
+      "peak_sampled_footprint_bytes": 464734016,
+      "clocks": 467884992,
+      "comparison_matched": false,
+      "public_bytes": 0
+    }
+  ],
+  "qualified_results": {
+    "alpha_window": {
+      "pre_version": 7,
+      "parent_root": "9b6b22ed7cb0a9b4e423a27b9638139062747834ce159d64df923ffbbaf85917",
+      "outputs_sha3": "573c8c364df82dbff2f873b0aab50c36cfd2e12928e9039dac9f1f804db13a35",
+      "post_version": 9,
+      "post_root": "a36f4934f8ab5cd6b7b6a95949bfef05fe5d65e0fa5be331d1b63f1730d5dab1"
+    },
+    "separate_withdrawal_window": {
+      "pre_version": 2,
+      "parent_root": "cf3d3d1de0e3f212aa89161397aadc8aee33cb26cab93855a855a965fafc9052",
+      "outputs_sha3": "53feac56b03da24cfb7bb02fef1ccc8265829bb604305a5f564cba04ee50c113",
+      "post_version": 3,
+      "post_root": "3a85a6c03317736ada3f74ccd3cdc51d63129d957d57cc7eb5663fa7720de7b9"
+    }
+  }
+}

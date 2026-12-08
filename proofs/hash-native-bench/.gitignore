@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+/src/upstream/
+/LICENSE-APACHE-2.0-APTOS
+/target/

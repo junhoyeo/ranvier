@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Shared, unqualified signed-batch execution for diagnostic native and guest callers.
+//! Test-only native signed-batch diagnostic; not routed into any guest or node.
 //! This is not a production admission policy or an authenticated execution spec.
 //! Parent identity, chain and limits are caller-supplied and untrusted here.
 //! Callers must independently pin and validate them and all settlement rules.
@@ -25,7 +25,7 @@ use ranvier_core::Mode;
 
 /// Caller-supplied diagnostic limits, not a consensus or production spec.
 #[derive(Clone, Copy, Debug)]
-pub struct DiagnosticBatchSpecV1 {
+struct DiagnosticBatchSpecV1 {
     pub parent_root: HashValue,
     pub parent_version: u64,
     pub chain_id: u8,
@@ -33,7 +33,7 @@ pub struct DiagnosticBatchSpecV1 {
     pub max_gas_per_block: u64,
 }
 
-pub struct DiagnosticBatchOutput {
+struct DiagnosticBatchOutput {
     pub outputs: Vec<TransactionOutput>,
     pub roots: Vec<HashValue>,
 }
@@ -43,7 +43,7 @@ pub struct DiagnosticBatchOutput {
 /// guest. It checks signatures,
 /// chain ID, kept outputs and roots, but not application admission, all config
 /// writes, supply accounting, a proving-work budget, or publish verification.
-pub fn execute_signed_v1(
+fn execute_signed_v1(
     spec: &DiagnosticBatchSpecV1,
     state: &WitnessState,
     signed_bcs: &[u8],
@@ -69,22 +69,13 @@ pub fn execute_signed_v1(
         ensure!(tx.chain_id().id() == spec.chain_id, "signed chain mismatch");
         checked.push(CheckedForExecution::check(tx).context("invalid signature")?);
     }
-    execute_checked_v1(spec, state, checked, DiagnosticParent::Cold)
+    execute_checked_v1(spec, state, checked)
 }
 
-pub(crate) enum DiagnosticParent {
-    Cold,
-    #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-    Assumed(move_vm_runtime::VerifierIdentity),
-}
-
-/// Shared execution for callers that already performed signature checking and
-/// their own admission checks. This is not a separate admission interface.
-pub(crate) fn execute_checked_v1(
+fn execute_checked_v1(
     spec: &DiagnosticBatchSpecV1,
     state: &WitnessState,
     checked: Vec<CheckedForExecution>,
-    parent: DiagnosticParent,
 ) -> Result<DiagnosticBatchOutput> {
     ensure!(
         state.root() == spec.parent_root && state.version() == spec.parent_version,
@@ -104,16 +95,7 @@ pub(crate) fn execute_checked_v1(
         concurrency_level: 1,
         max_gas_per_block: spec.max_gas_per_block,
     })?;
-    let outputs = match parent {
-        DiagnosticParent::Cold => executor.execute_checked(state, checked, Mode::SequentialOnly)?,
-        #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-        DiagnosticParent::Assumed(identity) => executor.execute_checked_assuming_verified_parent(
-            state,
-            checked,
-            Mode::SequentialOnly,
-            identity,
-        )?,
-    };
+    let outputs = executor.execute_checked(state, checked, Mode::SequentialOnly)?;
     ensure!(outputs.len() == count, "VM output count");
     reject_module_and_verifier_config_writes(&outputs)?;
     let roots = state.roots_after(&outputs)?;
@@ -152,12 +134,15 @@ mod tests {
             max_transactions: 1,
             max_gas_per_block: 2_000_000,
         };
-        let actual = execute_signed_v1(
-            &spec,
-            &state,
-            include_bytes!("../fixtures/chain184-batch-warm/transactions.bcs"),
-        )
-        .unwrap();
+        let signed = include_bytes!("../fixtures/chain184-batch-warm/transactions.bcs");
+        let wrong_parent = DiagnosticBatchSpecV1 { parent_version: 8, ..spec };
+        assert!(execute_signed_v1(&wrong_parent, &state, signed).is_err());
+        let wrong_chain = DiagnosticBatchSpecV1 { chain_id: 1, ..spec };
+        assert!(execute_signed_v1(&wrong_chain, &state, signed).is_err());
+        let mut trailing = signed.to_vec();
+        trailing.push(0);
+        assert!(execute_signed_v1(&spec, &state, &trailing).is_err());
+        let actual = execute_signed_v1(&spec, &state, signed).unwrap();
         assert_eq!(
             bcs::to_bytes(&actual.outputs).unwrap().as_slice(),
             include_bytes!("../fixtures/chain184-batch-warm/outputs.bcs").as_slice()
