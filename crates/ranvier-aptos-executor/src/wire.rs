@@ -16,6 +16,12 @@ pub mod chain184_batch;
 pub mod general_user_output;
 // Diagnostic-only generic serial replay; not a v3 public-value codec.
 pub mod general_chunk;
+pub mod v3_accounting;
+pub mod v3_fees;
+pub mod v3_forced;
+pub mod v3_withdrawals;
+#[cfg(feature = "v3-escrow-vm")]
+pub mod v3_general;
 // Local Ethereum-wallet experiment: native only, never part of a guest build.
 #[cfg(not(target_os = "zkvm"))]
 pub mod chain184_wallet;

@@ -57,6 +57,10 @@ impl WitnessState {
     pub fn version(&self) -> u64 {
         self.version
     }
+    /// Canonical witness shape, after every opening and sidecar was verified.
+    pub fn shape(&self) -> (usize, usize) {
+        (self.rows.len(), self.rows.values().map(|row| row.internal_children.len()).sum())
+    }
     /// Module identities and byte hashes from rows authenticated by this
     /// witness. Authentication does not establish prior verifier validity.
     pub fn authenticated_module_rows(&self) -> Vec<(move_core_types::language_storage::ModuleId, [u8; 32])> {

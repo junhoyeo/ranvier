@@ -73,6 +73,27 @@ impl AptosEnvironment {
         Self(TriompheArc::new(env))
     }
 
+    /// Select the storage-escrow epilogue for an independently pinned v3
+    /// execution profile. The selector is part of environment/cache identity.
+    pub fn new_with_v3_escrow_config(
+        state_view: &impl StateView,
+        config: move_bytecode_verifier::verifier::VerifierConfig,
+    ) -> Self {
+        let mut env = Environment::new(state_view, false, None, Some(config));
+        env.v3_storage_escrow = true;
+        let mut hash = Sha3_256::new();
+        hash.update(b"ranvier/v3-storage-escrow-environment/v1\0");
+        hash.update(env.hash);
+        env.hash = hash.finalize().into();
+        // V3 does not enable delayed-field optimization. Its profile rejects
+        // that feature before creating the environment.
+        Self(TriompheArc::new(env))
+    }
+
+    pub fn uses_v3_storage_escrow(&self) -> bool {
+        self.0.v3_storage_escrow
+    }
+
     /// Returns the [ChainId] used by this environment.
     #[inline]
     pub fn chain_id(&self) -> ChainId {
@@ -158,6 +179,8 @@ impl WithRuntimeEnvironment for AptosEnvironment {
 }
 
 struct Environment {
+    /// Build/profile-selected transaction epilogue, false on all legacy paths.
+    v3_storage_escrow: bool,
     /// Specifies the chain, i.e., testnet, mainnet, etc.
     chain_id: ChainId,
 
@@ -279,6 +302,7 @@ impl Environment {
 
         #[allow(deprecated)]
         Self {
+            v3_storage_escrow: false,
             chain_id,
             features,
             timed_features,
