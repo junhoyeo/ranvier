@@ -2,6 +2,10 @@
 
 # Verifying Move modules once: required trust and config binding
 
+> **Status: partially implemented.** On main: a diagnostic, assumption-scoped warm-module path (PR #212, merged 2026-12-05; `patches/aptos-block-executor-verify-once/` and the paired runtime overlay). The trust requirements in this document are a proposal. The audited genesis inventory, the spec and config binding, publish-in-proof acceptance and the qualification matrix in the last section are not done. Last verified against commit `63def1e` (2026-12-06).
+
+**In short.** This document asks under what conditions a guest may skip re-running the Move bytecode verifier on a module it reads from authenticated state, and what must be bound for that shortcut to be sound. The answer is an induction: an audited genesis in which every module was verified under one pinned verifier configuration, plus a rule that every later module write is verified inside the proof. Main has a diagnostic implementation that treats parent-module validity as an explicit assumption, scoped to one execution and one configuration. It is not a provenance certificate, and general verify-once is not activated.
+
 **Design and qualification requirements, not an established deployment
 property.** No audited genesis root, verifier-config identity, general module
 publish proof, or production activation is established by this document.
@@ -89,7 +93,7 @@ output. Its old warm-up assumes parent module validity and uses a
 process-global, flush-resistant hash set; it is not a generic verify-once
 mechanism. The parent root alone does not establish prior verification.
 
-The candidate in this branch replaces that set with a diagnostic, one-shot
+The candidate merged in PR #212 replaces that set with a diagnostic, one-shot
 parent assumption scoped to the actual runtime environment after the cache
 manager's readiness/flush step. A warm lookup requires the complete verifier
 and deserializer configs, the requested storage ID matching both the module's

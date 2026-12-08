@@ -17,19 +17,122 @@ use aptos_vm::AptosVM;
 use move_core_types::{
     account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
 };
-use ranvier_aptos_executor::{AptosExecutor, ExecutionSettings};
+use ranvier_aptos_executor::{
+    state_commitment,
+    wire::{encode_batch, encode_parent},
+    AptosExecutor, ExecutionSettings,
+};
 use ranvier_core::Mode;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Mutex,
     },
 };
 
 static NEXT_METRIC_ID: AtomicUsize = AtomicUsize::new(1);
+static EXPECT_INCOMPATIBLE: AtomicBool = AtomicBool::new(false);
+
+// The exporter is used only by the local ledger/HTTP acceptance test. Each
+// batch contains exactly one signed transaction and starts at the prior head.
+static EXPORT: Mutex<Option<Export>> = Mutex::new(None);
+
+struct Export {
+    dir: std::path::PathBuf,
+    version: u64,
+    chain_id: u8,
+    steps: Vec<serde_json::Value>,
+}
+
+impl Export {
+    fn start(dir: std::path::PathBuf, state: &InMemoryStateStore) -> Result<Self> {
+        fs::create_dir(&dir)?;
+        let root = state_commitment(&state.to_btree_map())?;
+        let chain_id = state.get_chain_id()?.id();
+        let anchor = serde_json::json!({"domain":"ranvier-local-ledger-v1", "epoch":0,
+            "chain_id":chain_id, "genesis_version":0, "genesis_root":format!("{root:x}")});
+        fs::write(dir.join("anchor.json"), serde_json::to_vec(&anchor)?)?;
+        fs::write(
+            dir.join("parent.bcs"),
+            encode_parent(0, state.to_btree_map())?,
+        )?;
+        fs::write(
+            dir.join("head-0.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "epoch":0, "sequence":0, "version":0, "state_root":format!("{root:x}")
+            }))?,
+        )?;
+        Ok(Self {
+            dir,
+            version: 0,
+            chain_id,
+            steps: Vec::new(),
+        })
+    }
+
+    fn record(
+        &mut self,
+        state: &InMemoryStateStore,
+        tx: &aptos_types::transaction::SignedTransaction,
+        output: &TransactionOutput,
+        module: &str,
+        function: &str,
+    ) -> Result<()> {
+        let expected = if EXPECT_INCOMPATIBLE.load(Ordering::Relaxed) {
+            TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(
+                move_core_types::vm_status::StatusCode::BACKWARD_INCOMPATIBLE_MODULE_UPDATE,
+            )))
+        } else {
+            TransactionStatus::Keep(ExecutionStatus::Success)
+        };
+        ensure!(
+            output.status() == &expected,
+            "export transaction {module}::{function}: {:?}, expected {:?}",
+            output.status(),
+            expected
+        );
+        let n = self.steps.len();
+        let root = state_commitment(&state.to_btree_map())?;
+        fs::write(
+            self.dir.join(format!("batch-{n}.bcs")),
+            encode_batch(self.version, root, self.chain_id, std::slice::from_ref(tx))?,
+        )?;
+        fs::write(
+            self.dir.join(format!("output-{n}.bcs")),
+            bcs::to_bytes(&vec![output])?,
+        )?;
+        self.steps
+            .push(serde_json::json!({"module":module, "function":function,
+            "sender":tx.sender().to_hex_literal()}));
+        Ok(())
+    }
+
+    fn finish_step(&mut self, state: &InMemoryStateStore) -> Result<()> {
+        self.version += 1;
+        let root = state_commitment(&state.to_btree_map())?;
+        fs::write(
+            self.dir.join(format!("head-{}.json", self.steps.len())),
+            serde_json::to_vec(&serde_json::json!({"epoch":0, "sequence":self.steps.len(),
+                "version":self.version, "state_root":format!("{root:x}")}))?,
+        )?;
+        Ok(())
+    }
+
+    fn finish(&self, state: &InMemoryStateStore) -> Result<()> {
+        fs::write(
+            self.dir.join("final.bcs"),
+            encode_parent(self.version, state.to_btree_map())?,
+        )?;
+        fs::write(
+            self.dir.join("steps.json"),
+            serde_json::to_vec(&self.steps)?,
+        )?;
+        Ok(())
+    }
+}
 
 struct RecordingView<'a> {
     parent: &'a InMemoryStateStore,
@@ -79,7 +182,7 @@ fn run(
         reads: Mutex::new(BTreeSet::new()),
     };
     let output = vm
-        .execute(&recording, vec![tx], Mode::SequentialOnly)?
+        .execute(&recording, vec![tx.clone()], Mode::SequentialOnly)?
         .remove(0);
     let reads = recording
         .reads
@@ -115,7 +218,16 @@ fn run(
         })
     );
     drop(reads);
+    let mut export = EXPORT
+        .lock()
+        .map_err(|_| anyhow::anyhow!("export lock poisoned"))?;
+    if let Some(export) = export.as_mut() {
+        export.record(state, &tx, &output, module, function)?;
+    }
     state.apply_write_set(output.write_set())?;
+    if let Some(export) = export.as_mut() {
+        export.finish_step(state)?;
+    }
     Ok(output)
 }
 fn ok(output: &TransactionOutput, label: &str) -> Result<()> {
@@ -161,6 +273,8 @@ fn publish_chunked(
     state: &InMemoryStateStore,
     owner: &Account,
     path: &Path,
+    first_seq: u64,
+    incompatible: bool,
 ) -> Result<u64> {
     let metadata = fs::read(path.join("package-metadata.bcs"))?;
     let mut paths = fs::read_dir(path.join("bytecode_modules"))?
@@ -180,7 +294,7 @@ fn publish_chunked(
             vm,
             state,
             owner,
-            0,
+            first_seq,
             "0xcafe::large_packages",
             "stage_code_chunk",
             vec![
@@ -199,24 +313,37 @@ fn publish_chunked(
         } else {
             "stage_code_chunk"
         };
-        ok(
-            &run(
-                vm,
-                state,
-                owner,
-                n as u64 + 1,
-                "0xcafe::large_packages",
-                f,
-                vec![
-                    bcs::to_bytes(&Vec::<u8>::new())?,
-                    bcs::to_bytes(&indices)?,
-                    bcs::to_bytes(group)?,
-                ],
-            )?,
+        let rejecting = incompatible && n + 1 == groups.len();
+        EXPECT_INCOMPATIBLE.store(rejecting, Ordering::Relaxed);
+        let out = run(
+            vm,
+            state,
+            owner,
+            first_seq + n as u64 + 1,
+            "0xcafe::large_packages",
             f,
-        )?;
+            vec![
+                bcs::to_bytes(&Vec::<u8>::new())?,
+                bcs::to_bytes(&indices)?,
+                bcs::to_bytes(group)?,
+            ],
+        );
+        EXPECT_INCOMPATIBLE.store(false, Ordering::Relaxed);
+        let out = out?;
+        if rejecting {
+            ensure!(
+                out.status()
+                    == &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(
+                        move_core_types::vm_status::StatusCode::BACKWARD_INCOMPATIBLE_MODULE_UPDATE,
+                    ))),
+                "wrong upgrade rejection: {:?}",
+                out.status()
+            );
+        } else {
+            ok(&out, f)?;
+        }
     }
-    Ok(groups.len() as u64 + 1)
+    Ok(first_seq + groups.len() as u64 + 1)
 }
 fn view(state: &InMemoryStateStore, function: &str, args: Vec<Vec<u8>>) -> Result<Vec<Vec<u8>>> {
     AptosVM::execute_view_function(
@@ -271,6 +398,43 @@ struct PoolState {
     observation_index: u64,
     observation_cardinality: u64,
     observation_cardinality_next: u64,
+}
+
+fn check_exported_swap(
+    before: &(Vec<Vec<u8>>, Vec<u8>),
+    after: &(Vec<Vec<u8>>, Vec<u8>),
+) -> Result<()> {
+    let balances = |values: &[Vec<u8>]| -> Result<[u64; 4]> {
+        ensure!(values.len() == 5, "snapshot arity");
+        Ok([
+            bcs::from_bytes(&values[1])?,
+            bcs::from_bytes(&values[2])?,
+            bcs::from_bytes(&values[3])?,
+            bcs::from_bytes(&values[4])?,
+        ])
+    };
+    ensure!(before.0[0] == after.0[0], "pool address changed");
+    let [pool_x_before, pool_y_before, user_x_before, user_y_before] = balances(&before.0)?;
+    let [pool_x_after, pool_y_after, user_x_after, user_y_after] = balances(&after.0)?;
+    ensure!(
+        pool_x_after.checked_sub(pool_x_before) == Some(100)
+            && user_x_before.checked_sub(user_x_after) == Some(100),
+        "wrong x movement"
+    );
+    let y_out = pool_y_before
+        .checked_sub(pool_y_after)
+        .context("pool y increased")?;
+    ensure!(
+        y_out > 0 && user_y_after.checked_sub(user_y_before) == Some(y_out),
+        "wrong y movement"
+    );
+    let old_pool: PoolState = bcs::from_bytes(&before.1)?;
+    let new_pool: PoolState = bcs::from_bytes(&after.1)?;
+    ensure!(
+        new_pool.sqrt_price < old_pool.sqrt_price,
+        "swap did not lower pool price"
+    );
+    Ok(())
 }
 
 // Capture full resource bytes and every row in both pool tables, not only the
@@ -743,8 +907,8 @@ fn router_smoke(vm: &AptosExecutor, state: &InMemoryStateStore, user: &Account) 
 fn main() -> Result<()> {
     let paths: Vec<_> = std::env::args_os().skip(1).collect();
     ensure!(
-        paths.len() == 4,
-        "usage: clmm_rollback <asset-build> <clmm-build> <fixture-build> <staging-build>"
+        paths.len() == 4 || paths.len() == 6,
+        "usage: clmm_rollback <asset-build> <clmm-build> <fixture-build> <staging-build> [<compatible-build> <incompatible-build>]"
     );
     // Seed a nonzero local clock so deadline=0 is unambiguously expired.
     let genesis = InMemoryStateStore::from_head_genesis();
@@ -758,18 +922,49 @@ fn main() -> Result<()> {
         StateValue::new_with_metadata(bcs::to_bytes(&clock)?.into(), old.metadata().clone()),
     );
     let state = InMemoryStateStore::new_with_state_values(values);
-    let assets = Account::new_genesis_account(AccountAddress::from_hex_literal("0xd3f1")?);
-    let clmm = Account::new_genesis_account(AccountAddress::from_hex_literal("0xc1aa")?);
-    let fixture = Account::new_genesis_account(AccountAddress::from_hex_literal("0xf17")?);
-    let staging = Account::new_genesis_account(AccountAddress::from_hex_literal("0xcafe")?);
-    let user = Account::new_genesis_account(AccountAddress::from_hex_literal("0x42")?);
+    // Fixed module addresses require provisioned accounts whose authentication
+    // keys differ from their addresses. The caller has a key-derived address.
+    // Neither is a genesis-key signer or an on-chain account-creation test.
+    let export_enabled = std::env::var_os("RANVIER_CLMM_EXPORT").is_some();
+    ensure!(
+        paths.len() == 4 || export_enabled,
+        "upgrade requires RANVIER_CLMM_EXPORT"
+    );
+    let mut keys = aptos_keygen::KeyGen::from_seed([37; 32]);
+    let mut account = |address: &str| -> Result<Account> {
+        let address = AccountAddress::from_hex_literal(address)?;
+        Ok(if export_enabled {
+            Account::new_from_addr_with_new_keypair_from_seed(address, &mut keys)
+        } else {
+            Account::new_genesis_account(address)
+        })
+    };
+    let assets = account("0xd3f1")?;
+    let clmm = account("0xc1aa")?;
+    let fixture = account("0xf17")?;
+    let staging = account("0xcafe")?;
+    let user = if export_enabled {
+        Account::new_from_seed(&mut keys)
+    } else {
+        Account::new_genesis_account(AccountAddress::from_hex_literal("0x42")?)
+    };
+    ensure!(
+        clmm.address() != user.address(),
+        "publisher and caller must differ"
+    );
     for a in [&assets, &clmm, &fixture, &user, &staging] {
         state.store_and_fund_account(a.clone(), 1_000_000_000, 0)?;
     }
     let vm = AptosExecutor::new(ExecutionSettings::default())?;
+    if let Some(dir) = std::env::var_os("RANVIER_CLMM_EXPORT") {
+        *EXPORT
+            .lock()
+            .map_err(|_| anyhow::anyhow!("export lock poisoned"))? =
+            Some(Export::start(dir.into(), &state)?);
+    }
     publish(&vm, &state, &assets, 0, Path::new(&paths[0]))?;
     publish(&vm, &state, &staging, 0, Path::new(&paths[3]))?;
-    let clmm_seq = publish_chunked(&vm, &state, &clmm, Path::new(&paths[1]))?;
+    let clmm_seq = publish_chunked(&vm, &state, &clmm, Path::new(&paths[1]), 0, false)?;
     publish(&vm, &state, &fixture, 0, Path::new(&paths[2]))?;
     ok(
         &run(
@@ -815,6 +1010,64 @@ fn main() -> Result<()> {
         )?,
         "mint y",
     )?;
+    if EXPORT
+        .lock()
+        .map_err(|_| anyhow::anyhow!("export lock poisoned"))?
+        .is_some()
+    {
+        ok(
+            &run(&vm, &state, &user, 0, "0xf17::fixture", "setup", vec![])?,
+            "setup",
+        )?;
+        let before = snapshot(&state, *user.address())?;
+        ok(
+            &run(&vm, &state, &user, 1, "0xf17::fixture", "swap", vec![])?,
+            "swap",
+        )?;
+        check_exported_swap(&before, &snapshot(&state, *user.address())?)?;
+        if paths.len() == 6 {
+            let compatible = Path::new(&paths[4]);
+            let incompatible = Path::new(&paths[5]);
+            let expected_probe = fs::read(compatible.join("bytecode_modules/upgrade_probe.mv"))?;
+            let rejected_probe = fs::read(incompatible.join("bytecode_modules/upgrade_probe.mv"))?;
+            ensure!(
+                expected_probe != rejected_probe,
+                "upgrade probe bytecode must differ"
+            );
+            let next_seq = publish_chunked(&vm, &state, &clmm, compatible, clmm_seq + 1, false)?;
+            let probe_key = StateKey::module(clmm.address(), &Identifier::new("upgrade_probe")?);
+            let module_bytes = |state: &InMemoryStateStore| -> Result<Vec<u8>> {
+                Ok(state
+                    .to_btree_map()
+                    .get(&probe_key)
+                    .context("missing upgrade probe")?
+                    .bytes()
+                    .to_vec())
+            };
+            ensure!(
+                module_bytes(&state)? == expected_probe,
+                "compatible module not published exactly"
+            );
+            publish_chunked(&vm, &state, &clmm, incompatible, next_seq, true)?;
+            ensure!(
+                module_bytes(&state)? == expected_probe,
+                "rejected upgrade changed module"
+            );
+            let before = snapshot(&state, *user.address())?;
+            ok(
+                &run(&vm, &state, &user, 2, "0xf17::fixture", "swap", vec![])?,
+                "post-upgrade swap",
+            )?;
+            check_exported_swap(&before, &snapshot(&state, *user.address())?)?;
+        }
+        EXPORT
+            .lock()
+            .map_err(|_| anyhow::anyhow!("export lock poisoned"))?
+            .as_ref()
+            .unwrap()
+            .finish(&state)?;
+        return Ok(());
+    }
     measure_lifecycle(&vm, &state, &user)?;
     ok(
         &run(&vm, &state, &user, 0, "0xf17::fixture", "setup", vec![])?,

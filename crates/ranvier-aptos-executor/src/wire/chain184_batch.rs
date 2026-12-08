@@ -751,6 +751,7 @@ fn execute_batch_inner(
         alpha_metadata(&state, pins.owner)?.context("Alpha metadata absent")?;
     let mut withdrawal = None;
     for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
+        super::general_user_output::check_user_output(&state, output, &[])?;
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
         capability_expirations.push(before.expiry);

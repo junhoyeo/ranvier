@@ -1,5 +1,9 @@
 # Chain-83 deposit witness and native-oracle differential
 
+**In short.** This note asks whether the two recorded private deposits can be packed into one small canonical witness, and whether replaying that witness through the real Move deposit path reproduces the earlier native result exactly. It can: the witness is 329 bytes, the replay matched the #136 outputs and issued parent byte for byte, and the expected public bytes are fixed as a fixture. Everything measured is native execution. No guest was built and no proof exists.
+
+*Checked at `63def1e` (2026-12-06):* `combined-final-genesis/parent.bcs`, `combined-final-issued-1` and `../chain83-deposit-witness-runs/` below are machine-local, unpublished artifacts. The #136 outputs are tracked as `fixtures/taocoin-combined-local-observations/deposit-outputs.bcs` (SHA3-256 `26f366dd...`, recomputed). `examples/` and `tests/` paths are relative to `crates/ranvier-aptos-executor/`.
+
 Witness production for the chain-83 private system-deposit window, plus an
 independent native-oracle differential of the same window. This is
 qualification tooling: the witness vector, the fixture, and the expected

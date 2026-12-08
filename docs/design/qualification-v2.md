@@ -1,5 +1,9 @@
 # V2 qualification: wire bytes and owner liabilities
 
+> **Status: implemented as value-free tests only.** The draft codec (`crates/ranvier-core/src/settlement_v2.rs`, `contracts/rollup-v2/src/DraftV2.sol`), its vectors and the liabilities model test are on main (PR #61, merged 2026-12-03). No settlement path uses this codec: `settlement_v2` is referenced only by its own tests, and the later TAO proof path defines a separate statement in [tao-proof-binding.md](tao-proof-binding.md). Last verified against commit `63def1e` (2026-12-06). The four vector lengths and SHA-256 values below were recomputed from the committed `.hex` files and match.
+
+**In short.** This note records two independent checks of the [settlement proposal](native-alpha-settlement.md): do Rust and Solidity produce byte-identical V2 encodings, and does a small accounting model keep every owner's rights intact under all orderings? Both hold for the fixtures here: four byte vectors agree across languages, and the two-owner model preserves liabilities over every explored order of operations and terminal claims. Neither check authenticates a publication, verifies a proof or touches custody, and the tags are deliberately marked `qualification`.
+
 **Value-free local tests. Do not fund or deploy.** These are two separate tests of the [settlement proposal](native-alpha-settlement.md): a fixed-width encoding and a bounded Rust accounting specification. Neither produces a verified transition. Nothing changes the V1 wire, announces a batch, installs a verifier, or calls a native precompile.
 
 ## Wire slice

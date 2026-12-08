@@ -1,5 +1,19 @@
 # Local chain184 payment core proof at 1d71844
 
+**In short.** This note asks whether the chain184 payment guest built at `1d71844` can actually be proven, not just executed. One SP1 core proof was generated on a local CPU in 1,321.273 seconds over 38,596,533 cycles, and a separate offline verifier accepted it and rejected a flipped public byte. It is a core proof only (19,472,594 bytes, not compressed, not Groth16), and the publication and predecessor in its context are synthetic. The later Groth16 proof of the same ELF is in [payment-groth16-1d71844.md](payment-groth16-1d71844.md).
+
+*Checked at `63def1e` (2026-12-06).* **Every absolute `/Users/...` path in this note is machine-local, unpublished evidence that is not in this repository.** Repository equivalents, where they exist:
+
+| Local item | In the repository |
+| --- | --- |
+| Witness and envelope inputs | [`crates/ranvier-aptos-executor/fixtures/chain184-payment-pins/`](../../crates/ranvier-aptos-executor/fixtures/chain184-payment-pins/) `witness.bcs` and `envelope.bcs`; their SHA-256 values equal the two pins in the table below (recomputed) |
+| Expected 873 public bytes | `contracts/tao-proof/test/vectors/payment-1d71844.public`; SHA-256 equals the pin below (recomputed) |
+| Guest source | `proofs/chain184-settlement-draft/` |
+| Verifier source (`shard-sweep/proofs/cpu-core-host/src/bin/verify-core.rs`) | `proofs/cpu-core-host/src/bin/verify-core.rs` has the same name and role. That the recorded binary was built from exactly this file was not verified. |
+| ELF, proof, context, logs, telemetry, supervisor | not tracked |
+
+The ELF and proof files still present in the local directory hash to the two values in the table below, and `proof-receipt.json` there records `elapsed_s` 1321.273 and a peak of 38,121,515,456 bytes. The `verify-core` binary path under `native-transition-progress-22am9krj/` no longer existed on the originating machine on 2026-12-06.
+
 On 2026-12-05, a single local CPU core proof was generated and independently
 verified for commit `1d718441d9a6dfd7f22a929239e83e1e1dca621a`. The
 proof is not compressed or Groth16 and was not submitted to or accepted by L1.

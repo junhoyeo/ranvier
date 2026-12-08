@@ -3,7 +3,7 @@
 Byte-identical copies of the upstream files pinned by
 `qualification/sp1-groth16/fetch_inputs.py`, from the `sp1-contracts` commit
 `d3629729c3216eb51bd4859d027a8eb729399fa4` and the `sp1-project-template`
-commit `d1b0924587efd7f4b6c2737d6fdd8282da71d08a` fixture. The vendoring test
+commit `d1b0924587efd7f4b6c2797d6fdd8282da71d088` fixture. The vendoring test
 in `test/UpstreamPins.t.sol` checks the exact SHA-256 digests below, so any
 local edit fails the suite. All files are MIT-licensed upstream code; see
 `THIRD_PARTY_NOTICES.md` in the repository root.

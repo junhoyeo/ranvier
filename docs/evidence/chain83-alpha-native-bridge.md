@@ -1,5 +1,7 @@
 # Chain83 Alpha: native execution bridge (not a proof)
 
+**In short.** This note asks whether the chain-83 v7 to v9 payment window re-executes natively to the recorded outputs under a restricted adapter that checks its pins before running the VM, and what it measures. It does: outputs and the final parent match the separate recordings, fee transfers were 146,100 and 700 rao, the vault and grant went from 100 to 83, and the second transaction was a kept abort 204. The example takes its actor and module pins from the fixture itself, so the result is a diagnostic comparison and not an authentication. *Last checked against commit `63def1e` (2026-12-06).*
+
 This is a local, restricted native qualification of the v7→v9 window from
 #139. It is not the chain79 profile, a production execution identity, an
 accepted head, a statement, or a proof. The adapter takes explicit trusted pins;
@@ -11,9 +13,7 @@ VK, accepted predecessor or cumulative history from this example.
 
 ## Reproduce on the local fixture
 
-The fixture is not committed. From the executor directory, with its pinned
-Aptos dependency cache already available:
-
+The four input files are tracked under [`qualification/delayed-field-replay/fixtures/chain83-payment/`](../../qualification/delayed-field-replay/fixtures/chain83-payment/). Their SHA-256 values match the table below: `parent.bcs` corresponds to `payment-parent.bcs` in the command, and `poststate.bcs` to `parent.bcs`. The commands below retain the historical machine-local paths; `identity-target` was a warm Cargo target directory. From the executor directory, with the pinned Aptos dependency cache available:
 ```sh
 export RUSTUP_TOOLCHAIN=1.90.0 CARGO_NET_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2
 export CARGO_TARGET_DIR=/Users/junhoyeo/ranvier-worktrees/taocoin-qualification-9hlr9jb9/identity-target
@@ -76,7 +76,11 @@ trusted statement context are not yet supplied. It does not construct
 the #123 statement, authenticate a predecessor or compute historical accounting
 counters. The independently implemented v9→v10 withdrawal projection needs
 explicit authenticated old boundary context. No guest entry point invokes this
-adapter yet. The shared RV64 graph still contains explicit hard stops around
+adapter yet. (*Update, checked at `63def1e`:* the interpreter-only diagnostic
+`proofs/chain83-rv64-no-output/` from PR #168 now calls
+`chain83_alpha_envelope::execute`, which uses this adapter's pins. Its README
+marks it as a non-authorizing experiment that must never be proven or
+registered, so the rest of this paragraph still holds.) The shared RV64 graph still contains explicit hard stops around
 randomness-dependent VM paths; no guest proof or successful guest execution is
 claimed. These must be resolved with the compiler owner without substituting
 unsafe randomness before any proof selection.

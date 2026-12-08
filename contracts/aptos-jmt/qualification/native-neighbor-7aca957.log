@@ -1,0 +1,65 @@
+Detached commit 7aca957; Rust 1.98.0; pinned Aptos e33e3c1; target-3, jobs2, incremental0, nice10. Derived neighbor from native inclusion; not independently exported.
+
+Preparing worktree (detached HEAD 7aca957)
+HEAD is now at 7aca957 test: cross-check native neighbor absence
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling autocfg v1.5.1
+   Compiling serde_core v1.0.229
+   Compiling syn v3.0.10
+   Compiling num-traits v0.2.19
+   Compiling zerocopy v0.8.66
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling syn v2.0.119
+   Compiling num-integer v0.1.47
+   Compiling version_check v0.9.5
+   Compiling thiserror v1.0.69
+   Compiling ahash v0.8.15
+   Compiling thiserror-impl v1.0.69
+   Compiling getrandom v0.2.17
+   Compiling rand_core v0.6.4
+   Compiling num-bigint v0.4.8
+   Compiling ppv-lite86 v0.2.21
+   Compiling once_cell v1.21.4
+   Compiling ref-cast v1.0.27
+   Compiling syn v1.0.109
+   Compiling crunchy v0.2.4
+   Compiling anyhow v1.0.105
+   Compiling num-rational v0.4.2
+   Compiling rand_chacha v0.3.1
+   Compiling num-iter v0.1.46
+   Compiling num-complex v0.4.6
+   Compiling ref-cast-impl v1.0.27
+   Compiling allocator-api2 v0.2.22
+   Compiling tiny-keccak v2.0.2
+   Compiling hashbrown v0.14.5
+   Compiling num v0.4.3
+   Compiling rand v0.8.8
+   Compiling bcs v0.1.4 (https://github.com/aptos-labs/bcs.git?rev=d31fab9d81748e2594be5cd5cdf845786a30562d#d31fab9d)
+   Compiling bytes v1.12.2
+   Compiling hex v0.4.3
+   Compiling ethnum v1.5.3
+   Compiling serde_bytes v0.11.19
+   Compiling byteorder v1.5.1
+   Compiling fxhash v0.2.1
+   Compiling move-core-types v0.0.4 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling aptos-crypto-derive v0.0.3 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling serde-name v0.1.2
+   Compiling num-derive v0.4.2
+   Compiling aptos-infallible v0.1.0 (https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b)
+   Compiling more-asserts v0.3.1
+   Compiling rapidhash v1.4.0
+   Compiling ranvier-pinned-state-row v0.1.0 (/Users/junhoyeo/ranvier-worktrees/aptos-jmt-native-7aca957/proofs/pinned-state-row)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.76s
+     Running tests/jmt_neighbor_absence.rs (/Users/junhoyeo/ranvier-worktrees/shared-executor-target-3/debug/deps/jmt_neighbor_absence-045672d25d24ef31)
+
+running 1 test
+test real_snapshot_neighbor_absence ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+

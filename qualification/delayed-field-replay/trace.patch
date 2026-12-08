@@ -1,0 +1,67 @@
+--- a/src/executor_utilities.rs
++++ b/src/executor_utilities.rs
+@@ -215,9 +215,10 @@
+             let value = match value_with_layout {
+                 ValueWithLayout::RawFromStorage(value) => value,
+                 ValueWithLayout::Exchanged(value, None) => value,
+-                ValueWithLayout::Exchanged(value, Some(layout)) => TriompheArc::new(
+-                    replace_ids_with_values(&value, layout.as_ref(), latest_view)?,
+-                ),
++                ValueWithLayout::Exchanged(value, Some(layout)) => {
++                    eprintln!("CONTROL group_write_exchange");
++                    TriompheArc::new(replace_ids_with_values(&value, layout.as_ref(), latest_view)?)
++                },
+             };
+             patched_resource_vec.push((tag, value));
+         }
+@@ -240,6 +241,7 @@
+     resource_write_set
+         .into_iter()
+         .map(|(key, write_op, layout)| {
++            eprintln!("CONTROL resource_write_exchange");
+             Ok::<_, PanicError>((
+                 key,
+                 replace_ids_with_values(&write_op, &layout, latest_view)?,
+@@ -256,10 +258,12 @@
+     events
+         .map(|(event, layout)| {
+             if let Some(layout) = layout {
++                eprintln!("CONTROL event_exchange");
+                 let event_data = event.get_event_data();
+                 latest_view
+                     .replace_identifiers_with_values(&Bytes::from(event_data.to_vec()), &layout)
+-                    .map(|(bytes, _)| {
++                    .map(|(bytes, ids)| {
++                        eprintln!("CONTROL event_exchange_ids={}", ids.len());
+                         let mut patched_event = event;
+                         patched_event.set_event_data(bytes.to_vec());
+                         patched_event
+@@ -286,15 +290,15 @@
+     let mut value = (**value).clone();
+ 
+     if let Some(value_bytes) = value.bytes() {
+-        let patched_bytes = latest_view
++        let (patched_bytes, ids) = latest_view
+             .replace_identifiers_with_values(value_bytes, layout)
+             .map_err(|_| {
+                 code_invariant_error(format!(
+                     "Failed to replace identifiers with values in a resource {:?}",
+                     layout
+                 ))
+-            })?
+-            .0;
++            })?;
++        eprintln!("CONTROL resource_exchange_ids={}", ids.len());
+         value.set_bytes(patched_bytes);
+         Ok(value)
+     } else {
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -1893,6 +1893,7 @@
+     }
+ 
+     fn generate_delayed_field_id(&self, width: u32) -> Self::Identifier {
++        eprintln!("CONTROL allocated_id width={}", width);
+         let index = match &self.latest_view {
+             ViewState::Sync(state) => state.counter.fetch_add(1, Ordering::SeqCst),
+             ViewState::Unsync(state) => {

@@ -1,5 +1,9 @@
 # TAO proof binding: canonical public values and settlement wiring
 
+> **Status: partially implemented.** On main: the v1 808-byte statement codec in Rust and Solidity with shared vectors, and the fail-closed `TaoProofSettlement` wiring (PRs #123 and #127, merged 2026-12-03). Not established: an audited guest that derives every public value, a qualified program key, and anything under "Blocked funded activation". Later work added a second format on top of this one: the 873-byte publication-v2 public values (`publication_public_values` in `crates/ranvier-core/src/tao_statement.rs`: a 33-byte domain, a 32-byte publication ID, then these 808 bytes), consumed by `contracts/tao-proof/src/NativePublicationSettlement.sol`, which pins the `sp1-groth16/v6.1.0` tag. Where this document says the statement bytes are the proof public values, or names v6.0.0, it describes the v1 `TaoProofSettlement` wiring only. Last verified against commit `63def1e` (2026-12-06).
+
+**In short.** This document answers: what exact bytes must a TAO payment proof commit to, and what must the L1 contract check before it lets a verified proof advance the accepted head? It freezes an 808-byte statement, a 152-byte accounting boundary, a 160-byte obligation leaf and an outbox tree, and lists nine admission checks that run before the pinned verifier is called. The encodings and the admission wiring are on main and tested against shared vectors. A guest that derives all of these values, an audited verifier deployment, and payout remain open, so no funded deployment is authorized.
+
 **Specification and local wiring, not a deployed protocol.** This document
 freezes the canonical proof public values for the TAO payment transition, the
 admission checks that bind them to independently trusted records, and the
@@ -158,6 +162,10 @@ control result is evidence: the `ControlVerifier` in the tests mimics upstream
 accept/reject semantics for exactly one pinned pair and is never the pinned
 verifier; the only genuine verifier interaction in this crate is the rejection
 of a real archived proof whose public values differ from the statement.
+*Update, checked at `63def1e`:* `contracts/tao-proof/test/PaymentGroth16Local.t.sol`
+(PR #209) now also has the vendored stock v6.1.0 verifier accept one locally
+generated payment proof under Foundry. That is a local test with synthetic
+context, not the pinned chain-adapted verifier and not an accepted head.
 
 ## What the guest can and cannot derive today
 
@@ -270,6 +278,13 @@ the guest workstream's measured boundaries:
    authority. The current environment cannot build it: the installed succinct
    toolchain is rustc 1.88, below the Aptos minimum of 1.90, and the stock
    rustc lacks the SP1 target (measured by the guest workstream).
+   *Update, checked at `63def1e`:* that sentence was true when written
+   (2026-12-03). PR #188 later built a chain184 payment guest ELF with an SP1
+   6.10 RV64 toolchain, and
+   [the Groth16 evidence note](../evidence/payment-groth16-1d71844.md) records
+   a local proof of it. That guest commits the 873-byte publication-v2 values
+   with a synthetic publication and predecessor. It is not a qualified key or
+   an L1 acceptance, so this requirement is still open.
 2. **A proof over exactly the 808 statement bytes** as public values. The
    pinned SP1 Groth16 v6.0.0 verifier measures ~223,555 EVM gas per
    verification call on the isolated Subtensor spec 498 runtime; the full
@@ -283,7 +298,7 @@ the guest workstream's measured boundaries:
 4. **Authenticated parent state**: membership, absence, and update witnesses
    against the accepted root, with storage usage and code committed, bounded
    witness size, and absolute transaction indices surviving partitioning.
-5. **The authorititative full TaoCoin supply** at both boundaries from a
+5. **The authoritative full TaoCoin supply** at both boundaries from a
    complete readback of both the Coin and fungible-asset branches (the test
    genesis holds 1.1B raw: 100M Coin branch plus 1B FA branch) — never a
    single branch, a fixture balance, or a subset.
@@ -296,6 +311,10 @@ the guest workstream's measured boundaries:
 1. No independently audited and qualified guest exists; the pinned key is not
    qualified.
 2. No full-VM transition proof exists; component qualifications are not it.
+   (A local Groth16 proof of one pinned chain184 payment capture now exists,
+   see [the evidence note](../evidence/payment-groth16-1d71844.md). Its
+   publication and predecessor are synthetic and no L1 contract accepted it,
+   so this item stays open.)
 3. Deposit consumption maturity/cutoff is not enforced here; the prefix check
    reads immutable history only.
 4. No guest enforces a bounded checked rounding policy for the fee split

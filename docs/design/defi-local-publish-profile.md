@@ -2,6 +2,12 @@
 
 # Local DeFi package publish profile
 
+> **Status: measurement record plus a proposal.** The fixture generator (`tools/generate_publish_size_fixture.py`) and the `publish_size_profile` example are on main (PR #194, merged 2026-12-05). The "Instance policy proposal" section is a proposal and is not implemented. Last verified against commit `63def1e` (2026-12-06). The CLMM and lending package sizes quoted below are as of PR #194 and were not re-measured against the packages now on main.
+
+**In short.** This note asks whether a DeFi-sized Move package can be published under the existing transaction limits. A synthetic 40-module package did not fit in one transaction: the 121,680-byte publish was discarded against the 65,536-byte limit. Publishing it in five chunked transactions through the upstream `large_packages` staging module succeeded for 130,600 gas in total. The proposal is to keep the limits and use chunking. The package is synthetic, so real AMM or lending packages still need their own measurement.
+
+**Needed but not in this repository:** a checkout of `aptos-core` at the pinned revision (the `$APTOS_CORE` variable below) for `large_packages.move`, and Aptos CLI 7.11.1. The `/tmp/...` paths are example output locations; any fresh directory works.
+
 This is a local executor experiment, not a deployment recommendation for a
 funded or public chain. No execution, gas, or settlement policy was changed.
 The fixture contains synthetic functions, not AMM or lending code. Gas for an

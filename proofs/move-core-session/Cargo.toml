@@ -12,6 +12,12 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "opcode-bench"
+path = "src/bin/opcode-bench.rs"
+test = false
+bench = false
+
 [dependencies]
 ranvier-authenticated-module-catalog = { path = "../authenticated-module-catalog" }
 bytes = "1"

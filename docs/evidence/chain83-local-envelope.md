@@ -1,5 +1,7 @@
 # Chain-83 local offline envelope qualification
 
+**In short.** This note asks how the two measured chain-83 windows (payment and withdrawal) get a single canonical `ordered_inputs` digest in the sense of the #123 statement. It defines a restricted `RVQBAT01` envelope, pins its identity to digests recomputed from the actual parent state, and records the two envelope digests (989 and 524 bytes of envelope). The envelope binds the parent and the ordered signed inputs only. It proves no execution, verifies no signatures and authorizes nothing. *Last checked against commit `63def1e` (2026-12-06).*
+
 Local-only, offline evidence for the `RVQBAT01` chain-83 signed-user batch
 envelope (`crates/ranvier-aptos-executor/src/wire/chain83_local.rs`). This is
 a restricted diagnostic profile for deriving the #123 `ordered_inputs`
@@ -100,7 +102,8 @@ suites pass), `cargo fmt --check`, clippy clean for the new code, Python
 `verify.py` plus 9 pytest cases over 26 subtests, and the workspace test
 suite. The two large payment-window parents and the local run artifacts stay
 outside the repository under
-`/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/`.
+`/Users/junhoyeo/ranvier-worktrees/tao-proof-settlement-dec3/`
+(machine-local, unpublished evidence; not in this repository).
 
 ## Not established
 
