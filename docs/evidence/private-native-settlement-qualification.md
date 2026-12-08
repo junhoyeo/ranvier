@@ -7,10 +7,11 @@ It does not qualify public settlement, production vault funding, or the v3
 transition. The original draft's pre-deposit observations are not the outcome
 of this run.
 
-The private vault accepted both publications. The B withdrawal at block
-4241 paid 40,000 rao to the designated test beneficiary. Control of that
-beneficiary was not established. The final vault held 1,000,060,500 rao:
-1,000,060,000 rao of boundary supply plus the 500 rao existential deposit.
+The private vault accepted the A and B proof submissions. The B withdrawal at
+block 4241 paid 40,000 rao to the designated test beneficiary. Control of that
+beneficiary was not established. Immediately after the withdrawal, the vault
+held 1,000,060,500 rao: 1,000,060,000 rao of boundary supply plus the 500 rao
+existential deposit.
 
 Offline verification used a stored GRANDPA justification at block 4608. It
 checked ancestry to the claim, the `Redeemed` receipt, the parent and post-state
