@@ -12,6 +12,8 @@ mod verify_once_tests;
 
 pub mod archive_replay;
 pub mod authenticated_state;
+#[cfg(test)]
+mod diagnostic_batch;
 pub mod execution_spec;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 mod fast_witness;
