@@ -1,0 +1,75 @@
+{
+  "runtime_commit": "6c8d13752912e1e96aae13a5c3ff460a14a75388",
+  "runtime_snapshot": "/Users/junhoyeo/ranvier-worktrees/aa-verify-once-6c8d137",
+  "assumption": "parent module validity assumed; no proven parent head/config; diagnostic only; no-op Supply",
+  "results": {
+    "good-cold": {
+      "pgu": 159312433,
+      "cycles": 161273809,
+      "guest_exit": 0,
+      "output_sha256": "e96d39575a5d2a350bfd8b25f21587bcf166706aff016e0428dea2282cee39af",
+      "verifier_calls": 34,
+      "parent_hash_calls": 34
+    },
+    "good-warm": {
+      "pgu": 55471072,
+      "cycles": 50000265,
+      "guest_exit": 0,
+      "output_sha256": "e96d39575a5d2a350bfd8b25f21587bcf166706aff016e0428dea2282cee39af",
+      "verifier_calls": 0,
+      "parent_hash_calls": 0
+    },
+    "bad-cold": {
+      "pgu": 126575042,
+      "cycles": 128677260,
+      "guest_exit": 0,
+      "output_sha256": "414ad5c7c914001fcc00f81ba78efa4562ce5fca456c18c377bc470035d42830",
+      "verifier_calls": 27,
+      "parent_hash_calls": 27
+    },
+    "bad-warm": {
+      "pgu": 44309993,
+      "cycles": 40918520,
+      "guest_exit": 0,
+      "output_sha256": "414ad5c7c914001fcc00f81ba78efa4562ce5fca456c18c377bc470035d42830",
+      "verifier_calls": 0,
+      "parent_hash_calls": 0
+    }
+  },
+  "sha256": {
+    "/tmp/aa-selector-6c-results/aa-scoped-selector": "efe6c0a5475d2ab7226f38f66c4040e98ca952b4f84c887bee47671363d8ea11",
+    "/tmp/aa-selector-6c-results/root-cold.bin": "9959e5f1f46e3bbd7a9f516644425f297338a8728ffba3146d5c55ebfedc43c2",
+    "/tmp/aa-selector-6c-results/root-warm.bin": "404a5059167eb7ca2adddb08ca96b6ed603049264f9409777e4019a120f2ec02",
+    "/tmp/aa-selector-6c-results/good-cold.log": "b23911a361a04127f5a4b3e8a79a094941b67a4b34027ec25d91f220f9c6df6c",
+    "/tmp/aa-selector-6c-results/good-cold.diagnostic.bcs": "89e2a707c17088c5ad1e64cf72525f82f89fe503a2ec2e64c2201dda1de5662e",
+    "/tmp/aa-selector-6c-results/good-cold.decoded.json": "52a74f9f61b73da29a3501a248e45c4154dc4b4544a27149bbf3c2223a93ad08",
+    "/tmp/aa-selector-6c-results/good-warm.log": "d663d80f1eea4291767f04890f8744c7d9128acdf571b7a0093199ec616287ce",
+    "/tmp/aa-selector-6c-results/good-warm.diagnostic.bcs": "cf9674484ff36f3ed547329682cfd6bfe266ccbf4c494209811464a962575689",
+    "/tmp/aa-selector-6c-results/good-warm.decoded.json": "e61306c2f42b28f604ca6bdf62d0a31a5ee4e50503f2300208ddfbd3d7d2d8c1",
+    "/tmp/aa-selector-6c-results/bad-cold.log": "086299c8751cddbc0b8542ba2ea420fa5f2c7b4191eb5caa4248d034a73dd259",
+    "/tmp/aa-selector-6c-results/bad-cold.diagnostic.bcs": "86135551ff8cd1f17cab899c4be8a2efb847e28d5ac8f5619ea923808287b60f",
+    "/tmp/aa-selector-6c-results/bad-cold.decoded.json": "5abb423568701a280a770110140d0cc1a591c820edd111dc411c3063422183e4",
+    "/tmp/aa-selector-6c-results/bad-warm.log": "f6a603d69f2f5a6c2eadee86b0d312d2c80b0affdb415735eb610bbef1175a68",
+    "/tmp/aa-selector-6c-results/bad-warm.diagnostic.bcs": "2ab9202a4b137675c645813521a818e790d18b2eba869a3dd0b9852f60391945",
+    "/tmp/aa-selector-6c-results/bad-warm.decoded.json": "2672be4282fe73cf81cf0ef2f8a5534035760568b97d8ea97ecbfc1ce446db97",
+    "/Users/junhoyeo/ranvier-worktrees/aa-supply-guest/scratch/aa-supply/scoped-count-6c-guest/Cargo.toml": "67528fd9bb9b77ba2c362a362b10029a582e8fbe27663cfeac5cbe789edaaf6d",
+    "/Users/junhoyeo/ranvier-worktrees/aa-supply-guest/scratch/aa-supply/scoped-count-6c-guest/Cargo.lock": "39e7831d5b9b13ec9f04402f0406ce898fc8e4d87e79e172135cea0fe35a5d3d",
+    "/Users/junhoyeo/ranvier-worktrees/aa-supply-guest/scratch/aa-supply/scoped-count-6c-guest/build.rs": "04c580b890b6dd3b5ff7fe114df67b8db19db620dbe6fba08b0180850f4268e7",
+    "/Users/junhoyeo/ranvier-worktrees/aa-supply-guest/scratch/aa-supply/scoped-count-6c-guest/src/main.rs": "cdffe53880c680b34da5576abdeeec85d8ed7e4ab0c7728393caa7c9fade4bbe",
+    "/Users/junhoyeo/ranvier-worktrees/aa-supply-guest/scratch/aa-supply/scoped-count-6c-guest/src/memcmp.s": "a51c44ee4e0107796eb26d987d82f699fff6fc1c23c2a1cb45aeab00f713e31f",
+    "/Users/junhoyeo/ranvier-worktrees/aa-supply-guest/scratch/aa-supply/scoped-count-6c-guest/decode.py": "964d2985d95e9360b241f7870dce913f89e26025926de8cd2818586d32ce8d31",
+    "/tmp/ranvier-aa-supply-feature36-off-20261205/root.bin": "810e9fbd8e4175dd633f6e49e2f1a02966141dcc964e7c6e13b078d816361d83",
+    "/tmp/ranvier-aa-supply-feature36-off-20261205/good.witness.bcs": "9c1fc526fa18abbc7f9c773e4207f8ad0838315148e7b63fa2379297c3ec493a",
+    "/tmp/ranvier-aa-supply-feature36-off-20261205/good.signed.bcs": "fef190e1f012626a74182bd0a6143cc5c43ed179b372af47e89e4db0834eff53",
+    "/tmp/ranvier-aa-supply-feature36-off-20261205/good.output.bcs": "e96d39575a5d2a350bfd8b25f21587bcf166706aff016e0428dea2282cee39af",
+    "/tmp/ranvier-aa-supply-feature36-off-20261205/bad.witness.bcs": "ec114e76c679c736fd9072666fcf8b4a78d07a5aa3f2a077589d62f466647ef8",
+    "/tmp/ranvier-aa-supply-feature36-off-20261205/bad.signed.bcs": "0ba568ac20b32e2c41ff02d6e47a18b4b2a5c31fff20667367daf47bea2130cd",
+    "/tmp/ranvier-aa-supply-feature36-off-20261205/bad.output.bcs": "414ad5c7c914001fcc00f81ba78efa4562ce5fca456c18c377bc470035d42830",
+    "/tmp/aa-selector-6c-overlay-before.json": "6adf57fc800100f4ff7c0cea6f72f7d341902d513f98f5bbb8486e47bf2dc96d",
+    "/tmp/aa-selector-6c-overlay-after.json": "6adf57fc800100f4ff7c0cea6f72f7d341902d513f98f5bbb8486e47bf2dc96d",
+    "/tmp/aa-selector-6c-build.log": "85d09173b80ce6da243b930a2fab1acf0f14baade066858594aa725b7a5f0176",
+    "/Users/junhoyeo/ranvier-worktrees/native-transition-progress-22am9krj/cpu-core-proof/release-target/release/batch-gas-study": "32db999a1c27610831812d2fc005019b54304481559dcb70b7f34fba6d1b1f8c"
+  },
+  "overlay_provenance": "16 copied non-Git source overlays and 2 prebuilt archives; before/after inventories referenced here, not part of runtime commit",
+  "instrumentation": "module-local verify_module_with_config calls recorded in bounded 4096 vector; counts exclude linking and scripts, parent match by hash only; list strictly under cap"
+}

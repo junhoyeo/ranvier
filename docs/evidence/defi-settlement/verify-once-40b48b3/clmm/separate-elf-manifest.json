@@ -1,0 +1,176 @@
+{
+  "commit": "40b48b34ba9ea12f4f40f6d2b31b3547fd4a6294",
+  "snapshot": "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot",
+  "tracked_clean_before_and_after": true,
+  "untracked": "only .diagnostic-overlays",
+  "overlays_sha256_manifest": "d05c2ff1a6ba4b6a6cba4e8baa3334f7bcaf0de967af47dab53fc1d16df84b6d",
+  "overlays_unchanged_before_after": true,
+  "archives": {
+    "source-40b48b3.tar": {
+      "bytes": 33341440,
+      "sha256": "9d289309badd2043b649ce5b5373b0752a19f0b101e528ace407d8c3aa8d950e"
+    },
+    "diagnostic-overlays.tar": {
+      "bytes": 67321856,
+      "sha256": "9e337dd1ac68ecd1d275e4dc07ecd6fe91d3116b6188366fc4127e44bcb984fa"
+    }
+  },
+  "elfs": {
+    "ranvier-clmm-verify-once-cold": {
+      "path": "/Users/junhoyeo/ranvier-worktrees/clmm-signed-measure-scratch/scratch-artifacts/verify-once-matched/ranvier-clmm-verify-once-cold.elf",
+      "sha256": "941aab03ab31045beed4e5bceff5db939148c4f4c0de12adad32f55c3b59ebad"
+    },
+    "ranvier-clmm-verify-once-scoped": {
+      "path": "/Users/junhoyeo/ranvier-worktrees/clmm-signed-measure-scratch/scratch-artifacts/verify-once-matched/ranvier-clmm-verify-once-scoped.elf",
+      "sha256": "311274911e7cc752cc550eb6c8a03fb4e3528fe8bb79ca2678f5bc0ab3e77c36"
+    }
+  },
+  "host_sha256": "32db999a1c27610831812d2fc005019b54304481559dcb70b7f34fba6d1b1f8c",
+  "guest_cargo_lock_sha256": {
+    "clmm-verify-once-cold": "02fbc6dbf900514b5c60328288a4bb1ee88b12dfe42f9382168a276760f84ae5",
+    "clmm-verify-once-scoped": "a7809dbcdb50f12c232527cfd3d195b6e2a4c5f78317b0508694c1eec44459c1"
+  },
+  "guest_sources_sha256": {
+    "clmm-verify-once-cold": "65281483b87dc0a0b50e613eee86391b35bca316d988807973c717bb8e6e5238",
+    "clmm-verify-once-scoped": "6d66eff9a6382f219b64ee807faef655ad43ee0b65b175650e7eb19f280ed706"
+  },
+  "guest_source_diff_sha256": "c07e09f732660367bd47aa1d47a52d6c0fdfe6ec338d4e8c7accbffadbdace93",
+  "cases": {
+    "0": {
+      "files": {
+        "root.bcs": {
+          "bytes": 32,
+          "sha256": "8e294a8b84b9469d7691c670eced3ab126d9696209642077d5387d988e9e78af"
+        },
+        "transactions.bcs": {
+          "bytes": 230,
+          "sha256": "7ecad6ede856ce420f996fa88fced906904cb58233c8392a7c4fc23cb105106c"
+        },
+        "witness.bcs": {
+          "bytes": 188375,
+          "sha256": "b829da5a4c48676e266e5d5c71773a8bd7d118339e5945d2498fa6c476ec0cd5"
+        },
+        "outputs.bcs": {
+          "bytes": 3766,
+          "sha256": "f48851239107b48c3734263778e61989b65c9e72316dfd1745fe81589702fd71"
+        },
+        "cold.profile.log": {
+          "bytes": 7662,
+          "sha256": "279972447139fbd3daffb38cb020aa87a787af93f1d224df8b4ee29218573f01"
+        },
+        "scoped.profile.log": {
+          "bytes": 7660,
+          "sha256": "626522ab8d9b0087e9bb4d202f97d708429eaab0f3744ae81e673926ca0df81c"
+        }
+      },
+      "measurements": {
+        "cold": {
+          "pgu": 128830661,
+          "cycles": 129981547,
+          "exit": 0,
+          "log_sha256": "279972447139fbd3daffb38cb020aa87a787af93f1d224df8b4ee29218573f01"
+        },
+        "scoped": {
+          "pgu": 44642201,
+          "cycles": 39530295,
+          "exit": 0,
+          "log_sha256": "626522ab8d9b0087e9bb4d202f97d708429eaab0f3744ae81e673926ca0df81c"
+        },
+        "pgu_reduction_pct": 65.34815497065563,
+        "cycles_reduction_pct": 69.58776386928216
+      },
+      "full_output_parity": true
+    },
+    "2": {
+      "files": {
+        "root.bcs": {
+          "bytes": 32,
+          "sha256": "8e294a8b84b9469d7691c670eced3ab126d9696209642077d5387d988e9e78af"
+        },
+        "transactions.bcs": {
+          "bytes": 230,
+          "sha256": "c05b69c1e012d740300f2fbda3714fb092face68e6a2bee9ad92f62aecf6b59f"
+        },
+        "witness.bcs": {
+          "bytes": 199788,
+          "sha256": "f5cbbea30a04d8ce96ee97c81d8f716a1dc6448c4e92d1d2dfeaf4e173254bda"
+        },
+        "outputs.bcs": {
+          "bytes": 4122,
+          "sha256": "2df7ab9e351d2279db0571d4d604152cfcc365cfbc63f6ae2725f689ced9293b"
+        },
+        "cold.profile.log": {
+          "bytes": 8374,
+          "sha256": "bf1953bed0dd59e59b98367c8ffecbf3ea2ee177348d8caeb76c19ff8df932da"
+        },
+        "scoped.profile.log": {
+          "bytes": 8372,
+          "sha256": "99fabecf4bbbf013ccc378bbd894c987d63ab5f80b3ccb621875c68489723601"
+        }
+      },
+      "measurements": {
+        "cold": {
+          "pgu": 140407721,
+          "cycles": 143037481,
+          "exit": 0,
+          "log_sha256": "bf1953bed0dd59e59b98367c8ffecbf3ea2ee177348d8caeb76c19ff8df932da"
+        },
+        "scoped": {
+          "pgu": 51293763,
+          "cycles": 47138465,
+          "exit": 0,
+          "log_sha256": "99fabecf4bbbf013ccc378bbd894c987d63ab5f80b3ccb621875c68489723601"
+        },
+        "pgu_reduction_pct": 63.46798976959394,
+        "cycles_reduction_pct": 67.04467621322274
+      },
+      "full_output_parity": true
+    },
+    "1": {
+      "files": {
+        "root.bcs": {
+          "bytes": 32,
+          "sha256": "8e294a8b84b9469d7691c670eced3ab126d9696209642077d5387d988e9e78af"
+        },
+        "transactions.bcs": {
+          "bytes": 230,
+          "sha256": "3a217f05787f0b0d9cf2a124c24212fcfb140cec9f97c7f3b09da8276aad402b"
+        },
+        "witness.bcs": {
+          "bytes": 198748,
+          "sha256": "abe273c8f2224c62e1601ff1133d073846d859349ae82c08e63406574a8c8174"
+        },
+        "outputs.bcs": {
+          "bytes": 3944,
+          "sha256": "76ba7643ccc324a1b4e24b96eb9aeb98c7b50bd47b41d0ef44961628f70b53cd"
+        },
+        "cold.profile.log": {
+          "bytes": 8018,
+          "sha256": "4c9f24828f651193c96ad27fadb46f2a79d85087e3a9289505f8ed680df8cd73"
+        },
+        "scoped.profile.log": {
+          "bytes": 8016,
+          "sha256": "f95db71dd373ec4c7622a959ad7ff98e290bf12916438d0e35f41c7df4751a19"
+        }
+      },
+      "measurements": {
+        "cold": {
+          "pgu": 138102972,
+          "cycles": 140056748,
+          "exit": 0,
+          "log_sha256": "4c9f24828f651193c96ad27fadb46f2a79d85087e3a9289505f8ed680df8cd73"
+        },
+        "scoped": {
+          "pgu": 48989175,
+          "cycles": 44158130,
+          "exit": 0,
+          "log_sha256": "f95db71dd373ec4c7622a959ad7ff98e290bf12916438d0e35f41c7df4751a19"
+        },
+        "pgu_reduction_pct": 64.52706680345734,
+        "cycles_reduction_pct": 68.47125852158155
+      },
+      "full_output_parity": true
+    }
+  },
+  "scope": "Caller-supplied parent, assumed preverified modules, not production provenance; SP1 mock execute, no proof; separate ELF and codegen."
+}
