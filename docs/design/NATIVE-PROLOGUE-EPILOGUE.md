@@ -1,11 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Native prologue/epilogue experiment
 
-Status: **measurement branch, not qualified for production or settlement**.
-Base: `67ad617`. This experiment replaces successful Move validation and fee
-cleanup with Rust for the pinned chain-184 fee-payer shape. Native node defaults
-are unchanged; the patch is applied by the draft guest overlay preparer. Host
-tests explicitly opt into that same overlay through Cargo's patch configuration.
+Status: **research only, not qualified for production or settlement**.
+Measurement base: `67ad617`. This experiment replaces successful Move validation
+and fee cleanup with Rust for the pinned chain-184 fee-payer shape. The native
+node and canonical payment-guest preparer do not apply the overlay. The research
+preparer patches a copy of Aptos VM in a separate archived source tree. Only an
+explicit Cargo patch argument selects that copy, and the research builder writes
+artifacts in the archive's private target directory.
 
 ## Result
 
@@ -55,11 +57,11 @@ and events join the normal session finish path, including resource-group merging
 a collision with an interpreted write fails instead of silently overwriting it.
 The intended conservative fallback still needs broader differential coverage.
 
-The source patch and reconstructed Aptos VM tree are digest checked. The final
-patch was applied with zero fuzz to the pinned metadata overlay and its result
-matched the compiled source tree.
+The source patch and the input and output Aptos VM trees are digest checked.
+The final patch was applied with zero fuzz to the pinned metadata overlay and
+its result matched the historically compiled source tree.
 
-## Verification
+## Historical verification at `67ad617`
 
 - All four guest fixtures exit zero, pass witness closure and produce exactly
   the same public bytes as the baseline, including the output digest, final root,
@@ -88,36 +90,61 @@ The existing `chain184_batch` integration test requires a mid-batch abort and
 therefore rejects the 1-payment and 1-payment-plus-withdrawal fixtures at its
 fixture-shape assertion. Those historical failures are not successful checks;
 the new reference test covers both fixtures without that unrelated requirement.
-Tests with no `RANVIER_CHAIN184_BATCH_DIR` print a skip message and return; such
-an invocation is not fixture-validation evidence.
+The research tests are ignored by default. When explicitly selected, both fail
+if the fixture path or a required input is missing.
+
+In the #292 follow-up, the retained baseline and final experiment ELFs were
+rerun against all four fixtures with the retained SP1 mock executor. The runs
+reproduced the recorded counters and compared the full 256 public bytes. The
+output digest also matched the SHA3-256 of the retained Move `outputs.bcs`, and
+each post root matched the retained Move `readback.json`. This reran the
+historical guest artifacts, not the host suite or a new current-main ELF. The
+runner hash and per-fixture root and output digest are in the evidence JSON.
+
+## Current-main source and lock checks
+
+A scratch integration tree with main `dc145923` reconstructed all 19 canonical
+source overlays identically. The research VM copy passed its pinned digest
+checks. Offline RV64 Cargo resolution passed with `--locked` for both the
+canonical batch and settlement guests, and for the batch guest with the
+research override. This was source reconstruction and graph resolution only.
+Current-main compilation and fixture parity remain pending.
 
 ## Reproduction
 
-Use the documented draft guest build environment and pinned RV64 toolchain in
-`proofs/chain184-settlement-draft/build_guest_inner.sh`. Prepare the overlay via
-`proofs/chain184-settlement-draft/prepare_overlays.py`, then build
-`proofs/chain184-batch-draft` with `--release --offline --locked`. The preparer
-refuses to replace an existing generated overlay. Use an isolated checkout or
-preserve that directory before rebuilding it.
-
-The following host command applies the experimental VM to the executor tests.
-`RANVIER_EXPERIMENT_ROOT` must be an absolute checkout path;
-`RANVIER_REFERENCE_BATCH` must point at a retained fixture containing
-`parent.bcs`, `transactions.bcs`, `outputs.bcs` and `poststate.bcs`.
+From the research branch, choose a new absolute `RESEARCH_STAGE` outside the
+checkout. Provide the pinned Aptos checkout, the four pinned Cargo archives, and
+the SP1 Rust compiler from the draft guest's RV64 build environment. The archive
+keeps its canonical `.chain184-guest` intact and carries the research VM at
+`.native-validation/aptos-vm`. The experimental builder selects that copy.
 
 ```sh
-cd "$RANVIER_EXPERIMENT_ROOT/crates/ranvier-aptos-executor"
-RANVIER_CHAIN184_BATCH_DIR="$RANVIER_REFERENCE_BATCH" \
-  cargo +1.97.1 test --offline \
-  --config "patch.\"https://github.com/aptos-labs/aptos-core\".aptos-vm.path=\"$RANVIER_EXPERIMENT_ROOT/.chain184-guest/aptos-vm\"" \
-  --test native_validation_experiment
+python3 proofs/chain184-native-validation-experiment/prepare.py \
+  "$APTOS_CHECKOUT" "$REGISTRY_ARCHIVES" "$RESEARCH_STAGE"
+proofs/chain184-native-validation-experiment/build_guest.sh \
+  "$RESEARCH_STAGE" "$SP1_RUSTC"
 ```
 
-This temporary Cargo patch changes the executor lockfile locally. Preserve and
-restore its original bytes after the diagnostic run; do not commit the generated
-path-patched lockfile. Use a dedicated `CARGO_TARGET_DIR` and `TMPDIR` on a disk
-with enough space. This run used the external SSD through
-`/Users/junhoyeo/ranvier-worktrees/ssd-build`, with incremental compilation off.
+The first command archives `HEAD` by default (or an explicit integration tree
+with `--revision`). The second builds `ranvier-chain184-batch-draft` with the
+pinned guest flags and `--offline --locked`. The ELF is written under
+`$RESEARCH_STAGE/target/riscv64im-succinct-zkvm-elf/release/`.
+
+To run the host differential over all four retained fixtures, set
+`REFERENCE_ROOT` to the absolute directory containing the `batch-*` directories.
+Use the research source stage so Cargo can update its diagnostic host lockfile
+without changing any tracked or canonical lockfile.
+
+```sh
+set -eu
+cd "$RESEARCH_STAGE/crates/ranvier-aptos-executor"
+for fixture in 1 10 100 w1; do
+  RANVIER_CHAIN184_BATCH_DIR="$REFERENCE_ROOT/batch-$fixture" \
+    cargo +1.97.1 test --offline --target-dir "$RESEARCH_STAGE/target/host" \
+    --config "patch.\"https://github.com/aptos-labs/aptos-core\".aptos-vm.path=\"$RESEARCH_STAGE/.native-validation/aptos-vm\"" \
+    --test native_validation_experiment -- --ignored
+done
+```
 
 Local retained evidence (not portable repository inputs):
 
@@ -132,13 +159,18 @@ Local retained evidence (not portable repository inputs):
 
 - No proof, program key qualification, settlement verifier change or native-node
   activation. A production change must make native and guest semantics agree.
-- The once-per-VM framework pin decision assumes framework immutability during
-  the range. Module publication, framework upgrades and arbitrary payloads are
-  outside the measured guest's admitted workload. General execution would need
-  a reviewed invalidation/binding mechanism.
-- Matching public bytes and witness closure do not prove identical ordered
-  reads, per-transaction Block-STM read summaries or error ordering for all inputs.
-  The host serial/parallel comparison covers the retained fixtures only.
+- When the patch is present, both native paths are compiled in. They check the
+  transaction shape and VM dispatch features before attempting the optimization.
+  The experiment does not independently enforce the chain-184 workload scope.
+- The first framework pin decision (including a mismatch or read failure) is
+  cached on the VM. It is not keyed to the state root, module versions, or a
+  framework update. A cached match is unsafe when those modules can change;
+  adoption would require binding or invalidation reviewed against Block-STM.
+- An unsupported shape or a failed native check delegates to Move. Native reads
+  can already have occurred when falling back, even if no effects were recorded.
+  Matching public bytes and witness closure do not prove equal ordered reads,
+  per-transaction Block-STM read summaries, or error ordering. The host
+  serial/parallel comparison covers only the retained fixtures.
 - No exhaustive matrix for malformed storage, permissioned/abstract signers,
   lazy account/store creation, concurrent balances, refunds, overflow, feature
   transitions, invalid authentication, expiry or unsupported transaction shapes.

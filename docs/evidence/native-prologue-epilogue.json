@@ -159,5 +159,37 @@
         }
       }
     }
+  },
+  "retained_elf_replay": {
+    "scope": "Historical baseline and native-both-final ELFs above, not a current-main build or host-test rerun",
+    "runner_sha256": "263ff2848393635737bf62b27895ad12286786c62e580899d1db557379fb95eb",
+    "guest_exits": "All eight runs exit zero; counters match the historical records",
+    "parity": "All 256 public bytes match per fixture; the output digest matches retained Move outputs.bcs and the post root matches retained Move readback.json",
+    "rows": {
+      "1": {
+        "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb",
+        "outputs_bcs_sha3_256": "3be03554786542c89975588ba121c109e13f1cecf07a33e5a4aaf29077650762",
+        "post_root": "a160f32c073480cf59701d42b19d8fba39ca9f0e9ed02e6fa941cf215fdde480",
+        "reference_readback_sha256": "444443d9a255e8f9801af49ba40b00feb086d4e450df6cc64e46959692250c2e"
+      },
+      "10": {
+        "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514",
+        "outputs_bcs_sha3_256": "8ac74acc81ec6f0c7b6021c85cf6126491ec30daa4b41701876d7013d97299fe",
+        "post_root": "082d180becab02f125a2f609a789b1d18a653f7073b86b0accad5f09d93ba24b",
+        "reference_readback_sha256": "8f8bcea331d52f11731b3e484d457de6a361a93b729e8959d20b0aed1c0f4fff"
+      },
+      "100": {
+        "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950",
+        "outputs_bcs_sha3_256": "88998178c0c878daab9be7bcb80022ddf4eed35945911b07be39576bb48c1776",
+        "post_root": "fcd8a61d6eb90445472a77c14de8b8e24c18ecf3482badf6c57f61718c3b4c6a",
+        "reference_readback_sha256": "ce1e465e707fc3cc7ad21ecf1d0c87ebb3480691d1f7e25380fecb7662526452"
+      },
+      "w1": {
+        "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680",
+        "outputs_bcs_sha3_256": "34c9cf0f3c8ee35dd78ed914ed0e277e444cf596eedb477a5cabd2f1632427f8",
+        "post_root": "bc1acb8434f157cb35ee8a62b17470ff18f7be91b56910c8062554b32d82bc0d",
+        "reference_readback_sha256": "a09298abc91e1293edbb843061a29100597464df356f1bc40b673cec6fd7ea7b"
+      }
+    }
   }
 }
