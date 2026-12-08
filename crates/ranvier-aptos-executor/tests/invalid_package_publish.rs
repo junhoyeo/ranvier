@@ -8,7 +8,9 @@ use aptos_types::{
 };
 use move_binary_format::file_format::{basic_test_module, Bytecode, CompiledModule};
 use move_core_types::{identifier::Identifier, vm_status::StatusCode};
-use ranvier_aptos_executor::{AptosExecutor, ExecutionSettings};
+use ranvier_aptos_executor::{
+    wire::general_user_output::check_user_output, AptosExecutor, ExecutionSettings,
+};
 use ranvier_core::Mode;
 
 fn publish(
@@ -109,6 +111,12 @@ fn valid_module_publish_succeeds() {
         &TransactionStatus::Keep(ExecutionStatus::Success)
     );
     assert!(output.gas_used() > 0);
+    assert!(output
+        .write_set()
+        .write_op_iter()
+        .any(|(key, op)| key == &module_key && op.bytes().is_some()));
+    check_user_output(&state, &output, &[]).expect("ordinary publication output");
+    assert!(check_user_output(&state, &output, &[*sender.address()]).is_err());
     state.apply_write_set(output.write_set()).unwrap();
     assert!(state.get_state_value(&module_key).unwrap().is_some());
 }
