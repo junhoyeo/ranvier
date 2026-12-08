@@ -102,6 +102,7 @@ who signed it.
 | `cargo test -p ranvier-core --lib` | 94 passed |
 | `cargo test -p ranvier-core --test lending_lifecycle` | 11 passed |
 | `cargo test -p ranvier-core --test eip712_vectors` | 6 passed |
+| `cd crates/ranvier-aptos-executor && cargo check --lib` | passes (1 warning) |
 | `cd python && python3 -m pytest` | 195 passed, 12 skipped (`bittensor` not installed) |
 | `cd tools/clmm-reference && python3 -m pytest` | 14 passed |
 | `python3 tools/eip712_reference.py` | prints the pinned vectors |
@@ -112,10 +113,13 @@ Not verifiable here, and not claimed:
   materialized Ranvier framework is not present. `move-profiles/defi-lending`
   and its tests are reviewed by reading only; `move-packages/ranvier-clmm` Move
   tests (`aptos move test`) were not run.
-- **Executor-level lending test.** `crates/ranvier-aptos-executor` is excluded
-  from the workspace and needs the pinned `aptos-core` checkout compiled from
-  source. The lending lifecycle test therefore runs over the reference model in
-  `ranvier-core`, not inside the VM.
+- **Executor unit tests.** `crates/ranvier-aptos-executor` is excluded from the
+  workspace. `cargo check --lib` on it passes on this host, so every merged
+  conflict in `wire.rs`, `chain184_batch.rs`, and `Cargo.toml` type-checks
+  against the pinned `aptos-core`. `cargo test --lib` cannot link here: the
+  `aptos-cached-packages` build script exceeds the host's 512 MiB hard file
+  limit (`ld.lld: error: ... File too large`). The lending lifecycle test
+  therefore runs over the reference model in `ranvier-core`, not inside the VM.
 - **SP1 zkVM guest and Groth16 proving.** `proofs/minimal-amm-groth16-local`
   needs SP1 toolchain and a prover; nothing in this branch was proven or
   published, and no proof artifacts were regenerated.
