@@ -50,24 +50,58 @@ The execution profile remains provisional and has not received an external audit
   SHA-256 `61659fa948b5dd10f4e546f643acb0b52ab9251e02c84ced213bb3059323223f`.
   Peak sampled RSS was 31,117,475,840 bytes and footprint 46,522,347,968 bytes;
   all input hashes remained unchanged. It consumes the real deposit and executes
-  signed publish/open. The second child is proving; two-child aggregation and
-  native withdrawal remain pending. Stored GRANDPA at block 512 verifies ancestry of deployment blocks
+  signed publish/open. The second compressed child also completed and passed
+  SDK verification, with exact native public-value SHA-256
+  `5b20a3d793875045c2378b3e440cfa5076f1362d46be686568447fce55ab80a5`.
+  Its original process was suspended after approximately 92 minutes and resumed
+  in memory. Active elapsed time was approximately 11,964.75 seconds, including
+  a conservative two-second sampling allowance; the original receipt's
+  27,765.61 seconds includes the user-requested pause. This is not a persistent
+  checkpoint or reboot-recovery claim. Both receipts retain exit code zero,
+  unchanged inputs, and peak footprint 45,080,504,000 bytes.
+  Stored GRANDPA at block 512 verifies ancestry of deployment blocks
   78, 335 and 336. A later stored justification at block 1024, hash
   `0x5ee1357cc5f3ebfcc5ecb312b539cd476e6d5d438be5af99790856739f99afbf`,
   independently authenticates the bind/deposit parent and post headers. The
   Rust Frontier receipt verifier authenticates their successful execution and
   exact canonical vault/inbox events. Bind admission used 581,537 gas; the
   deposit used 126,945 gas.
-- The real one-child bind Groth16 is retained as a 1041-byte public-value
-  fixture and 356-byte proof in `contracts/tao-proof/test/vectors/recursive-326-bind.*`.
-  The stock v6.1.0 Solidity verifier accepts it and rejects changed public
-  values, proof and verification key (one Foundry regression test passed).
-- Offline payout-verifier binding regressions: seven passed, including
+- The actual two-child recursive Groth16 completed in 750.48 seconds and
+  passed SDK verification, with unchanged inputs and peak footprint
+  28,393,366,912 bytes. Its 1041-byte public-value SHA-256 is
+  `2c6bc322158737a6b82909ea6eff1c78841cca02f472025ca3880a9be9b199d3`;
+  its 356-byte Solidity proof SHA-256 is
+  `78aa88622e240f5169ea9570d9c352569c42caee82c312d6a4b65dcf8fedeb09`.
+  The real native verifier accepted the proof and rejected mutated public
+  values/proof bytes. The vault accepted application heights 2 and 3 at L1
+  block **2721**, transaction
+  `0xb2c542b5c4deb363b1ef74c7ff5d6955e665b0f28d1fc110323b71de2ff10961`,
+  using 782,193 gas. A claim at block **2722**, transaction
+  `0x89a6f4acbe5e6b3da423dc528247e4bc188efca8a05fc9746883507c38228e4e`,
+  used 138,326 gas and paid **40,000 rao** to the public development Alice
+  account. RPC observations show its exact balance increase, rejection of a
+  repeated claim, and vault reserve **999,960,500 rao** = remaining supply
+  **999,960,000** + ED **500**. These successful receipts and raw state proofs
+  still await independent stored-GRANDPA authentication at block **3072**.
+- The real bind and two-child settlement Groth16 proofs are retained as separate
+  1041-byte public-value and 356-byte proof fixtures in
+  `contracts/tao-proof/test/vectors/recursive-326-{bind,two-child-settlement}.*`.
+  The stock v6.1.0 Solidity verifier accepts both and rejects changed public
+  values, proof and verification key (two Foundry regression tests passed).
+- Offline payout-verifier regressions: eight passed, including
   substituted beneficiary/vault/storage keys, mismatched outbox leaf, false
   compiler storage slot and an oversized prefix inventory. Bind/deposit
   receipt captures rebind the original inputs and signed transaction bytes;
-  altered expected events reject. These checks do not substitute for the
-  pending actual payout and its stored GRANDPA verification.
+  altered expected events reject. Storage-layout inspection now uses isolated
+  offline compiler output/cache directories. Earlier inspection had rewritten
+  the pinned vault artifact's source maps and added storage layout, causing a
+  full-file hash mismatch despite identical creation/runtime bytecode and
+  immutable references. A fresh offline build reproduced the original
+  deployment SHA-256
+  `1e0aeca2952ce4debd9df354536bee01791a8d4ef5edef76981a7088f07c7f80`
+  exactly; restoring it and isolating inspection allowed payout/aggregate
+  capture to complete without repeating a transaction. These tests and raw
+  captures do not substitute for the pending stored GRANDPA verification.
 
 Current local receipts live under
 `/Users/junhoyeo/ranvier-worktrees/defi-pr324-evidence/326-integration/`:
@@ -82,6 +116,14 @@ The finalized bind/deposit results are in
 supersede the preserved `-1` captures whose expected bind event encoding/order
 was wrong. The corrected capture checks actual target events immediately;
 two portable regression tests cover their encoding and signed-intent binding.
+The new real results are in `native-second-child-1`,
+`native-second-compressed-attempt-1/resumed-receipt.json`,
+`native-two-child-aggregate-1`, `native-two-child-aggregate-attempt-1/receipt.json`,
+`native-two-child-evm-verify-1.json`, `native-two-child-submit-receipt.json`,
+`native-claim-1.json`, and `native-claim-controls-1.json`.
+Raw finality inputs are `finalized-payout-capture-1` and
+`finalized-receipts-aggregate-1`; recovery provenance is retained in
+`artifact-recovery-1/recovery.json` and `finality-recovery-state.json`.
 
 Direct generated-VM unit tests could not link the upstream test modules because
 its minimized manifest omits their dev-dependencies. The disposable retry was
@@ -180,9 +222,11 @@ The original foundation commit did not include a qualified generic 906-byte
 producer, genuine two-child recursive proof, aggregate Groth16, aggregate L1
 admission, or GPU/cost measurement. Its Solidity library provided pure
 encoding/composition logic. The integration checks above supersede that scope:
-the generic producer and concrete vault now exist, and the real recursive bind
-proof has been accepted. Final two-child settlement and payout remain separate
-qualification gates until their receipts are recorded.
+the generic producer and concrete vault now exist, and real recursive bind and
+two-child settlement proofs have been accepted, followed by the native payout.
+Independent stored-GRANDPA verification of that final settlement and payout
+remains pending. This local run does not qualify a distributed GPU scheduler,
+production policy values, or the 2/8/32/64-child performance study.
 
 The separate fresh payment Groth16 validation recorded in PR #324 is a frozen
 historical regression. It is not evidence for general-v3 or recursive proofs.
