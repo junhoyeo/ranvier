@@ -2,7 +2,8 @@
 # Ranvier v3 continuous runtime: implementation plan
 
 **Status: proposed design, not implemented runtime wiring.** Written 2026-12-10
-against `9d3bdd9f347f2e50c3a7c8c7a081cd0032483c56`, on PR #327's branch.
+against implementation baseline `9d3bdd9f347f2e50c3a7c8c7a081cd0032483c56`,
+then rechecked against design commit `0346544c`, on PR #327's branch.
 The real private-chain proof/settlement path is implemented and qualified;
 normal node ingress is not yet connected to it. This document does not authorize
 public funding, change proof keys, change deployed contracts, or merge a PR.
@@ -14,7 +15,8 @@ normal node API, with no operator-created witness/context files between stages.
 A withdrawal must become a downloadable claim package and, when an explicitly
 authorized relayer is configured, an independently verified native payout.
 
-Companions: [database sketch](schema.sql), [reference evidence](REFERENCES.md),
+Companions: [ten-component status and adapter contracts](COMPONENTS.md),
+[database sketch](schema.sql), [reference evidence](REFERENCES.md),
 [current cryptographic evidence](../../evidence/recursive-aggregation-326-local.md).
 The SQL is an executable design sketch, not a production migration.
 Run `python3 docs/design/runtime-v3/check_schema.py` to validate its relational
@@ -32,6 +34,11 @@ does not test the future runtime, process-crash recovery or cryptographic checks
 | L1 admission | Concrete aggregate vault, per-child DA/inbox/queue checks, native payout | Durable runtime observer, context builder, signer lane and receipt reconciliation |
 | Finality | Offline GRANDPA + Frontier receipt + storage-proof verification on pinned private chain | Incremental runtime integration, bounded evidence acquisition, public-chain authority/runtime support |
 | Recovery | Completed proof bundles retained; one operational memory-pause recovery demonstrated | Supported database-driven restart, fencing, artifact adoption, nonce reconciliation |
+
+The [C01-C10 traceability matrix](COMPONENTS.md#1-ten-component-traceability)
+maps each user-reported component to existing code, missing adapter, phase and
+completion evidence. In particular, proof/finality tools are qualified for their
+documented fixture shapes, not automatically for arbitrary runtime traffic.
 
 Important code facts:
 
@@ -218,6 +225,10 @@ Implementation requirements beyond SQL constraints:
 - Use `PRAGMA journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`; a bounded
   busy timeout; short `BEGIN IMMEDIATE` writes. Never hold a DB transaction
   while executing the VM, proving, doing RPC, or waiting for a signer.
+  Assert the effective PRAGMA values on every writer connection. WAL `NORMAL`
+  may lose a recent commit on power loss and is unsuitable for the intent DB.
+  On macOS record/qualify `fullfsync` and actual filesystem/device flush behavior;
+  a process-kill test does not establish physical power-loss durability.
 - SQLite integers are signed 64-bit. Storage heights/sequences are checked
   against that representable range; refuse exhaustion rather than truncate a
   protocol `u64`. Store u128/u256 money/counters as fixed-width canonical BLOBs,
@@ -319,9 +330,23 @@ finalized`. Distinguish `reverted`, `orphaned`, `replacement_pending` and
 `blocked_nonce_conflict`; a transport timeout is not a revert.
 
 **Withdrawal:** `executed_local -> proven -> claimable_finalized ->
-claim_intent_saved -> claim_included -> paid_finalized`, or `spent_by_other`
-with authenticated payout evidence. An accepted outbox leaf and its actual
-native payment have different finality evidence.
+claim_intent_saved -> claim_included -> claim_receipt_finalized -> paid_finalized`.
+An external claim may move a claimable right directly to `claim_included` without
+a local signing intent, then to `claim_receipt_finalized` and `spent_by_other`
+after authenticated payout accounting. Receipt evidence must authenticate the
+exact successful contract call/event and right identity, not merely any finalized
+receipt. An accepted outbox leaf and its actual native payment have different
+finality evidence.
+If the claim receipt is authenticated but whole-block accounting cannot yet be
+reconciled, persist `claim_receipt_finalized` with `payout_accounting_pending`.
+This protects the right from duplicate relay while avoiding a false paid claim.
+Only authenticated accounting reconciliation may advance this state to paid.
+Evidence references are validated in repository transactions: receipt rows have
+kind `receipt` and trust `authenticated`, payout rows kind `payout` and trust
+`authenticated`; acceptance binds authenticated settlement receipt plus state
+and finality ancestry. SQL foreign keys alone enforce existence, not these
+semantic or cryptographic checks. R7 must reject wrong-kind, observed-only,
+wrong-block and wrong-right evidence in all three claim families.
 
 Heads, all scoped to instance and active generation:
 
@@ -507,6 +532,9 @@ The prover cannot access the signer. Development keys are permitted only for a
 validated private dev profile. Public key custody, EOA operational policy and
 secure remote transport are separate release gates; no embedded Alith key is a
 production configuration default.
+The initial receipt profile supports the qualified legacy chain-42 transaction
+format. The submitter must not select another format (including EIP-1559) until
+its receipt verification path is separately supported and qualified.
 
 ## 10. L1 canonicality, finality and reconciliation
 
@@ -531,21 +559,33 @@ without trusting the previous process's boolean.
 
 The qualified private verifier currently assumes its pinned genesis and one
 fixed authority set, rejects authority changes, and authenticates runtime pins.
-The pinned node exposes no usable GRANDPA proof/subscription RPC; stored evidence
-is obtained through node DB exports. Justifications are persisted at the first
+The pinned node exposes no dedicated GRANDPA proof/subscription RPC. The current
+live collector reads stored justifications through `chain_getBlock` and rebuilds
+the `SignedBlock` export without stopping the node; offline node DB export is an
+older acquisition path. Justifications are persisted at the first
 finalized block and 512-block boundaries. **512 is evidence availability cadence,
 not the underlying finalization delay.**
 
 Two separate finality-delivery implementations are therefore required:
 
-- First local runtime: automate the existing verified export/capture path,
-  cache the verified prefix, explicitly report delayed evidence, and bound
-  export size/disk consumption. Qualification must measure enough runtime to
-  ensure this acquisition method does not race/corrupt the live DB.
+- First local runtime: automate live proof-byte capture, retain immutable
+  blocks/headers, explicitly report delayed evidence, and bound scan time,
+  export bytes and disk consumption. The current verifier still requires blocks
+  1..N; caching saves downloads but does not create incremental verification.
+  A validated incremental checkpoint API is separate implementation work.
 - Public-network gate: qualify a supported justification stream/proof endpoint
   or pinned local exporter, incremental header/authority transitions and runtime
   upgrades. Include standard/forced authority changes and equivocation tests.
   No `chain_getFinalizedHead` fallback may label a result cryptographically final.
+
+Receipt/payout adaptation is also required before R8. The Python capture tools
+assume a single EVM transaction at fixed Substrate/Ethereum indices and a
+one-leaf outbox. The Rust receipt verifier supports explicit multiple indices
+but only restricted dev-signed block shapes. R7 must derive target locators,
+build actual leaf paths, and reconcile relevant same-block effects. An isolated
+claim's exact balance-delta equation cannot be reused for a block containing
+other claims, deposits, fees or beneficiary transfers. Unsupported shapes hold;
+they never silently finalize. See [the exact reuse boundaries](COMPONENTS.md#2-reuse-boundaries-and-corrections-from-source-inspection).
 
 Reorg/restart policy:
 
@@ -636,6 +676,7 @@ Proposed versioned endpoints (not yet implemented):
 | `GET /v3/deposits/{index}` | Observed/finalized/eligible/consumed/refund state and source record |
 | `GET /v3/withdrawals/{intent}` | Exact beneficiary/amount, claim package, accepted outbox and payout-finality status |
 | `POST /v3/withdrawals/{intent}/relay` | Explicit authenticated relay request; idempotent intent, beneficiary immutable |
+| `GET /v3/rights/{id}` / `POST /v3/rights/{id}/relay` | Family-tagged outbox, frozen-account exit or unconsumed-deposit refund package/status; same authenticated relay policy |
 | `GET /v3/jobs/{id}` | Phase/attempt, resource metrics, artifact status and structured failure; no unsupported percent/ETA |
 | `POST /v3/admin/control` | Authenticated pause/drain/resume; immutable audit record; cannot override proof/contract/finality checks |
 | `GET /health` / `GET /ready` | Liveness separately from ability to accept work; typed blocked reason |
@@ -679,11 +720,25 @@ finality, reconcile external transactions, then open admission. Unfinalized
 attempt garbage may be reclaimed only after retention policy and reference
 checks; accepted outbox/exit witness availability is a separate retained right.
 
+Use SQLite's Online Backup API for a live consistent snapshot, not a plain copy
+of the live DB file. Hold an artifact-pruning barrier before opening the backup
+snapshot; capture its referenced immutable-artifact inventory, pin those files
+before releasing the barrier, then verify/copy them and
+atomically publish the backup manifest. Bound backup retries/WAL growth and
+report long-lived readers that prevent checkpoint progress. WAL is part of live
+database state; do not delete it to reclaim space. Same-filesystem rename gives
+publication atomicity, not a substitute for data/metadata flushes. Storage and
+backup acceptance follow the [official durability references](REFERENCES.md#sqlite-and-filesystem-durability).
+
 ## 14. Bootstrapping, migration and shutdown
 
 Fresh v3 boot:
 
-1. Validate configured chain, immutable profile, ELF/VKs and deployed contracts.
+1. Acquire exclusive local instance ownership, then validate configured chain,
+   immutable profile, ELF/VKs and deployed contracts. SQLite's short writer
+   lock is not sufficient to prevent two signers/schedulers. Use an OS-held
+   instance lock and recorded boot/start identity as described in
+   [startup ownership](COMPONENTS.md#4-startup-ownership-and-restart-decision-table).
 2. Initialize a new v3 DB from the qualified zero-supply genesis, or import a
    fully authenticated v3 checkpoint and state snapshot whose root/version and
    retained liabilities are independently verified.
@@ -716,11 +771,11 @@ checks and must not advertise a fully wired runtime before the acceptance gate.
 | R0 | Finalized design, pins/types/status contracts, schema migrations | Baseline | Identity vectors and schema tests; all non-goals explicit |
 | R1 | Shared native v3 preparation and serial peer protocol | R0 | Normal node prepares exactly the same inputs/906 bytes as guest qualification; wrong profile/parallel paths reject |
 | R2 | Versioned ledger + state history + atomic job commit + ingress/status API | R1 | Crash at every commit boundary has all-or-none effects; no committed v3 transition without proof input/job |
-| R3 | Authenticated L1 observer/context builder, fresh bootstrap | R0/R1 | Exact mandatory mature/forced prefix from one verified anchor; wrong chain/runtime/missing evidence blocks |
+| R3 | Authenticated L1 observer/context builder, bounded live justification capture, fresh bootstrap | R0/R1 | Exact mandatory mature/forced prefix from one verified anchor; wrong chain/runtime/missing or pruned evidence blocks |
 | R4 | Single-window sequencing, sealing and deadline/backpressure | R2/R3 | Legal contiguous children only; oversized/missing system inputs cannot be silently dropped |
 | R5 | Isolated prover worker, leases/fencing, artifact import and recovery | R2/R4 | Restart reuses finished proof; incomplete stage reruns; late/corrupt/mixed-pin results cannot promote |
 | R6 | Aggregate scheduler + durable signer/nonce manager | R5 | Exact ordered aggregate; signed-before-send journal; all ambiguity/replacement cases reconcile without second logical payment |
-| R7 | Authenticated finality/head promotion + claim/exit packages | R3/R6 | Only verified acceptance promotes; normal/refund/escape obligations preserve original identities and counters |
+| R7 | Authenticated finality/head promotion, dynamic receipt locators, multi-leaf claim/exit packages and block accounting | R3/R6 | Only verified acceptance promotes; supported multi-transaction blocks reconcile; normal/refund/escape identities retained |
 | R8 | Real normal-API local E2E + fault injection + operator guide | R1-R7 | Definition of done in section 16; no manual per-stage orchestration |
 | R9 | Public-chain compatibility/policy/audit gate | R8 + separate protocol work | General authority/runtime support, native-call compatibility, measured capacity and funding approval |
 | R10 | Multiple in-flight windows / remote GPU workers | R8 + measured demand | Correct rebase/nonce/lease recovery under concurrency; benchmarked 2/8/32/64 ranges |
@@ -749,6 +804,9 @@ Required scenarios:
   expired/nonce-conflicting requests, oversized single transaction and no-progress;
 - queue-triggered escape/freeze with pending/accepted outboxes and unconsumed
   deposits; proof submission stops, claim/refund/exit packages use frozen state.
+- Multiple supported EVM transactions in one block, nonzero target indices,
+  multiple outbox leaves and same-block claim/deposit effects; correct paths and
+  accounting, with unsupported attribution held as `payout_accounting_pending`.
 
 | Failure injection | Required result |
 | --- | --- |
@@ -768,6 +826,9 @@ Required scenarios:
 | Escape becomes eligible or freezes during proof | No new normal submission after freeze; immutable prior rights retained |
 | Kill/reboot/restart at each durable boundary | Reconstruct state/status automatically without duplicate deposit/claim |
 | Restore backup / missing accepted claim data | Verify root/evidence/artifacts before admission; refuse incomplete liability history |
+| Two coordinator starts / stale owner PID | One instance owner; no duplicate signer/prover scheduling or PID-only kill |
+| Disk full / failed sync / WAL backup starvation | No false durable acknowledgement or successful backup; bounded hold |
+| Missing history / unsupported block shape / extra same-block effects | No RPC-only finalization or falsely attributed payout; typed supported-profile hold |
 
 Testing layers:
 

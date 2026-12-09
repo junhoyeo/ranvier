@@ -294,10 +294,13 @@ CREATE TABLE frozen_rights (
     amount_rao BLOB NOT NULL CHECK (length(amount_rao) = 16),
     claim_package BLOB NOT NULL,
     status TEXT NOT NULL CHECK (status IN
-        ('claimable_finalized','claim_intent_saved','claim_included','paid_finalized','spent_by_other')),
+        ('claimable_finalized','claim_intent_saved','claim_included','claim_receipt_finalized','paid_finalized','spent_by_other')),
     claim_intent BLOB UNIQUE REFERENCES submission_intents(intent_id),
+    receipt_evidence BLOB REFERENCES l1_evidence(evidence_id),
+    accounting_reason TEXT,
     payout_evidence BLOB REFERENCES l1_evidence(evidence_id),
     UNIQUE (freeze_id, family, selector),
+    CHECK (status != 'claim_receipt_finalized' OR receipt_evidence IS NOT NULL),
     CHECK (status NOT IN ('paid_finalized','spent_by_other') OR payout_evidence IS NOT NULL)
 ) STRICT;
 CREATE TABLE broadcast_attempts (
@@ -322,14 +325,17 @@ CREATE TABLE withdrawals (
     leaf_and_path BLOB NOT NULL,
     status TEXT NOT NULL CHECK (status IN
         ('executed_local','proven','claimable_finalized','claim_intent_saved',
-         'claim_included','paid_finalized','spent_by_other','superseded')),
+         'claim_included','claim_receipt_finalized','paid_finalized','spent_by_other','superseded')),
     claim_intent BLOB REFERENCES submission_intents(intent_id),
     acceptance_evidence BLOB REFERENCES l1_evidence(evidence_id),
+    receipt_evidence BLOB REFERENCES l1_evidence(evidence_id),
+    accounting_reason TEXT,
     payout_evidence BLOB REFERENCES l1_evidence(evidence_id),
     PRIMARY KEY (generation, height, leaf_index),
     FOREIGN KEY (generation, height) REFERENCES transitions(generation, height),
     CHECK (status NOT IN ('claimable_finalized','claim_intent_saved','claim_included',
-                         'paid_finalized','spent_by_other') OR acceptance_evidence IS NOT NULL),
+                         'claim_receipt_finalized','paid_finalized','spent_by_other') OR acceptance_evidence IS NOT NULL),
+    CHECK (status != 'claim_receipt_finalized' OR receipt_evidence IS NOT NULL),
     CHECK (status NOT IN ('paid_finalized','spent_by_other') OR payout_evidence IS NOT NULL)
 ) STRICT;
 
@@ -355,6 +361,10 @@ CREATE TABLE audit_events (
 -- * signing preimage persisted before key invocation; response persisted before send;
 -- * claim intent expected_effect binds the exact right family/ID and beneficiary;
 -- * finalized status requires authenticated ancestry, receipt and state evidence.
+-- * receipt_evidence must be authenticated kind=receipt for this exact right;
+--   payout_evidence authenticated kind=payout; acceptance binds authenticated
+--   settlement receipt/state/finality. FKs enforce presence only. Repository
+--   tests must reject wrong-kind/trust/block/right references before state CAS.
 -- Read-only l1_views contain exact deposit/queue prefixes and refund/escape data;
 -- a production migration may normalize these read projections without making
 -- them a second source of truth. JMT node persistence may reuse the ledger store.

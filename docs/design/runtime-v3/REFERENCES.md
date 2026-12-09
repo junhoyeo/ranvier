@@ -76,6 +76,53 @@ has a fixed genesis/authority set and rejects authority changes. It authenticate
 stored finality, not an RPC `finalized` label. General authority transitions and
 runtime/Frontier compatibility remain separate public-network work.
 
+The pinned [GRANDPA RPC source](https://github.com/paritytech/polkadot-sdk/blob/249ed3e8c5aec8e542dd8915de57a1897d39d254/substrate/client/consensus/grandpa/rpc/src/lib.rs)
+defines optional proof/subscription surfaces; their upstream existence does not
+mean the pinned Subtensor node registers them. Its current live collector can
+instead transport stored proof bytes via `chain_getBlock`. Authority history
+must track pending standard/forced changes and set IDs under the relevant fork.
+Forced changes cannot be treated as an ordinary chain of justification-backed
+handoffs; unsupported transition paths hold until separately qualified.
+
+## SQLite and filesystem durability
+
+Additional operational research, retrieved 2026-12-10:
+
+| Official source | Design constraint |
+| --- | --- |
+| [SQLite synchronous](https://www.sqlite.org/pragma.html#pragma_synchronous) | WAL `FULL` syncs each committed transaction; `NORMAL` can lose recent commits after power loss |
+| [SQLite WAL](https://www.sqlite.org/wal.html) | One writer, checkpoint/read interaction, WAL retention and local-filesystem constraints |
+| [Online Backup API](https://www.sqlite.org/backup.html) | Live consistent snapshots; bounded retries instead of copying a changing database file |
+| [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html) | Durability depends on OS/filesystem/device flush behavior |
+| [SQLite fullfsync](https://www.sqlite.org/pragma.html#pragma_fullfsync) | Record and qualify the macOS stronger flush setting and latency |
+| [Apple fsync](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html) | Ordinary sync and `F_FULLFSYNC` have different device-buffer guarantees |
+| [Apple rename](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/rename.2.html) | Same-filesystem namespace atomicity; cross-filesystem rename cannot implement artifact publication |
+
+The Apple pages are archived API documentation; validate the actual deployed
+macOS/filesystem/device. Do not infer power-loss qualification from a successful
+process-kill test, or treat a DB checkpoint as an SP1 calculation checkpoint.
+DB and immutable proof-store backup manifests must refer to the same snapshot
+inventory. Runtime retention must pin that inventory while backup completes.
+
+## SP1 public recovery boundary at 6.10.0
+
+Source pin: `succinctlabs/sp1` tag `v6.10.0`, commit
+`d83ed91f96701209613720708f36ffce0e98ed33`.
+
+- [Blocking CPU prove request](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/sdk/src/blocking/cpu/prove.rs):
+  `run()` invokes `prove_with_mode` and returns the completed proof.
+- [Public request controls](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/sdk/src/blocking/prover/prove.rs):
+  mode, cycle limit, deferred verification, exit code and proof nonce; no public
+  durable partial-proof checkpoint/resume handle in this interface.
+- [Prover/verification interface](https://github.com/succinctlabs/sp1/blob/d83ed91f96701209613720708f36ffce0e98ed33/crates/sdk/src/prover.rs):
+  verification still needs the expected program/key and public-value binding.
+
+This is a version-specific public-API boundary, not a claim that internal SP1
+phases or future releases cannot support checkpoints. The proposed runtime
+reuses complete verified child/aggregate artifacts and reruns an unfinished
+stage after process loss. SDK internal shards/trace chunks do not themselves
+provide application-visible durable resume tokens.
+
 ## Ranvier-specific authority
 
 The [local proof evidence](../../evidence/recursive-aggregation-326-local.md),

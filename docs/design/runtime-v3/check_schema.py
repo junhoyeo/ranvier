@@ -131,6 +131,22 @@ def check(db):
         claim_package=b"fixture", status="claimable_finalized"))
     must_reject(db, "frozen refund paid requires payout evidence", lambda: db.execute(
         "UPDATE frozen_rights SET status='paid_finalized'"))
+    # SQL only checks evidence-reference presence. Kind/trust/right/ancestry are
+    # repository-level invariants with negative tests required in R7.
+    must_reject(db, "claim receipt state requires evidence reference", lambda: db.execute(
+        "UPDATE withdrawals SET status='claim_receipt_finalized',acceptance_evidence=?", (digest(7),)))
+    must_reject(db, "frozen right receipt state requires evidence reference", lambda: db.execute(
+        "UPDATE frozen_rights SET status='claim_receipt_finalized'"))
+    insert(db, "l1_evidence", evidence_id=digest(33), kind="receipt", block_hash=digest(8),
+           block_number=1, verifier_id=digest(9), trust="authenticated", manifest=b"fixture")
+    db.execute("UPDATE withdrawals SET status='claim_receipt_finalized',acceptance_evidence=?,receipt_evidence=?,accounting_reason='payout_accounting_pending'",
+               (digest(7), digest(33)))
+    db.execute("UPDATE frozen_rights SET status='claim_receipt_finalized',receipt_evidence=?,accounting_reason='payout_accounting_pending'",
+               (digest(33),))
+    must_reject(db, "finalized claim receipt alone cannot mark outbox paid", lambda: db.execute(
+        "UPDATE withdrawals SET status='paid_finalized'"))
+    must_reject(db, "finalized claim receipt alone cannot mark frozen right paid", lambda: db.execute(
+        "UPDATE frozen_rights SET status='paid_finalized'"))
     db.commit()
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
@@ -145,6 +161,8 @@ def main():
         with sqlite3.connect(path) as reopened:
             assert reopened.execute("SELECT fence FROM proof_jobs WHERE job_id=?", (digest(12),)).fetchone() == (1,)
             assert reopened.execute("SELECT amount_rao FROM withdrawals").fetchone() == ((40000).to_bytes(16, "big"),)
+            assert reopened.execute("SELECT status,accounting_reason FROM withdrawals").fetchone() == (
+                "claim_receipt_finalized", "payout_accounting_pending")
         print("PASS reopen retains committed fence and exact money bytes")
     print("Design-schema checks only; runtime recovery and cryptography remain unimplemented.")
 
