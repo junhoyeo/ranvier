@@ -11,6 +11,11 @@ The private-chain two-child flow has produced an accepted aggregate and a
 at block 3072. This is local qualification, not production deployment or a
 distributed-prover performance result.
 
+Normal node ingress is not yet wired to this pipeline. The separate
+[continuous runtime plan](runtime-v3/PLAN.md) specifies atomic execution/job
+persistence, scheduling, finality, claims and crash recovery; it is a proposed
+implementation plan, not additional runtime completion evidence.
+
 The fixed-width aggregate public value is `1041` bytes under
 `ranvier/v3/aggregate/v1\0`. It represents a contiguous list of canonical
 906-byte `ranvier/v3/transition/v1\0` child public values. Its successor is
