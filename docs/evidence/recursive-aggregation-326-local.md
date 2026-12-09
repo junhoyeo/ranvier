@@ -5,6 +5,9 @@ The generic serial Move guest, recursive host and concrete native vault are
 implemented on `feat/recursive-aggregation-326`, independently of PR #324.
 This report distinguishes executed checks from proof and settlement results.
 The execution profile remains provisional and has not received an external audit.
+The private-chain deposit → generic execution → two compressed children →
+recursive Groth16 → settlement → native withdrawal flow is complete, including
+independent verification against stored GRANDPA finality at block 3072.
 
 ## Integration checks on December 9, 2026
 
@@ -79,10 +82,22 @@ The execution profile remains provisional and has not received an external audit
   using 782,193 gas. A claim at block **2722**, transaction
   `0x89a6f4acbe5e6b3da423dc528247e4bc188efca8a05fc9746883507c38228e4e`,
   used 138,326 gas and paid **40,000 rao** to the public development Alice
-  account. RPC observations show its exact balance increase, rejection of a
-  repeated claim, and vault reserve **999,960,500 rao** = remaining supply
-  **999,960,000** + ED **500**. These successful receipts and raw state proofs
-  still await independent stored-GRANDPA authentication at block **3072**.
+  account. A repeated claim was rejected through an RPC call. Stored GRANDPA
+  at block **3072**, hash
+  `0x855b5d130d3d3162484cb21fd47c2d33a76fb4fc81b5d8df5bb064bff1d15426`,
+  now independently authenticates bind, deposit and aggregate receipts and the
+  payout's parent/post state roots. Frontier receipt verification confirms the
+  successful claim and exact `OutboxPaid` event. Authenticated storage proofs
+  establish beneficiary balance **1,000,000,000,000,000 →
+  1,000,000,000,040,000 rao**, vault balance **1,000,000,500 →
+  999,960,500 rao**, both spent nullifiers, and a paid-withdrawal counter of
+  **40,000** with other paid counters unchanged. The final vault reserve is
+  **999,960,500 rao** = deposited principal **1,000,000,000** − paid
+  **40,000** + ED **500**. The verifier also authenticates vault runtime code,
+  immutable inbox/ED bindings, and the inbox principal prefix. All four offline
+  verification commands were rerun from the retained inputs into fresh output
+  directories and produced identical successful results; no transaction or
+  proof generation was repeated.
 - The real bind and two-child settlement Groth16 proofs are retained as separate
   1041-byte public-value and 356-byte proof fixtures in
   `contracts/tao-proof/test/vectors/recursive-326-{bind,two-child-settlement}.*`.
@@ -100,8 +115,9 @@ The execution profile remains provisional and has not received an external audit
   deployment SHA-256
   `1e0aeca2952ce4debd9df354536bee01791a8d4ef5edef76981a7088f07c7f80`
   exactly; restoring it and isolating inspection allowed payout/aggregate
-  capture to complete without repeating a transaction. These tests and raw
-  captures do not substitute for the pending stored GRANDPA verification.
+  capture to complete without repeating a transaction. These unit tests and
+  raw captures are separate from the successful cryptographic finality,
+  receipt and state-membership verification above.
 
 Current local receipts live under
 `/Users/junhoyeo/ranvier-worktrees/defi-pr324-evidence/326-integration/`:
@@ -124,6 +140,15 @@ The new real results are in `native-second-child-1`,
 Raw finality inputs are `finalized-payout-capture-1` and
 `finalized-receipts-aggregate-1`; recovery provenance is retained in
 `artifact-recovery-1/recovery.json` and `finality-recovery-state.json`.
+The final stored export is `settlement-grandpa-1/export.bin`, SHA-256
+`41d9c28aa73b4fe9804251f7114c320db069e650dee645f417428d83249ea0ce`.
+Verified receipts are
+`finalized-receipts-{bind,deposit,aggregate}-verified-1/verification.json`;
+the authenticated payout is `finalized-payout-verified-1/verified-payout.json`.
+Fresh offline rechecks are retained in corresponding `*-audit-1` directories;
+`final-completion-audit.json` records identical results and intact capture
+manifests. The raw capture's `verified: false` field remains unchanged: the
+separate verifier outputs establish verification, not the RPC capture itself.
 
 Direct generated-VM unit tests could not link the upstream test modules because
 its minimized manifest omits their dev-dependencies. The disposable retry was
@@ -225,7 +250,8 @@ encoding/composition logic. The integration checks above supersede that scope:
 the generic producer and concrete vault now exist, and real recursive bind and
 two-child settlement proofs have been accepted, followed by the native payout.
 Independent stored-GRANDPA verification of that final settlement and payout
-remains pending. This local run does not qualify a distributed GPU scheduler,
+has passed, completing the private-chain integration gate. This local run does
+not qualify a distributed GPU scheduler,
 production policy values, or the 2/8/32/64-child performance study.
 
 The separate fresh payment Groth16 validation recorded in PR #324 is a frozen

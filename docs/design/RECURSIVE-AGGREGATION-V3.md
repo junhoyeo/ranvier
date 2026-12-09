@@ -6,6 +6,10 @@ proofs, a recursive aggregate Groth16 runner, and a concrete native Subtensor
 vault. The execution profile remains provisional. Actual verification evidence
 is recorded separately from the implementation in
 [the local report](../evidence/recursive-aggregation-326-local.md).
+The private-chain two-child flow has produced an accepted aggregate and a
+40,000-rao native withdrawal, independently authenticated by stored GRANDPA
+at block 3072. This is local qualification, not production deployment or a
+distributed-prover performance result.
 
 The fixed-width aggregate public value is `1041` bytes under
 `ranvier/v3/aggregate/v1\0`. It represents a contiguous list of canonical
