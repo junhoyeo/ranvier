@@ -151,6 +151,37 @@ class FinalizedPayoutBindingTests(unittest.TestCase):
         self.assertIn("--offline", seen[0])
         self.assertEqual(set(groups), {"ED_RESERVE", "INBOX"})
 
+    def test_layout_inspection_isolates_deployment_artifacts(self):
+        rows = [{"label": name, "slot": slot, "offset": offset}
+                for name, (slot, offset) in verifier.expected_layout().items()]
+        seen = []
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)
+            pinned = destination / "deployment-out"
+            pinned.mkdir()
+            original = pinned / "vault.json"
+            original.write_bytes(b"deployment-pinned artifact")
+
+            def inspect(command, **kwargs):
+                env = kwargs["env"]
+                self.assertEqual(env["FOUNDRY_OFFLINE"], "true")
+                out, cache = Path(env["FOUNDRY_OUT"]), Path(env["FOUNDRY_CACHE_PATH"])
+                self.assertNotEqual(out, pinned)
+                self.assertEqual(out.parent, cache.parent)
+                self.assertTrue(out.parent.is_dir())
+                out.mkdir()
+                (out / "vault.json").write_bytes(b"inspect output with different source maps")
+                seen.append(out.parent)
+                return json.dumps({"storage": rows})
+
+            with patch.dict(verifier.os.environ, {"FOUNDRY_OUT": str(pinned)}), \
+                 patch.object(verifier.subprocess, "check_output", side_effect=inspect):
+                layout = verifier.store_layout(destination)
+            self.assertEqual(original.read_bytes(), b"deployment-pinned artifact")
+            self.assertEqual(layout["sha256"], verifier.sha(destination / layout["path"]))
+            self.assertEqual(len(seen), 1)
+            self.assertFalse(seen[0].exists())
+
 
 if __name__ == "__main__":
     unittest.main()

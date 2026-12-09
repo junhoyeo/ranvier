@@ -205,7 +205,12 @@ def expected_layout():
 
 def store_layout(destination):
     command = ["forge", "inspect", "AggregateNativeJmtVaultV3", "storage-layout", "--json"]
-    output = subprocess.check_output(command, cwd=ROOT / "contracts/v3-settlement", text=True)
+    # Inspect may recompile with extra output selection and rewrite artifact
+    # JSON (including source maps). Keep the deployment-pinned files untouched.
+    with tempfile.TemporaryDirectory(prefix="payout-storage-layout-") as temp:
+        env = {**os.environ, "FOUNDRY_OUT": str(Path(temp) / "out"),
+               "FOUNDRY_CACHE_PATH": str(Path(temp) / "cache"), "FOUNDRY_OFFLINE": "true"}
+        output = subprocess.check_output(command, cwd=ROOT / "contracts/v3-settlement", text=True, env=env)
     rows = {row["label"]: (int(row["slot"]), row["offset"]) for row in json.loads(output)["storage"]}
     require(all(rows.get(label) == value for label, value in expected_layout().items()), "unexpected compiler storage layout")
     path = destination / "forge-storage-layout.json"
