@@ -15,10 +15,10 @@ or deployment claim. Historical evidence is retained without new transactions.
 | #287 | Synthetic PV/manifest/envelope Forge harness, reproducible codec, negatives | Imported and adapted (24 tests); the codec regenerates both fixture files byte-for-byte; CI compares them |
 | #288 | Real guest issuance and 906-byte public values without a prebound instance | Superseded by `proofs/general-move-v3`: deposit issuance runs in the guest, the instance comes from bind, and native/RV64 bytes match. Real proof of the candidate is the qualification below |
 | #289 | Acyclic deployment/instance design | Merged earlier; implemented by the bind-only path |
-| #290 | One-time proof-bound bind, closed pre-bind intake, rollback/replay, native/guest/real proof | Implemented. Move tests (rebind, pre-bind consume, ordering), executor bind checks, L1 rollback/competing-bind tests, native/RV64 parity and real private qualification below |
+| #290 | One-time proof-bound bind, closed pre-bind intake, rollback/replay, native/guest/real proof | Implemented, with the representation, authority, version/count, activation, finality boundary, ED and identity-graph decisions recorded in [the initialization design](../design/v3-noncircular-instance-initialization.md#implemented-decisions-290). Move tests (rebind, pre-bind consume, ordering), executor bind checks, L1 rollback/competing-bind tests, native/RV64 parity, the candidate's real bind Groth16 regression vector and real private qualification below |
 | #291 | Wallet admission conflict resolution | Closed by #246; wallet tests rerun on the final candidate |
 | #292 | Research overlay off canonical paths; four-fixture parity; missing input fails | Done. Canonical preparer, manifests and locks unchanged; fresh research and baseline ELFs match on all four fixtures; eight host differentials pass; missing fixture fails |
-| #293 | Account for every queued PR without importing unsafe defaults | Every open PR has a disposition below |
+| #293 | Account for every queued PR without importing unsafe defaults | Every PR #293 left open has a disposition below. #324, #327 and #328 opened later and are outside its queue |
 | #294 | Aptos owner withdrawal differs from L1 redemption | Merged earlier; documentation preserved |
 | #295 | Implement #292 on current source | Included; the six research files are byte-identical to the stage used for the #292 results |
 | #296 | Preserve historical verifier measurements | Merged earlier; report preserved, overlay not activated |
@@ -30,9 +30,11 @@ contract deployment, PR merge or proof-key update is part of this consolidation.
 
 ## #293 queue dispositions
 
-#293 referenced 66 numbers: 23 PRs merged, 19 closed without merge, 22 open
-PRs and 2 open issues (#290, #292). The open PRs below were compared file by
-file against this branch (heads fetched as read-only refs). None is an ancestor
+#293 referenced 66 numbers: 23 PRs merged, 18 PRs closed without merge, 1
+closed issue, 22 open PRs and 2 open issues (#290, #292). The table below covers
+those 22 open PRs plus #295, which is in this branch's #283–#296 range but was
+opened after #293. They were compared file by file against this branch (heads
+fetched as read-only refs). None is an ancestor
 of this branch, and none is merged wholesale: each carries stale executor, VM or
 guest ancestry that the generic v3 path replaced. Their branches stay open and
 unchanged; a closing decision belongs to the owner.
@@ -54,17 +56,32 @@ unchanged; a closing decision belongs to the owner.
 | #288 | Superseded by `proofs/general-move-v3` (see table above) |
 | #295 | Included (see table above) |
 
-## Working-tree checks so far
+## Local checks on `57fa2b3f`
 
-- Rust workspace tests completed successfully on the external SSD target.
-- `GuestPvFixtureV3Test`: 24 passed, no skips.
-- Full `contracts/v3-settlement`: 60 passed, no skips (mock/native-mapping test plumbing).
-- Rust codec regenerated both committed fixture artifacts byte-for-byte.
+Hosted Actions did not run (billing). These are local runs on the exact commit:
+
+- Rust workspace: 264 passed, 0 failed.
+- `contracts/v3-settlement` Forge: 61 passed, no skips, including the 24
+  synthetic `GuestPvFixtureV3Test` cases and the #290 bind rollback test (mock
+  verifier plumbing).
+- Real recursive Groth16 vectors in `RecursiveGroth16LocalTest`: 2 passed (the
+  historical #326 proofs). The candidate's real bind vector added afterwards
+  brings this to 3.
+- `tools/generate_v3_aggregate_vectors.py --check` and the Rust codec
+  regenerate the committed fixture bytes exactly.
+- Research isolation guards: 5 passed. Python: 195 passed, 12 skipped
+  (`bittensor` not installed).
+- Move: `move` 27, `defi-local` 5, `ethereum-typed-actions` 4; v3 integration
+  Move tests `tao_deposit` 8, `tao_withdraw` 8, `transaction_fee` 16.
+- Wallet typed-action vectors (#291) pass, and `git diff --check` is clean.
+- Standalone executor suite at `434df5cb`: 143 passed, 0 failed, 10 ignored. No
+  executor, patch or guest source changed after that commit; it is rerun on
+  the final head.
 - Canonical payment preparer, batch manifest/lock, generic guest entrypoint and
   aggregator child identity remain byte-identical to the inherited source.
 
-These checks will be rerun or bound to the final published candidate. They do
-not replace pending host/Move/RV64/evidence qualification listed above.
+These checks do not replace the candidate's real proof and settlement
+qualification below.
 
 ## Discovered integration defects
 
