@@ -32,7 +32,10 @@ FRIEND_TESTS = (
     "aptos-stdlib/tests/cryptography/keyless_tests.move",
     "aptos-stdlib/tests/cryptography/federated_keyless_tests.move",
 )
-SPLICES = {"aptos-framework/sources/tao_deposit.move": HERE / "tao_deposit_tests.move"}
+SPLICES = {
+    "aptos-framework/sources/tao_deposit.move": HERE / "tao_deposit_tests.move",
+    "aptos-framework/sources/transaction_fee.move": HERE / "transaction_fee_tests.move",
+}
 FILTERS = ("tao_deposit", "tao_withdraw", "transaction_fee")
 RESULT = re.compile(r"Test result: OK\. Total tests: (\d+); passed: (\d+); failed: 0")
 
