@@ -39,3 +39,18 @@ contract deployment, PR merge or proof-key update is part of this consolidation.
 
 These checks will be rerun or bound to the final published candidate. They do
 not replace pending host/Move/RV64/evidence qualification listed above.
+
+## Discovered integration defects
+
+- The original research RV64 graph lacked the current executor's v3 cache
+  constructors. A private paired block-executor/environment selection now
+  resolves that interface; canonical overlay bytes are unchanged. Fresh build
+  and runtime parity remain the acceptance gate.
+- Two clean generic-v3 reconstructions reproduced the historical root and all
+  four genesis artifacts, but the new #285 readback discovered that the exit
+  recipient package metadata was compatibility policy 1, despite its README
+  claiming immutable. The immutable policy is now explicit in Move.toml and
+  the genesis builder rejects policy 1. This changes candidate genesis identity.
+  Existing #326 proofs remain historical evidence for their original root/key;
+  they are not relabeled as proofs of this candidate. New profile/guest/key and
+  proof qualification is required before declaring the new candidate complete.

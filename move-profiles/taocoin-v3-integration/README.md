@@ -39,3 +39,12 @@ The required feature profile retains flags 28, 65, and 91, and disables flags
 36, 50, 67, and 68.  The profile contains no fixture Alpha module, metadata,
 capability, supply, or fixed deployment instance.  It is local integration
 evidence, not production-finalization or funding authorization.
+
+
+The #283–#296 consolidation makes the exit package's `upgrade_policy` explicit
+in its Move manifest, and the genesis builder enforces immutable policy 2.
+The earlier #326 builder accepted the CLI default compatibility policy 1; its
+retained genesis and real proofs remain tied to that historical metadata.
+Rebuild the candidate genesis/profile and requalify its guest/key before using
+it for a new settlement. Do not overwrite historical artifacts or substitute
+an old proof for the changed root.

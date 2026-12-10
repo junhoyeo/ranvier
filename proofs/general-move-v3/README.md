@@ -1,5 +1,13 @@
 # Generic serial Move guest
 
+The #283–#296 integration found that the retained #326 genesis package metadata
+used compatibility policy 1 for exit-recipient despite its documentation. The
+source recipe now explicitly uses immutable policy 2 and rejects a mutable
+package. Until the candidate profile/ELF/key qualification is completed, the
+checked-in profile and retained proofs still describe the historical #326 root.
+A fresh build must stop at profile mismatch; it must not silently reuse those
+proofs for the immutable candidate.
+
 This program proves a v3 state transition for arbitrary signed Move entry
 functions. Applications are transaction input and state: publishing, calling,
 payments, refunds and nested withdrawals use the same program. Its 906-byte

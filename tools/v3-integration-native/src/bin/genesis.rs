@@ -97,9 +97,14 @@ fn main() -> Result<()> {
             &framework.join(directory).join("build").join(name),
         )?);
     }
-    packages.push(package(
-        &args[0].join("exit-recipient/build/RanvierV3ExitRecipient"),
-    )?);
+    let exit_package = package(&args[0].join("exit-recipient/build/RanvierV3ExitRecipient"))?;
+    ensure!(exit_package.package_metadata().upgrade_policy.policy == 2,
+        "exit-recipient package metadata must be immutable");
+    let exit_modules = exit_package.sorted_code_and_modules();
+    ensure!(exit_modules.len() == 1
+        && exit_modules[0].1.self_id() == "0xa11ce::exit_recipient".parse()?,
+        "unexpected exit-recipient module inventory");
+    packages.push(exit_package);
     let bundle = ReleaseBundle::new(packages, vec![]);
     let bytes = bcs::to_bytes(&bundle)?;
     let mut features = Features::default();
