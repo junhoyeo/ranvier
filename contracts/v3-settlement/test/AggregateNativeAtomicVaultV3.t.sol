@@ -197,6 +197,70 @@ contract AggregateNativeAtomicVaultV3Test {
         require(vault.acceptedHeight() == 2 && vault.acceptedHead() == V.digest(normal), "normal singleton rejected");
     }
 
+    /// #290 L1 controls: a failed or malformed bind leaves every vault, queue
+    /// and inbox field unchanged, and a competing bind built for the pre-init
+    /// state is stale once one bind is accepted.  Rebinding a bound cursor is
+    /// rejected by the guest (`E_ALREADY_BOUND`), not by this L1 shape check.
+    /// The verifier is a mock: admission/rollback controls only.
+    function testBindRejectionsRollBackAndCompetingBindIsStale() public {
+        bytes memory envelope = hex"b1";
+        V.Transition memory valid = _bind(envelope);
+        bytes32 validDigest = V.digest(valid);
+        // Built independently against the same pre-init state; memory struct
+        // assignment would alias `valid`.
+        V.Transition memory competing = _bind(envelope);
+        competing.postRoot = bytes32(uint256(0xc0));
+        V.Transition[] memory one = new V.Transition[](1);
+        bytes[] memory oneEnvelope = new bytes[](1);
+        oneEnvelope[0] = envelope;
+
+        V.Transition[8] memory bad;
+        for (uint256 index; index < bad.length; ++index) {
+            bad[index] = _bind(envelope);
+        }
+        bad[0].postVersion = bad[0].preVersion + 2;
+        bad[1].postRoot = vault.genesisRoot();
+        bad[2].inputCount = 2;
+        bad[2].keptCount = 2;
+        bad[3].outboxCount = 1;
+        bad[3].outboxRoot = bytes32(uint256(1));
+        bad[4].newBoundary.supply = 1;
+        bad[5].height = 2;
+        bad[6].instance = bytes32(uint256(0xbad));
+        bad[7].daCommitment = bytes32(uint256(0xda));
+        for (uint256 index; index < bad.length; ++index) {
+            one[0] = bad[index];
+            require(!_attempt(one, oneEnvelope, bytes("")), "malformed bind accepted");
+            _requireUninitialized();
+        }
+
+        one[0] = valid;
+        require(!_attempt(one, oneEnvelope, hex"01"), "bind with failing proof accepted");
+        _requireUninitialized();
+
+        _submit(one, oneEnvelope);
+        require(vault.initialized() && vault.acceptedHeight() == 1, "valid bind rejected");
+
+        // A competitor that also targeted the genesis predecessor is stale.
+        require(!_attempt(one, oneEnvelope, bytes("")), "identical bind replay accepted");
+        one[0] = competing;
+        require(!_attempt(one, oneEnvelope, bytes("")), "competing stale bind accepted");
+
+        require(vault.acceptedHeight() == 1 && vault.acceptedHead() == validDigest, "bound head changed");
+    }
+
+    function _requireUninitialized() private view {
+        (uint64 count,,,,,,,,) = vault.acceptedBoundary();
+        require(
+            !vault.initialized() && !vault.admissionOpen() && vault.acceptedHeight() == 0
+                && vault.acceptedHead() == bytes32(0) && vault.acceptedRoot() == vault.genesisRoot()
+                && vault.acceptedVersion() == vault.genesisVersion() && vault.lastAnchor() == 0 && count == 0
+                && vault.QUEUE().cursor() == 0 && vault.QUEUE().tail() == 0 && vault.INBOX().count() == 0
+                && vault.QUEUE().feeCredit(SUBMITTER) == 0,
+            "failed bind mutated vault state"
+        );
+    }
+
     function testCanonicalAggregateValuesAndPerHeightOutboxes() public {
         _initialize();
 

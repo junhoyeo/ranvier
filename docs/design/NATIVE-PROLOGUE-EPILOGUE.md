@@ -101,14 +101,49 @@ each post root matched the retained Move `readback.json`. This reran the
 historical guest artifacts, not the host suite or a new current-main ELF. The
 runner hash and per-fixture root and output digest are in the evidence JSON.
 
-## Current-main source and lock checks
+## Current-integration build and fixture parity
 
-A scratch integration tree with main `dc145923` reconstructed all 19 canonical
-source overlays identically. The research VM copy passed its pinned digest
-checks. Offline RV64 Cargo resolution passed with `--locked` for both the
-canonical batch and settlement guests, and for the batch guest with the
-research override. This was source reconstruction and graph resolution only.
-Current-main compilation and fixture parity remain pending.
+The #283–#296 integration tree (research files byte-identical at `cfc2f79e`
+and every later commit on that branch) was archived by the research preparer
+into a fresh stage outside the checkout. All 19 canonical overlay trees were
+reconstructed and the research VM copy passed its input, patch and output
+digest checks. The preparer pairs the private research block executor and
+`aptos-vm-environment` with the current executor's v3 cache constructors only
+inside that archive; the canonical payment preparer, its manifests and locks
+are unchanged. Five portable guards (`test_prepare.py`) cover destination,
+checkout and symlink protection plus the research patch identity.
+
+Fresh current-integration RV64 builds with Rust 1.97.1 `--offline --locked`:
+
+| ELF | SHA-256 |
+| --- | --- |
+| research (`build_guest.sh`) | `46f9ce9b366399bfdc3b92f5737501c4e87f6681aaf57085453ea4df66aa8c76` |
+| baseline (`build_guest.sh --baseline`) | `3d013659e34c5cb28ccd38d6aa23d05cdcac9df9c5f99fc8fdaa76e2ac64e586` |
+
+Under the retained SP1 6.10 mock executor (runner
+`263ff2848393635737bf62b27895ad12286786c62e580899d1db557379fb95eb`), both
+ELFs exit zero on all four retained fixtures. Their 256 public bytes are equal
+to each other and to the historical public SHA-256 listed above for every
+fixture. Executor counters on this exact build:
+
+| Fixture | Baseline cycles | Research cycles | Baseline PGU | Research PGU |
+| --- | ---: | ---: | ---: | ---: |
+| 1 payment | 33,793,367 | 31,398,308 | 40,408,938 | 38,680,123 |
+| 10 payments + withdrawal | 83,329,365 | 67,084,036 | 87,652,009 | 73,436,094 |
+| 100 payments | 536,633,327 | 393,039,548 | 521,339,794 | 390,471,117 |
+| 1 payment + withdrawal | 39,337,733 | 35,921,330 | 45,770,031 | 43,184,803 |
+
+At 100 payments the research build saves 26.76% cycles and 25.10% estimated
+proving gas, consistent with the historical measurement. These remain
+executor counters, not proof generation.
+
+The host differential was compiled from the same research stage with its
+explicit Cargo override. Both `native_validation_experiment` tests pass for
+each of the four fixtures (eight invocations): serial and two-worker Block-STM
+outputs and post-state equal the retained Move references, and replayed and
+future sequences are rejected. Running the same binary without a fixture
+directory fails both tests with `select a retained reference fixture`; a
+missing input never reports a pass.
 
 ## Reproduction
 
@@ -174,5 +209,6 @@ Local retained evidence (not portable repository inputs):
 - No exhaustive matrix for malformed storage, permissioned/abstract signers,
   lazy account/store creation, concurrent balances, refunds, overflow, feature
   transitions, invalid authentication, expiry or unsupported transaction shapes.
-- The branch remains based on the recorded historical baseline; it has not been
-  rebased or remeasured against newer execution-spec work on main.
+- The current-integration measurements above cover the retained chain-184
+  payment fixtures only. The generic v3 guest (`proofs/general-move-v3`) does
+  not use this overlay, and no adoption there has been measured or proposed.
