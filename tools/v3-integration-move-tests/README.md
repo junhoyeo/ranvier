@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# v3 integration Move unit tests
+
+`run.py` materializes a fresh copy of the `taocoin-v3-integration` recipe,
+adds the upstream friend test modules from the same pinned Aptos revision, and
+splices [`tao_deposit_tests.move`](tao_deposit_tests.move) into that private
+copy of `0x1::tao_deposit`. The tracked genesis recipe, its compiled bundle and
+the candidate root are unchanged. The private bind, consume and refund
+functions are exercised directly, since only the build-owned system dispatcher
+can call them on chain.
+
+```sh
+python3 tools/v3-integration-move-tests/run.py \
+  --upstream "$APTOS_SOURCE" --aptos "$APTOS_CLI" --out "$NEW_DIR"
+```
+
+It runs the `tao_deposit`, `tao_withdraw` and `transaction_fee` filters and
+fails if any filter fails or selects no test. `receipt.json` records the CLI
+hash, the original module hash and each pass count. The tests cover:
+
+- one bind, then a contiguous minted deposit and a refunded deposit advancing
+  the same instance-bound prefix digest (the refund mints nothing);
+- rebinding with the same or a different instance, a short instance, and
+  consume or refund before binding all abort;
+- non-contiguous indices and zero amounts abort.
+
+These are Move unit tests of framework source. Native/guest execution of the
+actual system dispatch is covered by the generic v3 executor captures.
