@@ -1,12 +1,157 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Draft: noncircular v3 instance initialization
 
-**Design for review only.** No contract, Move module, guest, codec or protocol
-change is implemented here. No proof, deployed instance or funded security claim
-is made. This proposal requires an independently reviewed genesis, execution
+**Status:** the initialization design below is implemented on this branch
+(`fix/283-296-integration`, PR #328); the implemented decisions are frozen with
+verified source anchors in [Implemented decisions (#290)](#implemented-decisions-290)
+below. The candidate qualification run on the isolated private chain is in
+progress and is tracked in `docs/evidence/issues-283-296-integration.md`; this
+document still makes no completed qualification, deployed-instance or funded
+security claim. It requires an independently reviewed genesis, execution
 profile and authority model. In particular, the retained #222 parent and the
 #276 secondary-holder parent are local diagnostics, not candidates for direct
 reuse as the instance-independent genesis described below.
+
+## Implemented decisions (#290)
+
+Implemented on this branch. Every anchor below was checked against this branch's
+working tree. The qualification run in `docs/evidence/issues-283-296-integration.md`
+is in progress; nothing here claims a completed qualification.
+
+**Unbound representation.** Typed explicit `Unbound`. `BindingState` is an enum
+whose BCS discriminants are part of the profile ABI, `Unbound = 0` and
+`Bound = 1`
+(`move-profiles/taocoin-v3-integration/sources/tao_deposit.move:14-18`).
+Genesis installs `Consumed` with `BindingState::Unbound`, `next_index = 0`,
+`cumulative_rao = 0` and a 32-zero-byte `prefix_digest`
+(`tao_deposit.move:51-56`); the absent-cursor alternative of the earlier draft
+is not implemented. `bind_instance` additionally requires the zero cursor and
+zero prefix (`tao_deposit.move:66-67`) and a 32-byte instance
+(`tao_deposit.move:63`). A bind on `Bound` aborts with `E_ALREADY_BOUND = 4`
+(`tao_deposit.move:36`, `:68-71`); every later transition aborts `E_UNBOUND`
+on an unbound cursor (`tao_deposit.move:87-90`).
+
+**Authority.** `bind_instance` is a private non-entry function without a
+signer, and no entry function of the module reaches it
+(`tao_deposit.move:60-72`). It is invoked only by the host-side system
+dispatcher `dispatch_system`
+(`crates/ranvier-aptos-executor/src/wire/v3_general.rs:916-983`), which
+allow-lists exactly `bind_instance`, `consume` and `consume_refund`
+(`v3_general.rs:944-947`) and executes through
+`execute_function_bypass_visibility` on `0x1::tao_deposit`
+(`v3_general.rs:948-957`). Only the `Envelope::Bind` branch calls
+`bind_instance` (`v3_general.rs:368-393`); the bind context must equal the
+vault-derived instance at height 1, epoch 0 and zero predecessor
+(`v3_general.rs:368-372`), be rooted at the pinned genesis root and version
+(`v3_general.rs:373-377`), and carry a zero forced cursor with an
+authenticated-empty forced prefix (`v3_general.rs:378-387`). Its effects are
+restricted in the same function: no events and exactly one write operation
+(`v3_general.rs:396-399`), that write a modification of
+`0x1::tao_deposit::Consumed` and nothing else (`v3_general.rs:394-406`), and
+zero storage principal (`v3_general.rs:407-410`). This is a verified mode of
+the normal program, not a separate initialization key: one generic child
+program covers bind and application chunks
+(`proofs/settlement-aggregator/child_identity.rs:44-57`, `QUALIFIED_CHILD`),
+the bind child is verified with the same child verification key, and ordinary
+execution is rejected before the bind exists (`v3_general.rs:421`).
+
+**Version/count rules and L1 shape.** `_validateBindOnly`
+(`contracts/v3-settlement/src/AggregateAdmissionV3.sol:289-304`) accepts
+exactly: accepted head still at genesis — height 0, zero head, epoch 0,
+`acceptedRoot == genesisRoot`, `acceptedVersion == genesisVersion`, zero
+accepted boundary, empty queue (`:293-295`); child `height == 1`, `epoch == 0`
+(`:295`); `preRoot == genesisRoot`, `preVersion == genesisVersion`
+(`:295-296`); `postVersion == genesisVersion + 1` (`:296`);
+`postRoot != genesisRoot` (`:297`); `inputCount == keptCount == 1`
+(`:297`); `forcedFrom == forcedTo == 0` with
+`forcedAccTo == QUEUE.checkpoints(0)` — the constructor-pinned checkpoint-0
+accumulator, not a zero hash (`AggregateAdmissionV3.sol:291, :298`;
+`ForcedQueueV3.sol:93`); `outboxCount == 0` and
+`outboxRoot == 0` (`:299`); and zero old and new `TaoBoundary` (`:301-303`).
+Before initialization the submitted aggregate must be exactly one child
+(`AggregateAdmissionV3.sol:212-218`). The guest produces that shape for bind:
+`input_count = kept_count = kept`, `post_version = pre_version + kept`,
+`mode = 0`, and a DA commitment over the canonical envelope bytes
+(`v3_general.rs:591-624`).
+
+**Activation and closed intake.** `initialized` is public state
+(`AggregateAdmissionV3.sol:71`). It flips to true only in `_advance`
+(`AggregateAdmissionV3.sol:333-336`), which is called only from
+`_submitAggregateV3` after the sole outer verifier call
+(`AggregateAdmissionV3.sol:240, 242`); all storage changes follow that call,
+so a proof, queue or inbox failure rolls every update back
+(`AggregateAdmissionV3.sol:200-202`). Intake stays closed until activation:
+`_admissionOpen` requires `initialized` alongside the escape/expiry conditions
+(`AggregateAdmissionV3.sol:167-171`); the inbox `append` reverts while
+admission is closed (`contracts/v3-settlement/src/NativePublicationInboxV3.sol:87-96`)
+and queue `enqueue` gates on the same view
+(`contracts/v3-settlement/src/ForcedQueueV3.sol:98-99`). The bind submission
+itself does not depend on `_admissionOpen`; it is the pre-init branch of
+`_submitAggregateV3` (`AggregateAdmissionV3.sol:229-235`).
+
+**Activation timing and finality.** The bind takes effect in the same L1
+transaction that verifies its aggregate proof; there is no challenge or delay
+window. What the contract enforces is L1 ordering and recency, not finality:
+each aggregate's `anchorBlock` must be earlier than the current block, not
+older than `MAX_ANCHOR_AGE` blocks, and not earlier than the last accepted
+anchor (`AggregateAdmissionV3.sol:252-253`). Deposits are admitted only once
+their inbox record is at least `maturity = 2` blocks older than that anchor,
+capped at `MAX_DEPOSITS_PER_BATCH = 4` per child
+(`NativePublicationInboxV3.sol:30,33`,
+`AggregateNativeAtomicVaultV3.sol:210-237`). A two-block maturity is a
+provisional local ordering rule. It does not prove that the host chain's
+GRANDPA finality covers the deposit, and no contract in
+`contracts/v3-settlement` checks GRANDPA finality. The qualification evidence
+separately verifies stored GRANDPA justifications covering the bind, deposit,
+settlement and claim receipts offline. That check is evidence about the run,
+not an on-chain acceptance condition. Tying maturity to host-chain finality
+remains an open release decision.
+
+**Separate existential-deposit treatment.** `ED_RESERVE` is an immutable
+`uint64` Rao amount
+(`contracts/v3-settlement/src/AggregateNativeAtomicVaultV3.sol:35`). The vault
+constructor is `payable` and reverts unless `msg.value` is exactly
+`edReserve * 1e9` wei with a nonzero `edReserve`
+(`AggregateNativeAtomicVaultV3.sol:93-94`). The ED is paid once at
+construction, directly to the vault; it never passes through the inbox, whose
+principal is read only from deposit-record prefixes
+(`AggregateNativeAtomicVaultV3.sol:198`; deposits created by
+`NativePublicationInboxV3.sol:87-96`). Every payout re-checks solvency against
+`ED_RESERVE + principal - paid` before and after the transfer
+(`AggregateNativeAtomicVaultV3.sol:200, 206`).
+
+**Acyclic graph as implemented.** With arrows from inputs to derived values:
+instance-independent genesis bytes with no instance → `genesisRoot` pinned by
+the execution profile (`proofs/general-move-v3/profile/manifest.json:3,54`) →
+profile bytes and generic guest source → child ELF and machine verification
+key (`proofs/settlement-aggregator/child_identity.rs:47-57`, ELF SHA-256
+`4664d52f6e4c81a5ba5904cdfb6baa5fdc0f19a351fd79eba6a950628f38f6ef`, the
+qualification's child identity) → aggregator program, which verifies child
+deferred proofs against exactly that identity
+(`proofs/settlement-aggregator/src/main.rs:24,72`) and yields the aggregate
+verification key pinned on L1 as a constructor argument → deployment: the
+vault address comes from the deploying account and its nonce, and the vault
+constructor arguments (`AggregateNativeAtomicVaultV3.sol:55-73, 93-95`)
+contain no instance, inbox or queue address → instance =
+`keccak256(abi.encode(keccak256("ranvier/v3-instance/v1"), block.chainid,
+address(this), aggregateVkey_, genesisRoot_))`
+(`AggregateAdmissionV3.sol:148-150`) → inbox created inside the vault
+constructor from the already-derived instance
+(`AggregateNativeAtomicVaultV3.sol:95`). The instance never feeds back: it
+appears in none of the pinned artifacts or deployment arguments and enters the
+program only as a runtime public value checked against the envelope
+(`v3_general.rs:370`) and as the resulting `Bound` state.
+
+**Still provisional.** The bind work value is `bind_work = 85535726`
+(`proofs/general-move-v3/profile/manifest.json:7098`), charged against the
+batch budget on bind (`v3_general.rs:575-583`); the manifest's own scope line
+marks the profile "local integration profile; provisional work coefficients,
+not production qualification" (`manifest.json:2`). No funding mechanism for
+the executor/prover cost of bind is implemented on this branch — the system
+call runs with a zero fee statement (`v3_general.rs:978`) — so the schedule's
+numerical value and the deployment/operator funding remain unresolved release
+gates. The ED recovery/liveness decisions in the review text below remain
+open.
 
 ## Problem and source anchors
 
