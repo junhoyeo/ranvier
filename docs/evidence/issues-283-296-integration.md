@@ -54,3 +54,17 @@ not replace pending host/Move/RV64/evidence qualification listed above.
   Existing #326 proofs remain historical evidence for their original root/key;
   they are not relabeled as proofs of this candidate. New profile/guest/key and
   proof qualification is required before declaring the new candidate complete.
+
+
+## Immutable candidate execution
+
+Candidate root `cbc24b9062540a17021e7d186acdf86ef3197b8669f950b57294f9022eb474e9`
+and profile SHA3 `d924ba56bca502f1a5b9e7c17489e09ba8358a340389303ba787c3b006dd82f8`
+reproduce across two clean builds. Native full-state and authenticated sparse
+execution agree for bind and two mixed chunks. The new RV64 ELF SHA-256 is
+`4664d52f6e4c81a5ba5904cdfb6baa5fdc0f19a351fd79eba6a950628f38f6ef`;
+all three runs match their native 906 bytes, including publish/call, kept abort,
+refund and nested withdrawal. Rebinding rejects. The source pin now selects
+this execution-qualified candidate; actual compressed/aggregate proof and
+private settlement qualification remain pending. Old proof fixtures remain
+separate regression vectors for their original program key.
