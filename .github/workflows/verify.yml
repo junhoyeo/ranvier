@@ -91,6 +91,8 @@ jobs:
           "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
           "$aptos" move test --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
+          python3 tools/v3-integration-move-tests/run.py --aptos "$aptos" --out "$RUNNER_TEMP/v3-move-tests" \
+            --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16"
       - name: Compile and test typed action Move packages
         shell: bash .github/ci/loopback-only {0}
         run: |
