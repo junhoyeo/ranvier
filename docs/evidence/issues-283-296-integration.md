@@ -1,0 +1,41 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Issues and PRs #283–#296: integration ledger
+
+Status: in progress. One integration branch, `fix/283-296-integration`, starts
+from the already-verified generic v3 implementation at `cc0300df` (PR #327),
+on main `f7cbf0b1`. This document records requirements, not a blanket completion
+or deployment claim. Historical evidence is retained without new transactions.
+
+| Number | Requirement / disposition | Integration state |
+| --- | --- | --- |
+| #283 | Preserve provisional v3 exit ABI/limits and exact spec binding | Already merged; current contract/executor gates to recheck |
+| #284 | Preserve v6 variable-deposit cost schema and cap; do not call provisional values calibrated | Already merged; exact-candidate policy gates pending |
+| #285 | Rebuild secondary-holder genesis against selected final framework and verify two independent reproductions | Current generic v3 recipe selected; fresh compile/reproduction in progress |
+| #286 | Retain root-specific authority/asset inventory and its limitations | Already merged; generic profile inventory independently retained |
+| #287 | Strict synthetic PV/manifest/envelope bindings, reproducible codec fixture, negative cases | Imported and adapted to maxTxBytes queue field; 24 focused / 60 full v3 Forge tests passed on working tree |
+| #288 | Actual guest issuance/public-value integration without prebound instance or unsupported escrow claims | New generic serial guest from #327 supplies the implemented path; source/proof/evidence rechecks pending |
+| #289 | Acyclic deployment/instance design | Already merged; concrete bind implementation included from #327 |
+| #290 | One-time proof-bound bind, closed intake before bind, rollback/replay guards, native/guest/real-proof qualification | Implementation and real private evidence included; exact-candidate offline reruns pending |
+| #291 | Wallet/legacy admission conflict resolution and pinned validation | Already resolved on main via #246; combined-candidate checks pending |
+| #292 | Keep native prologue/epilogue experiment off canonical paths; four fixture parity and missing-input controls | Six isolated files imported from #277+#295 composite; canonical preparer/manifests/locks unchanged; fresh gates pending |
+| #293 | Account for all queue entries and qualification dependencies without importing unsafe/obsolete default behavior | Original 66 referenced numbers inventoried; current dispositions and missing gates in review |
+| #294 | Aptos owner withdrawal differs from L1 redemption | Already merged; preserve documentation |
+| #295 | Implement #292 isolation on actual current source/graph | Included with #292; current-main build/parity evidence to refresh |
+| #296 | Preserve historical verifier measurements without activating old overlay | Already merged; retained report preserved |
+
+The new fixture is synthetic and uses a mock verifier. It is distinct from
+real SP1 fixtures, native chain receipts and independently authenticated finality
+in [the #326 report](recursive-aggregation-326-local.md). No new public funding,
+contract deployment, PR merge or proof-key update is part of this consolidation.
+
+## Working-tree checks so far
+
+- Rust workspace tests completed successfully on the external SSD target.
+- `GuestPvFixtureV3Test`: 24 passed, no skips.
+- Full `contracts/v3-settlement`: 60 passed, no skips (mock/native-mapping test plumbing).
+- Rust codec regenerated both committed fixture artifacts byte-for-byte.
+- Canonical payment preparer, batch manifest/lock, generic guest entrypoint and
+  aggregator child identity remain byte-identical to the inherited source.
+
+These checks will be rerun or bound to the final published candidate. They do
+not replace pending host/Move/RV64/evidence qualification listed above.

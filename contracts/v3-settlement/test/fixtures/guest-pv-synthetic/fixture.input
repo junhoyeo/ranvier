@@ -1,0 +1,49 @@
+# Synthetic guest PV fixture input for the #272 Forge harness.
+# NOT a real guest artifact: every value below is derived deterministically from the
+# local test deployment in GuestPvFixtureV3.t.sol. See fixtures/README.md.
+# Regenerate: cargo run -p ranvier-core --example v3_fixture -- <this file> <outdir>
+chain_id = 42
+vault = 0x52830335992df719f308a6581c3325adc55f9e3f
+queue = 0x347c60b56db23f5c6a300e514c28fc6a5682a922
+instance = 0xf9347e08a08d404f8e9cb4fccdac84778a73f19c3de02e0dedfcebc74983791e
+execution_spec_digest = 0xc4fa450060255adb8bdeba5a7659488ccfadfcbcd075c6f9ad0ff62dac938012
+predecessor = 0x0000000000000000000000000000000000000000000000000000000000000000
+height = 1
+epoch = 0
+mode = 0
+pre_root = 0x0000000000000000000000000000000000000000000000000000000000000001
+pre_version = 0
+post_root = 0x0000000000000000000000000000000000000000000000000000000000000002
+post_version = 1
+input_count = 1
+kept_count = 1
+outputs_sha3_256 = 0xc2ffb2f4b1258a18280e2c659c459946bf16093b44f34c891e8cebbe06bf19ea
+da_commitment = 0xb95f929dc6803c1c17b158e1865d585ab4cb91fb18b6da5f3071116c01f34f58
+forced_from = 0
+forced_to = 1
+anchor_block = 201
+forced_acc_to = 0xd892f592ee7504ff2493463b901568b3d6ad2d787f7be00a1a5a81d6469d203c
+old_boundary.deposits_count = 0
+old_boundary.deposits_digest = 0x0000000000000000000000000000000000000000000000000000000000000000
+old_boundary.deposits_cumulative = 0
+old_boundary.supply = 0
+old_boundary.issued_withdrawals = 0
+old_boundary.issued_deposit_refunds = 0
+old_boundary.fee_account_transferred = 0
+old_boundary.escrow_deposited = 0
+old_boundary.escrow_refunded = 0
+new_boundary.deposits_count = 2
+new_boundary.deposits_digest = 0x3f8eb07f08a38aa28ddcca9d16d923bc98f36b2bb36432180098b902fc65da15
+new_boundary.deposits_cumulative = 4
+new_boundary.supply = 4
+new_boundary.issued_withdrawals = 0
+new_boundary.issued_deposit_refunds = 0
+new_boundary.fee_account_transferred = 0
+new_boundary.escrow_deposited = 0
+new_boundary.escrow_refunded = 0
+outbox_count = 0
+outbox_root = 0x0000000000000000000000000000000000000000000000000000000000000000
+alpha_effects = 0x62a55f8885b504f931cde06ce0d7a89bcbeb7312aa25022c052acaf7cf337fa7
+gas_used_total = 123456
+proving_cost_total = 789
+envelope = 0x01932bbf3db4268b67e127e9382a8bc31591251b2d2d1bc7fc5342a04b39bcee5500000000000000010dbe7b2bd60975b02f0f09867186095d8cee093f586deb610fac80b70dc74737

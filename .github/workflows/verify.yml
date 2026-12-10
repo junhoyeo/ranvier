@@ -46,6 +46,11 @@ jobs:
           cargo build --locked -p ranvier-node --bin ranvier-node
           "$py" tools/generate_parity_fixture.py --node "$CARGO_TARGET_DIR/debug/ranvier-node"
           "$py" tools/generate_v3_aggregate_vectors.py --check
+          fixture="$RUNNER_TEMP/v3-pv-fixture"
+          cargo run --locked -p ranvier-core --example v3_fixture -- \
+            contracts/v3-settlement/test/fixtures/guest-pv-synthetic/fixture.input "$fixture"
+          cmp "$fixture/public_values.bin" contracts/v3-settlement/test/fixtures/guest-pv-synthetic/public_values.bin
+          cmp "$fixture/envelope.bcs" contracts/v3-settlement/test/fixtures/guest-pv-synthetic/envelope.bcs
           git diff --exit-code HEAD -- fixtures/
           cargo test --locked --workspace
           cd python
