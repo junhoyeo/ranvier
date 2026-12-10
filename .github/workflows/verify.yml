@@ -46,6 +46,7 @@ jobs:
           cargo build --locked -p ranvier-node --bin ranvier-node
           "$py" tools/generate_parity_fixture.py --node "$CARGO_TARGET_DIR/debug/ranvier-node"
           "$py" tools/generate_v3_aggregate_vectors.py --check
+          "$py" proofs/chain184-native-validation-experiment/test_prepare.py
           fixture="$RUNNER_TEMP/v3-pv-fixture"
           cargo run --locked -p ranvier-core --example v3_fixture -- \
             contracts/v3-settlement/test/fixtures/guest-pv-synthetic/fixture.input "$fixture"

@@ -4,6 +4,8 @@
 
 import argparse
 import hashlib
+import json
+import os
 import runpy
 import shutil
 import subprocess
@@ -66,6 +68,32 @@ def main():
         shutil.copytree(baseline_vm, vm)
         run("patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", str(patch), cwd=vm)
         require_digest("native validation output tree", tree_digest(vm), VM_OUTPUT)
+
+        # The current executor also compiles v3 constructors. Select the paired
+        # manager/environment APIs in this archive only; the payment preparer
+        # and its .chain184-guest baseline remain byte-identical.
+        block = stage / ".native-validation/aptos-block-executor"
+        shutil.copytree(stage / ".chain184-guest/aptos-block-executor", block)
+        for relative in (
+            "proofs/chain184-settlement-draft/overlays/aptos-block-executor-v3-draft.patch",
+            "proofs/general-move-v3/block-executor-escrow.patch",
+        ):
+            run("patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", str(stage / relative), cwd=block)
+        expected = json.loads((stage / "proofs/general-move-v3/overlay-digests.json").read_text())
+        require_digest("paired block executor", tree_digest(block), expected["v3-block-executor"])
+
+        # Resolve only the private research lock. Both A/B builds select the
+        # same environment/manager and differ only in the VM path below.
+        # Paths change after rename, so record relative paths resolved from the
+        # guest working directory rather than temporary staging paths.
+        overrides = []
+        guest = stage / "proofs/chain184-batch-draft"
+        for name, path in (("aptos-vm", vm), ("aptos-block-executor", block),
+                           ("aptos-vm-environment", stage / "patches/aptos-vm-environment-boundary")):
+            overrides += ["--config", f'patch."https://github.com/aptos-labs/aptos-core".{name}.path="{os.path.relpath(path, guest)}"']
+        with (stage / ".native-validation/metadata.json").open("x") as metadata_log:
+            run("cargo", "+1.97.1", "metadata", "--offline", "--format-version", "1",
+                *overrides, cwd=guest, stdout=metadata_log)
 
         # Reserve the destination instead of replacing a directory that
         # appeared while the patches were being applied.
