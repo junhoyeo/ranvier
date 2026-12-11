@@ -107,7 +107,46 @@ contract RecursiveGroth16LocalTest {
         );
     }
 
-    // The two-child candidate settlement fixture is added here once its real Groth16 proof finishes.
+    /// @notice Locks the real #283-#296 candidate two-child settlement aggregate.
+    function testRecursive283296TwoChildSettlementProofAndMutations() public {
+        bytes memory publicValues = vm.readFileBinary("./test/vectors/recursive-283-296-two-child-settlement.public");
+        bytes memory proof = vm.readFileBinary("./test/vectors/recursive-283-296-two-child-settlement.proof");
+        require(publicValues.length == 1041, "settlement public length");
+        require(proof.length == 356, "settlement proof length");
+        require(
+            sha256(publicValues) == 0xd7e523faca3666a29ca6377b9b18625d59144a34f9119790779dbbbc78f9c234,
+            "settlement public hash"
+        );
+        require(
+            sha256(proof) == 0x10c4d0369d5cf3f40af7dec8a779c137f3099fb8d411569faca63dffc005f9ec, "settlement proof hash"
+        );
+
+        SP1Verifier verifier = new SP1Verifier();
+        verifier.verifyProof(CANDIDATE_AGGREGATE_VK, publicValues, proof);
+
+        publicValues[0] = bytes1(uint8(publicValues[0]) ^ 1);
+        _requireRejected(verifier, CANDIDATE_AGGREGATE_VK, publicValues, proof, "altered settlement public accepted");
+        publicValues[0] = bytes1(uint8(publicValues[0]) ^ 1);
+
+        proof[proof.length - 1] = bytes1(uint8(proof[proof.length - 1]) ^ 1);
+        _requireRejected(verifier, CANDIDATE_AGGREGATE_VK, publicValues, proof, "altered settlement proof accepted");
+        proof[proof.length - 1] = bytes1(uint8(proof[proof.length - 1]) ^ 1);
+
+        _requireRejected(
+            verifier,
+            CANDIDATE_AGGREGATE_VK ^ bytes32(uint256(1)),
+            publicValues,
+            proof,
+            "altered settlement key accepted"
+        );
+        _requireRejected(verifier, AGGREGATE_VK, publicValues, proof, "candidate settlement accepted under 326 key");
+
+        // The bind proof cannot stand in for the settlement statement.
+        bytes memory bindProof = vm.readFileBinary("./test/vectors/recursive-283-296-bind.proof");
+        _requireRejected(
+            verifier, CANDIDATE_AGGREGATE_VK, publicValues, bindProof, "bind proof accepted for settlement"
+        );
+    }
 
     function _requireRejected(
         SP1Verifier verifier,

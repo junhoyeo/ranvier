@@ -5,9 +5,12 @@ used compatibility policy 1 for exit-recipient despite its documentation. The
 source recipe now explicitly uses immutable policy 2 and rejects a mutable
 package. The embedded candidate profile now has genesis root `cbc24b90…` and
 profile SHA3 `d924ba56…`; bind and two mixed application chunks reproduce exact
-native/RV64 public values. Real proof/settlement qualification of this changed
-identity is still in progress. Retained #326 proofs describe the historical
-`e8dfb710…` root and must not be reused for the immutable candidate.
+native/RV64 public values. On a fresh private chain this candidate completed
+real compressed child proofs, a bind and a two-child Groth16 aggregate, vault
+settlement, a 40,000-rao native claim and offline stored-GRANDPA verification
+(see the [integration ledger](../../docs/evidence/issues-283-296-integration.md#immutable-candidate-qualification)).
+Retained #326 proofs describe the historical `e8dfb710…` root and must not be
+reused for the immutable candidate.
 
 This program proves a v3 state transition for arbitrary signed Move entry
 functions. Applications are transaction input and state: publishing, calling,

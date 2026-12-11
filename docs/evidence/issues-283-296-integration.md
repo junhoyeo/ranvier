@@ -1,10 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Issues and PRs #283–#296: integration ledger
 
-Status: in progress. One integration branch, `fix/283-296-integration`, starts
-from the already-verified generic v3 implementation at `cc0300df` (PR #327),
-on main `f7cbf0b1`. This document records requirements, not a blanket completion
-or deployment claim. Historical evidence is retained without new transactions.
+Status: every #283–#296 requirement has a disposition and its local evidence on
+this branch. The changed-genesis candidate completed real SP1 proving, private
+native settlement and stored-GRANDPA verification on December 11, 2026 (see
+[Immutable candidate qualification](#immutable-candidate-qualification)). One
+integration branch, `fix/283-296-integration`, starts from the generic v3
+implementation at `cc0300df` (PR #327), on main `f7cbf0b1`. This is not a
+deployment, funding or production-audit claim. Historical evidence is retained
+without new transactions.
 
 | Number | Requirement | Disposition on this branch |
 | --- | --- | --- |
@@ -88,15 +92,15 @@ qualification below.
 - The original research RV64 graph lacked the current executor's v3 cache
   constructors. A private paired block-executor/environment selection now
   resolves that interface; canonical overlay bytes are unchanged. Fresh build
-  and runtime parity remain the acceptance gate.
+  and runtime parity on all four fixtures (#292 above) passed with it.
 - Two clean generic-v3 reconstructions reproduced the historical root and all
   four genesis artifacts, but the new #285 readback discovered that the exit
   recipient package metadata was compatibility policy 1, despite its README
   claiming immutable. The immutable policy is now explicit in Move.toml and
   the genesis builder rejects policy 1. This changes candidate genesis identity.
   Existing #326 proofs remain historical evidence for their original root/key;
-  they are not relabeled as proofs of this candidate. New profile/guest/key and
-  proof qualification is required before declaring the new candidate complete.
+  they are not relabeled as proofs of this candidate. The candidate's own
+  profile, guest, key and proofs are qualified below.
 
 
 ## Immutable candidate execution
@@ -108,6 +112,81 @@ execution agree for bind and two mixed chunks. The new RV64 ELF SHA-256 is
 `4664d52f6e4c81a5ba5904cdfb6baa5fdc0f19a351fd79eba6a950628f38f6ef`;
 all three runs match their native 906 bytes, including publish/call, kept abort,
 refund and nested withdrawal. Rebinding rejects. The source pin now selects
-this execution-qualified candidate; actual compressed/aggregate proof and
-private settlement qualification remain pending. Old proof fixtures remain
-separate regression vectors for their original program key.
+this execution-qualified candidate. Old proof fixtures remain separate
+regression vectors for their original program key.
+
+## Immutable candidate qualification
+
+A fresh isolated spec-498 chain (chain ID 42, genesis
+`0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650`) ran the
+candidate from bind to payout on December 10–11, 2026. The historical #205 and
+#326 chains, proofs and processes were not used. The pinned inputs were the
+generic child ELF `4664d52f…f38f6ef`, the aggregator ELF `90bee2e6…341d6830`
+and aggregate key
+`0x00e353a860f22c2460a384a917cbd48d291773483b33d84ec248d8ea2437e028`. The
+contracts deployed for this run were:
+
+- vault `0x3ed62137c5db927cb137c26455969116bf0c23cb`, artifact SHA-256
+  `1e0aeca2…`, the same artifact as #326
+- verifier `0xc01ee7f10ea4af4673cfff62710e1d7792aba8f3`
+- composer `0x970951a12f975e6762482aca81e57d5a2a4e73f4`
+- inbox `0x875d8514cbe4b2fe46af875e5db100cc7cf63961`
+- instance `0xca99143f9b8dd9fedf19c146a9c29c36fcaf175b0a0ed8baf802d108b58e6d09`
+
+One machine ran the whole workflow on CPU. Every proof stage recorded that its
+pinned inputs were unchanged.
+
+### Real SP1 proofs
+
+| Proof | Wall time | Peak RSS / footprint | Public values SHA-256 |
+| --- | --- | --- | --- |
+| Bind compressed child | 3,299.9 s | 26.5 / 41.9 GB | `d78c60f7…` |
+| Bind aggregate Groth16 (1 child) | 744.8 s | 26.6 / 30.9 GB | `8c8d67ee…` (1041 bytes) |
+| First application compressed child | 11,309.2 s | 31.4 / 45.0 GB | `0ed0548f…` |
+| Second application compressed child | 11,380.2 s | 33.0 / 45.0 GB | `fe169ef2…` |
+| Two-child aggregate Groth16 | 764.8 s | 29.0 / 31.1 GB | `d7e523fa…` (1041 bytes) |
+
+Each child's public values equal its native capture, and the RV64 execute-only
+run produced the same 906 bytes before proving. The aggregates bind child
+public values in order. In `contracts/tao-proof`, the stock v6.1.0 verifier
+accepts both aggregate proofs. It rejects a changed public byte, proof byte or
+key, the historical #326 key, and the bind proof offered for the settlement
+statement (`RecursiveGroth16LocalTest`, 4 passed).
+
+### Native chain receipts and controls (RPC observations)
+
+| Step | Block | Transaction | Gas |
+| --- | --- | --- | --- |
+| Bind aggregate submit | 509 | `0x9fc6b9efe902d67dc40351b58210e055543e00532b4b7f81afe04641cbef5968` | 581,513 |
+| Deposit, 1,000,000,000 rao | 510 | `0x03efe95e4c41d12299e6565e42c6537d5a2a5d1251014dea7d8f58b9ee84fd69` | |
+| Two-child aggregate submit (anchor 512) | 2471 | `0xffbe2de7a6540751c8933c07367153d30cd207a169eb6b87771ba8d6ad4b70f9` | 782,181 |
+| Claim, 40,000 rao | 2472 | `0x23ade179c222fa145ebe9b2254fc1a0f65efa58c452ffba445ab6ee231fb24b0` | 138,326 |
+
+On-chain verifier calls accepted each valid aggregate and rejected a changed
+public value or proof. Before each submission, simulated vault calls rejected a
+mutated proof, a mutated envelope, a duplicated child and a missing child, and
+for the two-child aggregate also reversed children. After acceptance an
+identical resubmission was rejected, and after the claim a replayed claim was
+rejected. Each transaction was sent once from a recorded journal.
+
+### Stored-GRANDPA-authenticated finality
+
+The stored GRANDPA justification at block **2560**, hash
+`0xcb8a2bfdd9d35aa52b58887b71a2910122f885ce5ed45d43677b80c88d9d2728`, covers
+the claim. Offline verifiers use it to authenticate several pieces of evidence:
+
+- the bind, deposit and two-child aggregate Frontier receipts, with their
+  parent and post state roots, signed transaction bytes and expected events
+- the claim receipt, its `OutboxPaid` event and both spent nullifiers
+- beneficiary balance `1,000,000,000,000,000 → 1,000,000,000,040,000` rao
+- vault balance `1,000,000,500 → 999,960,500` rao, which equals deposited
+  principal 1,000,000,000 minus 40,000 paid plus the 500-rao ED reserve
+- a paid-withdrawal counter of 40,000, with the other paid counters at zero
+
+All four verifications were rerun from the retained inputs into fresh output
+directories, and the outputs were identical. As in #326, the GRANDPA verifier
+supports only the pinned development genesis authority set. This authenticates
+one local chain's history; it is not trust in a production authority set.
+
+Evidence root (local, not portable):
+`/Volumes/Extreme SSD/ranvier-build/issues-283-296/qual`.

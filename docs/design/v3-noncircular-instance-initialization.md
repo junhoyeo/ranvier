@@ -1,22 +1,22 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Draft: noncircular v3 instance initialization
+# Noncircular v3 instance initialization
 
-**Status:** the initialization design below is implemented on this branch
-(`fix/283-296-integration`, PR #328); the implemented decisions are frozen with
-verified source anchors in [Implemented decisions (#290)](#implemented-decisions-290)
-below. The candidate qualification run on the isolated private chain is in
-progress and is tracked in `docs/evidence/issues-283-296-integration.md`; this
-document still makes no completed qualification, deployed-instance or funded
-security claim. It requires an independently reviewed genesis, execution
-profile and authority model. In particular, the retained #222 parent and the
-#276 secondary-holder parent are local diagnostics, not candidates for direct
-reuse as the instance-independent genesis described below.
+**Status:** implemented on `fix/283-296-integration` (PR #328). The decisions
+are recorded with source anchors in
+[Implemented decisions (#290)](#implemented-decisions-290). The immutable
+candidate completed a real bind proof, settlement and stored-GRANDPA
+verification on an isolated private chain; see the
+[integration ledger](../evidence/issues-283-296-integration.md#immutable-candidate-qualification).
+That run makes no public deployment, funding or production-security claim, and
+the items marked provisional below remain release gates. The retained #222
+parent and the #276 secondary-holder parent are local diagnostics, not
+candidates for direct reuse as the instance-independent genesis described
+below. The review text after the implemented decisions is kept as the design
+record.
 
 ## Implemented decisions (#290)
 
-Implemented on this branch. Every anchor below was checked against this branch's
-working tree. The qualification run in `docs/evidence/issues-283-296-integration.md`
-is in progress; nothing here claims a completed qualification.
+Every anchor below was checked against this branch's source.
 
 **Unbound representation.** Typed explicit `Unbound`. `BindingState` is an enum
 whose BCS discriminants are part of the profile ABI, `Unbound = 0` and
