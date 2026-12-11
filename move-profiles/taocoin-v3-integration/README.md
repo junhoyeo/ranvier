@@ -28,7 +28,12 @@ Overlay provenance, in order:
    fee custody, transfer-ref confinement, and testnet signer closure.
 5. `patches/zero-bootstrap.patch` — genesis handoff to the secondary holder.
 6. `sources/tao_deposit.move` and `sources/tao_withdraw.move` — #326
-   unbound cursor and the native-recipient withdrawal guard.
+   unbound cursor and the native-recipient withdrawal guard. Both are installed
+   at `0x1` in this genesis, including the qualified #283–#296 candidate. The
+   first line of `tao_withdraw.move` still calls it an isolated prototype "not
+   present in any qualified genesis". That line is stale, but it stays as it is:
+   package metadata carries the module source, so editing it would change the
+   bundle and the qualified genesis root.
 7. `exit-recipient/` — immutable `0xa11ce::exit_recipient` package.
 
 The materializer removes the upstream test derivable authenticator module.  Its
@@ -45,6 +50,8 @@ The #283–#296 consolidation makes the exit package's `upgrade_policy` explicit
 in its Move manifest, and the genesis builder enforces immutable policy 2.
 The earlier #326 builder accepted the CLI default compatibility policy 1; its
 retained genesis and real proofs remain tied to that historical metadata.
-Rebuild the candidate genesis/profile and requalify its guest/key before using
-it for a new settlement. Do not overwrite historical artifacts or substitute
-an old proof for the changed root.
+The rebuilt candidate (root `cbc24b90…`, profile SHA3 `d924ba56…`) has been
+requalified with real SP1 proofs, private native settlement and stored-GRANDPA
+verification; see `docs/evidence/issues-283-296-integration.md`. Any further
+recipe change produces a new root that needs its own requalification. Do not
+overwrite historical artifacts or substitute an old proof for a changed root.

@@ -7,7 +7,8 @@ interface VmRecursiveProof {
     function readFileBinary(string calldata path) external view returns (bytes memory);
 }
 
-/// @notice Locks real recursive Groth16 proofs produced for #326.
+/// @notice Locks real recursive Groth16 proofs produced for #326 and for the
+/// #283-#296 immutable candidate.
 contract RecursiveGroth16LocalTest {
     VmRecursiveProof constant vm = VmRecursiveProof(address(uint160(uint256(keccak256("hevm cheat code")))));
 

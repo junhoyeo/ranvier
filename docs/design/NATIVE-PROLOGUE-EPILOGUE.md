@@ -30,10 +30,16 @@ combined variant can avoid. These results have not been combined with the
 separate layout-cache experiment in PR #241.
 
 [Machine-readable evidence](../evidence/native-prologue-epilogue.json) records
-the ELF and input hashes, exact counters, and public-output hashes. The final
-guest was rerun after recovery of the interrupted session and reproduced the
-earlier combined guest's counters exactly. Both ELFs have SHA-256
-`c041a8a368cef72386e41d79c7ee4dae9b099c6ce8932659613fae6a206599f6`.
+the ELF and input hashes, exact counters, and public-output hashes. The
+recorded rows come from the combined guest rebuilt after the interrupted
+session (`native-both-v2.elf`), SHA-256
+`c041a8a368cef72386e41d79c7ee4dae9b099c6ce8932659613fae6a206599f6`; a second
+rebuild (`native-both-final.elf`) is byte-identical and reproduced its counters.
+An earlier build from the same clean revision (`native-both-v1.elf`, SHA-256
+`b52b6de044c55b606432456e444cba423b27accc8c95e1acb84270274c0d51f9`) produced
+different ELF bytes and counters about 1% away from the recorded rows. These
+guest builds are therefore not bit-reproducible across rebuilds; read the
+counters as measurements of the recorded ELF.
 
 ## Scope and implementation
 
@@ -103,8 +109,8 @@ runner hash and per-fixture root and output digest are in the evidence JSON.
 
 ## Current-integration build and fixture parity
 
-The #283–#296 integration tree (research files byte-identical at `cfc2f79e`
-and every later commit on that branch) was archived by the research preparer
+The #283–#296 integration tree (the five experiment implementation files are
+byte-identical at `cfc2f79e` and every later commit on that branch) was archived by the research preparer
 into a fresh stage outside the checkout. All 19 canonical overlay trees were
 reconstructed and the research VM copy passed its input, patch and output
 digest checks. The preparer pairs the private research block executor and
@@ -113,7 +119,8 @@ inside that archive; the canonical payment preparer, its manifests and locks
 are unchanged. Five portable guards (`test_prepare.py`) cover destination,
 checkout and symlink protection plus the research patch identity.
 
-Fresh current-integration RV64 builds with Rust 1.97.1 `--offline --locked`:
+Fresh current-integration RV64 builds with cargo 1.97.1 and the pinned SP1 RV64
+`rustc` (1.96.0-dev), `--offline --locked`:
 
 | ELF | SHA-256 |
 | --- | --- |
@@ -140,8 +147,10 @@ executor counters, not proof generation.
 The host differential was compiled from the same research stage with its
 explicit Cargo override. Both `native_validation_experiment` tests pass for
 each of the four fixtures (eight invocations): serial and two-worker Block-STM
-outputs and post-state equal the retained Move references, and replayed and
-future sequences are rejected. Running the same binary without a fixture
+outputs and post-state equal the retained Move references, and a replayed
+sequence is rejected on every fixture. The future-sequence probe runs only when
+the fixture has a later transaction from the first sender, so it is exercised
+on the 10- and 100-payment fixtures, not on the 1-payment fixtures. Running the same binary without a fixture
 directory fails both tests with `select a retained reference fixture`; a
 missing input never reports a pass.
 

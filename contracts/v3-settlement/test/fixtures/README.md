@@ -31,9 +31,10 @@ Corroborating raw-byte observation (not yet a typed decode): the instance's
 32 bytes appear inside the #276 genesis payload's published `tao_deposit`
 module data (`parent-b.bcs` offset 91953, behind a BCS 32-byte length prefix,
 and again near the `tao_deposit.Consumed` struct name at offset 343133).
-Regenerating the fixture or the genesis cannot resolve the cycle; it needs
-the noncircular one-time init being drafted by the DA team. Until then this
-harness stays synthetic-only and no vault or PV bytes change.
+Regenerating the fixture or the genesis cannot resolve the cycle. The
+noncircular one-time bind (#290) is now implemented in `AggregateAdmissionV3`,
+but this harness still targets the retained direct-child `NativeAtomicVaultV3`
+and remains synthetic codec/admission-compatibility evidence only.
 
 ## What the harness enforces
 
@@ -50,8 +51,12 @@ the deployment reproduces. Guest-owned fields (roots, versions, counts,
 outputs digest, alpha effects, gas/proving totals, outbox, forced range) are
 guest outputs: they are not asserted against live state, they are bound by
 the strict verifier's byte equality between the admitted public values and
-`public_values.bin`. Focused tests corrupt every required manifest field
-in-memory and require rejection.
+`public_values.bin`. Twenty-one focused tests corrupt the manifest's required
+identity and label fields (format, status, every deployment-derived identity,
+alpha tag, pre root/version, DA commitment, boundary deposit digests and the
+numeric width guards) in memory and require the exact rejection reason. Every
+other field is enforced through the setUp checks, the consuming-path requires
+and the strict verifier's byte equality with `public_values.bin`.
 
 ## Files
 
@@ -79,7 +84,6 @@ in-memory and require rejection.
 | `deployment_derived.queue_checkpoint0` / `.forced_acc_to` | queue accumulator bindings | asserted `== QUEUE.checkpoints(0/forcedTo).hash` |
 | `deployment_derived.enqueue_block` / `.queue_deadline` | enqueue block and `+ DEADLINE_BLOCKS` | asserted against the live queue |
 | `deployment_derived.submitter` / `.enqueuer` | harness pranked identities | asserted against the constants |
-| `deployment_derived.anchor_block` | anchor used at submission | passed to the transition |
 | `guest_owned.*` | guest-produced public-value fields: height, epoch, mode, pre/post roots and versions, input/kept counts, `outputs_sha3_256`, `alpha_effects`, `forced_from/to`, outbox, gas/proving totals, head digest | bound via strict PV byte equality; `alpha_effects` additionally asserted `== keccak256("ranvier/v3/alpha-effects/none/v1")`; `pre_root`/`pre_version` additionally asserted against the vault genesis; `head_sha256` additionally asserted against the file digest and the stored accepted head; widths range-checked |
 | `boundary.old` / `.new` | full nine-field TaoBoundary summaries (all counters explicit, nothing implicitly zero) | old asserted against the stored boundary; new digest/cumulative against the live inbox prefix; rest via admission arithmetic |
 | `deposit_seeds[]` | inbox state the fixture assumes: `index`, `sender`, `receiver`, refund `(1<<200)|sender`, `rao`, `block`, folded `digest` | count enforced; per-seed index/refund/block/digest asserted; digests are instance-derived so a foreign deployment fails here |

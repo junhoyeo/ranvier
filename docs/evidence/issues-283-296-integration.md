@@ -16,7 +16,7 @@ without new transactions.
 | #284 | v6 variable-deposit cost schema and cap, provisional values | Merged earlier. Unchanged; the candidate profile keeps the provisional coefficients and is not called calibrated |
 | #285 | Rebuild the secondary-holder genesis on the final framework, two reproductions | Done on the final #326 recipe. Two clean builds agree; `audit-genesis` rechecks the #285 holder, escrow, supply, principal, feature and publisher invariants and found the mutable exit package, now fixed (policy 2) |
 | #286 | Root-specific authority/asset inventory and limits | Merged earlier. Profile module pins and the genesis audit cover the candidate root |
-| #287 | Synthetic PV/manifest/envelope Forge harness, reproducible codec, negatives | Imported and adapted (24 tests); the codec regenerates both fixture files byte-for-byte; CI compares them |
+| #287 | Synthetic PV/manifest/envelope Forge harness, reproducible codec, negatives | Imported and adapted (24 tests) against the retained direct-child `NativeAtomicVaultV3`, not the aggregate vault; the codec regenerates both fixture files byte-for-byte. CI compares the bytes and runs the Forge suites |
 | #288 | Real guest issuance and 906-byte public values without a prebound instance | Superseded by `proofs/general-move-v3`: deposit issuance runs in the guest, the instance comes from bind, and native/RV64 bytes match. Real proof of the candidate is the qualification below |
 | #289 | Acyclic deployment/instance design | Merged earlier; implemented by the bind-only path |
 | #290 | One-time proof-bound bind, closed pre-bind intake, rollback/replay, native/guest/real proof | Implemented, with the representation, authority, version/count, activation, finality boundary, ED and identity-graph decisions recorded in [the initialization design](../design/v3-noncircular-instance-initialization.md#implemented-decisions-290). Move tests (rebind, pre-bind consume, ordering), executor bind checks, L1 rollback/competing-bind tests, native/RV64 parity, the candidate's real bind Groth16 regression vector and real private qualification below |
@@ -52,7 +52,7 @@ unchanged; a closing decision belongs to the owner.
 | #251, #260 | Parked proving-work drafts ("do not merge"). Witness-size calibration remains #309; provisional coefficients are unchanged here |
 | #253, #254, #266 | Reserved-publisher diagnostics on #236. The reserved-module guard is applied in `check_user_output` and tested on a real output by #317 |
 | #272 | Superseded by the aggregate v3 vault on this branch (`AggregateAdmissionV3`, `AggregateNativeJmtVaultV3`), which adds bind-only initialization and closed pre-bind intake; real native settlement is recorded below |
-| #276 | Escrow, governance-hardening and publisher patches are byte-identical in the v3 recipe; the secondary patch is the reviewed variant. Four #276 holder-store Move tests absent from that variant run against the final framework through `tools/v3-integration-move-tests` (16/16 `transaction_fee` tests pass), next to the executor's untransferable, frozen, non-concurrent holder reader |
+| #276 | Escrow, governance-hardening and publisher patches are byte-identical in the v3 recipe; the secondary patch is the reviewed variant. Four #276 holder-store Move tests absent from that variant run against the final framework through `tools/v3-integration-move-tests` (the `transaction_fee` filter selects 16 tests, all passing: 13 in `0x1::transaction_fee` and 3 `stake` fee tests), next to the executor's untransferable, frozen, non-concurrent holder reader |
 | #277 | Measurement kept; default activation removed (#292/#295) |
 | #281 | Superseded by `v3_withdrawals`, `v3_accounting` and `v3_fees`, which authenticate the boundary from actual VM outputs and state |
 | #285 | Its zero-bootstrap patch is byte-identical in the recipe; its genesis checks are re-run against the final framework by `audit-genesis` (#316's requirement) |
@@ -64,28 +64,57 @@ unchanged; a closing decision belongs to the owner.
 
 Hosted Actions did not run (billing). These are local runs on the exact commit:
 
-- Rust workspace: 264 passed, 0 failed.
+- Rust workspace: 264 passed, 0 failed, 1 ignored.
 - `contracts/v3-settlement` Forge: 61 passed, no skips, including the 24
   synthetic `GuestPvFixtureV3Test` cases and the #290 bind rollback test (mock
   verifier plumbing).
 - Real recursive Groth16 vectors in `RecursiveGroth16LocalTest`: 2 passed (the
-  historical #326 proofs). The candidate's real bind vector added afterwards
-  brings this to 3.
+  historical #326 proofs). The candidate's real bind and two-child vectors added
+  afterwards bring this to 4.
 - `tools/generate_v3_aggregate_vectors.py --check` and the Rust codec
   regenerate the committed fixture bytes exactly.
 - Research isolation guards: 5 passed. Python: 195 passed, 12 skipped
   (`bittensor` not installed).
 - Move: `move` 27, `defi-local` 5, `ethereum-typed-actions` 4; v3 integration
-  Move tests `tao_deposit` 8, `tao_withdraw` 8, `transaction_fee` 16.
+  Move tests `tao_deposit` 8, `tao_withdraw` 8, `transaction_fee` 16 (13 in
+  `0x1::transaction_fee` and 3 `stake` fee tests matched by the filter).
 - Wallet typed-action vectors (#291) pass, and `git diff --check` is clean.
-- Standalone executor suite at `434df5cb`: 143 passed, 0 failed, 10 ignored. No
-  executor, patch or guest source changed after that commit; it is rerun on
-  the final head.
-- Canonical payment preparer, batch manifest/lock, generic guest entrypoint and
-  aggregator child identity remain byte-identical to the inherited source.
+- Standalone executor suite: 143 passed, 0 failed, 10 ignored at `434df5cb` and
+  again at `78558d7f`. After `434df5cb` no executor or patch source changed; the
+  generic guest's embedded profile (`profile.bcs`) and the aggregator child pin
+  changed in `285e6527`.
+- Canonical payment preparer, batch manifest/lock and generic guest entrypoint
+  remain byte-identical to the inherited source. The aggregator child identity
+  (`proofs/settlement-aggregator/child_identity.rs`) changed in `285e6527` to
+  the candidate child ELF `4664d52f…` and verifying key `0x771db3e2…`.
 
 These checks do not replace the candidate's real proof and settlement
 qualification below.
+
+## Review follow-up
+
+A nine-reviewer pass over `98487df6` found no production-code defect. Its
+test, CI and wording findings are fixed here without changing any contract,
+Move, guest or profile source, so the qualified candidate is unchanged:
+
+- `contracts/v3-settlement` Forge: 66 passed (61 plus five new tests). One new
+  test reaches the bind-only `inputCount/keptCount == 1` and zero-boundary
+  rules with composer-valid children; before it, deleting either rule left all
+  61 tests passing. Four new tests cover the aggregate vault's `claimOutbox`
+  and `refundUnconsumed`: per-height outboxes, replay by position and by
+  intent, transfer rollback, withdrawal/refund caps, refunds only after escape
+  and the ED-reserve floor. Deleting the `spentIntent` check or the ED floor
+  check now fails a test. All use mock verifier and mock precompiles.
+- `tools/v3-integration-move-tests/run.py` requires exactly 8, 8 and 16 tests
+  for its filters and now also runs the exit-recipient package's 5 tests.
+- `tools/v3-integration-native/check_build.py` prepares the gitignored genesis
+  host and VM overlay with the existing digest-checked preparers and compiles
+  `genesis` and `audit-genesis`; it passed from a clean export of `98487df6`.
+- CI gains a Forge job (Foundry v1.5.1, solc 0.8.30 checked by SHA-256) and
+  runs the compile gate in the native job. Hosted Actions still have not run.
+- Stale lines in `move-profiles/taocoin-v3-integration/sources/tao_withdraw.move`
+  stay: package metadata embeds the source, so editing a comment would change
+  the qualified genesis root. The profile README records this.
 
 ## Discovered integration defects
 
@@ -96,8 +125,11 @@ qualification below.
 - Two clean generic-v3 reconstructions reproduced the historical root and all
   four genesis artifacts, but the new #285 readback discovered that the exit
   recipient package metadata was compatibility policy 1, despite its README
-  claiming immutable. The immutable policy is now explicit in Move.toml and
-  the genesis builder rejects policy 1. This changes candidate genesis identity.
+  claiming immutable. The immutable policy is now explicit in Move.toml, and the
+  genesis builder rejects any exit-recipient package that is not policy 2. The
+  builder does not check the six `0x1` framework packages' upgrade policy; they
+  have no governance signer, and every batch re-checks their pinned module
+  hashes. This changes candidate genesis identity.
   Existing #326 proofs remain historical evidence for their original root/key;
   they are not relabeled as proofs of this candidate. The candidate's own
   profile, guest, key and proofs are qualified below.
