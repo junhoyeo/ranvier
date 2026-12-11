@@ -1,0 +1,63 @@
+--- a/aptos-framework/sources/aptos_governance.move
++++ b/aptos-framework/sources/aptos_governance.move
+@@ -705,7 +705,7 @@
+ 
+     /// `force_end_epoch()` equivalent but only called in testnet,
+     /// where the core resources account exists and has been granted power to mint Aptos coins.
+-    public entry fun force_end_epoch_test_only(aptos_framework: &signer) acquires GovernanceResponsbility {
++    public entry fun force_end_epoch_test_only(aptos_framework: &signer) {
+         let core_signer = get_signer_testnet_only(aptos_framework, @0x1);
+         system_addresses::assert_aptos_framework(&core_signer);
+         reconfiguration_with_dkg::finish(&core_signer);
+@@ -720,11 +720,9 @@
+ 
+     /// Only called in testnet where the core resources account exists and has been granted power to mint Aptos coins.
+     public fun get_signer_testnet_only(
+-        core_resources: &signer, signer_address: address): signer acquires GovernanceResponsbility {
+-        system_addresses::assert_core_resource(core_resources);
+-        // Core resources account only has mint capability in tests/testnets.
+-        assert!(tao_coin::has_mint_capability(core_resources), error::unauthenticated(EUNAUTHORIZED));
+-        get_signer(signer_address)
++        core_resources: &signer, signer_address: address): signer {
++        // Disabled in the v3 escrow framework; preserve the public signature.
++        abort error::permission_denied(EUNAUTHORIZED)
+     }
+ 
+     #[view]
+@@ -1405,6 +1403,18 @@
+         initialize(aptos_framework, min_voting_threshold, required_proposer_stake, voting_duration_secs);
+     }
+ 
++    #[test(core_resources = @0xa550c18)]
++    #[expected_failure(abort_code = 0x5000b, location = Self)]
++    fun v3_testnet_signer_is_disabled(core_resources: &signer) {
++        let _signer = get_signer_testnet_only(core_resources, @0x1);
++    }
++
++    #[test(core_resources = @0xa550c18)]
++    #[expected_failure(abort_code = 0x5000b, location = Self)]
++    fun v3_force_end_epoch_testnet_path_is_disabled(core_resources: &signer) {
++        force_end_epoch_test_only(core_resources);
++    }
++
+     #[verify_only]
+     public fun initialize_for_verification(
+         aptos_framework: &signer,
+--- a/aptos-framework/sources/aptos_governance.spec.move
++++ b/aptos-framework/sources/aptos_governance.spec.move
+@@ -600,13 +600,9 @@
+         include staking_config::StakingRewardsConfigRequirement;
+     }
+ 
+-    /// Signer address must be @core_resources.
+-    /// signer must exist in MintCapStore.
+-    /// Address @aptos_framework must exist GovernanceResponsbility.
++    /// This testnet-only signer path is disabled in the v3 escrow framework.
+     spec get_signer_testnet_only(core_resources: &signer, signer_address: address): signer {
+-        aborts_if signer::address_of(core_resources) != @core_resources;
+-        aborts_if !exists<tao_coin::MintCapStore>(signer::address_of(core_resources));
+-        include GetSignerAbortsIf;
++        aborts_if true;
+     }
+ 
+     /// Address @aptos_framework must exist StakingConfig.

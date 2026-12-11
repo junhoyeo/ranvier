@@ -21,6 +21,11 @@ contract ForcedQueueV3 {
     uint256 public immutable BLOCK_WORK_CAP;
     uint256 public immutable BLOCK_BYTE_CAP;
     uint256 public immutable WORK_PRICE;
+    /// @notice Maximum raw signed-transaction bytes admitted to the FIFO.
+    /// @dev This must equal the pinned guest profile's
+    /// `max_forced_tx_bytes`: accepting a larger head item would make the
+    /// queue unprovable even though its deadline keeps advancing.
+    uint256 public immutable MAX_TX_BYTES;
 
     struct Checkpoint {
         bytes32 hash;
@@ -52,18 +57,27 @@ contract ForcedQueueV3 {
 
     constructor(address vault, uint256 maxTxWork, uint256 workOverhead, uint256 byteOverhead, uint256 workPerByte,
         uint256 batchWork, uint256 batchBytes, uint256 blockEntryCap, uint256 blockWorkCap,
-        uint256 blockByteCap, uint256 workPrice)
+        uint256 blockByteCap, uint256 workPrice, uint256 maxTxBytes)
     {
         require(vault != address(0) && maxTxWork > 0 && workOverhead > 0 && byteOverhead > 0
             && workPerByte > 0 && batchWork >= 2 && batchBytes >= 2 && blockEntryCap > 0 && blockWorkCap > 0
-            && blockByteCap > 0 && workPrice > 0, "invalid configuration");
-        // At least one byte of input must fit every immutable resource limit,
-        // and the corresponding fee must be representable.
-        uint256 minimumWork = maxTxWork + workOverhead + workPerByte;
-        uint256 minimumBytes = byteOverhead + 1;
-        require(minimumWork <= batchWork / 2 && minimumWork <= blockWorkCap
-            && minimumBytes <= batchBytes / 2 && minimumBytes <= blockByteCap, "unusable limits");
-        require(minimumWork <= type(uint256).max / workPrice, "unusable fee");
+            && blockByteCap > 0 && workPrice > 0 && maxTxBytes > 0, "invalid configuration");
+
+        // A forced item at the profile's exact byte cap must remain
+        // admissible.  Otherwise an attacker could enqueue an L1-valid item
+        // that the pinned guest is unable to consume before its deadline.
+        require(maxTxWork <= type(uint256).max - workOverhead, "unusable limits");
+        uint256 fixedWork = maxTxWork + workOverhead;
+        require(
+            maxTxBytes <= (type(uint256).max - fixedWork) / workPerByte
+                && maxTxBytes <= type(uint256).max - byteOverhead,
+            "unusable limits"
+        );
+        uint256 maximumWork = fixedWork + maxTxBytes * workPerByte;
+        uint256 maximumBytes = byteOverhead + maxTxBytes;
+        require(maximumWork <= batchWork / 2 && maximumWork <= blockWorkCap
+            && maximumBytes <= batchBytes / 2 && maximumBytes <= blockByteCap, "unusable limits");
+        require(maximumWork <= type(uint256).max / workPrice, "unusable fee");
         VAULT = vault;
         MAX_TX_WORK = maxTxWork;
         WORK_OVERHEAD = workOverhead;
@@ -75,6 +89,7 @@ contract ForcedQueueV3 {
         BLOCK_WORK_CAP = blockWorkCap;
         BLOCK_BYTE_CAP = blockByteCap;
         WORK_PRICE = workPrice;
+        MAX_TX_BYTES = maxTxBytes;
         checkpoints[0].hash = keccak256(abi.encode("ranvier/forced-queue/v3", block.chainid, address(this)));
     }
 
@@ -82,7 +97,7 @@ contract ForcedQueueV3 {
     /// byte-dependent overhead. The guest must enforce the same maximum.
     function enqueue(bytes calldata signedTransaction) external payable {
         require(!closed && IForcedQueueVaultV3(VAULT).admissionOpen(), "queue closed");
-        require(signedTransaction.length > 0, "empty entry");
+        require(signedTransaction.length > 0 && signedTransaction.length <= MAX_TX_BYTES, "invalid entry size");
         uint256 work = MAX_TX_WORK + WORK_OVERHEAD + signedTransaction.length * WORK_PER_BYTE;
         uint256 size = signedTransaction.length + BYTE_OVERHEAD;
         require(msg.value == work * WORK_PRICE, "incorrect fee");

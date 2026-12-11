@@ -25,6 +25,7 @@ Proposals and specifications. "Design" here means not deployed.
 | [design/VERIFY-ONCE.md](design/VERIFY-ONCE.md) | What must hold before Move modules can be verified once instead of in every proof. |
 | [design/native-alpha-settlement.md](design/native-alpha-settlement.md) | Early plan for settling subnet alpha natively; sets the workstreams the repository followed. |
 | [design/qualification-v2.md](design/qualification-v2.md) | Draft v2 wire encoding and a small owner-liability model. |
+| [design/runtime-v3/PLAN.md](design/runtime-v3/PLAN.md) | Proposed normal-node v3 execution, proof scheduling, settlement, finality and restart architecture; includes [component status/adapters](design/runtime-v3/COMPONENTS.md), SQL sketch and upstream references. |
 | [design/runtime-compatibility.md](design/runtime-compatibility.md) | Why a contract cannot check the Subtensor runtime it runs on, and the resulting restrictions. |
 | [design/tao-fee-reconciliation.md](design/tao-fee-reconciliation.md) | Offline accounting experiment for gas fees and storage deposits. |
 | [design/tao-local-system-dispatch.md](design/tao-local-system-dispatch.md) | Minting deposits through a Move system call, run locally. |

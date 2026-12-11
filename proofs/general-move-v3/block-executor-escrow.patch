@@ -1,0 +1,72 @@
+--- a/src/code_cache_global_manager.rs
++++ b/src/code_cache_global_manager.rs
+@@ -196,6 +196,7 @@
+     inner: Mutex<ModuleCacheManager<ModuleId, CompiledModule, Module, AptosModuleExtension>>,
+     parent_qualification: Mutex<ParentQualification>,
+     spec_verifier: Option<move_bytecode_verifier::verifier::VerifierConfig>,
++    v3_storage_escrow: bool,
+ }
+ 
+ impl AptosModuleCacheManager {
+@@ -206,6 +207,7 @@
+             inner: Mutex::new(ModuleCacheManager::new()),
+             parent_qualification: Mutex::new(ParentQualification::Cold),
+             spec_verifier: None,
++            v3_storage_escrow: false,
+         }
+     }
+ 
+@@ -215,7 +217,15 @@
+             inner: Mutex::new(ModuleCacheManager::new()),
+             parent_qualification: Mutex::new(ParentQualification::Cold),
+             spec_verifier: Some(config),
+-        }
++            v3_storage_escrow: false,
++        }
++    }
++
++    /// Select the v3 fee ABI only after checking the build-owned execution profile.
++    pub fn new_with_v3_escrow_verifier(config: move_bytecode_verifier::verifier::VerifierConfig) -> Self {
++        let mut manager = Self::new_with_spec_verifier(config);
++        manager.v3_storage_escrow = true;
++        manager
+     }
+ 
+     /// Creates a one-shot diagnostic manager under an explicit parent-validity
+@@ -226,6 +236,7 @@
+             inner: Mutex::new(ModuleCacheManager::new()),
+             parent_qualification: Mutex::new(ParentQualification::Pending(qualification)),
+             spec_verifier: None,
++            v3_storage_escrow: false,
+         }
+     }
+ 
+@@ -274,7 +285,14 @@
+                         Some("state-derived verifier configuration does not match execution spec".to_string()),
+                     ));
+                 }
+-                let environment = AptosEnvironment::new_with_verifier_config(&state_view, expected.clone());
++                if self.v3_storage_escrow && features.is_aggregator_v2_delayed_fields_enabled() {
++                    return Err(invalid_state());
++                }
++                let environment = if self.v3_storage_escrow {
++                    AptosEnvironment::new_with_v3_escrow_config(&state_view, expected.clone())
++                } else {
++                    AptosEnvironment::new_with_verifier_config(&state_view, expected.clone())
++                };
+                 if environment.features() != &features
+                     || environment.gas_feature_version() != gas.feature_version
+                     || environment.gas_params().is_err()
+@@ -330,6 +348,12 @@
+                 AptosModuleCacheManagerGuard::Guard { guard }
+             },
+             None => {
++                if self.v3_storage_escrow {
++                    return Err(VMStatus::error(
++                        move_core_types::vm_status::StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                        Some("v3 module cache manager lock unavailable".to_string()),
++                    ));
++                }
+                 alert_or_println!("Locking module cache manager failed, fallback to empty caches");
+ 
+                 // If this is true, we failed to acquire a lock, and so default storage environment

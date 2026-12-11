@@ -77,7 +77,7 @@ contract NativeAtomicVaultV3Test {
         vm.etch(address(0x80c), address(new MappingMock()).code);
         vm.etch(address(0x80e), address(new BalanceMock()).code);
         TestVerifier verifier = new TestVerifier();
-        AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
+        AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1,16);
         vm.etch(address(0x800), address(new TransferMock()).code);
         vm.deal(address(this), 1e9);
         vault = new TestVault{value: 1e9}(c, address(verifier));

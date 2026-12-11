@@ -1,0 +1,984 @@
+diff --git a/src/aptos_vm.rs b/src/aptos_vm.rs
+index a4c5e6d7..d61f6994 100644
+--- a/src/aptos_vm.rs
++++ b/src/aptos_vm.rs
+@@ -305,6 +305,9 @@ fn is_approved_gov_script(
+ 
+ pub struct AptosVM {
+     is_simulation: bool,
++    // This mode is immutable and comes only from the authenticated,
++    // hash-bound AptosEnvironment constructed by the v3 cache manager.
++    v3_storage_escrow: bool,
+     move_vm: MoveVmExt,
+     /// For a new chain, or even mainnet, the VK might not necessarily be set.
+     pvk: Option<PreparedVerifyingKey<Bn254>>,
+@@ -331,6 +334,7 @@ impl AptosVM {
+ 
+         Self {
+             is_simulation: false,
++            v3_storage_escrow: env.uses_v3_storage_escrow(),
+             move_vm: MoveVmExt::new(env),
+             pvk,
+             // There is no tracing by default because it can only be done if there is access to
+@@ -350,6 +354,11 @@ impl AptosVM {
+         vm
+     }
+ 
++    #[inline(always)]
++    pub(crate) fn uses_v3_storage_escrow(&self) -> bool {
++        self.v3_storage_escrow
++    }
++
+     pub fn new_session<'r, R: AptosMoveResolver>(
+         &self,
+         resolver: &'r R,
+@@ -601,6 +610,10 @@ impl AptosVM {
+             // Option (1) is not ideal, but optimistically, it should allow the network
+             // to continue functioning, less the transactions that run into this problem.
+             if let Err(err) = gas_meter.algebra().check_consistency() {
++                if self.uses_v3_storage_escrow() {
++                    let status: VMStatus = err.finish(Location::Undefined).into();
++                    return (status.clone(), discarded_output(status.status_code()));
++                }
+                 println!(
+                     "[aptos-vm][gas-meter][failure-epilogue] {}",
+                     err.message()
+@@ -609,6 +622,17 @@ impl AptosVM {
+             }
+         }
+ 
++        // V3 accounting errors must never enter the upstream kept-failure
++        // fallback, which would run a legacy epilogue without a guard.
++        if self.uses_v3_storage_escrow()
++            && error_vm_status.status_code() == StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR
++        {
++            return (
++                error_vm_status.clone(),
++                discarded_output(error_vm_status.status_code()),
++            );
++        }
++
+         let txn_status = TransactionStatus::from_vm_status(
+             error_vm_status.clone(),
+             self.features(),
+@@ -623,21 +647,28 @@ impl AptosVM {
+                 // gas). Even if the previous failure occurred while running the epilogue, it
+                 // should not fail now. If it somehow fails here, there is no choice but to
+                 // discard the transaction.
+-                let output = self
+-                    .finish_aborted_transaction(
+-                        prologue_session_change_set,
+-                        gas_meter,
+-                        txn_data,
+-                        resolver,
+-                        module_storage,
+-                        serialized_signers,
+-                        status,
+-                        log_context,
+-                        change_set_configs,
+-                        traversal_context,
+-                    )
+-                    .unwrap_or_else(|status| discarded_output(status.status_code()));
+-                (error_vm_status, output)
++                match self.finish_aborted_transaction(
++                    prologue_session_change_set,
++                    gas_meter,
++                    txn_data,
++                    resolver,
++                    module_storage,
++                    serialized_signers,
++                    status,
++                    log_context,
++                    change_set_configs,
++                    traversal_context,
++                ) {
++                    Ok(output) => (error_vm_status, output),
++                    Err(cleanup_status) if self.uses_v3_storage_escrow() => (
++                        cleanup_status.clone(),
++                        discarded_output(cleanup_status.status_code()),
++                    ),
++                    Err(cleanup_status) => (
++                        error_vm_status,
++                        discarded_output(cleanup_status.status_code()),
++                    ),
++                }
+             },
+             TransactionStatus::Discard(status_code) => {
+                 let discarded_output = discarded_output(status_code);
+@@ -713,6 +744,16 @@ impl AptosVM {
+         let should_create_account_resource =
+             should_create_account_resource(txn_data, self.features(), resolver, module_storage)?;
+ 
++        // The legacy abort-hook retry uses an unmetered recovery path. Until
++        // that path has equivalent metadata accounting, reject it rather than
++        // emit an unguarded v3 epilogue.
++        if self.uses_v3_storage_escrow() && should_create_account_resource {
++            return Err(VMStatus::error(
++                StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                Some("v3 storage escrow does not support abort-hook account creation".to_string()),
++            ));
++        }
++
+         let (previous_session_change_set, fee_statement) = if should_create_account_resource {
+             let mut abort_hook_session =
+                 AbortHookSession::new(self, txn_data, resolver, prologue_session_change_set);
+@@ -798,12 +839,26 @@ impl AptosVM {
+             (prologue_session_change_set, fee_statement)
+         };
+ 
++        let footprint = if self.uses_v3_storage_escrow() {
++            Some(
++                previous_session_change_set
++                    .storage_footprint(resolver.as_executor_view(), module_storage)
++                    .map_err(crate::storage_footprint::into_vm_status)?,
++            )
++        } else {
++            None
++        };
+         let mut epilogue_session = EpilogueSession::on_user_session_failure(
+             self,
+             txn_data,
+             resolver,
+             previous_session_change_set,
+         );
++        if let Some(footprint) = footprint {
++            epilogue_session
++                .set_pre_epilogue_footprint(footprint)
++                .map_err(crate::storage_footprint::into_vm_status)?;
++        }
+ 
+         // Abort information is injected using the user defined error in the Move contract.
+         let status = self.inject_abort_info_if_available(
+@@ -812,8 +867,38 @@ impl AptosVM {
+             log_context,
+             status,
+         );
++        let storage_deposit = if self.uses_v3_storage_escrow() {
++            Some(
++                epilogue_session
++                    .charge_storage(&fee_statement, u64::from(txn_data.gas_unit_price()))
++                    .map_err(crate::storage_footprint::into_vm_status)?,
++            )
++        } else {
++            None
++        };
+         epilogue_session.execute(|session| {
+-            transaction_validation::run_failure_epilogue(
++            if let Some(storage_deposit) = storage_deposit {
++                transaction_validation::run_v3_epilogue(
++                    session,
++                    module_storage,
++                    serialized_signers,
++                    gas_meter.balance(),
++                    fee_statement,
++                    storage_deposit,
++                    txn_data,
++                    self.features(),
++                    traversal_context,
++                    self.is_simulation,
++                )
++                .or_else(|err| {
++                    expect_only_successful_execution(
++                        err,
++                        "transaction_validation::unified_epilogue_v3",
++                        log_context,
++                    )
++                })
++            } else {
++                transaction_validation::run_failure_epilogue(
+                 session,
+                 module_storage,
+                 serialized_signers,
+@@ -824,7 +909,8 @@ impl AptosVM {
+                 log_context,
+                 traversal_context,
+                 self.is_simulation,
+-            )
++                )
++            }
+         })?;
+         epilogue_session.finish(fee_statement, status, change_set_configs, module_storage)
+     }
+@@ -860,8 +946,32 @@ impl AptosVM {
+             gas_meter,
+             u64::from(epilogue_session.get_storage_fee_refund()),
+         );
++        let storage_deposit = if self.uses_v3_storage_escrow() {
++            Some(
++                epilogue_session
++                    .charge_storage(&fee_statement, u64::from(txn_data.gas_unit_price()))
++                    .map_err(crate::storage_footprint::into_vm_status)?,
++            )
++        } else {
++            None
++        };
+         epilogue_session.execute(|session| {
+-            transaction_validation::run_success_epilogue(
++            if let Some(storage_deposit) = storage_deposit {
++                transaction_validation::run_v3_epilogue(
++                    session,
++                    module_storage,
++                    serialized_signers,
++                    gas_meter.balance(),
++                    fee_statement,
++                    storage_deposit,
++                    txn_data,
++                    self.features(),
++                    traversal_context,
++                    self.is_simulation,
++                )
++                .or_else(|err| crate::errors::convert_epilogue_error(err, log_context))
++            } else {
++                transaction_validation::run_success_epilogue(
+                 session,
+                 module_storage,
+                 serialized_signers,
+@@ -872,7 +982,8 @@ impl AptosVM {
+                 log_context,
+                 traversal_context,
+                 self.is_simulation,
+-            )
++                )
++            }
+         })?;
+         let output = epilogue_session.finish(
+             fee_statement,
+@@ -1161,13 +1272,28 @@ impl AptosVM {
+         )?;
+ 
+         // TODO[agg_v1](fix): Charge for aggregator writes
+-        Ok(EpilogueSession::on_user_session_success(
++        let footprint = if self.uses_v3_storage_escrow() {
++            Some(
++                user_session_change_set
++                    .storage_footprint(resolver.as_executor_view(), module_storage)
++                    .map_err(crate::storage_footprint::into_vm_status)?,
++            )
++        } else {
++            None
++        };
++        let mut epilogue_session = EpilogueSession::on_user_session_success(
+             self,
+             txn_data,
+             resolver,
+             user_session_change_set,
+             storage_refund,
+-        ))
++        );
++        if let Some(footprint) = footprint {
++            epilogue_session
++                .set_pre_epilogue_footprint(footprint)
++                .map_err(crate::storage_footprint::into_vm_status)?;
++        }
++        Ok(epilogue_session)
+     }
+ 
+     // Execute a multisig transaction:
+@@ -1193,6 +1319,12 @@ impl AptosVM {
+         change_set_configs: &ChangeSetConfigs,
+         trace_recorder: &mut impl TraceRecorder,
+     ) -> Result<(VMStatus, VMOutput), VMStatus> {
++        if self.uses_v3_storage_escrow() {
++            return Err(VMStatus::error(
++                StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                Some("v3 storage escrow does not support multisig cleanup".to_string()),
++            ));
++        }
+         fail_point!("move_adapter::execute_multisig_transaction", |_| {
+             Err(VMStatus::error(
+                 StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+diff --git a/src/lib.rs b/src/lib.rs
+index 4647d02a..bf20be5d 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -106,6 +106,10 @@
+ pub mod counters;
+ pub mod data_cache;
+ 
++// Compile-time marker required by the profile-pinned v3 executor graph.
++// It is deliberately not a runtime selector.
++pub const RANVIER_V3_ESCROW_ABI_VERSION: u32 = 1;
++
+ pub mod aptos_vm;
+ pub mod block_executor;
+ mod errors;
+@@ -120,6 +124,7 @@ pub mod sharded_block_executor;
+ pub mod system_module_names;
+ pub mod testing;
+ pub mod transaction_metadata;
++mod storage_footprint;
+ mod transaction_validation;
+ pub mod validator_txns;
+ pub mod verifier;
+diff --git a/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs b/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
+index 32da57dc..6466bece 100644
+--- a/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/epilogue.rs
+@@ -11,6 +11,7 @@ use crate::{
+         },
+         AptosMoveResolver, SessionId,
+     },
++    storage_footprint::{self, ChargedStorage},
+     transaction_metadata::TransactionMetadata,
+     AptosVM,
+ };
+@@ -27,6 +28,31 @@ use aptos_vm_types::{
+ use derive_more::{Deref, DerefMut};
+ use move_core_types::vm_status::VMStatus;
+ 
++enum StorageGuard {
++    Legacy,
++    Required,
++    Ready(ChargedStorage),
++}
++
++impl StorageGuard {
++    fn set_charged(&mut self, charged: ChargedStorage) -> anyhow::Result<()> {
++        anyhow::ensure!(
++            matches!(self, Self::Required),
++            "v3 storage guard is not awaiting a charged footprint"
++        );
++        *self = Self::Ready(charged);
++        Ok(())
++    }
++
++    fn into_charged(self) -> anyhow::Result<Option<ChargedStorage>> {
++        match self {
++            Self::Legacy => Ok(None),
++            Self::Required => anyhow::bail!("v3 storage guard missing charged footprint"),
++            Self::Ready(charged) => Ok(Some(charged)),
++        }
++    }
++}
++
+ #[derive(Deref, DerefMut)]
+ pub struct EpilogueSession<'r> {
+     #[deref]
+@@ -34,6 +60,9 @@ pub struct EpilogueSession<'r> {
+     session: RespawnedSession<'r>,
+     storage_refund: Fee,
+     module_write_set: ModuleWriteSet,
++    base_executor_view: &'r dyn aptos_vm_types::resolver::ExecutorView,
++    storage_guard: StorageGuard,
++    pre_epilogue_footprint: Option<storage_footprint::StorageFootprint>,
+ }
+ 
+ impl<'r> EpilogueSession<'r> {
+@@ -92,9 +121,47 @@ impl<'r> EpilogueSession<'r> {
+             session,
+             storage_refund,
+             module_write_set,
++            base_executor_view: resolver.as_executor_view(),
++            storage_guard: if vm.uses_v3_storage_escrow() {
++                StorageGuard::Required
++            } else {
++                StorageGuard::Legacy
++            },
++            pre_epilogue_footprint: None,
+         }
+     }
+ 
++    pub(crate) fn set_pre_epilogue_footprint(
++        &mut self,
++        footprint: storage_footprint::StorageFootprint,
++    ) -> anyhow::Result<()> {
++        anyhow::ensure!(
++            matches!(self.storage_guard, StorageGuard::Required),
++            "legacy epilogue session cannot accept a v3 storage footprint"
++        );
++        anyhow::ensure!(
++            self.pre_epilogue_footprint.is_none(),
++            "v3 pre-epilogue footprint set more than once"
++        );
++        self.pre_epilogue_footprint = Some(footprint);
++        Ok(())
++    }
++
++    pub(crate) fn charge_storage(
++        &mut self,
++        fees: &FeeStatement,
++        gas_price: u64,
++    ) -> anyhow::Result<u64> {
++        let footprint = self
++            .pre_epilogue_footprint
++            .take()
++            .ok_or_else(|| anyhow::anyhow!("v3 storage footprint was not captured"))?;
++        let charged = ChargedStorage::new(footprint, fees, gas_price)?;
++        let deposit = charged.deposit();
++        self.storage_guard.set_charged(charged)?;
++        Ok(deposit)
++    }
++
+     pub fn get_storage_fee_refund(&self) -> Fee {
+         self.storage_refund
+     }
+@@ -110,7 +177,15 @@ impl<'r> EpilogueSession<'r> {
+             session,
+             storage_refund: _,
+             module_write_set,
++            base_executor_view,
++            storage_guard,
++            pre_epilogue_footprint,
+         } = self;
++        if pre_epilogue_footprint.is_some() {
++            return Err(storage_footprint::into_vm_status(anyhow::anyhow!(
++                "v3 storage footprint was not reconciled before epilogue"
++            )));
++        }
+ 
+         let change_set =
+             session.finish_with_squashed_change_set(change_set_configs, module_storage, true)?;
+@@ -118,6 +193,21 @@ impl<'r> EpilogueSession<'r> {
+             UserSessionChangeSet::new(change_set, module_write_set, change_set_configs)?;
+ 
+         let (change_set, module_write_set) = epilogue_session_change_set.unpack();
++        if let Some(charged) = storage_guard
++            .into_charged()
++            .map_err(storage_footprint::into_vm_status)?
++        {
++            let final_footprint = storage_footprint::from_native_views(
++                &change_set,
++                &module_write_set,
++                base_executor_view,
++                module_storage,
++            )
++            .map_err(storage_footprint::into_vm_status)?;
++            charged
++                .ensure_final(&final_footprint)
++                .map_err(storage_footprint::into_vm_status)?;
++        }
+         Ok(VMOutput::new(
+             change_set,
+             module_write_set,
+diff --git a/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs b/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
+index 1696faff..72916a16 100644
+--- a/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/session_change_sets.rs
+@@ -37,6 +37,21 @@ impl UserSessionChangeSet {
+     pub(crate) fn unpack(self) -> (VMChangeSet, ModuleWriteSet) {
+         (self.change_set, self.module_write_set)
+     }
++
++    /// Must run after native storage charging, which annotates writes with
++    /// the final storage metadata used by fee accounting.
++    pub(crate) fn storage_footprint(
++        &self,
++        executor_view: &dyn ExecutorView,
++        module_storage: &impl AptosModuleStorage,
++    ) -> anyhow::Result<crate::storage_footprint::StorageFootprint> {
++        crate::storage_footprint::from_native_views(
++            &self.change_set,
++            &self.module_write_set,
++            executor_view,
++            module_storage,
++        )
++    }
+ }
+ 
+ impl ChangeSetInterface for UserSessionChangeSet {
+@@ -90,6 +105,19 @@ impl SystemSessionChangeSet {
+     pub(crate) fn unpack(self) -> VMChangeSet {
+         self.change_set
+     }
++
++    pub(crate) fn storage_footprint(
++        &self,
++        executor_view: &dyn ExecutorView,
++        module_storage: &impl AptosModuleStorage,
++    ) -> anyhow::Result<crate::storage_footprint::StorageFootprint> {
++        crate::storage_footprint::from_native_views(
++            &self.change_set,
++            &ModuleWriteSet::empty(),
++            executor_view,
++            module_storage,
++        )
++    }
+ }
+ 
+ impl ChangeSetInterface for SystemSessionChangeSet {
+diff --git a/src/storage_footprint.rs b/src/storage_footprint.rs
+new file mode 100644
+index 00000000..8191dced
+--- /dev/null
++++ b/src/storage_footprint.rs
+@@ -0,0 +1,416 @@
++//! Authenticated storage-principal accounting for the pinned v3 escrow ABI.
++//!
++//! This module deliberately has no fixture state, diagnostic allowlist, or
++//! refund minting path. Callers supply the transaction's authenticated base
++//! view and must propagate speculative storage errors unchanged.
++
++use anyhow::{Context, Result, bail, ensure};
++use aptos_aggregator::resolver::TAggregatorV1View;
++use aptos_types::{
++    state_store::{state_key::StateKey, state_value::StateValueMetadata},
++    write_set::{TransactionWrite, WriteOp, WriteOpKind},
++};
++use aptos_vm_types::{
++    abstract_write_op::AbstractResourceWriteOp, change_set::VMChangeSet,
++    module_and_script_storage::module_storage::AptosModuleStorage,
++    module_write_set::ModuleWriteSet, resolver::ExecutorView,
++};
++use move_core_types::language_storage::ModuleId;
++use std::collections::{BTreeMap, BTreeSet};
++
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub(crate) struct Deposits {
++    slot: u64,
++    bytes: u64,
++}
++
++impl Deposits {
++    fn from_metadata(metadata: Option<&StateValueMetadata>) -> Self {
++        metadata.map_or(Self::default(), |metadata| Self {
++            slot: metadata.slot_deposit(),
++            bytes: metadata.bytes_deposit(),
++        })
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct DepositChange {
++    before: Deposits,
++    after: Deposits,
++}
++
++/// Only keys whose refundable principal changes are represented.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub(crate) struct StorageFootprint {
++    changes: BTreeMap<StateKey, DepositChange>,
++    added: u128,
++    removed: u128,
++}
++
++impl StorageFootprint {
++    fn insert(&mut self, key: StateKey, before: Deposits, after: Deposits) -> Result<()> {
++        if before == after {
++            return Ok(());
++        }
++        for (old, new) in [(before.slot, after.slot), (before.bytes, after.bytes)] {
++            if new >= old {
++                self.added = self
++                    .added
++                    .checked_add(u128::from(new - old))
++                    .context("storage principal addition overflow")?;
++            } else {
++                self.removed = self
++                    .removed
++                    .checked_add(u128::from(old - new))
++                    .context("storage principal removal overflow")?;
++            }
++        }
++        ensure!(
++            self.changes
++                .insert(key, DepositChange { before, after })
++                .is_none(),
++            "duplicate changed key"
++        );
++        Ok(())
++    }
++
++    /// Compare every principal-bearing key, not merely total additions/refunds.
++    pub(crate) fn ensure_unchanged(&self, final_footprint: &Self) -> Result<()> {
++        ensure!(
++            self == final_footprint,
++            "storage principal changed after epilogue squash"
++        );
++        Ok(())
++    }
++}
++
++/// Extract refundable-principal changes from native change sets. Metadata must
++/// be read from the authenticated transaction prestate.
++pub(crate) fn storage_footprint(
++    change_set: &VMChangeSet,
++    module_writes: &ModuleWriteSet,
++    mut resource_metadata: impl FnMut(&StateKey) -> Result<Option<StateValueMetadata>>,
++    mut module_metadata: impl FnMut(&StateKey, &ModuleId) -> Result<Option<StateValueMetadata>>,
++    mut aggregator_metadata: impl FnMut(&StateKey) -> Result<Option<StateValueMetadata>>,
++) -> Result<StorageFootprint> {
++    ensure!(
++        change_set.delayed_field_change_set().is_empty(),
++        "delayed fields unsupported by v3 storage escrow"
++    );
++
++    let mut seen = BTreeSet::new();
++    let mut footprint = StorageFootprint::default();
++    let mut record =
++        |key: &StateKey, op: &WriteOp, old: Option<StateValueMetadata>| -> Result<()> {
++            ensure!(
++                seen.insert(key.clone()),
++                "duplicate state key in change set"
++            );
++            match op.write_op_kind() {
++                WriteOpKind::Creation => ensure!(old.is_none(), "creation over existing key"),
++                WriteOpKind::Modification => ensure!(old.is_some(), "modification of missing key"),
++                WriteOpKind::Deletion => {
++                    let metadata = old.as_ref().context("deletion of missing key")?;
++                    ensure!(
++                        metadata == op.metadata(),
++                        "deletion metadata differs from authenticated prestate"
++                    );
++                }
++            }
++            let before = Deposits::from_metadata(old.as_ref());
++            let after = if op.is_delete() {
++                Deposits::default()
++            } else {
++                Deposits::from_metadata(Some(op.metadata()))
++            };
++            footprint.insert(key.clone(), before, after)
++        };
++
++    for (key, write) in change_set.resource_write_set() {
++        let op = match write {
++            AbstractResourceWriteOp::Write(op) => op,
++            AbstractResourceWriteOp::WriteResourceGroup(group) => {
++                ensure!(
++                    group
++                        .inner_ops()
++                        .values()
++                        .all(|(_, layout)| layout.is_none()),
++                    "resource group delayed fields unsupported by v3 storage escrow"
++                );
++                group.metadata_op()
++            }
++            _ => bail!("unmaterialized resource write unsupported by v3 storage escrow"),
++        };
++        record(key, op, resource_metadata(key)?)?;
++    }
++    for (key, write) in module_writes.writes() {
++        ensure!(
++            *key == StateKey::module(write.module_address(), write.module_name()),
++            "module key does not match module id"
++        );
++        record(
++            key,
++            write.write_op(),
++            module_metadata(key, write.module_id())?,
++        )?;
++    }
++    for (key, write) in change_set.aggregator_v1_write_set() {
++        record(key, write, aggregator_metadata(key)?)?;
++    }
++    for key in change_set.aggregator_v1_delta_set().keys() {
++        // The upstream materializer emits `legacy_modification` for V1 deltas,
++        // which deliberately drops write metadata.  That is safe only when the
++        // authenticated existing principal is zero; otherwise the final
++        // materialized write could erase refundable principal.
++        ensure!(
++            seen.insert(key.clone()),
++            "duplicate state key in change set"
++        );
++        let metadata = aggregator_metadata(key)?;
++        ensure!(metadata.is_some(), "aggregator delta for missing key");
++        ensure!(
++            Deposits::from_metadata(metadata.as_ref()) == Deposits::default(),
++            "aggregator delta has refundable principal"
++        );
++    }
++    Ok(footprint)
++}
++
++pub(crate) fn from_native_views(
++    change_set: &VMChangeSet,
++    module_writes: &ModuleWriteSet,
++    executor_view: &dyn ExecutorView,
++    module_storage: &impl AptosModuleStorage,
++) -> Result<StorageFootprint> {
++    storage_footprint(
++        change_set,
++        module_writes,
++        |key| {
++            executor_view
++                .get_resource_state_value_metadata(key)
++                .map_err(anyhow::Error::new)
++        },
++        |_, module| {
++            module_storage
++                .unmetered_get_module_state_value_metadata(module.address(), module.name())
++                .map_err(anyhow::Error::new)
++        },
++        |key| {
++            executor_view
++                .get_aggregator_v1_state_value_metadata(key)
++                .map_err(anyhow::Error::new)
++        },
++    )
++}
++
++/// Preserve native speculative errors. New accounting failures are invariants.
++pub(crate) fn into_vm_status(error: anyhow::Error) -> move_core_types::vm_status::VMStatus {
++    use move_binary_format::errors::{Location, PartialVMError};
++    use move_core_types::vm_status::{StatusCode, VMStatus, err_msg};
++    match error.downcast::<PartialVMError>() {
++        Ok(error) => error.finish(Location::Undefined).into_vm_status(),
++        Err(error) => VMStatus::error(
++            StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++            err_msg(format!("v3 storage escrow footprint: {error:#}")),
++        ),
++    }
++}
++
++pub(crate) struct ChargedStorage {
++    footprint: StorageFootprint,
++    deposit: u64,
++}
++
++impl ChargedStorage {
++    /// Construct only after native storage charging has updated write metadata.
++    pub(crate) fn new(
++        footprint: StorageFootprint,
++        fees: &aptos_types::fee_statement::FeeStatement,
++        gas_price: u64,
++    ) -> Result<Self> {
++        let deposit = u64::try_from(footprint.added).context("storage deposit exceeds u64")?;
++        let refund = u64::try_from(footprint.removed).context("storage refund exceeds u64")?;
++        let gross = fees
++            .gas_used()
++            .checked_mul(gas_price)
++            .context("gross fee overflow")?;
++        ensure!(deposit <= gross, "storage deposit exceeds gross charge");
++        ensure!(
++            deposit <= fees.storage_fee_used(),
++            "storage deposit exceeds native storage charge"
++        );
++        ensure!(
++            refund == fees.storage_fee_refund(),
++            "storage refund differs from native fee statement"
++        );
++        Ok(Self { footprint, deposit })
++    }
++
++    pub(crate) fn deposit(&self) -> u64 {
++        self.deposit
++    }
++
++    pub(crate) fn ensure_final(&self, footprint: &StorageFootprint) -> Result<()> {
++        self.footprint.ensure_unchanged(footprint)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use aptos_aggregator::{
++        bounded_math::SignedU128, delta_change_set::DeltaOp, delta_math::DeltaHistory,
++    };
++    use aptos_types::on_chain_config::CurrentTimeMicroseconds;
++
++    fn metadata(deposit: u64) -> StateValueMetadata {
++        StateValueMetadata::legacy(deposit, &CurrentTimeMicroseconds { microseconds: 1 })
++    }
++
++    fn delta() -> DeltaOp {
++        let mut history = DeltaHistory::new();
++        history.record_success(SignedU128::Positive(1));
++        DeltaOp::new(SignedU128::Positive(1), u128::MAX, history)
++    }
++
++    fn footprint_for(
++        resource_writes: BTreeMap<StateKey, AbstractResourceWriteOp>,
++        aggregator_writes: BTreeMap<StateKey, WriteOp>,
++        aggregator_deltas: BTreeMap<StateKey, DeltaOp>,
++        resource_old: Option<StateValueMetadata>,
++        aggregator_old: Option<StateValueMetadata>,
++    ) -> Result<StorageFootprint> {
++        let change_set = VMChangeSet::new(
++            resource_writes,
++            vec![],
++            BTreeMap::new(),
++            aggregator_writes,
++            aggregator_deltas,
++        );
++        storage_footprint(
++            &change_set,
++            &ModuleWriteSet::empty(),
++            |_| Ok(resource_old.clone()),
++            |_, _| Ok(None),
++            |_| Ok(aggregator_old.clone()),
++        )
++    }
++
++    #[test]
++    fn key_guard_rejects_equal_totals_for_different_keys() {
++        let before = Deposits { slot: 4, bytes: 0 };
++        let after = Deposits::default();
++        let mut left = StorageFootprint::default();
++        left.insert(StateKey::raw(b"left"), before, after).unwrap();
++        let mut right = StorageFootprint::default();
++        right
++            .insert(StateKey::raw(b"right"), before, after)
++            .unwrap();
++        assert_eq!((left.added, left.removed), (right.added, right.removed));
++        assert!(left.ensure_unchanged(&right).is_err());
++    }
++
++    #[test]
++    fn charged_storage_reconciles_native_refund_without_minting() {
++        let mut footprint = StorageFootprint::default();
++        footprint
++            .insert(
++                StateKey::raw(b"refund"),
++                Deposits { slot: 8, bytes: 0 },
++                Deposits::default(),
++            )
++            .unwrap();
++        let fees = aptos_types::fee_statement::FeeStatement::new(5, 0, 0, 0, 8);
++        assert!(ChargedStorage::new(footprint.clone(), &fees, 1).is_ok());
++        let mismatched = aptos_types::fee_statement::FeeStatement::new(5, 0, 0, 0, 7);
++        assert!(ChargedStorage::new(footprint, &mismatched, 1).is_err());
++    }
++
++    #[test]
++    fn aggregator_write_uses_authenticated_aggregator_metadata() {
++        let key = StateKey::raw(b"aggregator");
++        let footprint = footprint_for(
++            BTreeMap::new(),
++            BTreeMap::from([(
++                key,
++                WriteOp::modification(b"value".to_vec().into(), metadata(7)),
++            )]),
++            BTreeMap::new(),
++            None,
++            Some(metadata(3)),
++        )
++        .unwrap();
++
++        assert_eq!(footprint.added, 4);
++        assert_eq!(footprint.removed, 0);
++    }
++
++    #[test]
++    fn aggregator_delta_requires_existing_zero_principal() {
++        let key = StateKey::raw(b"aggregator");
++        let zero = footprint_for(
++            BTreeMap::new(),
++            BTreeMap::new(),
++            BTreeMap::from([(key.clone(), delta())]),
++            None,
++            Some(metadata(0)),
++        )
++        .unwrap();
++        assert_eq!(zero, StorageFootprint::default());
++
++        assert!(
++            footprint_for(
++                BTreeMap::new(),
++                BTreeMap::new(),
++                BTreeMap::from([(key.clone(), delta())]),
++                None,
++                None,
++            )
++            .is_err()
++        );
++        assert!(
++            footprint_for(
++                BTreeMap::new(),
++                BTreeMap::new(),
++                BTreeMap::from([(key, delta())]),
++                None,
++                Some(metadata(1)),
++            )
++            .is_err()
++        );
++    }
++
++    #[test]
++    fn aggregator_delta_cannot_overlap_other_writes() {
++        let key = StateKey::raw(b"overlap");
++        assert!(
++            footprint_for(
++                BTreeMap::from([(
++                    key.clone(),
++                    AbstractResourceWriteOp::Write(WriteOp::modification(
++                        b"resource".to_vec().into(),
++                        metadata(0),
++                    )),
++                )]),
++                BTreeMap::new(),
++                BTreeMap::from([(key.clone(), delta())]),
++                Some(metadata(0)),
++                Some(metadata(0)),
++            )
++            .is_err()
++        );
++        assert!(
++            footprint_for(
++                BTreeMap::new(),
++                BTreeMap::from([(
++                    key.clone(),
++                    WriteOp::modification(b"aggregator".to_vec().into(), metadata(0)),
++                )]),
++                BTreeMap::from([(key, delta())]),
++                None,
++                Some(metadata(0)),
++            )
++            .is_err()
++        );
++    }
++}
+diff --git a/src/transaction_validation.rs b/src/transaction_validation.rs
+index 7bd9e162..6c3005dd 100644
+--- a/src/transaction_validation.rs
++++ b/src/transaction_validation.rs
+@@ -597,6 +597,59 @@ fn run_epilogue(
+     Ok(())
+ }
+ 
++/// Run the profile-pinned v3 storage-escrow epilogue. The caller obtains
++/// `storage_deposit` from authenticated prestate and native charged writes.
++pub(crate) fn run_v3_epilogue(
++    session: &mut SessionExt<impl AptosMoveResolver>,
++    module_storage: &impl ModuleStorage,
++    serialized_signers: &SerializedSigners,
++    gas_remaining: Gas,
++    fee_statement: FeeStatement,
++    storage_deposit: u64,
++    txn_data: &TransactionMetadata,
++    features: &Features,
++    traversal_context: &mut TraversalContext,
++    is_simulation: bool,
++) -> VMResult<()> {
++    let args = vec![
++        serialized_signers.sender(),
++        serialized_signers
++            .fee_payer()
++            .unwrap_or(serialized_signers.sender()),
++        MoveValue::U64(storage_deposit).simple_serialize().unwrap(),
++        MoveValue::U64(fee_statement.storage_fee_refund())
++            .simple_serialize()
++            .unwrap(),
++        MoveValue::U64(txn_data.gas_unit_price().into())
++            .simple_serialize()
++            .unwrap(),
++        MoveValue::U64(txn_data.max_gas_amount().into())
++            .simple_serialize()
++            .unwrap(),
++        MoveValue::U64(gas_remaining.into()).simple_serialize().unwrap(),
++        MoveValue::Bool(is_simulation).simple_serialize().unwrap(),
++        MoveValue::Bool(txn_data.is_orderless())
++            .simple_serialize()
++            .unwrap(),
++    ];
++    session
++        .execute_function_bypass_visibility(
++            &APTOS_TRANSACTION_VALIDATION.module_id(),
++            ident_str!("unified_epilogue_v3"),
++            vec![],
++            args,
++            &mut UnmeteredGasMeter,
++            traversal_context,
++            module_storage,
++        )
++        .map_err(expect_no_verification_errors)?;
++    if features.is_emit_fee_statement_enabled() {
++        emit_fee_statement(session, module_storage, fee_statement, traversal_context)?;
++    }
++    maybe_raise_injected_error(InjectedError::EndOfRunEpilogue)?;
++    Ok(())
++}
++
+ fn emit_fee_statement(
+     session: &mut SessionExt<impl AptosMoveResolver>,
+     module_storage: &impl ModuleStorage,

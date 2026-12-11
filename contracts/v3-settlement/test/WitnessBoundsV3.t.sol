@@ -83,7 +83,7 @@ contract WitnessBoundsV3Test {
     function testActualAdapterChecksBeforeDecodeAndProfile() public {
         vm.chainId(42); vm.deal(address(this), 3e9);
         BoundsVerifier verifier = new BoundsVerifier();
-        AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
+        AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1,16);
         bytes memory b = witness(0,1);
         bytes memory full = abi.encodeWithSignature("claimEscape(bytes32,bytes)", bytes32(uint256(9)), b);
         ActualAdapterHarness adapter = new ActualAdapterHarness{value: 1e9}(c, address(verifier), policy());
@@ -124,7 +124,7 @@ contract WitnessBoundsV3Test {
     function testConstructorRejectsMutatedPolicy() public {
         vm.chainId(42); vm.deal(address(this), 2e9);
         BoundsVerifier verifier = new BoundsVerifier();
-        AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1);
+        AtomicAdmissionV3.QueueConfig memory c = AtomicAdmissionV3.QueueConfig(1,1,1,1,100,100,10,100,100,1,16);
         bytes memory bad = policy(); bad[7] = 0x07;
         try new ActualAdapterHarness{value: 1e9}(c, address(verifier), bad) returns (ActualAdapterHarness) {
             revert("mutated policy accepted");

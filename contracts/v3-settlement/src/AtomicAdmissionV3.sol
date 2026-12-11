@@ -17,7 +17,7 @@ abstract contract AtomicAdmissionV3 {
     struct QueueConfig {
         uint256 maxTxWork; uint256 workOverhead; uint256 byteOverhead; uint256 workPerByte;
         uint256 batchWork; uint256 batchBytes; uint256 blockEntryCap; uint256 blockWorkCap;
-        uint256 blockByteCap; uint256 workPrice;
+        uint256 blockByteCap; uint256 workPrice; uint256 maxTxBytes;
     }
     ForcedQueueV3 public immutable QUEUE;
     ISP1Verifier public immutable verifier;
@@ -57,7 +57,7 @@ abstract contract AtomicAdmissionV3 {
             || verifier_.code.length == 0 || verifierHash_ == bytes32(0) || verifier_.codehash != verifierHash_
             || vkey_ == bytes32(0)) revert Invalid();
         QUEUE = new ForcedQueueV3(address(this), c.maxTxWork, c.workOverhead, c.byteOverhead,
-            c.workPerByte, c.batchWork, c.batchBytes, c.blockEntryCap, c.blockWorkCap, c.blockByteCap, c.workPrice);
+            c.workPerByte, c.batchWork, c.batchBytes, c.blockEntryCap, c.blockWorkCap, c.blockByteCap, c.workPrice, c.maxTxBytes);
         K = k; MAX_ANCHOR_AGE = maxAge; MAX_ENVELOPE_BYTES = maxEnvelope;
         uint256 expiry = QUEUE.DEADLINE_BLOCKS() + maxAge + grace;
         if (expiry >= type(uint256).max - block.number) revert Invalid();

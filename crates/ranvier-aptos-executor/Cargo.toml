@@ -42,6 +42,8 @@ num_cpus = "1"
 [features]
 prepared-entry-reference = []
 v3-genesis = ["dep:ranvier-v3-vm-genesis"]
+# Requires the profile-selected Aptos VM overlay; legacy VM graphs cannot compile it.
+v3-escrow-vm = []
 
 [[example]]
 name = "chain184_v3_genesis_candidate"
