@@ -1,0 +1,13 @@
+{
+  "finalized_hash": "0x346382519fdc7dd9a5f77fe39a7414a5e2ca6ce7694c6badc2e08babcd1a6fc2",
+  "ancestor": {
+    "block_hash": "0x346382519fdc7dd9a5f77fe39a7414a5e2ca6ce7694c6badc2e08babcd1a6fc2",
+    "block_number": 1,
+    "state_root": "0x2e42331ca213e1f1b724ea9aa1028db5bea5cc1ac6cdd4b3ab4773dcaa78f981"
+  },
+  "alias_verifier": "alias absent at supplied root; ROOT FINALITY NOT VERIFIED\nstorage_key=0x20d87d155b8660279cd539f3787891707f2c3d8844cf5f8061dabe50000f60e24a27d0a6a8a54b048460e2526b17a5e2970951a12f975e6762482aca81e57d5a2a4e73f4",
+  "grandpa_export_sha256": "83fdab33efe217ab3ed6bfeb17893e8008309db78e30d80efb1fe682c484c898",
+  "alias_proof_sha256": "1daf8a77c35913d65917b7fe388d64e2e9624bac9a42ca0816b98ec7db013265",
+  "code_proof_sha256": "749eff794e6c67e6e7f97bd9ee87dcf1d1aaed4bcbf2b99cf1f95aeeef8e9b25",
+  "runtime_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e"
+}

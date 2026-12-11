@@ -733,6 +733,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "aptos-resource-viewer"
+version = "0.1.0"
+source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
+dependencies = [
+ "anyhow",
+ "aptos-logger",
+ "aptos-types",
+ "aptos-vm",
+ "aptos-vm-environment",
+ "aptos-vm-logging",
+ "move-binary-format",
+ "move-bytecode-utils",
+ "move-core-types",
+ "move-resource-viewer",
+ "move-vm-runtime",
+ "move-vm-types",
+]
+
+[[package]]
 name = "aptos-runtimes"
 version = "0.1.0"
 source = "git+https://github.com/aptos-labs/aptos-core?rev=e33e3c1b9e8c4780b488df66fed58ee990de8b16#e33e3c1b9e8c4780b488df66fed58ee990de8b16"
@@ -6327,6 +6346,7 @@ dependencies = [
  "aptos-metrics-core",
  "aptos-move-stdlib",
  "aptos-native-interface",
+ "aptos-resource-viewer",
  "aptos-scratchpad",
  "aptos-storage-interface",
  "aptos-transaction-simulation",
@@ -6352,6 +6372,7 @@ dependencies = [
  "num_cpus",
  "once_cell",
  "ranvier-core",
+ "ranvier-v3-vm-genesis",
  "rayon",
  "serde",
  "serde_json",
@@ -6369,6 +6390,29 @@ version = "0.1.0"
 dependencies = [
  "curve25519-dalek 4.1.3",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "ranvier-v3-vm-genesis"
+version = "0.1.0"
+dependencies = [
+ "aptos-cached-packages",
+ "aptos-crypto",
+ "aptos-framework",
+ "aptos-gas-schedule",
+ "aptos-types",
+ "aptos-vm",
+ "aptos-vm-types",
+ "bcs 0.1.4",
+ "bytes",
+ "claims",
+ "move-binary-format",
+ "move-core-types",
+ "move-vm-runtime",
+ "move-vm-types",
+ "once_cell",
+ "rand 0.7.3",
+ "serde",
 ]
 
 [[package]]

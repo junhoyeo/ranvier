@@ -1,0 +1,77 @@
+{
+  "warm_elf_sha256": "c5c9c9aa26c9dd4dc619cfde5b2a557ab92b9a3850a4b69a602ebe32bef372cf",
+  "cold_elf_sha256": "e20357e983119677201b8e97bdfb588a9c7d715ea2d852585111f8a5231c7f74",
+  "cases": [
+    {
+      "case": "ticks-0",
+      "cold_pgu": 128544808,
+      "cold_cycles": 129693403,
+      "warm_pgu": 44377775,
+      "warm_cycles": 39254029,
+      "pgu_reduction_pct": 65.47680478856836,
+      "cycle_reduction_pct": 69.7332107169707,
+      "warm_log_sha256": "04d9363e3e3856d46b72eac7b389e4ea75e93affe838920a6123ee0e90f7263d"
+    },
+    {
+      "case": "ticks-1",
+      "cold_pgu": 137818202,
+      "cold_cycles": 139770772,
+      "warm_pgu": 48752629,
+      "warm_cycles": 43911772,
+      "pgu_reduction_pct": 64.6254063015566,
+      "cycle_reduction_pct": 68.5830081842862,
+      "warm_log_sha256": "474ed94401ae19bfe11ef4686861ae3f7a900f3708a47d2c8372252babde0921"
+    },
+    {
+      "case": "ticks-2",
+      "cold_pgu": 140121619,
+      "cold_cycles": 142750479,
+      "warm_pgu": 51030770,
+      "warm_cycles": 46864704,
+      "pgu_reduction_pct": 63.58108736953717,
+      "cycle_reduction_pct": 67.17019492452981,
+      "warm_log_sha256": "3ed1573a4428182b81af3c10c9456d9075e094d84881531873ffd37330fca0e0"
+    },
+    {
+      "case": "pool-create",
+      "cold_pgu": 127631031,
+      "cold_cycles": 128297348,
+      "warm_pgu": 42347240,
+      "warm_cycles": 36590059,
+      "pgu_reduction_pct": 66.82057672949458,
+      "cycle_reduction_pct": 71.48026863345609,
+      "warm_log_sha256": "a573b9ff4c48dd7e86b2c696489393066390a4a54c69b70d6f8e8181af13cf42"
+    },
+    {
+      "case": "mint",
+      "cold_pgu": 135784541,
+      "cold_cycles": 135908768,
+      "warm_pgu": 44336793,
+      "warm_cycles": 37394057,
+      "pgu_reduction_pct": 67.34768724519236,
+      "cycle_reduction_pct": 72.4859127558275,
+      "warm_log_sha256": "df85e4301974530491bddd87defede2273291d3095b004100c11c03b28dc6b5a"
+    },
+    {
+      "case": "burn",
+      "cold_pgu": 119033578,
+      "cold_cycles": 119192304,
+      "warm_pgu": 35957456,
+      "warm_cycles": 29985009,
+      "pgu_reduction_pct": 69.79217410401627,
+      "cycle_reduction_pct": 74.84316688768764,
+      "warm_log_sha256": "c8820f239e08f052b031c38b917a42f299a9b0b22947df04c93f349a8fcb1a42"
+    },
+    {
+      "case": "collect",
+      "cold_pgu": 120099256,
+      "cold_cycles": 119811177,
+      "warm_pgu": 37550997,
+      "warm_cycles": 31129984,
+      "pgu_reduction_pct": 68.73336417671064,
+      "cycle_reduction_pct": 74.01746249433808,
+      "warm_log_sha256": "f5fa1ea6e61382f14948a43aa42a66ff3e1bd03fe7c47ad3c9cc6e9f9c38b404"
+    }
+  ],
+  "warning": "assumption-only; no verified provenance or safe publication policy"
+}

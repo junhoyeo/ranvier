@@ -45,6 +45,7 @@ jobs:
           "$py" -c 'import bittensor.sp_core'
           cargo build --locked -p ranvier-node --bin ranvier-node
           "$py" tools/generate_parity_fixture.py --node "$CARGO_TARGET_DIR/debug/ranvier-node"
+          "$py" tools/generate_lending_receipt_vectors.py --check
           "$py" tools/generate_v3_aggregate_vectors.py --check
           "$py" proofs/chain184-native-validation-experiment/test_prepare.py
           fixture="$RUNNER_TEMP/v3-pv-fixture"
@@ -104,6 +105,7 @@ jobs:
           "$RUNNER_TEMP/aptos-bin/aptos" --version
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move --fetch-deps-only
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move-profiles/ethereum-typed-actions --fetch-deps-only
+          "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir move-profiles/defi-lending --fetch-deps-only
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir tools/aa-context-probe/move --fetch-deps-only
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ranvier-aptos-executor/Cargo.toml
@@ -120,6 +122,13 @@ jobs:
           "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
           python3 tools/v3-integration-move-tests/run.py --aptos "$aptos" --out "$RUNNER_TEMP/v3-move-tests" \
             --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16"
+      - name: Compile and test lending receipt parity
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          python3 tools/generate_lending_receipt_vectors.py --check
+          "$aptos" move test --package-dir move-profiles/defi-lending --skip-fetch-latest-git-deps
+          "$aptos" move compile --package-dir move-profiles/defi-lending --skip-fetch-latest-git-deps --save-metadata
       - name: Compile the v3 genesis and audit tools from generated inputs
         shell: bash .github/ci/loopback-only {0}
         run: |

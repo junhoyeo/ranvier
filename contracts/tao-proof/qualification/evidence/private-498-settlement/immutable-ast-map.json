@@ -1,0 +1,128 @@
+{
+  "compiler": "0.8.30",
+  "immutable_id_to_declaration": {
+    "1599": {
+      "name": "INBOX_CODEHASH",
+      "node_type": "VariableDeclaration",
+      "src": "3435:39:4"
+    },
+    "1602": {
+      "name": "ED_RESERVE",
+      "node_type": "VariableDeclaration",
+      "src": "3670:34:4"
+    },
+    "2417": {
+      "name": "publications",
+      "node_type": "VariableDeclaration",
+      "src": "1694:55:5"
+    },
+    "2730": {
+      "name": "instance",
+      "node_type": "VariableDeclaration",
+      "src": "1862:33:6"
+    },
+    "2732": {
+      "name": "vkey",
+      "node_type": "VariableDeclaration",
+      "src": "1901:29:6"
+    },
+    "2734": {
+      "name": "proofSystem",
+      "node_type": "VariableDeclaration",
+      "src": "1936:36:6"
+    },
+    "2736": {
+      "name": "executionSpec",
+      "node_type": "VariableDeclaration",
+      "src": "1978:38:6"
+    },
+    "2738": {
+      "name": "feePolicy",
+      "node_type": "VariableDeclaration",
+      "src": "2022:34:6"
+    },
+    "2741": {
+      "name": "verifier",
+      "node_type": "VariableDeclaration",
+      "src": "2062:38:6"
+    },
+    "2744": {
+      "name": "depositRecords",
+      "node_type": "VariableDeclaration",
+      "src": "2106:50:6"
+    },
+    "840": {
+      "name": "instance",
+      "node_type": "VariableDeclaration",
+      "src": "2095:33:3"
+    },
+    "842": {
+      "name": "vkey",
+      "node_type": "VariableDeclaration",
+      "src": "2134:29:3"
+    },
+    "845": {
+      "name": "verifier",
+      "node_type": "VariableDeclaration",
+      "src": "2169:38:3"
+    },
+    "847": {
+      "name": "epoch",
+      "node_type": "VariableDeclaration",
+      "src": "2213:29:3"
+    },
+    "849": {
+      "name": "maturity",
+      "node_type": "VariableDeclaration",
+      "src": "2248:33:3"
+    },
+    "851": {
+      "name": "window",
+      "node_type": "VariableDeclaration",
+      "src": "2287:31:3"
+    },
+    "853": {
+      "name": "limit",
+      "node_type": "VariableDeclaration",
+      "src": "2324:29:3"
+    },
+    "855": {
+      "name": "VAULT",
+      "node_type": "VariableDeclaration",
+      "src": "2359:30:3"
+    }
+  },
+  "inbox_reference_layout_sha256": "aeb35d1803b5a2cf166cb03b1cf1cc3bc42da6e3ebe4b341aad5b268584ce351",
+  "inbox_runtime_template_sha256": "ca6123ea1a28c030c92247e4965dc7f56ad13884b13ebcfa5cf9a66e6b669489",
+  "scope": "Solc 0.8.30 parsed all 25 source paths in pinned 811d93b build-info order; AST mapping only, not finalized code proof",
+  "source_commit": "811d93b",
+  "source_id_to_path": {
+    "0": "src/ISP1Verifier.sol",
+    "1": "src/ITaoDepositRecords.sol",
+    "10": "test/NativePublicationFixture.sol",
+    "11": "test/NativePublicationRedemption.t.sol",
+    "12": "test/NativePublicationSettlement.t.sol",
+    "13": "test/PaymentGroth16Local.t.sol",
+    "14": "test/TaoProofSettlement.t.sol",
+    "15": "test/TaoProofStatement.t.sol",
+    "16": "test/UpstreamPins.t.sol",
+    "17": "test/VersionControl.t.sol",
+    "18": "upstream/src/ISP1Verifier.sol",
+    "19": "upstream/src/v6.0.0/Groth16Verifier.sol",
+    "2": "src/LocalDepositPublication.sol",
+    "20": "upstream/src/v6.0.0/SP1VerifierGroth16.sol",
+    "21": "upstream/src/v6.1.0-498/Groth16Verifier.sol",
+    "22": "upstream/src/v6.1.0-498/SP1VerifierGroth16.sol",
+    "23": "upstream/src/v6.1.0/Groth16Verifier.sol",
+    "24": "upstream/src/v6.1.0/SP1VerifierGroth16.sol",
+    "3": "src/NativePublicationInbox.sol",
+    "4": "src/NativePublicationRedemption.sol",
+    "5": "src/NativePublicationSettlement.sol",
+    "6": "src/TaoProofSettlement.sol",
+    "7": "src/TaoProofStatement.sol",
+    "8": "test/LocalDepositPublication.t.sol",
+    "9": "test/NativePublicationBoundary.t.sol"
+  },
+  "vault_reference_layout_sha256": "ede3927ecbd4a5187a714bc0de3191a0e5b373629e1d022914c137d45a46846d",
+  "vault_runtime_template_sha256": "1405ccc495af9dbd30334201edda7fb367459230a5f878a3beaa607ceb88b6e9"
+}

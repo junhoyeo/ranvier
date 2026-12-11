@@ -1,0 +1,44 @@
+[workspace]
+[package]
+name = "ranvier-clmm-verify-once-miss-diagnostic"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[dependencies]
+sp1-zkvm = { version = "=6.10.0", features = ["bump"] }
+serde = { version = "1", features = ["derive"] }
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "d31fab9d81748e2594be5cd5cdf845786a30562d" }
+ranvier-aptos-executor = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/crates/ranvier-aptos-executor" }
+ranvier-core = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/crates/ranvier-core" }
+aptos-crypto = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+aptos-types = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+move-vm-runtime = { git = "https://github.com/aptos-labs/aptos-core", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+[patch."crates-io"]
+"jsonwebtoken" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/jsonwebtoken-rs256" }
+"keccak" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/patches/keccak" }
+"tiny-keccak" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/patches/tiny-keccak" }
+"ed25519-dalek" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/patches/ed25519-dalek" }
+"ring_016_port" = { package = "ring", path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/ring-0.16.20" }
+"merlin" = { git = "https://github.com/aptos-labs/merlin", rev = "3454ccc85e37355c729ba40e6dac6e867ddf59f5" }
+"rand" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/rand-0.7.3" }
+"rand_core" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/rand_core-0.5.1" }
+[patch."https://github.com/aptos-labs/bcs.git"]
+bcs = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/patches/bcs" }
+
+[patch."https://github.com/aptos-labs/aptos-core"]
+"aptos-vm" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/patches/aptos-vm-guest" }
+"aptos-block-executor" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/patches/aptos-block-executor-verify-once" }
+"aptos-crypto" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-crypto" }
+"aptos-storage-interface" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-storage-interface" }
+"aptos-logger" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-logger" }
+"aptos-runtimes" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-runtimes" }
+"aptos-dkg" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-dkg" }
+"aptos-framework" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-framework" }
+"aptos-types" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-types" }
+"aptos-vm-types" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-vm-types" }
+"move-command-line-common" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/move-command-line-common" }
+"aptos-scratchpad" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-scratchpad" }
+"aptos-experimental-layered-map" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/aptos-experimental-layered-map" }
+"move-vm-metrics" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/.diagnostic-overlays/move-vm-metrics" }
+"move-vm-types" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/patches/move-vm-types-guest" }
+"move-vm-runtime" = { path = "/Users/junhoyeo/ranvier-worktrees/clmm-verify-once-40b48b3-snapshot/patches/move-vm-runtime" }

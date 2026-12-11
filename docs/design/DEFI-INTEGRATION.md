@@ -1,0 +1,188 @@
+# DeFi integration branch
+
+Branch `feat/defi-integration` integrates the functional DeFi, wallet, and
+publication drafts onto current `main` and fills the three gaps that had no
+draft: the lending coordinator, wallet-authorized DeFi actions, and the AMM
+check beside them.
+
+Current base: `origin/main` at `f7cbf0b1` (2026-12-08), including #325's
+SP1 precompile overlays. The branch was first
+assembled on `56b524a2`; the second merge brought in the 251 commits that
+landed on `main` afterwards, including the exit recipient, witness capture,
+shared batch, exit balance, v3 forced queue, and archive PRs.
+
+This document records what came from which pull request, what was deliberately
+left out, and what still cannot be verified on a sandbox host.
+
+## 1. Merged drafts
+
+Merged as merge commits, first onto `origin/main` at `56b524a2` and then onto
+`ccafd009`:
+
+| PR | Branch | What it adds | Status on `main` (2026-12-08) |
+| --- | --- | --- | --- |
+| #222 | `feat/exit-recipient` | Per-signer exit recipient registration, chain-184 v3 draft host, `move/sources/exit_recipient.move` | Open; carried here |
+| #223 | `feat/general-user-output` | Source-only general user output checks, TAO supply accounting, `wire/general_user_output.rs` | Closed; carried here |
+| #227 | `feat/aptos-exit-semantics` | Draft `AptosJMT` exit recipient contracts | Merged |
+| #274 | `feat/aptos-exit-balance` | Draft authenticated TaoCoin exit balance resolver | Merged |
+| #272 | `feat/v3-atomic-vault` | Draft private v3 atomic settlement and escape accounting | Open; carried here |
+| #205 | `feat/publication-withdrawal-v2` | Unified publication withdrawal plan, issuance effects, `chain184_unified` | Closed; carried here |
+| #246 | `feat/ethereum-wallet-native-admission` | Wallet-signed TaoCoin transfers on chain 184 through native admission (`wire::chain184_wallet`) | Merged |
+| #214 | `test/native-defi-publish-http` | CLMM publication/call coverage over the durable ledger and HTTP roles | Merged |
+| #208 | `research/defi-settlement-guest` | DeFi settlement guest investigation and evidence | Closed; documentation archived on `main` |
+| #216 | `feat/general-witness-capture` | Native transaction state witness capture | Merged |
+
+What stays unique to this branch after the `ccafd009` merge:
+
+- The lending package and model, the Keccak-256 and EIP-712 modules, their
+  tests and reference tooling (section 3).
+- Drafts from the branches that are still open (#222, #272) and from the
+  branches that were closed without merging (#205, #223).
+- The evidence archives those drafts carried: `contracts/tao-proof/qualification`
+  (native and private 498 settlement runs), `tools/defi-settlement-scratch`
+  (AA, Aave and CLMM guest diagnostics), `proofs/*` draft harnesses, and the
+  `fixtures/chain184-*` inputs.
+
+The second merge resolved four conflicts:
+
+- `crates/ranvier-aptos-executor/Cargo.toml`: both dev dependencies stay,
+  `aptos-jellyfish-merkle` from `main` and `aptos-resource-viewer` from the
+  branch.
+- `crates/ranvier-aptos-executor/src/wire/general_user_output.rs`: the branch
+  version stays, which turns the TAO supply checks into the public
+  `check_tao_supply` API over `chain184_sparse_alpha`. The
+  `tao_supply_diagnostics` test module that `main` added held the same helpers
+  and tests that this branch already runs against the real API.
+- `docs/audit/DEFI-AUDIT-SCOPE.md` and
+  `docs/design/SETTLEMENT-GUEST-GENERALIZATION.md`: `main`'s archive framing
+  and SPDX headers.
+- `docs/chain184-strict-zero-genesis.md`: `main`'s historical framing and
+  digest table combined with the branch's `draft_genesis_module_audit`
+  section.
+
+## 2. Skipped drafts
+
+Skipped by the brief: `archive/*`, `diagnostics/*`, `research/*` (except #208's
+settlement study, which is documentation the branch needs), and **#277**
+(`experiment/native-prologue-epilogue`), which #292 flagged as changing the
+canonical payment guest default.
+
+Skipped for a concrete reason on this branch:
+
+| PR | Reason |
+| --- | --- |
+| #224 `feat/publish-evidence-commit`, and the stack that depends on it (#235, #236, #257, #261) | Its `[patch."https://github.com/aptos-labs/aptos-core"]` section points `aptos-vm` at `../../.chain184-guest/aptos-vm`, which does not exist in the repository. Merging it would replace a patch that resolves with one that cannot, breaking the executor for every crate in the workspace. Needs the guest patch tree to land first. |
+| #281, #276, #275, #267, #265, #255, #253, #249, #241, #238, #229, #228, #226, #220, #219, #217, #205-adjacent experiments | Left open: overlapping experiment line that supersedes or is superseded by the drafts above; merging them together would put two incompatible `wire.rs` layouts in one tree. Each remains available for its own branch. Most of these, including #229, #267, #226, #219 and #220, have since reached `main` through their own PRs. |
+| #285, #280, #287, #288 | v3 guest diagnostics; no lending, wallet, or AMM code. |
+| #294, #232, #233 | Documentation-only PRs; #294 is a non-draft docs change to `main` and is better merged upstream on its own. It has since been merged. |
+
+## 3. Implemented gaps
+
+### 3.1 Lending coordinator with a TaoCoin fee path (#190, after #195)
+
+- `move-profiles/defi-lending/` is a new local package:
+  - `oracle_guard.move` pins `MAX_AGE_SECS = 60` and `MAX_DECIMALS = 6` and
+    aborts on zero, future-dated, stale, or over-precise prices.
+  - `coordinator.move` is the signed lifecycle: one coordinator per account,
+    exclusive deadline against chain time, 75% max LTV, 80% liquidation
+    threshold, 5% bonus, SHA-256 chained receipt per applied entry. The risk
+    math (`health`, `max_ltv`, withdrawal coverage, liquidation seizure) runs
+    through `mul_div`, which computes `floor(a * b / c)` over a `u256` product
+    because a 10^18 collateral at a 10^18 price overflows `u128` before the
+    threshold and `HEALTH_SCALE` are applied. A liquidation converts the repaid
+    debt into collateral units at the observation price,
+    `seized = applied * (BPS + bonus) * 10^decimals / (price * BPS)`, and caps
+    the repayment at what the remaining collateral covers, so a liquidator can
+    never take more collateral than the position holds.
+  - `lending.move` exposes `supply`, `borrow`, `repay`, `withdraw`,
+    `liquidate`, and `close`; each takes a signer and `fee_amount: u64`,
+    withdraws at least the flat `ENTRY_FEE` from that signer, deposits it to the
+    protocol account, then applies the action. Move aborts roll all of these
+    writes back. Receipts and the reference model use `u128` accounting.
+    On chain 184 the client passes `0x1::tao_coin::TaoCoin`, so the entry fee is
+    paid in the same coin the framework burns for gas.
+- `crates/ranvier-core/src/lending.rs` is the executable reference model of the
+  same rules, including atomic entries (an aborted entry charges no fee and
+  records no receipt), the 256-bit `mul_div` the Move side mirrors with a native
+  `u256`, and receipt-chain verification.
+- `crates/ranvier-core/tests/lending_lifecycle.rs` holds 19 integration tests:
+  full lifecycle, receipt chain, tampering, stale/future/zero price, LTV,
+  withdrawal coverage, liquidation gating and seizure conversion, the 10^18
+  scale-invariance and liquidation-cap cases, `mul_div` exactness, deadline, and
+  close rules, arithmetic/fee/sequence overflow atomicity, oracle precision,
+  and eight receipt vectors shared with actual Move lifecycle executions.
+
+The canonical receipt preimage is raw ASCII `ranvier.lending.receipt.v1`,
+then the previous 32-byte digest (all zero for the first receipt), followed by
+`sequence:u64`, `action:u8`, `amount:u128`, `fee:u128`, `price:u128`,
+`price_updated_at:u64`, `timestamp:u64`, `phase_after:u8`, `collateral:u128`,
+and `debt:u128`. All integers use fixed-width little-endian encoding. The raw
+domain and previous digest have no BCS vector-length prefix. Rust and Move
+execute the same two scenarios against independently generated Python
+`hashlib` vectors; capped repayment records the applied amount.
+
+### 3.2 Wallet-authorized DeFi actions (#191 / #291, after #246)
+
+- `crates/ranvier-core/src/keccak256.rs` is a dependency-free Keccak-256 with
+  published vectors (`""`, `"abc"`, 1000 bytes) and rate-boundary checks.
+- `crates/ranvier-core/src/eip712.rs` is the typed-action schema that extends
+  the transfer-only wallet to Aave `Supply`, `Borrow`, `Repay`, `Withdraw`,
+  `Liquidate`, and CLMM `AmmSwap`. Domain salt commits the instance and the
+  authenticator module; the signed `aptosDigest` binds the Aptos envelope;
+  display strings are signed and cross-checked against exact decimals.
+- `crates/ranvier-core/tests/eip712_vectors.rs` holds six cross-implementation
+  tests against `tools/eip712_reference.py`, an independent Python
+  implementation: domain salt, separator, all six type hashes, all six digests,
+  plus negative controls (domain change, type-hash change, field mutation).
+- `tools/eip712_reference.py` is the independent reference, runnable with
+  `python3 tools/eip712_reference.py`.
+
+Signature recovery (low-S, `v` in 27 or 28, EOA match) stays where it already
+is: the native authenticator and admission in `wire::chain184_wallet` from #246.
+This adapter decides what the wallet shows and what the digest commits to, not
+who signed it.
+
+### 3.3 CLMM AMM beside lending and wallet (#189)
+
+- `move-packages/ranvier-clmm` is unchanged and still builds its Python
+  reference: `cd tools/clmm-reference && python3 -m pytest` returns 14 passed.
+- Aave and CLMM share the same oracle discipline: `defi_local::price::is_stale`
+  and `local_oracle::read_fresh` (existing), mirrored by `oracle_guard` in the
+  lending package, so a stale feed aborts a swap and a supply in the same way.
+- The `AmmSwap` typed action uses the same domain, digest binding, and display
+  checks as the Aave actions, so one wallet surface covers both.
+
+## 4. Local Mac validation (2026-12-08)
+
+The original sandbox checks did not compile the new Move package. The local
+Mac review reproduced compiler errors, receipt/oracle policy mismatches, and
+Rust abort paths that charged fees before returning an error. This revision
+fixes those defects, restores the two dropped general-output guard tests, and
+adds the lending compile/test and independent receipt-vector gates to CI.
+
+The local validation uses Rust 1.97.1, Aptos CLI 7.11.1, SP1 6.10.0's RV64
+toolchain and Foundry 1.5.1. The standalone executor runs with
+`--test-threads=1`, matching CI, because cache-miss diagnostic counters are
+process-global. Results and proof-scope limits are recorded in
+[the local validation report](../evidence/defi-pr324-local-validation.md).
+Hosted CI remains blocked by the account's Actions budget; local checks must
+not be described as a hosted CI pass.
+
+The final architecture is one general serial Move VM execution guest. Payments,
+lending, swaps and new contract publication must use that same guest program
+and verification key. Existing component guests are diagnostic experiments.
+Issue [#326](https://github.com/junhoyeo/ranvier/issues/326) adds a separate
+lightweight recursive aggregator; it does not justify application-specific
+production guests. No test here establishes real lending settlement, full v3
+accounting or eligibility for public deployment.
+
+## 5. Still open for a follow-up
+
+1. `#224` and its stack need the `.chain184-guest` patch tree; then #235, #236,
+   #257, and #261 can be replayed on top of this branch.
+2. Qualify arbitrary publication and DeFi calls under the general v3 guest,
+   including authenticated accounting, forced inclusion, DA and exits.
+3. Wire `eip712::Action` into `wire::chain184_wallet`'s admission so a signed
+   DeFi action reaches a Move entrypoint, once the guest profile admits one.
+4. Move from the coordinator mock to the Aave port's `supply_logic` /
+   `borrow_logic` / `liquidation_logic` with a real reserve and interest model.

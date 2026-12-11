@@ -1,0 +1,161 @@
+{
+  "supply": {
+    "witness_rows": 75,
+    "witness_bytes": 250875,
+    "native_aptos_gas_units": 1137,
+    "cold_cycles": 151680332,
+    "cold_pgu": 152243978,
+    "unscoped_assumed_warm_cycles": 43817684,
+    "unscoped_assumed_warm_pgu": 52539044,
+    "sha256": {
+      "parent.bcs": "9e825d9fab3884a617d038d00ff067c46a2da42f8c89ae323bdbc9d0fcfb1422",
+      "supply-signed.bcs": "e19b12babf65df1e3d10d09b9b1f4607ab8793975d87364842b4a26124daec9d",
+      "witness.bcs": "fa66b5c6a69cae2bd84c3b9a1006c3e45421d0b78925d07da055d1dcf9f319ce",
+      "context.bin": "7cde04c2e0670c8e960d51985ae38d43605f06b65005d2bd7723a2771101df33",
+      "supply-output.bcs": "f079b70bf747f0b0d8e7c12189fdb4c934eb87c6bad81715f9faf8a3e54b87a2",
+      "expected-public.bin": "9606e09e558737462738e094a93e112361466df52174b3e453b9f8f39c95bb78"
+    }
+  },
+  "withdraw": {
+    "witness_rows": 73,
+    "witness_bytes": 247987,
+    "native_aptos_gas_units": 40,
+    "cold_cycles": 149367163,
+    "cold_pgu": 150004163,
+    "unscoped_assumed_warm_cycles": 42592664,
+    "unscoped_assumed_warm_pgu": 51264937,
+    "sha256": {
+      "parent.bcs": "574c0eb5cb3f2506168c43cbcdd6e1d3cb54eec9ef54c860a5d9aaa8015c7216",
+      "supply-signed.bcs": "5f7780d5bb5eb84bbd463b380068d15852f1b9e7b2f3364fd13cc3711f3910fa",
+      "witness.bcs": "b55c7b15bc23ea233043e35068a1aa1b2677727aad9c9b756d57f3aaa9597a11",
+      "context.bin": "9d9de3c646440578105bfbaa0d992acd685b23360f021cde97578899315efadd",
+      "supply-output.bcs": "46414098733b13f612dd18ccbbb23d30c47ce6eb2e65fa3a42cf6a325e2d20f8",
+      "expected-public.bin": "ce500aa277bd03237bea68fa06f1c141e1b1c2c7245b9509d5b269f7b6825893"
+    }
+  },
+  "borrow": {
+    "witness_rows": 92,
+    "witness_bytes": 289761,
+    "native_aptos_gas_units": 621,
+    "cold_cycles": 173510281,
+    "cold_pgu": 173733568,
+    "unscoped_assumed_warm_cycles": 52476304,
+    "unscoped_assumed_warm_pgu": 61951603,
+    "sha256": {
+      "parent.bcs": "c5e00edc8c177de8641e8df584a82d654a978714839fa75e8c45695857490bc8",
+      "supply-signed.bcs": "c81d9875126c5ba2b325b81793fe4e3fe643259d4587787782f74e824b98391c",
+      "witness.bcs": "f69f4ac91e203152edaaea4c94e854ff8e06a26e3ecdbd6c80a901d9c722e089",
+      "context.bin": "34ffb3a34e66165f6da0e051069439af7b2520ae5989a7cb5aa4110f5c32f5fc",
+      "supply-output.bcs": "04e79cfac669711b577fbe5bf94639b0c0eb343fb6e77cd179804a12700d8926",
+      "expected-public.bin": "d3e29566a13d2ec35e57700c189b0385cac255f74cefcd4c6990834fc2716aca"
+    }
+  },
+  "repay": {
+    "witness_rows": 76,
+    "witness_bytes": 254039,
+    "native_aptos_gas_units": 43,
+    "cold_cycles": 151392751,
+    "cold_pgu": 151933639,
+    "unscoped_assumed_warm_cycles": 44172469,
+    "unscoped_assumed_warm_pgu": 52788368,
+    "sha256": {
+      "parent.bcs": "0a9b4f927841d4223c941390b9b03700ac96377023d2bdce28b9c99b28131e47",
+      "supply-signed.bcs": "1ae819e5996be610c5efc144886df841d3171010bd5321cb7fd904372d97dae5",
+      "witness.bcs": "3f96c5e9e76c8079375a39fb9ddf68785c31906a91c62d155e3afb31248ea54f",
+      "context.bin": "9dab8cab37db45745f1bed2a804847bd0aa738a481dde970772591e981963187",
+      "supply-output.bcs": "3eed28300803365f609ed0f6d0bbe894d9fc3d0f662dcfcf1f4a4f8e8e0107ae",
+      "expected-public.bin": "1044cb6f916ae00d4a61af6124b13052b4b7f9faacf54b56b56ff46e57c119a4"
+    }
+  },
+  "liquidation": {
+    "witness_rows": 95,
+    "witness_bytes": 295689,
+    "native_aptos_gas_units": 610,
+    "cold_cycles": 180509361,
+    "cold_pgu": 180004927,
+    "unscoped_assumed_warm_cycles": 58532660,
+    "unscoped_assumed_warm_pgu": 67328062,
+    "sha256": {
+      "parent.bcs": "a5125f820cf04f6f7e21dcf0adfb5ffbe881c4f54565566020b081dc8978a866",
+      "supply-signed.bcs": "6733785f813068f9c590d4f0cd5fe6e4129bc2e768e90bd18cdcdb6efc83bf38",
+      "witness.bcs": "31275e178fa6a8af5236a486c9fff1f5ce11e597bb079bf96190c790e0cd3c72",
+      "context.bin": "30307115f94e789c6390a4858098dfaadff17172a0a349b5ca5bd1f80904efe8",
+      "supply-output.bcs": "221d491dbaf25387110b9607e34ab7b34dd16f79e955d5cd7389556e68b6e185",
+      "expected-public.bin": "cd0911b28411dea9090e737d0570e2daf96f06681f7a83afa441f3d465e61c6a"
+    }
+  },
+  "scoped_diagnostic": {
+    "elf_sha256": "def1570c7875c032af66c9abbada539acdd240fa1c9e310c94705ec8ee9b24e7",
+    "manifest_sha256": "bb020cdf6588a88aba6405c5c8d4d1a0ef8f97c16e71ff366115fa9179eb477e",
+    "lock_sha256": "cd1cfe58d676eeaf2cdeaf9a99ad167060066166d3f7be2c3c3d4c1bce1d13a0",
+    "supply": {
+      "cold_cycles": 151936501,
+      "cold_pgu": 152487894,
+      "assumed_warm_cycles": 44070708,
+      "assumed_warm_pgu": 52791062
+    },
+    "borrow": {
+      "cold_cycles": 173748837,
+      "cold_pgu": 173963625,
+      "assumed_warm_cycles": 52759784,
+      "assumed_warm_pgu": 62234966
+    },
+    "initial_worktree_head_before_build": "34409c4a2c73c04fb40a96ac622bbc0a4c9d57f3",
+    "source_provenance": "unattributed: live dependency tree changed during build; not reliably the initial HEAD"
+  },
+  "scoped_fixed_diagnostic": {
+    "snapshot_commit": "40b48b34ba9ea12f4f40f6d2b31b3547fd4a6294",
+    "snapshot_git_archive_tar_sha256": "9d289309badd2043b649ce5b5373b0752a19f0b101e528ace407d8c3aa8d950e",
+    "guest_main_sha256": "03a3253ac7d4ea6bd827d5a59063fcccffb7d176e7819411db68afca71dcea24",
+    "overlay_manifest_sha256": "c64dcdf07a4e9d965bd2fffec1e510601e8bc8a485a6d7f66fbd3e95bd0d29bf",
+    "elf_sha256": "0fb65fdf99324b09978454376e7cceed4a6087e165bd81eea44dd00370b81bb0",
+    "cargo_lock_sha256": "cd1cfe58d676eeaf2cdeaf9a99ad167060066166d3f7be2c3c3d4c1bce1d13a0",
+    "cargo_manifest_sha256": "f22d02ce527fbe8fbf5c859b73b7a0346d6643e3563b220291cf68d6753a8191",
+    "cases": {
+      "supply": {
+        "cold": {
+          "pgu": 152482778,
+          "cycles": 151929894,
+          "exit": 0,
+          "matches_native": true
+        },
+        "warm": {
+          "pgu": 52793971,
+          "cycles": 44075014,
+          "exit": 0,
+          "matches_native": true
+        }
+      },
+      "borrow": {
+        "cold": {
+          "pgu": 173959488,
+          "cycles": 173743420,
+          "exit": 0,
+          "matches_native": true
+        },
+        "warm": {
+          "pgu": 62235419,
+          "cycles": 52762014,
+          "exit": 0,
+          "matches_native": true
+        }
+      }
+    },
+    "snapshot_tracked_tree_clean_before_and_after": true,
+    "copied_overlay_hashes_unchanged_after": true
+  },
+  "scoped_strong_gate": {
+    "snapshot_commit": "40b48b34ba9ea12f4f40f6d2b31b3547fd4a6294",
+    "elf_sha256": "6fe880c03d334f8476c2aae2b1e4c16581aacd7bcc0b24f98078ad7141797834",
+    "guest_main_sha256": "d8dc5c10123b7af24fc88c14e636b7ce1d5ae8db8bb6c239911f92a72f5518e0",
+    "cargo_manifest_sha256": "5bd0ee184e184dff72987d09f499471ff3b4b3dd01e67e9cfd706cb03daed430",
+    "cargo_lock_sha256": "439dc4f1e1bb02704f26c9d8f71a438d040e9f19e46b8af958e633d8d0d51d90",
+    "guest_public_log_sha256": {
+      "supply-cold": "7720807bc8c3e8f0d5bc26fbee6f6d28515b2e60130d7d189285f9103c268cde",
+      "supply-warm": "c2b9361a226cc502e2a8ad8db32e9a25b4e0ef3e1302b3b34b153003ef6f6d2c",
+      "borrow-cold": "1aad7c3e3d227738caf662aa8032b8f5301c72911e99b4642075374821b9dbcd",
+      "borrow-warm": "babef0e2c02df87e7c951fdc0b269758515a342ff5e1ec0902b3070997957fe5"
+    },
+    "summary_file": "scoped-strong-summary.json"
+  }
+}

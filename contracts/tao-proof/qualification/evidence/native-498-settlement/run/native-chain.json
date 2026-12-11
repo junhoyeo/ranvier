@@ -1,0 +1,48 @@
+{
+  "args": [
+    "/usr/bin/sandbox-exec",
+    "-p",
+    "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))",
+    "/Users/junhoyeo/ranvier-worktrees/subtensor-v498-native-target-24df82f/production/node-subtensor",
+    "--chain",
+    "/Users/junhoyeo/ranvier-worktrees/205-native-pilot-4bfd547f/spec.json",
+    "--validator",
+    "--base-path",
+    "/Users/junhoyeo/ranvier-worktrees/205-native-pilot-4bfd547f/db",
+    "--keystore-path",
+    "/Users/junhoyeo/ranvier-worktrees/205-native-pilot-4bfd547f/keystore",
+    "--unsafe-force-node-key-generation",
+    "--experimental-rpc-endpoint",
+    "listen-addr=127.0.0.1:55998,methods=unsafe",
+    "--listen-addr",
+    "/ip4/127.0.0.1/tcp/0",
+    "--reserved-only",
+    "--state-pruning",
+    "archive",
+    "--no-mdns",
+    "--no-telemetry",
+    "--no-prometheus",
+    "--offchain-worker",
+    "never"
+  ],
+  "authority": "//One",
+  "binary": "/Users/junhoyeo/ranvier-worktrees/subtensor-v498-native-target-24df82f/production/node-subtensor",
+  "binary_sha256": "7f6fa5ff77bd71d4479b87e2d0be6983c5227858515cd785d90fd02f91123b05",
+  "db_identity": [
+    16777234,
+    837760086
+  ],
+  "keystore_identity": [
+    16777234,
+    837760085
+  ],
+  "pid": 47161,
+  "process_start": "Sun Dec  6 16:14:32 2026",
+  "rpc_port": 55998,
+  "runtime_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "sandbox_profile": "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))",
+  "spec_sha256": "408c211359eb8db66de568dd092fb3b64cf77cdefa96f4506f4774f415ce7d16",
+  "supervisor_executable": "/Users/junhoyeo/.local/share/uv/python/cpython-3.14.0-macos-aarch64-none/bin/python3.14",
+  "supervisor_pid": 47160,
+  "supervisor_start": "Sun Dec  6 16:14:32 2026"
+}

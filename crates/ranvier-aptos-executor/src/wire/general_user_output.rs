@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Shared per-output checks. These do not authenticate publication or the execution profile.
+//! Source-only checks for a future general user executor. Not an admission path.
+use super::{chain184_sparse_alpha, chain83_alpha::Supply};
 use anyhow::{bail, ensure, Context, Result};
 use aptos_types::{
     access_path::Path,
@@ -128,6 +129,96 @@ fn check_keyless_members(old: Option<&[u8]>, new: Option<&[u8]>) -> Result<()> {
     Ok(())
 }
 
+/// This must come from the authenticated pinned spec, not the transaction.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FeeProfile {
+    Burn,
+    TransferToHolder,
+}
+
+fn total(supply: &Supply) -> Result<u128> {
+    let coin = supply.coin.context("missing coin supply")?;
+    let fungible = supply.fungible.context("missing fungible supply")?;
+    let total = coin.checked_add(fungible).context("supply overflow")?;
+    ensure!(supply.total == Some(total), "inconsistent total supply");
+    Ok(total)
+}
+
+fn check_delta(
+    before: &Supply,
+    after: &Supply,
+    profile: FeeProfile,
+    fee_burn: u128,
+    withdrawal: u128,
+) -> Result<()> {
+    let fee = match profile {
+        FeeProfile::Burn => fee_burn,
+        FeeProfile::TransferToHolder => 0,
+    };
+    let expected = total(before)?
+        .checked_sub(fee)
+        .and_then(|v| v.checked_sub(withdrawal))
+        .context("supply underflow")?;
+    ensure!(total(after)? == expected, "incorrect TAO supply delta");
+    Ok(())
+}
+
+fn check_tao_pairing(state: &impl TStateView<Key = StateKey>) -> Result<()> {
+    use aptos_types::{
+        account_config::{ObjectGroupResource, TypeInfoResource},
+        state_store::table::TableHandle,
+    };
+    use move_core_types::move_resource::MoveStructType;
+    let group_key =
+        StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
+    let group_value = state
+        .get_state_value(&group_key)?
+        .context("missing TAO metadata group")?;
+    let group: ObjectGroupResource = bcs::from_bytes(group_value.bytes())?;
+    let pair = group
+        .group
+        .get(&"0x1::coin::PairedCoinType".parse()?)
+        .context("missing TAO pairing")?;
+    let pair = TypeInfoResource::try_from_bytes(pair)?;
+    ensure!(
+        pair.account_address == AccountAddress::ONE
+            && pair.module_name == b"tao_coin"
+            && pair.struct_name == b"TaoCoin",
+        "wrong TAO pairing"
+    );
+    let key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::coin::CoinConversionMap".parse()?,
+    )?;
+    let value = state
+        .get_state_value(&key)?
+        .context("missing coin conversion map")?;
+    let handle: TableHandle = bcs::from_bytes(value.bytes())?;
+    let value = state
+        .get_state_value(&StateKey::table_item(&handle, &bcs::to_bytes(&pair)?))?
+        .context("missing reverse TAO pairing")?;
+    let linked: AccountAddress = bcs::from_bytes(value.bytes())?;
+    ensure!(linked == AccountAddress::TEN, "wrong reverse TAO pairing");
+    Ok(())
+}
+
+/// Both views must be authenticated pre/post transaction views. `fee_burn` and
+/// `withdrawal` must be derived from the pinned fee profile and validated VM
+/// output/outbox, never accepted from the envelope. Issuance is separate (#205).
+pub fn check_tao_supply(
+    before: &impl TStateView<Key = StateKey>,
+    after: &impl TStateView<Key = StateKey>,
+    profile: FeeProfile,
+    fee_burn: u128,
+    withdrawal: u128,
+) -> Result<()> {
+    check_tao_pairing(before)?;
+    check_tao_pairing(after)?;
+    let old = chain184_sparse_alpha::supply(before)?;
+    let new = chain184_sparse_alpha::supply(after)?;
+    check_delta(&old, &new, profile, fee_burn, withdrawal)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +241,13 @@ mod tests {
                 .freeze()
                 .unwrap(),
         )
+    }
+    fn supply(coin: u128, fungible: u128) -> Supply {
+        Supply {
+            total: coin.checked_add(fungible),
+            coin: Some(coin),
+            fungible: Some(fungible),
+        }
     }
     #[test]
     fn rejects_both_epoch_event_encodings() {
@@ -177,6 +275,29 @@ mod tests {
             );
             assert!(check_user_output(&empty_state(), &output, &[]).is_err());
         }
+    }
+    #[test]
+    fn output_guard_reads_the_immediate_keyless_prestate() {
+        use aptos_types::state_store::state_value::StateValue;
+        use move_core_types::language_storage::StructTag;
+        use std::collections::BTreeMap;
+        let key = StateKey::resource_group(
+            &AccountAddress::ONE,
+            &"0x1::keyless_account::Group".parse().unwrap(),
+        );
+        let mut state = empty_state();
+        let mut members = BTreeMap::<StructTag, Vec<u8>>::new();
+        members.insert(
+            "0x1::keyless_account::Configuration".parse().unwrap(),
+            vec![1],
+        );
+        state.values.insert(
+            key.clone(),
+            StateValue::new_legacy(bcs::to_bytes(&members).unwrap().into()),
+        );
+        assert!(check_user_output(&state, &output(key.clone()), &[]).is_err());
+        state.values.remove(&key);
+        assert!(check_user_output(&state, &output(key), &[]).is_ok());
     }
     #[test]
     fn reserved_modules_and_config_only() {
@@ -224,27 +345,52 @@ mod tests {
         assert!(check_user_output(&empty_state(), &output(StateKey::raw(b"bad")), &[]).is_err());
     }
     #[test]
-    fn output_guard_reads_the_immediate_keyless_prestate() {
-        use aptos_types::state_store::state_value::StateValue;
-        use move_core_types::language_storage::StructTag;
-        use std::collections::BTreeMap;
-        let key = StateKey::resource_group(
-            &AccountAddress::ONE,
-            &"0x1::keyless_account::Group".parse().unwrap(),
-        );
+    fn tao_pairing_requires_both_directions() {
+        use aptos_types::{
+            account_config::{ObjectGroupResource, TypeInfoResource},
+            state_store::{state_value::StateValue, table::TableHandle},
+        };
+        use move_core_types::move_resource::MoveStructType;
         let mut state = empty_state();
-        let mut members = BTreeMap::<StructTag, Vec<u8>>::new();
-        members.insert(
-            "0x1::keyless_account::Configuration".parse().unwrap(),
-            vec![1],
+        assert!(check_tao_pairing(&state).is_err());
+        let pair = TypeInfoResource {
+            account_address: AccountAddress::ONE,
+            module_name: b"tao_coin".to_vec(),
+            struct_name: b"TaoCoin".to_vec(),
+        };
+        let mut group = ObjectGroupResource::default();
+        group.insert(
+            "0x1::coin::PairedCoinType".parse().unwrap(),
+            bcs::to_bytes(&pair).unwrap(),
         );
+        let group_key =
+            StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
         state.values.insert(
-            key.clone(),
-            StateValue::new_legacy(bcs::to_bytes(&members).unwrap().into()),
+            group_key,
+            StateValue::new_legacy(bcs::to_bytes(&group).unwrap().into()),
         );
-        assert!(check_user_output(&state, &output(key.clone()), &[]).is_err());
-        state.values.remove(&key);
-        assert!(check_user_output(&state, &output(key), &[]).is_ok());
+        let map_key = StateKey::resource(
+            &AccountAddress::ONE,
+            &"0x1::coin::CoinConversionMap".parse().unwrap(),
+        )
+        .unwrap();
+        let handle = TableHandle(AccountAddress::ONE);
+        state.values.insert(
+            map_key,
+            StateValue::new_legacy(bcs::to_bytes(&handle).unwrap().into()),
+        );
+        assert!(check_tao_pairing(&state).is_err());
+        let item = StateKey::table_item(&handle, &bcs::to_bytes(&pair).unwrap());
+        state.values.insert(
+            item.clone(),
+            StateValue::new_legacy(bcs::to_bytes(&AccountAddress::ONE).unwrap().into()),
+        );
+        assert!(check_tao_pairing(&state).is_err());
+        state.values.insert(
+            item,
+            StateValue::new_legacy(bcs::to_bytes(&AccountAddress::TEN).unwrap().into()),
+        );
+        assert!(check_tao_pairing(&state).is_ok());
     }
     #[test]
     fn keyless_only_protects_configuration_members() {
@@ -276,175 +422,31 @@ mod tests {
             check_keyless_members(Some(&bcs::to_bytes(&old).unwrap()), Some(b"invalid")).is_err()
         );
     }
-
-    mod tao_supply_diagnostics {
-        //! `fee_burn` and `withdrawal` below are synthetic test values. A real
-        //! check would need authenticated pre/post views, a fee burn derived from
-        //! the pinned fee profile, and a withdrawal validated against the VM
-        //! output/outbox before any admission use. Issuance remains the exact
-        //! effect checks of the publication-withdrawal qualification (#205
-        //! lineage) and is not modeled here.
-
-        use super::*;
-        use crate::wire::chain83_alpha::Supply;
-
-        /// Historical fee-profile shape. A production input must come from the
-        /// authenticated pinned spec, never from transaction input.
-        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        enum FeeProfile {
-            Burn,
-            TransferToHolder,
-        }
-
-        fn total(supply: &Supply) -> Result<u128> {
-            let coin = supply.coin.context("missing coin supply")?;
-            let fungible = supply.fungible.context("missing fungible supply")?;
-            let total = coin.checked_add(fungible).context("supply overflow")?;
-            ensure!(supply.total == Some(total), "inconsistent total supply");
-            Ok(total)
-        }
-
-        fn check_delta(
-            before: &Supply,
-            after: &Supply,
-            profile: FeeProfile,
-            fee_burn: u128,
-            withdrawal: u128,
-        ) -> Result<()> {
-            let fee = match profile {
-                FeeProfile::Burn => fee_burn,
-                FeeProfile::TransferToHolder => 0,
-            };
-            let expected = total(before)?
-                .checked_sub(fee)
-                .and_then(|v| v.checked_sub(withdrawal))
-                .context("supply underflow")?;
-            ensure!(total(after)? == expected, "incorrect TAO supply delta");
-            Ok(())
-        }
-
-        fn check_tao_pairing(state: &impl TStateView<Key = StateKey>) -> Result<()> {
-            use aptos_types::{
-                account_config::{ObjectGroupResource, TypeInfoResource},
-                state_store::table::TableHandle,
-            };
-            use move_core_types::move_resource::MoveStructType;
-            let group_key =
-                StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
-            let group_value = state
-                .get_state_value(&group_key)?
-                .context("missing TAO metadata group")?;
-            let group: ObjectGroupResource = bcs::from_bytes(group_value.bytes())?;
-            let pair = group
-                .group
-                .get(&"0x1::coin::PairedCoinType".parse()?)
-                .context("missing TAO pairing")?;
-            let pair = TypeInfoResource::try_from_bytes(pair)?;
-            ensure!(
-                pair.account_address == AccountAddress::ONE
-                    && pair.module_name == b"tao_coin"
-                    && pair.struct_name == b"TaoCoin",
-                "wrong TAO pairing"
-            );
-            let key = StateKey::resource(
-                &AccountAddress::ONE,
-                &"0x1::coin::CoinConversionMap".parse()?,
-            )?;
-            let value = state
-                .get_state_value(&key)?
-                .context("missing coin conversion map")?;
-            let handle: TableHandle = bcs::from_bytes(value.bytes())?;
-            let value = state
-                .get_state_value(&StateKey::table_item(&handle, &bcs::to_bytes(&pair)?))?
-                .context("missing reverse TAO pairing")?;
-            let linked: AccountAddress = bcs::from_bytes(value.bytes())?;
-            ensure!(linked == AccountAddress::TEN, "wrong reverse TAO pairing");
-            Ok(())
-        }
-
-        fn supply(coin: u128, fungible: u128) -> Supply {
-            Supply {
-                total: coin.checked_add(fungible),
-                coin: Some(coin),
-                fungible: Some(fungible),
-            }
-        }
-
-        #[test]
-        fn tao_pairing_requires_both_directions() {
-            use aptos_types::{
-                account_config::{ObjectGroupResource, TypeInfoResource},
-                state_store::{state_value::StateValue, table::TableHandle},
-            };
-            use move_core_types::move_resource::MoveStructType;
-            let mut state = empty_state();
-            assert!(check_tao_pairing(&state).is_err());
-            let pair = TypeInfoResource {
-                account_address: AccountAddress::ONE,
-                module_name: b"tao_coin".to_vec(),
-                struct_name: b"TaoCoin".to_vec(),
-            };
-            let mut group = ObjectGroupResource::default();
-            group.insert(
-                "0x1::coin::PairedCoinType".parse().unwrap(),
-                bcs::to_bytes(&pair).unwrap(),
-            );
-            let group_key =
-                StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
-            state.values.insert(
-                group_key,
-                StateValue::new_legacy(bcs::to_bytes(&group).unwrap().into()),
-            );
-            let map_key = StateKey::resource(
-                &AccountAddress::ONE,
-                &"0x1::coin::CoinConversionMap".parse().unwrap(),
-            )
-            .unwrap();
-            let handle = TableHandle(AccountAddress::ONE);
-            state.values.insert(
-                map_key,
-                StateValue::new_legacy(bcs::to_bytes(&handle).unwrap().into()),
-            );
-            assert!(check_tao_pairing(&state).is_err());
-            let item = StateKey::table_item(&handle, &bcs::to_bytes(&pair).unwrap());
-            state.values.insert(
-                item.clone(),
-                StateValue::new_legacy(bcs::to_bytes(&AccountAddress::ONE).unwrap().into()),
-            );
-            assert!(check_tao_pairing(&state).is_err());
-            state.values.insert(
-                item,
-                StateValue::new_legacy(bcs::to_bytes(&AccountAddress::TEN).unwrap().into()),
-            );
-            assert!(check_tao_pairing(&state).is_ok());
-        }
-
-        #[test]
-        fn both_fee_profiles_and_conversion() {
-            let before = supply(60, 40);
-            assert!(check_delta(&before, &supply(10, 75), FeeProfile::Burn, 5, 10).is_ok());
-            assert!(check_delta(
-                &before,
-                &supply(10, 80),
-                FeeProfile::TransferToHolder,
-                5,
-                10
-            )
-            .is_ok());
-            assert!(check_delta(&before, &supply(10, 80), FeeProfile::Burn, 5, 10).is_err());
-            assert!(check_delta(&before, &supply(0, 0), FeeProfile::Burn, 101, 0).is_err());
-            assert!(check_delta(
-                &Supply {
-                    total: None,
-                    coin: None,
-                    fungible: Some(0)
-                },
-                &supply(0, 0),
-                FeeProfile::Burn,
-                0,
-                0
-            )
-            .is_err());
-        }
+    #[test]
+    fn both_fee_profiles_and_conversion() {
+        let before = supply(60, 40);
+        assert!(check_delta(&before, &supply(10, 75), FeeProfile::Burn, 5, 10).is_ok());
+        assert!(check_delta(
+            &before,
+            &supply(10, 80),
+            FeeProfile::TransferToHolder,
+            5,
+            10
+        )
+        .is_ok());
+        assert!(check_delta(&before, &supply(10, 80), FeeProfile::Burn, 5, 10).is_err());
+        assert!(check_delta(&before, &supply(0, 0), FeeProfile::Burn, 101, 0).is_err());
+        assert!(check_delta(
+            &Supply {
+                total: None,
+                coin: None,
+                fungible: Some(0)
+            },
+            &supply(0, 0),
+            FeeProfile::Burn,
+            0,
+            0
+        )
+        .is_err());
     }
 }

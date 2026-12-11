@@ -1,0 +1,10 @@
+{
+  "designation": "canonical native chain for #205",
+  "run_directory": "/Users/junhoyeo/ranvier-worktrees/205-native-pilot-4bfd547f",
+  "node_pid": 47161,
+  "node_start": "Sun Dec  6 16:14:32 2026",
+  "native_chain_manifest_sha256": "aaf41fabe0464fbf5aac8e274643ac006683dfd26b4ddf5c2b758084a15fafad",
+  "approved_by": "parent orchestration, 2026-12-06",
+  "scope": "no CREATE or transfer authorized by this designation; independent CREATE review required",
+  "old_chain": "distinct and not a source of state for this run"
+}

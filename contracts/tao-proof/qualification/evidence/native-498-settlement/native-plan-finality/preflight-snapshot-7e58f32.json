@@ -1,0 +1,14 @@
+{
+  "alias_proof_sha256": "9aed51f4319a20c2c6f955c6dca6071e2a22d76d79a467986bfcf461c1e4145c",
+  "alias_verifier": "alias absent at supplied root; ROOT FINALITY NOT VERIFIED\nstorage_key=0x20d87d155b8660279cd539f3787891707f2c3d8844cf5f8061dabe50000f60e24a27d0a6a8a54b048460e2526b17a5e2970951a12f975e6762482aca81e57d5a2a4e73f4",
+  "ancestor": {
+    "block_hash": "0xdeaa7a1fb6a956be415269346bbf6cc7080ffc0941d3b379d39feedb35e0ac94",
+    "block_number": 1,
+    "state_root": "0x384d26af715aa648e6ca3d1af9a60d2fcd78c2c19e4bc64a26279a4d4ca27ce8"
+  },
+  "capture_metadata_sha256": "383d3e99017d759946b9120656b6dce45147ff7a413dd3da9cb92718955169b8",
+  "code_proof_sha256": "25a4c6b5586f0f3e98d7b58351448b93ba2e5fabb06f34220ad7690b3096362d",
+  "finalized_hash": "0xdeaa7a1fb6a956be415269346bbf6cc7080ffc0941d3b379d39feedb35e0ac94",
+  "grandpa_export_sha256": "1bee2b7af373eabeeb2fff670a95460b63ab14583ad760f686acfa4ec080b047",
+  "runtime_sha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e"
+}
