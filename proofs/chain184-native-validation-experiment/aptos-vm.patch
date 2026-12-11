@@ -1,0 +1,876 @@
+diff --color -ruN orig/aptos-vm/src/aptos_vm.rs new/aptos-vm/src/aptos_vm.rs
+--- a/src/aptos_vm.rs	2026-12-06 21:27:26
++++ b/src/aptos_vm.rs	2026-12-06 22:35:10
+@@ -312,6 +312,8 @@
+     /// so, Block-STM replays the trace and performs these checks at post-commit time once. Note
+     /// that checks might still be performed in-place based on a heuristic such as payload type.
+     async_runtime_checks_enabled: bool,
++    /// EXPERIMENT: native prologue/epilogue state for this VM instance.
++    native_validation: crate::native_validation::NativeValidation,
+ }
+ 
+ impl AptosVM {
+@@ -336,6 +338,7 @@
+             // There is no tracing by default because it can only be done if there is access to
+             // Block-STM.
+             async_runtime_checks_enabled: false,
++            native_validation: Default::default(),
+         }
+     }
+ 
+@@ -814,6 +817,7 @@
+         );
+         epilogue_session.execute(|session| {
+             transaction_validation::run_failure_epilogue(
++                &self.native_validation,
+                 session,
+                 module_storage,
+                 serialized_signers,
+@@ -862,6 +866,7 @@
+         );
+         epilogue_session.execute(|session| {
+             transaction_validation::run_success_epilogue(
++                &self.native_validation,
+                 session,
+                 module_storage,
+                 serialized_signers,
+@@ -2823,6 +2828,7 @@
+ 
+         // Runs script prologue for all transaction types including multisig
+         transaction_validation::run_script_prologue(
++            &self.native_validation,
+             session,
+             module_storage,
+             serialized_signers,
+diff --color -ruN orig/aptos-vm/src/data_cache.rs new/aptos-vm/src/data_cache.rs
+--- a/src/data_cache.rs	2026-12-06 21:27:26
++++ b/src/data_cache.rs	2026-12-06 22:35:10
+@@ -181,6 +181,15 @@
+         self.resource_group_view
+             .resource_exists_in_group(group_key, resource_tag)
+     }
++
++    fn get_resource_bytes_with_known_group(
++        &self,
++        address: &AccountAddress,
++        struct_tag: &StructTag,
++        resource_group: Option<&StructTag>,
++    ) -> PartialVMResult<(Option<Bytes>, usize)> {
++        self.get_any_resource_with_group(address, struct_tag, resource_group.cloned(), None)
++    }
+ }
+ 
+ impl<E: ExecutorView> AptosMoveResolver for StorageAdapter<'_, E> {}
+diff --color -ruN orig/aptos-vm/src/lib.rs new/aptos-vm/src/lib.rs
+--- a/src/lib.rs	2026-12-06 21:27:26
++++ b/src/lib.rs	2026-12-06 22:35:10
+@@ -115,6 +115,7 @@
+ #[cfg(feature = "testing")]
+ pub mod keyless_validation;
+ pub mod move_vm_ext;
++mod native_validation;
+ pub mod natives;
+ pub mod sharded_block_executor;
+ pub mod system_module_names;
+diff --color -ruN orig/aptos-vm/src/move_vm_ext/resolver.rs new/aptos-vm/src/move_vm_ext/resolver.rs
+--- a/src/move_vm_ext/resolver.rs	2026-12-06 21:27:26
++++ b/src/move_vm_ext/resolver.rs	2026-12-06 22:35:10
+@@ -46,6 +46,15 @@
+         group_key: &StateKey,
+         resource_tag: &StructTag,
+     ) -> PartialVMResult<bool>;
++
++    /// EXPERIMENT (native prologue/epilogue): read a resource whose resource
++    /// group membership the caller already knows from pinned module bytes.
++    fn get_resource_bytes_with_known_group(
++        &self,
++        address: &move_core_types::account_address::AccountAddress,
++        struct_tag: &StructTag,
++        resource_group: Option<&StructTag>,
++    ) -> PartialVMResult<(Option<Bytes>, usize)>;
+ }
+ 
+ pub trait AsExecutorView {
+diff --color -ruN orig/aptos-vm/src/move_vm_ext/session/mod.rs new/aptos-vm/src/move_vm_ext/session/mod.rs
+--- a/src/move_vm_ext/session/mod.rs	2026-12-06 21:27:26
++++ b/src/move_vm_ext/session/mod.rs	2026-12-06 22:35:10
+@@ -75,6 +75,10 @@
+     extensions: NativeContextExtensions<'r>,
+     pub(crate) resolver: &'r R,
+     is_storage_slot_metadata_enabled: bool,
++    /// EXPERIMENT (native prologue/epilogue): resource modifications and
++    /// module events recorded by Rust instead of the Move interpreter.
++    native_resources: Vec<(move_core_types::account_address::AccountAddress, StructTag, Bytes)>,
++    native_events: Vec<ContractEvent>,
+ }
+ 
+ impl<'r, R> SessionExt<'r, R>
+@@ -103,9 +107,23 @@
+             extensions,
+             resolver,
+             is_storage_slot_metadata_enabled,
++            native_resources: Vec::new(),
++            native_events: Vec::new(),
+         }
+     }
+ 
++    /// EXPERIMENT: record modifications of existing resources and V2 events
++    /// produced natively. They are merged in `finish` exactly like data-cache
++    /// modifications and native-context events.
++    pub(crate) fn record_native_effects(
++        &mut self,
++        resources: Vec<(move_core_types::account_address::AccountAddress, StructTag, Bytes)>,
++        events: Vec<ContractEvent>,
++    ) {
++        self.native_resources.extend(resources);
++        self.native_events.extend(events);
++    }
++
+     pub fn execute_function_bypass_visibility(
+         &mut self,
+         module_id: &ModuleId,
+@@ -207,11 +225,24 @@
+             mut extensions,
+             resolver,
+             is_storage_slot_metadata_enabled,
++            native_resources,
++            native_events,
+         } = self;
+ 
+-        let change_set = data_cache
++        let mut change_set = data_cache
+             .into_custom_effects(&resource_converter)
+             .map_err(|e| e.finish(Location::Undefined))?;
++        for (address, struct_tag, bytes) in native_resources {
++            // A resource touched both natively and by the interpreter in one
++            // session is a bug in the experiment, never a silent overwrite.
++            change_set
++                .add_resource_op(address, struct_tag, MoveStorageOp::Modify((bytes, None)))
++                .map_err(|_| {
++                    PartialVMError::new(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR)
++                        .with_message("native effect collides with interpreted write".to_string())
++                        .finish(Location::Undefined)
++                })?;
++        }
+ 
+         let (change_set, resource_group_change_set) =
+             Self::split_and_merge_resource_groups(resolver, module_storage, change_set)
+@@ -228,7 +259,8 @@
+             .map_err(|e| e.finish(Location::Undefined))?;
+ 
+         let event_context: NativeEventContext = extensions.remove();
+-        let events = event_context.legacy_into_events();
++        let mut events = event_context.legacy_into_events();
++        events.extend(native_events.into_iter().map(|event| (event, None)));
+ 
+         let woc = WriteOpConverter::new(resolver, is_storage_slot_metadata_enabled);
+ 
+diff --color -ruN orig/aptos-vm/src/native_validation.rs new/aptos-vm/src/native_validation.rs
+--- a/src/native_validation.rs	1970-01-01 09:00:00
++++ b/src/native_validation.rs	2026-12-06 22:35:10
+@@ -0,0 +1,606 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++//! EXPERIMENT, not qualified and not proof eligible.
++//!
++//! Rust replacements for the interpreted
++//! `0x1::transaction_validation::unified_prologue_fee_payer_v2`,
++//! `0x1::transaction_validation::unified_epilogue_v2` and
++//! `0x1::transaction_fee::emit_fee_statement`, for exactly one transaction
++//! shape: a sequence-numbered, fee-payer transaction with key authenticated
++//! sender and fee payer, no secondary signers, not a simulation.
++//!
++//! The Rust code mirrors the Ranvier framework build identified by
++//! [`PINNED_MODULES`] (source: `combined-final-source/aptos-move/framework`).
++//! It is only used when every pinned module's bytes hash to the pinned value.
++//!
++//! Rule: the native path only ever short-circuits the *success* case. Any
++//! failed check, any unsupported state (missing resource, concurrent balance,
++//! lazily created account or store, storage refund, arithmetic overflow,
++//! unexpected resource encoding) returns `false` before any effect is
++//! recorded, and the caller runs the unchanged Move function, which then
++//! produces the exact status.
++
++use crate::{
++    aptos_vm::{serialized_signer, SerializedSigners},
++    move_vm_ext::{AptosMoveResolver, SessionExt},
++    transaction_metadata::TransactionMetadata,
++};
++use aptos_crypto::HashValue;
++use aptos_gas_algebra::Gas;
++use aptos_types::{
++    account_address::{create_derived_object_address, create_resource_address},
++    contract_event::ContractEvent,
++    fee_statement::FeeStatement,
++    on_chain_config::Features,
++    transaction::{authenticator::AuthenticationProof, ReplayProtector},
++};
++use bytes::Bytes;
++use move_core_types::{
++    account_address::AccountAddress,
++    identifier::Identifier,
++    language_storage::{StructTag, TypeTag, CORE_CODE_ADDRESS},
++};
++use move_vm_runtime::ModuleStorage;
++use once_cell::sync::{Lazy, OnceCell};
++
++/// Measurement switches for one-at-a-time A/B builds. Not a product setting.
++const NATIVE_PROLOGUE: bool = true;
++const NATIVE_EPILOGUE: bool = true;
++
++/// SHA3-256 of the module bytes this file was written against. Every module
++/// whose Move code or struct layout the replaced call graph uses on the
++/// supported path is listed. `error` is only reached on abort paths, which
++/// always fall back to Move.
++const PINNED_MODULES: &[(&str, &str)] = &[
++    ("transaction_validation", "9befb884cb2674fe92d8e008f676a96fceb5f51cd18dfd7dac1f2c6294148338"),
++    ("transaction_fee", "5725fd3d0cd3a6b9a7272a25af6f264c6205fcae85c54b873ede1ae611a5cc24"),
++    ("account", "299cf7752afdb4950f6ff0a60ef8ed4f0efd91a17374096b4a2acfd0f1ab8cea"),
++    ("aptos_account", "7ae5053618c502c8386b3691050a7807d70e02ad993141bd25a688f86513d3b8"),
++    ("fungible_asset", "eb0e6126641a80e7d3a224e9331bc670210c81db286117ec846805efabafb9db"),
++    ("features", "6e7cd4cf37846d0c0c3bf90dc5ff928ca2f8c6c7630d7b5f81c9d163fc13360b"),
++    ("permissioned_signer", "5d4adfba9c44d85313b5bdc3b13f0da96b080a756ca41a3fcfbda0249d7c3a8c"),
++    ("timestamp", "35d95095712844901d0e80fa726027894b8fb53e928f232c7c84e9c028566c70"),
++    ("chain_id", "1a6805abb401f8ec866d3f400523190d240678817f254c531ab4b47626f593b5"),
++    ("event", "4e195eda9208715e857ea03cdacf68be37c0fd0e17d4460f1fc123c9d76bf35a"),
++    ("object", "1fc101fc521b086e73a32b7d9dcc2aeb5d908309b7763c736bd1f5d047a03d81"),
++    ("option", "644fe5b9f0f95600ff86824796041a8980954080071e9621107874703ae1afa9"),
++    ("signer", "1f9c1676fcdf855fe7169bcb47220bc27d3e55a455562dd678145b8db6b9c076"),
++    ("vector", "490c0b40bb53f67bb11eb1e2dcf3ae0ca58c82d45c81f057af6e473e53de196a"),
++    ("bcs", "853665e6fd8387982588c8afb1ea750e46ac14490cca4b781f82414ae8335afc"),
++    // `transaction_fee::holding_address` -> `account::create_resource_address`
++    // calls `hash::sha3_256` and `from_bcs::to_address`. The Move epilogue is
++    // the only reader of these two modules in the payment batch, so reading
++    // them here also keeps the witness read set (and `ensure_no_extra`) equal.
++    ("hash", "649304356ebb27efb70912cec0563350aa80b4b7eb94ac7c9e33917f9aff15e5"),
++    ("from_bcs", "22cb004c162f08e191a1c089c66c0ecc72ce10106ac9994eb0e8d4ce9e5c543b"),
++];
++
++// Feature numbers as in the pinned `std::features`.
++const SPONSORED_AUTOMATIC_ACCOUNT_CREATION: u64 = 34;
++const OPERATIONS_DEFAULT_TO_FA_APT_STORE: u64 = 65;
++const DEFAULT_ACCOUNT_RESOURCE: u64 = 91;
++
++struct Names {
++    account: StructTag,
++    features: StructTag,
++    timestamp: StructTag,
++    chain_id: StructTag,
++    fungible_store: StructTag,
++    concurrent_balance: StructTag,
++    object_group: StructTag,
++    withdraw_event: TypeTag,
++    deposit_event: TypeTag,
++    fee_statement_event: TypeTag,
++    /// Primary TaoCoin store of the `"ranvier fee holding"` resource account.
++    holding_store: AccountAddress,
++}
++
++fn tag(module: &str, name: &str) -> StructTag {
++    StructTag {
++        address: CORE_CODE_ADDRESS,
++        module: Identifier::new(module).expect("identifier"),
++        name: Identifier::new(name).expect("identifier"),
++        type_args: vec![],
++    }
++}
++
++static NAMES: Lazy<Names> = Lazy::new(|| Names {
++    account: tag("account", "Account"),
++    features: tag("features", "Features"),
++    timestamp: tag("timestamp", "CurrentTimeMicroseconds"),
++    chain_id: tag("chain_id", "ChainId"),
++    fungible_store: tag("fungible_asset", "FungibleStore"),
++    concurrent_balance: tag("fungible_asset", "ConcurrentFungibleBalance"),
++    object_group: tag("object", "ObjectGroup"),
++    withdraw_event: TypeTag::Struct(Box::new(tag("fungible_asset", "Withdraw"))),
++    deposit_event: TypeTag::Struct(Box::new(tag("fungible_asset", "Deposit"))),
++    fee_statement_event: TypeTag::Struct(Box::new(tag("transaction_fee", "FeeStatement"))),
++    holding_store: primary_store(&create_resource_address(
++        CORE_CODE_ADDRESS,
++        b"ranvier fee holding",
++    )),
++});
++
++/// `aptos_account::primary_fungible_store_address`: derived from `@0xa`.
++fn primary_store(owner: &AccountAddress) -> AccountAddress {
++    create_derived_object_address(*owner, AccountAddress::TEN)
++}
++
++/// Canonical BCS ULEB128 length prefix.
++fn uleb(bytes: &[u8]) -> Option<(usize, usize)> {
++    let mut value = 0u64;
++    for index in 0..5 {
++        let byte = *bytes.get(index)?;
++        value |= u64::from(byte & 0x7F) << (7 * index);
++        if byte < 0x80 {
++            if (index > 0 && byte == 0) || value > u64::from(u32::MAX) {
++                return None;
++            }
++            return Some((value as usize, index + 1));
++        }
++    }
++    None
++}
++
++fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
++    Some(u64::from_le_bytes(bytes.get(at..at.checked_add(8)?)?.try_into().ok()?))
++}
++
++/// `0x1::account::Account`, located without materializing Move values. The
++/// whole encoding is validated so that the Move deserialize/serialize round
++/// trip is known to be the identity on these bytes.
++struct Account {
++    bytes: Bytes,
++    key: (usize, usize),
++    sequence_at: usize,
++}
++
++impl Account {
++    fn parse(bytes: Bytes) -> Option<Self> {
++        let (key_len, key_at) = uleb(&bytes)?;
++        let sequence_at = key_at.checked_add(key_len)?;
++        // sequence_number, guid_creation_num, two EventHandle { counter, GUID { ID { creation_num, addr } } }.
++        let mut at = sequence_at.checked_add(8 + 8 + 2 * (8 + 8 + 32))?;
++        // Two CapabilityOffer { for: Option<address> }; Option is an enum { None, Some { e } }.
++        for _ in 0..2 {
++            at = match *bytes.get(at)? {
++                0 => at + 1,
++                1 => at + 1 + 32,
++                _ => return None,
++            };
++        }
++        (at == bytes.len()).then_some(Self {
++            bytes,
++            key: (key_at, sequence_at),
++            sequence_at,
++        })
++    }
++
++    fn authentication_key(&self) -> &[u8] {
++        &self.bytes[self.key.0..self.key.1]
++    }
++
++    fn sequence_number(&self) -> u64 {
++        u64_at(&self.bytes, self.sequence_at).expect("validated")
++    }
++
++    fn with_sequence_number(&self, value: u64) -> Bytes {
++        let mut bytes = self.bytes.to_vec();
++        bytes[self.sequence_at..self.sequence_at + 8].copy_from_slice(&value.to_le_bytes());
++        bytes.into()
++    }
++}
++
++/// `0x1::fungible_asset::FungibleStore { metadata: Object<Metadata>, balance: u64, frozen: bool }`.
++struct Store {
++    bytes: Bytes,
++}
++
++impl Store {
++    fn parse(bytes: Bytes) -> Option<Self> {
++        (bytes.len() == 41 && bytes[40] <= 1).then_some(Self { bytes })
++    }
++
++    fn metadata(&self) -> &[u8] {
++        &self.bytes[..32]
++    }
++
++    fn balance(&self) -> u64 {
++        u64_at(&self.bytes, 32).expect("validated")
++    }
++
++    fn with_balance(&self, value: u64) -> Bytes {
++        let mut bytes = self.bytes.to_vec();
++        bytes[32..40].copy_from_slice(&value.to_le_bytes());
++        bytes.into()
++    }
++}
++
++/// State reads through the session resolver, i.e. through the same executor
++/// view (and previous-session change set) the Move data cache would use.
++struct View<'a, R> {
++    resolver: &'a R,
++    features: Option<Option<Bytes>>,
++}
++
++impl<'a, R: AptosMoveResolver> View<'a, R> {
++    fn new(resolver: &'a R) -> Self {
++        Self {
++            resolver,
++            features: None,
++        }
++    }
++
++    /// `None` is a storage error (fall back); `Some(None)` is absence.
++    fn read(
++        &self,
++        address: &AccountAddress,
++        tag: &StructTag,
++        group: Option<&StructTag>,
++    ) -> Option<Option<Bytes>> {
++        self.resolver
++            .get_resource_bytes_with_known_group(address, tag, group)
++            .ok()
++            .map(|(bytes, _)| bytes)
++    }
++
++    /// `features::is_enabled`: `exists<Features>(@std) && contains(..)`, read
++    /// from state as Move does, not from the block environment.
++    fn feature(&mut self, feature: u64) -> Option<bool> {
++        if self.features.is_none() {
++            self.features = Some(self.read(&CORE_CODE_ADDRESS, &NAMES.features, None)?);
++        }
++        let Some(bytes) = self.features.as_ref().expect("set") else {
++            return Some(false);
++        };
++        let (len, at) = uleb(bytes)?;
++        if at.checked_add(len)? != bytes.len() {
++            return None;
++        }
++        let vector = &bytes[at..];
++        let index = (feature / 8) as usize;
++        Some(index < vector.len() && vector[index] & (1 << (feature % 8)) != 0)
++    }
++
++    fn account(&self, address: &AccountAddress) -> Option<Option<Account>> {
++        match self.read(address, &NAMES.account, None)? {
++            Some(bytes) => Some(Some(Account::parse(bytes)?)),
++            None => Some(None),
++        }
++    }
++
++    fn store(&self, store: &AccountAddress) -> Option<Option<Store>> {
++        match self.read(store, &NAMES.fungible_store, Some(&NAMES.object_group))? {
++            Some(bytes) => Some(Some(Store::parse(bytes)?)),
++            None => Some(None),
++        }
++    }
++
++    /// A zero plain balance may be backed by `ConcurrentFungibleBalance`; that
++    /// aggregator path is not implemented and falls back.
++    fn plain_balance(&self, address: &AccountAddress, store: &Store) -> Option<u64> {
++        let balance = store.balance();
++        if balance == 0
++            && self
++                .read(address, &NAMES.concurrent_balance, Some(&NAMES.object_group))?
++                .is_some()
++        {
++            return None;
++        }
++        Some(balance)
++    }
++
++    /// `fungible_asset::is_address_balance_at_least`, also returning the store.
++    fn balance_at_least(
++        &self,
++        store_address: &AccountAddress,
++        amount: u64,
++    ) -> Option<(bool, Option<Store>)> {
++        match self.store(store_address)? {
++            Some(store) => {
++                let balance = self.plain_balance(store_address, &store)?;
++                Some((balance >= amount, Some(store)))
++            },
++            None => Some((amount == 0, None)),
++        }
++    }
++
++    /// `account::get_authentication_key` compared with the transaction's key.
++    fn authentication_key_matches(
++        &mut self,
++        address: &AccountAddress,
++        account: Option<&Account>,
++        key: &[u8],
++    ) -> Option<bool> {
++        match account {
++            Some(account) => Some(account.authentication_key() == key),
++            None if self.feature(DEFAULT_ACCOUNT_RESOURCE)? => Some(address.as_ref() == key),
++            None => None,
++        }
++    }
++}
++
++/// Per-VM (per block) decision whether the framework is the pinned one.
++#[derive(Default)]
++pub(crate) struct NativeValidation {
++    pinned: OnceCell<bool>,
++}
++
++impl NativeValidation {
++    /// Reads every pinned module through module storage (so the reads are
++    /// module reads like the ones the interpreter would make) and compares
++    /// byte hashes. Evaluated once per VM instance.
++    fn framework_is_pinned(&self, module_storage: &impl ModuleStorage) -> bool {
++        *self.pinned.get_or_init(|| {
++            PINNED_MODULES.iter().all(|(name, expected)| {
++                let Ok(name) = Identifier::new(*name) else {
++                    return false;
++                };
++                match module_storage.unmetered_get_module_bytes(&CORE_CODE_ADDRESS, &name) {
++                    Ok(Some(bytes)) => HashValue::sha3_256_of(&bytes).to_hex() == *expected,
++                    _ => false,
++                }
++            })
++        })
++    }
++
++    /// The transaction shape and VM dispatch conditions under which the VM
++    /// would call `unified_prologue_fee_payer_v2` / `unified_epilogue_v2`
++    /// with master signers. Returns (sender, fee payer, sequence number).
++    fn shape(
++        &self,
++        module_storage: &impl ModuleStorage,
++        serialized_signers: &SerializedSigners,
++        txn_data: &TransactionMetadata,
++        features: &Features,
++        is_simulation: bool,
++    ) -> Option<(AccountAddress, AccountAddress, u64)> {
++        if is_simulation
++            || !(features.is_account_abstraction_enabled()
++                || features.is_derivable_account_abstraction_enabled())
++            || !features.is_transaction_payload_v2_enabled()
++            || !txn_data.secondary_signers.is_empty()
++            || !txn_data.secondary_authentication_proofs.is_empty()
++        {
++            return None;
++        }
++        let ReplayProtector::SequenceNumber(sequence_number) = txn_data.replay_protector else {
++            return None;
++        };
++        let sender = txn_data.sender;
++        let payer = txn_data.fee_payer?;
++        // Permission checks are only trivially true for master signers.
++        if serialized_signers.senders().len() != 1
++            || serialized_signers.sender() != serialized_signer(&sender)
++            || serialized_signers.fee_payer()? != serialized_signer(&payer)
++        {
++            return None;
++        }
++        self.framework_is_pinned(module_storage)
++            .then_some((sender, payer, sequence_number))
++    }
++
++    /// `unified_prologue_fee_payer_v2`. Read-only. `true` means every check
++    /// passed; `false` means "run the Move prologue".
++    pub(crate) fn prologue(
++        &self,
++        resolver: &impl AptosMoveResolver,
++        module_storage: &impl ModuleStorage,
++        serialized_signers: &SerializedSigners,
++        txn_data: &TransactionMetadata,
++        features: &Features,
++        is_simulation: bool,
++    ) -> bool {
++        NATIVE_PROLOGUE
++            && self
++                .try_prologue(
++                    resolver,
++                    module_storage,
++                    serialized_signers,
++                    txn_data,
++                    features,
++                    is_simulation,
++                )
++                .unwrap_or(false)
++    }
++
++    fn try_prologue(
++        &self,
++        resolver: &impl AptosMoveResolver,
++        module_storage: &impl ModuleStorage,
++        serialized_signers: &SerializedSigners,
++        txn_data: &TransactionMetadata,
++        features: &Features,
++        is_simulation: bool,
++    ) -> Option<bool> {
++        let (sender, payer, sequence_number) =
++            self.shape(module_storage, serialized_signers, txn_data, features, is_simulation)?;
++        let AuthenticationProof::Key(sender_key) = &txn_data.authentication_proof else {
++            return None;
++        };
++        let Some(AuthenticationProof::Key(payer_key)) = &txn_data.fee_payer_authentication_proof
++        else {
++            return None;
++        };
++        let mut view = View::new(resolver);
++
++        // prologue_common: expiration and chain id.
++        let now = view.read(&CORE_CODE_ADDRESS, &NAMES.timestamp, None)??;
++        if now.len() != 8 || u64_at(&now, 0)? / 1_000_000 >= txn_data.expiration_timestamp_secs {
++            return Some(false);
++        }
++        let chain = view.read(&CORE_CODE_ADDRESS, &NAMES.chain_id, None)??;
++        if chain.len() != 1 || chain[0] != txn_data.chain_id.id() {
++            return Some(false);
++        }
++
++        // Sender authentication key. `account::exists_at` is
++        // `default_account_resource || exists<Account>`.
++        let sender_account = view.account(&sender)?;
++        let sender_exists =
++            view.feature(DEFAULT_ACCOUNT_RESOURCE)? || sender_account.is_some();
++        let sponsored = view.feature(SPONSORED_AUTOMATIC_ACCOUNT_CREATION)?;
++        if (sender == payer || sender_exists || !sponsored)
++            && !view.authentication_key_matches(&sender, sender_account.as_ref(), sender_key)?
++        {
++            return Some(false);
++        }
++
++        // check_for_replay_protection_regular_txn.
++        if sender == payer || sender_exists || !sponsored || sequence_number > 0 {
++            if !sender_exists || sequence_number >= (1u64 << 63) {
++                return Some(false);
++            }
++            // get_sequence_number: default 0 only under default_account_resource,
++            // which is what made `sender_exists` true without a resource.
++            let account_sequence = sender_account.as_ref().map_or(0, Account::sequence_number);
++            if sequence_number != account_sequence {
++                return Some(false);
++            }
++        } else if sequence_number != 0 {
++            return Some(false);
++        }
++
++        // Gas deposit. The gas payer is a master signer, so
++        // check_permission_capacity_above is true. Only the FA path is native.
++        let max_fee = u64::from(txn_data.gas_unit_price)
++            .checked_mul(u64::from(txn_data.max_gas_amount))?;
++        if !view.feature(OPERATIONS_DEFAULT_TO_FA_APT_STORE)? {
++            return None;
++        }
++        if !view.balance_at_least(&primary_store(&payer), max_fee)?.0 {
++            return Some(false);
++        }
++
++        // multi_agent_common_prologue: no secondary signers. Fee payer key.
++        let payer_account = if payer == sender {
++            sender_account
++        } else {
++            view.account(&payer)?
++        };
++        view.authentication_key_matches(&payer, payer_account.as_ref(), payer_key)
++    }
++
++    /// `unified_epilogue_v2` followed by the fee statement event. `true`
++    /// means the effects were recorded on the session; `false` means nothing
++    /// was recorded and the caller must run the Move epilogue.
++    pub(crate) fn epilogue<R: AptosMoveResolver>(
++        &self,
++        session: &mut SessionExt<R>,
++        module_storage: &impl ModuleStorage,
++        serialized_signers: &SerializedSigners,
++        gas_remaining: Gas,
++        fee_statement: FeeStatement,
++        txn_data: &TransactionMetadata,
++        features: &Features,
++        is_simulation: bool,
++    ) -> bool {
++        if !NATIVE_EPILOGUE {
++            return false;
++        }
++        let Some((resources, mut events)) = self.try_epilogue(
++            session.resolver,
++            module_storage,
++            serialized_signers,
++            gas_remaining,
++            fee_statement,
++            txn_data,
++            features,
++            is_simulation,
++        ) else {
++            return false;
++        };
++        if features.is_emit_fee_statement_enabled() {
++            let Ok(data) = bcs::to_bytes(&fee_statement) else {
++                return false;
++            };
++            let Ok(event) = ContractEvent::new_v2(NAMES.fee_statement_event.clone(), data) else {
++                return false;
++            };
++            events.push(event);
++        }
++        session.record_native_effects(resources, events);
++        true
++    }
++
++    fn try_epilogue(
++        &self,
++        resolver: &impl AptosMoveResolver,
++        module_storage: &impl ModuleStorage,
++        serialized_signers: &SerializedSigners,
++        gas_remaining: Gas,
++        fee_statement: FeeStatement,
++        txn_data: &TransactionMetadata,
++        features: &Features,
++        is_simulation: bool,
++    ) -> Option<(Vec<(AccountAddress, StructTag, Bytes)>, Vec<ContractEvent>)> {
++        let (sender, payer, _) =
++            self.shape(module_storage, serialized_signers, txn_data, features, is_simulation)?;
++        let gas_used =
++            u64::from(txn_data.max_gas_amount).checked_sub(u64::from(gas_remaining))?;
++        let fee = u64::try_from(
++            u128::from(u64::from(txn_data.gas_unit_price)) * u128::from(gas_used),
++        )
++        .ok()?;
++        // A non-zero refund aborts not_implemented(7) in this framework.
++        if fee_statement.storage_fee_refund() != 0 {
++            return None;
++        }
++        let mut view = View::new(resolver);
++        if !view.feature(OPERATIONS_DEFAULT_TO_FA_APT_STORE)? {
++            return None;
++        }
++        let payer_store_address = primary_store(&payer);
++        let (enough, payer_store) = view.balance_at_least(&payer_store_address, fee)?;
++        if !enough {
++            return None;
++        }
++        let mut resources = Vec::with_capacity(3);
++        let mut events = Vec::with_capacity(3);
++        if fee > 0 {
++            // transaction_fee::burn_fee is a transfer to the holding store.
++            let holding_store_address = NAMES.holding_store;
++            if holding_store_address == payer_store_address {
++                return None;
++            }
++            // ensure_primary_fungible_store_exists would create it: fall back.
++            let holding_store = view.store(&holding_store_address)??;
++            let payer_store = payer_store?;
++            // unchecked_withdraw, then unchecked_deposit.
++            let payer_balance = payer_store.balance().checked_sub(fee)?;
++            if holding_store.metadata() != payer_store.metadata() {
++                return None;
++            }
++            let holding_balance = view
++                .plain_balance(&holding_store_address, &holding_store)?
++                .checked_add(fee)?;
++            resources.push((
++                payer_store_address,
++                NAMES.fungible_store.clone(),
++                payer_store.with_balance(payer_balance),
++            ));
++            resources.push((
++                holding_store_address,
++                NAMES.fungible_store.clone(),
++                holding_store.with_balance(holding_balance),
++            ));
++            for (type_tag, store) in [
++                (&NAMES.withdraw_event, payer_store_address),
++                (&NAMES.deposit_event, holding_store_address),
++            ] {
++                let mut data = store.to_vec();
++                data.extend_from_slice(&fee.to_le_bytes());
++                events.push(ContractEvent::new_v2(type_tag.clone(), data).ok()?);
++            }
++        }
++        // account::increment_sequence_number. A missing Account resource is
++        // either an abort or a lazy creation; both fall back.
++        let account = view.account(&sender)??;
++        let sequence_number = account.sequence_number().checked_add(1)?;
++        resources.push((
++            sender,
++            NAMES.account.clone(),
++            account.with_sequence_number(sequence_number),
++        ));
++        Some((resources, events))
++    }
++}
+diff --color -ruN orig/aptos-vm/src/transaction_validation.rs new/aptos-vm/src/transaction_validation.rs
+--- a/src/transaction_validation.rs	2026-12-06 21:27:26
++++ b/src/transaction_validation.rs	2026-12-06 22:35:10
+@@ -5,6 +5,7 @@
+     aptos_vm::SerializedSigners,
+     errors::{convert_epilogue_error, convert_prologue_error, expect_only_successful_execution},
+     move_vm_ext::{AptosMoveResolver, SessionExt},
++    native_validation::NativeValidation,
+     system_module_names::{
+         EMIT_FEE_STATEMENT, MULTISIG_ACCOUNT_MODULE, TRANSACTION_FEE_MODULE,
+         VALIDATE_MULTISIG_TRANSACTION,
+@@ -105,6 +106,7 @@
+ }
+ 
+ pub(crate) fn run_script_prologue(
++    native: &NativeValidation,
+     session: &mut SessionExt<impl AptosMoveResolver>,
+     module_storage: &impl ModuleStorage,
+     serialized_signers: &SerializedSigners,
+@@ -114,6 +116,17 @@
+     traversal_context: &mut TraversalContext,
+     is_simulation: bool,
+ ) -> Result<(), VMStatus> {
++    // EXPERIMENT: all checks passed natively; anything else runs Move below.
++    if native.prologue(
++        session.resolver,
++        module_storage,
++        serialized_signers,
++        txn_data,
++        features,
++        is_simulation,
++    ) {
++        return Ok(());
++    }
+     let txn_replay_protector = txn_data.replay_protector();
+     let txn_authentication_key = txn_data.authentication_proof().optional_auth_key();
+     let txn_gas_price = txn_data.gas_unit_price();
+@@ -448,6 +461,7 @@
+ }
+ 
+ fn run_epilogue(
++    native: &NativeValidation,
+     session: &mut SessionExt<impl AptosMoveResolver>,
+     module_storage: &impl ModuleStorage,
+     serialized_signers: &SerializedSigners,
+@@ -458,6 +472,21 @@
+     traversal_context: &mut TraversalContext,
+     is_simulation: bool,
+ ) -> VMResult<()> {
++    // EXPERIMENT: fee transfer, sequence bump and events recorded natively;
++    // anything else records nothing and runs Move below.
++    if native.epilogue(
++        session,
++        module_storage,
++        serialized_signers,
++        gas_remaining,
++        fee_statement,
++        txn_data,
++        features,
++        is_simulation,
++    ) {
++        maybe_raise_injected_error(InjectedError::EndOfRunEpilogue)?;
++        return Ok(());
++    }
+     let txn_gas_price = txn_data.gas_unit_price();
+     let txn_max_gas_units = txn_data.max_gas_amount();
+     let is_orderless_txn = txn_data.is_orderless();
+@@ -618,6 +647,7 @@
+ /// Run the epilogue of a transaction by calling into `EPILOGUE_NAME` function stored
+ /// in the `ACCOUNT_MODULE` on chain.
+ pub(crate) fn run_success_epilogue(
++    native: &NativeValidation,
+     session: &mut SessionExt<impl AptosMoveResolver>,
+     module_storage: &impl ModuleStorage,
+     serialized_signers: &SerializedSigners,
+@@ -637,6 +667,7 @@
+     });
+ 
+     run_epilogue(
++        native,
+         session,
+         module_storage,
+         serialized_signers,
+@@ -653,6 +684,7 @@
+ /// Run the failure epilogue of a transaction by calling into `USER_EPILOGUE_NAME` function
+ /// stored in the `ACCOUNT_MODULE` on chain.
+ pub(crate) fn run_failure_epilogue(
++    native: &NativeValidation,
+     session: &mut SessionExt<impl AptosMoveResolver>,
+     module_storage: &impl ModuleStorage,
+     serialized_signers: &SerializedSigners,
+@@ -665,6 +697,7 @@
+     is_simulation: bool,
+ ) -> Result<(), VMStatus> {
+     run_epilogue(
++        native,
+         session,
+         module_storage,
+         serialized_signers,

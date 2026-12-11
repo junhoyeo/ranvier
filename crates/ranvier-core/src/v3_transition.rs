@@ -6,7 +6,7 @@ pub const DOMAIN: &[u8] = b"ranvier/v3/transition/v1\0";
 pub const ENCODED_LEN: usize = 906;
 
 /// U256 values are already 32-byte big-endian integers; addresses are raw H160.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Transition {
     pub chain_id: [u8; 32],
     pub vault: [u8; 20],
@@ -37,6 +37,36 @@ pub struct Transition {
     pub gas_used_total: u128,
     pub proving_cost_total: u128,
 }
+
+/// Failure to decode the fixed-width v3 public values.
+///
+/// This is deliberately a structural decoder. It fixes the complete byte
+/// representation, including the NUL-terminated domain and exact length, but
+/// does not turn a decoded value into an admissible transition. In particular,
+/// semantic rules such as the allowed mode set belong to the profile that uses
+/// the transition. The aggregate diagnostic profile applies those rules in
+/// `v3_aggregate`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DecodeError {
+    InvalidLength { expected: usize, actual: usize },
+    InvalidDomain,
+}
+
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidLength { expected, actual } => {
+                write!(
+                    formatter,
+                    "invalid v3 transition length: expected {expected}, got {actual}"
+                )
+            }
+            Self::InvalidDomain => write!(formatter, "invalid v3 transition domain"),
+        }
+    }
+}
+
+impl std::error::Error for DecodeError {}
 
 impl Transition {
     /// No field is validated or authenticated by serialization.
@@ -74,9 +104,107 @@ impl Transition {
         out
     }
 
+    /// Decode exactly one canonical v3 transition public-values payload.
+    ///
+    /// The encoder has no variable-width fields, so accepting a prefix or
+    /// suffix would admit a different proof-public-values byte string. Reject
+    /// both before decoding fields. This method intentionally leaves semantic
+    /// admission to its caller; e.g. the cross-language codec vectors exercise
+    /// arbitrary mode bytes.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, DecodeError> {
+        if bytes.len() != ENCODED_LEN {
+            return Err(DecodeError::InvalidLength {
+                expected: ENCODED_LEN,
+                actual: bytes.len(),
+            });
+        }
+        if !bytes.starts_with(DOMAIN) {
+            return Err(DecodeError::InvalidDomain);
+        }
+
+        let mut reader = Reader {
+            bytes,
+            offset: DOMAIN.len(),
+        };
+        let transition = Self {
+            chain_id: reader.array(),
+            vault: reader.array(),
+            queue: reader.array(),
+            instance: reader.array(),
+            execution_spec_digest: reader.array(),
+            predecessor: reader.array(),
+            height: reader.u64(),
+            epoch: reader.u64(),
+            mode: reader.byte(),
+            pre_root: reader.array(),
+            pre_version: reader.u64(),
+            post_root: reader.array(),
+            post_version: reader.u64(),
+            input_count: reader.u64(),
+            kept_count: reader.u64(),
+            outputs_sha3_256: reader.array(),
+            da_commitment: reader.array(),
+            forced_from: reader.array(),
+            forced_to: reader.array(),
+            anchor_block: reader.array(),
+            forced_acc_to: reader.array(),
+            old_boundary: reader.boundary(),
+            new_boundary: reader.boundary(),
+            outbox_count: reader.u64(),
+            outbox_root: reader.array(),
+            alpha_effects: reader.array(),
+            gas_used_total: reader.u128(),
+            proving_cost_total: reader.u128(),
+        };
+        debug_assert_eq!(reader.offset, ENCODED_LEN);
+        Ok(transition)
+    }
+
     /// Proposed candidate head ID; no admission or verification is implied.
     pub fn digest(&self) -> [u8; 32] {
         sha256(&self.bytes())
+    }
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    offset: usize,
+}
+
+impl Reader<'_> {
+    fn array<const N: usize>(&mut self) -> [u8; N] {
+        let end = self.offset + N;
+        let value = self.bytes[self.offset..end]
+            .try_into()
+            .expect("v3 transition length was checked before decoding");
+        self.offset = end;
+        value
+    }
+
+    fn byte(&mut self) -> u8 {
+        self.array::<1>()[0]
+    }
+
+    fn u64(&mut self) -> u64 {
+        u64::from_be_bytes(self.array())
+    }
+
+    fn u128(&mut self) -> u128 {
+        u128::from_be_bytes(self.array())
+    }
+
+    fn boundary(&mut self) -> TaoBoundary {
+        TaoBoundary {
+            deposits_count: self.u64(),
+            deposits_digest: self.array(),
+            deposits_cumulative: self.u128(),
+            supply: self.u128(),
+            issued_withdrawals: self.u128(),
+            issued_deposit_refunds: self.u128(),
+            fee_account_transferred: self.u128(),
+            escrow_deposited: self.u128(),
+            escrow_refunded: self.u128(),
+        }
     }
 }
 
@@ -208,5 +336,58 @@ mod tests {
         let mut changed = t.clone();
         changed.proving_cost_total ^= 1;
         assert_ne!(changed.digest(), t.digest());
+    }
+
+    #[test]
+    fn decodes_reencodes_and_hashes_both_external_vectors() {
+        for (bytes, expected_digest) in [
+            (
+                include_bytes!("../../../contracts/tao-proof/test/vectors/v3-transition.bin")
+                    as &[u8],
+                "2e3b0cfe430c19e922e06173c8241ee8611add7c588c13758899eca9d3a1634c",
+            ),
+            (
+                include_bytes!(
+                    "../../../contracts/tao-proof/test/vectors/v3-transition-asymmetric.bin"
+                ) as &[u8],
+                "fcc1f3b685d17306af455a142a820f525965ad86b26b419f29263d7273c11f62",
+            ),
+        ] {
+            let decoded = Transition::from_bytes(bytes).expect("external vector decodes");
+            assert_eq!(decoded.bytes(), bytes);
+            assert_eq!(crate::sha256::hex(&decoded.digest()), expected_digest);
+        }
+    }
+
+    #[test]
+    fn decoder_rejects_every_truncation_suffix_and_bad_domain() {
+        let bytes = fixture().bytes();
+        for length in 0..ENCODED_LEN {
+            assert_eq!(
+                Transition::from_bytes(&bytes[..length]),
+                Err(DecodeError::InvalidLength {
+                    expected: ENCODED_LEN,
+                    actual: length,
+                }),
+                "truncation at {length} bytes"
+            );
+        }
+
+        let mut suffixed = bytes.clone();
+        suffixed.extend(DOMAIN);
+        assert_eq!(
+            Transition::from_bytes(&suffixed),
+            Err(DecodeError::InvalidLength {
+                expected: ENCODED_LEN,
+                actual: ENCODED_LEN + DOMAIN.len(),
+            })
+        );
+
+        let mut bad_domain = bytes;
+        bad_domain[DOMAIN.len() - 1] = 1;
+        assert_eq!(
+            Transition::from_bytes(&bad_domain),
+            Err(DecodeError::InvalidDomain)
+        );
     }
 }

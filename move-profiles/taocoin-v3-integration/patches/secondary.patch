@@ -1,0 +1,901 @@
+--- a/aptos-framework/sources/transaction_fee.move
++++ b/aptos-framework/sources/transaction_fee.move
+@@ -1,16 +1,17 @@
+ // Modified for Ranvier local TEST from Apache-2.0 aptos-core e33e3c1b9e8c4780b488df66fed58ee990de8b16.
+ // This module provides an interface to burn or collect and redistribute transaction fees.
+ module aptos_framework::transaction_fee {
+-    use aptos_framework::coin::{Self, AggregatableCoin, BurnCapability, MintCapability};
+-    use aptos_framework::aptos_account;
++    use aptos_framework::coin::{Self, AggregatableCoin, BurnCapability, FreezeCapability, MintCapability};
+     use aptos_framework::tao_coin::TaoCoin;
+-    use aptos_framework::fungible_asset::BurnRef;
++    use aptos_framework::fungible_asset::{Self, BurnRef, FungibleStore, Metadata, TransferRef};
++    use aptos_framework::object::{Self, Object};
++    use aptos_framework::primary_fungible_store;
++    use std::signer;
+     use aptos_framework::system_addresses;
+     use std::error;
+     use std::features;
+     use std::option::{Self, Option};
+     use aptos_framework::event;
+-    use aptos_framework::account;
+ 
+     friend aptos_framework::block;
+     friend aptos_framework::genesis;
+@@ -33,10 +34,12 @@
+     const EESCROW_REFUND_EXCEEDS_RESERVE: u64 = 8;
+     const EESCROW_DEPOSIT_EXCEEDS_GROSS: u64 = 9;
+ 
+-    /// Amounts backed by the holding store. Extra balance is not earned revenue.
++    /// Private authority over the named secondary store and its fee allocation.
+     struct StorageEscrow has key {
+         reserved: u64,
+         earned: u64,
++        holder: Object<FungibleStore>,
++        transfer_ref: TransferRef,
+     }
+ 
+     /// Stores burn capability to burn the gas fees.
+@@ -87,48 +90,62 @@
+         storage_fee_refund_octas: u64
+     }
+ 
+-    // The resource account has a zero authentication key and no retained signer capability.
+-    fun holding_address(): address {
+-        account::create_resource_address(&@aptos_framework, b"ranvier fee holding")
+-    }
+-
+-    /// Bootstrap is diagnostic until genesis independently verifies every live deposit.
++    /// Genesis-only friend entry; no user entry or public ref accessor exists.
+     public(friend) fun initialize_storage_escrow(
+-        framework: &signer, reserved: u64, earned: u64
++        framework: &signer, freeze_cap: FreezeCapability<TaoCoin>
+     ) {
+         system_addresses::assert_aptos_framework(framework);
+-        assert!(
+-            aptos_account::is_fungible_balance_at_least(holding_address(), reserved + earned),
+-            error::invalid_state(EESCROW_UNBACKED)
+-        );
+-        move_to(framework, StorageEscrow { reserved, earned });
+-    }
+-
+-    /// Move existing coins only. The VM supplies metadata-derived principal changes.
++        initialize_storage_escrow_impl(framework, freeze_cap);
++    }
++
++    fun initialize_storage_escrow_impl(
++        framework: &signer, freeze_cap: FreezeCapability<TaoCoin>
++    ) {
++        assert!(!exists<StorageEscrow>(@aptos_framework), error::already_exists(EALREADY_COLLECTING_FEES));
++        let transfer_ref = coin::take_fee_transfer_ref(framework, freeze_cap);
++        assert!(!coin::paired_transfer_ref_exists<TaoCoin>(), error::invalid_state(EESCROW_UNBACKED));
++        let metadata = object::address_to_object<Metadata>(@aptos_fungible_asset);
++        let constructor = object::create_named_object(framework, b"ranvier v3 fee escrow secondary");
++        object::set_untransferable(&constructor);
++        let holder = fungible_asset::create_store(&constructor, metadata);
++        assert!(object::object_address(&holder) == @0xc81398fedc7dfec9b3f95d08e1a2dbbb75e63c72c14d3e490ae9944b00e8ee6d,
++            error::invalid_state(EESCROW_UNBACKED));
++        fungible_asset::set_frozen_flag(&transfer_ref, holder, true);
++        assert!(fungible_asset::balance(holder) == 0 && fungible_asset::is_frozen(holder),
++            error::invalid_state(EESCROW_UNBACKED));
++        move_to(framework, StorageEscrow { reserved: 0, earned: 0, holder, transfer_ref });
++    }
++
++    /// The VM supplies the committed metadata deltas, never user arguments.
+     public(friend) fun settle_storage_fee(
+-        payer: address, gross: u64, deposit: u64, refund: u64
++        payer: &signer, gross: u64, deposit: u64, refund: u64
+     ) acquires StorageEscrow {
+-        let holding = holding_address();
+-        assert!(payer != holding, error::invalid_argument(EESCROW_PAYER_IS_HOLDING));
+         let escrow = borrow_global_mut<StorageEscrow>(@aptos_framework);
+-        assert!(
+-            aptos_account::is_fungible_balance_at_least(holding, escrow.reserved + escrow.earned),
+-            error::invalid_state(EESCROW_UNBACKED)
+-        );
++        let holding = object::object_address(&escrow.holder);
++        let payer_address = signer::address_of(payer);
++        assert!(payer_address != holding, error::invalid_argument(EESCROW_PAYER_IS_HOLDING));
++        let before = fungible_asset::balance(escrow.holder);
++        assert!(fungible_asset::is_frozen(escrow.holder)
++            && (before as u128) == (escrow.reserved as u128) + (escrow.earned as u128),
++            error::invalid_state(EESCROW_UNBACKED));
+         let (next_reserved, next_earned) = next_storage_allocation(
+             escrow.reserved, escrow.earned, gross, deposit, refund
+         );
++        let metadata = fungible_asset::transfer_ref_metadata(&escrow.transfer_ref);
+         if (gross > refund) {
+-            aptos_account::transfer_for_gas(payer, holding, gross - refund);
++            let asset = primary_fungible_store::withdraw(payer, metadata, gross - refund);
++            fungible_asset::deposit_with_ref(&escrow.transfer_ref, escrow.holder, asset);
+         } else if (refund > gross) {
+-            aptos_account::transfer_for_gas(holding, payer, refund - gross);
++            let asset = fungible_asset::withdraw_with_ref(&escrow.transfer_ref, escrow.holder, refund - gross);
++            primary_fungible_store::deposit(payer_address, asset);
+         };
++        let after = fungible_asset::balance(escrow.holder);
++        assert!(fungible_asset::is_frozen(escrow.holder)
++            && (after as u128) == (next_reserved as u128) + (next_earned as u128)
++            && (after as u128) + (refund as u128) == (before as u128) + (gross as u128),
++            error::invalid_state(EESCROW_UNBACKED));
+         escrow.reserved = next_reserved;
+         escrow.earned = next_earned;
+-        assert!(
+-            aptos_account::is_fungible_balance_at_least(holding, next_reserved + next_earned),
+-            error::invalid_state(EESCROW_UNBACKED)
+-        );
+     }
+ 
+     fun next_storage_allocation(
+@@ -136,7 +153,9 @@
+     ): (u64, u64) {
+         assert!(refund <= reserved, error::invalid_state(EESCROW_REFUND_EXCEEDS_RESERVE));
+         assert!(deposit <= gross, error::invalid_state(EESCROW_DEPOSIT_EXCEEDS_GROSS));
+-        (reserved - refund + deposit, earned + (gross - deposit))
++        let next_reserved = ((reserved - refund) as u128) + (deposit as u128);
++        let next_earned = (earned as u128) + ((gross - deposit) as u128);
++        (next_reserved as u64, next_earned as u64)
+     }
+ 
+     #[test]
+@@ -158,67 +177,96 @@
+     #[test(core = @0x1, payer = @0xabc)]
+     fun net_settlement_avoids_transient_holding_overflow(core: &signer, payer: &signer)
+     acquires StorageEscrow {
+-        use aptos_framework::primary_fungible_store;
+         use aptos_framework::tao_coin;
+-        use std::signer;
+-
+         let max = 18446744073709551615u64;
+-        let (burn_cap, mint_cap) = tao_coin::initialize_for_test(core);
+-        let holding = holding_address();
++        let (burn_cap, freeze_cap, mint_cap) = tao_coin::initialize_for_test_with_fee_freeze_cap(core);
++        initialize_storage_escrow(core, freeze_cap);
+         let payer_address = signer::address_of(payer);
+-        primary_fungible_store::deposit(
+-            holding, coin::coin_to_fungible_asset(coin::mint<TaoCoin>(max - 5, &mint_cap))
+-        );
+         primary_fungible_store::deposit(
+             payer_address, coin::coin_to_fungible_asset(coin::mint<TaoCoin>(10, &mint_cap))
+         );
+         let metadata = coin::ensure_paired_metadata<TaoCoin>();
+-        assert!(primary_fungible_store::balance(holding, metadata) == max - 5, 4);
+-        assert!(primary_fungible_store::balance(payer_address, metadata) == 10, 5);
++        let escrow = borrow_global_mut<StorageEscrow>(@aptos_framework);
++        fungible_asset::deposit_with_ref(&escrow.transfer_ref, escrow.holder,
++            coin::coin_to_fungible_asset(coin::mint<TaoCoin>(max - 5, &mint_cap)));
++        escrow.reserved = 20;
++        escrow.earned = max - 25;
++        assert!(fungible_asset::balance(escrow.holder) == max - 5, 1);
++        assert!(primary_fungible_store::balance(payer_address, metadata) == 10, 2);
+         let supply = coin::supply<TaoCoin>();
+-        assert!(supply == option::some((max as u128) + 5), 6);
+-        initialize_storage_escrow(core, 20, max - 25);
+-        settle_storage_fee(payer_address, 10, 0, 8);
+-        assert!(coin::supply<TaoCoin>() == supply, 7);
+-        assert!(primary_fungible_store::balance(holding, metadata) == max - 3, 1);
+-        assert!(primary_fungible_store::balance(payer_address, metadata) == 8, 2);
++        assert!(supply == option::some((max as u128) + 5), 3);
++        settle_storage_fee(payer, 10, 0, 8);
+         let escrow = borrow_global<StorageEscrow>(@aptos_framework);
+-        assert!(escrow.reserved == 12 && escrow.earned == max - 15, 3);
++        assert!(fungible_asset::balance(escrow.holder) == max - 3, 4);
++        assert!(fungible_asset::is_frozen(escrow.holder), 5);
++        assert!(primary_fungible_store::balance(payer_address, metadata) == 8, 6);
++        assert!(escrow.reserved == 12 && escrow.earned == max - 15, 7);
++        assert!(coin::supply<TaoCoin>() == supply, 8);
+         coin::destroy_burn_cap(burn_cap);
+         coin::destroy_mint_cap(mint_cap);
+     }
+ 
+     #[test(core = @0x1, payer = @0xabc)]
+-    fun net_refund_and_equal_fees_preserve_donations(core: &signer, payer: &signer)
++    fun net_refund_and_equal_fees_preserve_allocation(core: &signer, payer: &signer)
+     acquires StorageEscrow {
+-        use aptos_framework::primary_fungible_store;
+         use aptos_framework::tao_coin;
+-        use std::signer;
+-
+-        let (burn_cap, mint_cap) = tao_coin::initialize_for_test(core);
+-        let holding = holding_address();
++        let (burn_cap, freeze_cap, mint_cap) = tao_coin::initialize_for_test_with_fee_freeze_cap(core);
++        initialize_storage_escrow(core, freeze_cap);
+         let payer_address = signer::address_of(payer);
+-        primary_fungible_store::deposit(
+-            holding, coin::coin_to_fungible_asset(coin::mint<TaoCoin>(100, &mint_cap))
+-        );
+         primary_fungible_store::deposit(
+             payer_address, coin::coin_to_fungible_asset(coin::mint<TaoCoin>(20, &mint_cap))
+         );
+         let metadata = coin::ensure_paired_metadata<TaoCoin>();
+-        initialize_storage_escrow(core, 80, 10);
+-        settle_storage_fee(payer_address, 4, 2, 30);
+-        assert!(primary_fungible_store::balance(holding, metadata) == 74, 1);
++        let escrow = borrow_global_mut<StorageEscrow>(@aptos_framework);
++        fungible_asset::deposit_with_ref(&escrow.transfer_ref, escrow.holder,
++            coin::coin_to_fungible_asset(coin::mint<TaoCoin>(90, &mint_cap)));
++        escrow.reserved = 80;
++        escrow.earned = 10;
++        settle_storage_fee(payer, 4, 2, 30);
++        let escrow = borrow_global<StorageEscrow>(@aptos_framework);
++        assert!(fungible_asset::balance(escrow.holder) == 64, 1);
+         assert!(primary_fungible_store::balance(payer_address, metadata) == 46, 2);
++        assert!(escrow.reserved == 52 && escrow.earned == 12, 3);
++        settle_storage_fee(payer, 5, 3, 5);
+         let escrow = borrow_global<StorageEscrow>(@aptos_framework);
+-        assert!(escrow.reserved == 52 && escrow.earned == 12, 3);
+-        settle_storage_fee(payer_address, 5, 3, 5);
+-        assert!(primary_fungible_store::balance(holding, metadata) == 74, 4);
+-        assert!(primary_fungible_store::balance(payer_address, metadata) == 46, 5);
+-        let escrow = borrow_global<StorageEscrow>(@aptos_framework);
+-        assert!(escrow.reserved == 50 && escrow.earned == 14, 6);
+-        assert!(coin::supply<TaoCoin>() == option::some(120), 7);
++        assert!(fungible_asset::balance(escrow.holder) == 64, 4);
++        assert!(fungible_asset::is_frozen(escrow.holder), 5);
++        assert!(primary_fungible_store::balance(payer_address, metadata) == 46, 6);
++        assert!(escrow.reserved == 50 && escrow.earned == 14, 7);
++        assert!(coin::supply<TaoCoin>() == option::some(110), 8);
+         coin::destroy_burn_cap(burn_cap);
+         coin::destroy_mint_cap(mint_cap);
++    }
++
++    #[test(core = @0x1)]
++    #[expected_failure(abort_code = 0x50003, location = aptos_framework::fungible_asset)]
++    fun public_deposit_to_secondary_holder_aborts(core: &signer) acquires StorageEscrow {
++        use aptos_framework::tao_coin;
++        let (burn_cap, freeze_cap, mint_cap) = tao_coin::initialize_for_test_with_fee_freeze_cap(core);
++        initialize_storage_escrow(core, freeze_cap);
++        let holder = borrow_global<StorageEscrow>(@aptos_framework).holder;
++        let asset = coin::coin_to_fungible_asset(coin::mint<TaoCoin>(1, &mint_cap));
++        coin::destroy_burn_cap(burn_cap);
++        coin::destroy_mint_cap(mint_cap);
++        fungible_asset::deposit(holder, asset);
++    }
++
++    #[test(core = @0x1)]
++    #[expected_failure(abort_code = 0x60017, location = aptos_framework::coin)]
++    fun fee_transfer_ref_cannot_be_taken_twice(core: &signer) {
++        use aptos_framework::tao_coin;
++        let (burn_cap, freeze_cap, mint_cap) = tao_coin::initialize_for_test_with_fee_freeze_cap(core);
++        let other = copy freeze_cap;
++        initialize_storage_escrow(core, freeze_cap);
++        coin::destroy_burn_cap(burn_cap);
++        coin::destroy_mint_cap(mint_cap);
++        coin::take_fee_transfer_ref(core, other);
++    }
++
++    #[test]
++    #[expected_failure(abort_code = 0xc0004, location = Self)]
++    fun legacy_burn_fee_aborts() {
++        burn_fee(@0xabc, 1);
+     }
+ 
+     #[test]
+@@ -233,8 +281,8 @@
+         next_storage_allocation(0, 0, 4, 5, 0);
+     }
+ 
+-    public(friend) fun burn_fee(account: address, fee: u64) {
+-        aptos_account::transfer_for_gas(account, holding_address(), fee);
++    public(friend) fun burn_fee(_account: address, _fee: u64) {
++        abort error::not_implemented(ENO_LONGER_SUPPORTED)
+     }
+ 
+     // Net refunds remain disabled until per-slot escrow is authenticated and settled.
+@@ -247,30 +295,12 @@
+         aptos_framework: &signer, burn_cap: BurnCapability<TaoCoin>
+     ) {
+         system_addresses::assert_aptos_framework(aptos_framework);
+-        let (_holding, _capability) = account::create_resource_account(
+-            aptos_framework, b"ranvier fee holding"
+-        );
+-        aptos_account::initialize_fee_holding_store(holding_address());
+-
+-        if (features::operations_default_to_fa_apt_store_enabled()) {
+-            let burn_ref = coin::convert_and_take_paired_burn_ref(burn_cap);
+-            move_to(aptos_framework, AptosFABurnCapabilities { burn_ref });
+-        } else {
+-            move_to(aptos_framework, AptosCoinCapabilities { burn_cap })
+-        }
+-    }
+-
+-    public entry fun convert_to_aptos_fa_burn_ref(
+-        aptos_framework: &signer
+-    ) acquires AptosCoinCapabilities {
+-        assert!(
+-            features::operations_default_to_fa_apt_store_enabled(),
+-            EFA_GAS_CHARGING_NOT_ENABLED
+-        );
+-        system_addresses::assert_aptos_framework(aptos_framework);
+-        let burn_cap = &AptosCoinCapabilities[@aptos_framework].burn_cap;
+-        let burn_ref = coin::get_paired_burn_copy_ref(burn_cap);
+-        move_to(aptos_framework, AptosFABurnCapabilities { burn_ref });
++        // V3 fee settlement never burns; do not retain a fee burn capability.
++        coin::destroy_burn_cap(burn_cap);
++    }
++
++    public entry fun convert_to_aptos_fa_burn_ref(_aptos_framework: &signer) {
++        abort error::not_implemented(ENO_LONGER_SUPPORTED)
+     }
+ 
+     /// Only called during genesis.
+--- a/aptos-framework/sources/transaction_fee.spec.move
++++ b/aptos-framework/sources/transaction_fee.spec.move
+@@ -1,65 +1,10 @@
+ // Modified for Ranvier local TEST from Apache-2.0 aptos-core e33e3c1b9e8c4780b488df66fed58ee990de8b16.
+ spec aptos_framework::transaction_fee {
+-    /// <high-level-req>
+-    /// No.: 1
+-    /// Requirement: Given the blockchain is in an operating state, it guarantees that the Aptos framework signer may burn
+-    /// Aptos coins.
+-    /// Criticality: Critical
+-    /// Implementation: The AptosCoinCapabilities structure is defined in this module and it stores burn capability to
+-    /// burn the gas fees.
+-    /// Enforcement: Formally Verified via [high-level-req-1](module).
+-    ///
+-    /// No.: 2
+-    /// Requirement: The initialization function may only be called once.
+-    /// Criticality: Medium
+-    /// Implementation: The initialize_fee_collection_and_distribution function ensures CollectedFeesPerBlock does not
+-    /// already exist.
+-    /// Enforcement: Formally verified via [high-level-req-2](initialize_fee_collection_and_distribution).
+-    ///
+-    /// No.: 3
+-    /// Requirement: Only the admin address is authorized to call the initialization function.
+-    /// Criticality: Critical
+-    /// Implementation: The initialize_fee_collection_and_distribution function ensures only the Aptos framework address
+-    /// calls it.
+-    /// Enforcement: Formally verified via [high-level-req-3](initialize_fee_collection_and_distribution).
+-    ///
+-    /// No.: 4
+-    /// Requirement: The percentage of the burnt collected fee is always a value from 0 to 100.
+-    /// Criticality: Medium
+-    /// Implementation: During the initialization of CollectedFeesPerBlock in
+-    /// Initialize_fee_collection_and_distribution, and while upgrading burn percentage, it asserts that burn_percentage
+-    /// is within the specified limits.
+-    /// Enforcement: Formally verified via [high-level-req-4](CollectedFeesPerBlock).
+-    ///
+-    /// No.: 5
+-    /// Requirement: Prior to upgrading the burn percentage, it must process all the fees collected up to that point.
+-    /// Criticality: Critical
+-    /// Implementation: The upgrade_burn_percentage function ensures process_collected_fees function is called before
+-    /// updating the burn percentage.
+-    /// Enforcement: Formally verified in [high-level-req-5](ProcessCollectedFeesRequiresAndEnsures).
+-    ///
+-    /// No.: 6
+-    /// Requirement: The presence of the resource, indicating collected fees per block under the Aptos framework account,
+-    /// is a prerequisite for the successful execution of the following functionalities: Upgrading burn percentage.
+-    /// Registering a block proposer. Processing collected fees.
+-    /// Criticality: Low
+-    /// Implementation: The functions: upgrade_burn_percentage, register_proposer_for_fee_collection, and
+-    /// process_collected_fees all ensure that the CollectedFeesPerBlock resource exists under aptos_framework by
+-    /// calling the is_fees_collection_enabled method, which returns a boolean value confirming if the resource exists
+-    /// or not.
+-    /// Enforcement: Formally verified via [high-level-req-6.1](register_proposer_for_fee_collection), [high-level-req-6.2](process_collected_fees), and [high-level-req-6.3](upgrade_burn_percentage).
+-    /// </high-level-req>
+-    ///
++    /// V3 escrow fee settlement is a diagnostic draft. Upstream fee-burning
++    /// invariants do not apply; no formal verification is claimed here.
+     spec module {
+-        use aptos_framework::chain_status;
+-
+-        // TODO(fa_migration)
+         pragma verify = false;
+-
+         pragma aborts_if_is_strict;
+-        // property 1: Given the blockchain is in an operating state, it guarantees that the Aptos framework signer may burn Aptos coins.
+-        /// [high-level-req-1]
+-        invariant [suspendable] chain_status::is_operating() ==> exists<AptosCoinCapabilities>(@aptos_framework) || exists<AptosFABurnCapabilities>(@aptos_framework);
+     }
+ 
+     spec CollectedFeesPerBlock {
+@@ -71,21 +16,11 @@
+     spec initialize_fee_collection_and_distribution(_aptos_framework: &signer, _burn_percentage: u8) {
+     }
+ 
+-    /// Ensure caller is admin.
+-    /// Aborts if `AptosCoinCapabilities` already exists.
++    /// V3 destroys this fee burn capability rather than storing it.
+     spec store_aptos_coin_burn_cap(aptos_framework: &signer, burn_cap: BurnCapability<TaoCoin>) {
+         use std::signer;
+-
+-        // TODO(fa_migration)
+         pragma verify = false;
+-
+-        let addr = signer::address_of(aptos_framework);
+-        aborts_if !system_addresses::is_aptos_framework_address(addr);
+-
+-        aborts_if exists<AptosFABurnCapabilities>(addr);
+-        aborts_if exists<AptosCoinCapabilities>(addr);
+-
+-        ensures exists<AptosFABurnCapabilities>(addr) || exists<AptosCoinCapabilities>(addr);
++        aborts_if !system_addresses::is_aptos_framework_address(signer::address_of(aptos_framework));
+     }
+ 
+     /// Ensure caller is admin.
+--- a/aptos-framework/sources/transaction_validation.move
++++ b/aptos-framework/sources/transaction_validation.move
+@@ -58,6 +58,7 @@
+     const EREFUND_SETTLEMENT_UNAVAILABLE: u64 = 7;
+     const EV3_FA_GAS_REQUIRED: u64 = 8;
+     const EV3_PERMISSIONED_SIGNER_UNSUPPORTED: u64 = 9;
++    const EV3_LEGACY_EPILOGUE_DISABLED: u64 = 10;
+ 
+     /// Prologue errors. These are separated out from the other errors in this
+     /// module since they are mapped separately to major VM statuses, and are
+@@ -598,43 +599,7 @@
+         gas_units_remaining: u64,
+         is_simulation: bool,
+     ) {
+-        assert!(txn_max_gas_units >= gas_units_remaining, error::invalid_argument(EOUT_OF_GAS));
+-        let gas_used = txn_max_gas_units - gas_units_remaining;
+-
+-        assert!(
+-            (txn_gas_price as u128) * (gas_used as u128) <= MAX_U64,
+-            error::out_of_range(EOUT_OF_GAS)
+-        );
+-        let transaction_fee_amount = txn_gas_price * gas_used;
+-
+-        // it's important to maintain the error code consistent with vm
+-        // to do failed transaction cleanup.
+-        if (!skip_gas_payment(is_simulation, gas_payer)) {
+-            assert!(storage_fee_refunded == 0, error::not_implemented(EREFUND_SETTLEMENT_UNAVAILABLE));
+-            if (features::operations_default_to_fa_apt_store_enabled()) {
+-                assert!(
+-                    aptos_account::is_fungible_balance_at_least(gas_payer, transaction_fee_amount),
+-                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+-                );
+-            } else {
+-                assert!(
+-                    coin::is_balance_at_least<TaoCoin>(gas_payer, transaction_fee_amount),
+-                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+-                );
+-            };
+-
+-            if (transaction_fee_amount > storage_fee_refunded) {
+-                let burn_amount = transaction_fee_amount - storage_fee_refunded;
+-                transaction_fee::burn_fee(gas_payer, burn_amount);
+-            } else if (transaction_fee_amount < storage_fee_refunded) {
+-                let mint_amount = storage_fee_refunded - transaction_fee_amount;
+-                transaction_fee::mint_and_refund(gas_payer, mint_amount);
+-            };
+-        };
+-
+-        // Increment sequence number
+-        let addr = signer::address_of(&account);
+-        account::increment_sequence_number(addr);
++        abort error::not_implemented(EV3_LEGACY_EPILOGUE_DISABLED)
+     }
+ 
+     inline fun skip_auth_key_check(is_simulation: bool, auth_key: &Option<vector<u8>>): bool {
+@@ -815,59 +780,43 @@
+         is_simulation: bool,
+         is_orderless_txn: bool,
+     ) {
+-        assert!(txn_max_gas_units >= gas_units_remaining, error::invalid_argument(EOUT_OF_GAS));
+-        let gas_used = txn_max_gas_units - gas_units_remaining;
+-
+-        assert!(
+-            (txn_gas_price as u128) * (gas_used as u128) <= MAX_U64,
+-            error::out_of_range(EOUT_OF_GAS)
+-        );
+-        let transaction_fee_amount = txn_gas_price * gas_used;
+-
+-        let gas_payer_address = signer::address_of(&gas_payer);
+-        // it's important to maintain the error code consistent with vm
+-        // to do failed transaction cleanup.
+-        if (!skip_gas_payment(
+-            is_simulation,
+-            gas_payer_address
+-        )) {
+-            assert!(storage_fee_refunded == 0, error::not_implemented(EREFUND_SETTLEMENT_UNAVAILABLE));
+-            if (features::operations_default_to_fa_apt_store_enabled()) {
+-                assert!(
+-                    aptos_account::is_fungible_balance_at_least(gas_payer_address, transaction_fee_amount),
+-                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+-                );
+-            } else {
+-                assert!(
+-                    coin::is_balance_at_least<TaoCoin>(gas_payer_address, transaction_fee_amount),
+-                    error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+-                );
+-            };
+-
+-            if (transaction_fee_amount > storage_fee_refunded) {
+-                let burn_amount = transaction_fee_amount - storage_fee_refunded;
+-                transaction_fee::burn_fee(gas_payer_address, burn_amount);
+-                permissioned_signer::check_permission_consume(
+-                    &gas_payer,
+-                    (burn_amount as u256),
+-                    GasPermission {}
+-                );
+-            } else if (transaction_fee_amount < storage_fee_refunded) {
+-                let mint_amount = storage_fee_refunded - transaction_fee_amount;
+-                transaction_fee::mint_and_refund(gas_payer_address, mint_amount);
+-                permissioned_signer::increase_limit(
+-                    &gas_payer,
+-                    (mint_amount as u256),
+-                    GasPermission {}
+-                );
+-            };
+-        };
+-
+-        if (!is_orderless_txn) {
+-            // Increment sequence number
+-            let addr = signer::address_of(&account);
+-            account::increment_sequence_number(addr);
+-        }
++        abort error::not_implemented(EV3_LEGACY_EPILOGUE_DISABLED)
++    }
++
++    #[test(account = @0xabc)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_payer_zero_rejected(account: signer) {
++        epilogue_gas_payer_extended(account, @0xabc, 0, 1, 0, 0, false);
++    }
++
++    #[test(account = @0xabc)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_payer_equal_rejected(account: signer) {
++        epilogue_gas_payer_extended(account, @0xabc, 5, 1, 5, 0, false);
++    }
++
++    #[test(account = @0xabc)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_payer_simulation_rejected(account: signer) {
++        epilogue_gas_payer_extended(account, @0x0, 0, 0, 0, 0, true);
++    }
++
++    #[test(account = @0xabc, payer = @0xdef)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_unified_zero_rejected(account: signer, payer: signer) {
++        unified_epilogue_v2(account, payer, 0, 1, 0, 0, false, false);
++    }
++
++    #[test(account = @0xabc, payer = @0xdef)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_unified_equal_rejected(account: signer, payer: signer) {
++        unified_epilogue_v2(account, payer, 5, 1, 5, 0, false, false);
++    }
++
++    #[test(account = @0xabc, payer = @0x0)]
++    #[expected_failure(abort_code = 0xc000a, location = Self)]
++    fun v3_legacy_unified_simulation_rejected(account: signer, payer: signer) {
++        unified_epilogue_v2(account, payer, 0, 0, 0, 0, true, false);
+     }
+ 
+     fun unified_epilogue_v3(
+@@ -911,7 +860,7 @@
+                 error::out_of_range(PROLOGUE_ECANT_PAY_GAS_DEPOSIT),
+             );
+             transaction_fee::settle_storage_fee(
+-                gas_payer_address, transaction_fee_amount, storage_fee_deposited, storage_fee_refunded
++                &gas_payer, transaction_fee_amount, storage_fee_deposited, storage_fee_refunded
+             );
+         };
+ 
+--- a/aptos-framework/sources/transaction_validation.spec.move
++++ b/aptos-framework/sources/transaction_validation.spec.move
+@@ -1,29 +1,7 @@
+ // Modified for Ranvier local TEST from Apache-2.0 aptos-core e33e3c1b9e8c4780b488df66fed58ee990de8b16.
+ spec aptos_framework::transaction_validation {
+-    /// <high-level-req>
+-    /// No.: 1
+-    /// Requirement: The sender of a transaction should have sufficient coin balance to pay the transaction fee.
+-    /// Criticality: High
+-    /// Implementation: The prologue_common function asserts that the transaction sender has enough coin balance to be
+-    /// paid as the max_transaction_fee.
+-    /// Enforcement: Formally verified via [high-level-req-1](PrologueCommonAbortsIf). Moreover, the native transaction validation patterns have been manually audited.
+-    ///
+-    /// No.: 2
+-    /// Requirement: All secondary signer addresses are verified to be authentic through a validation process.
+-    /// Criticality: Critical
+-    /// Implementation: The function multi_agent_script_prologue ensures that each secondary signer address undergoes
+-    /// authentication validation, including verification of account existence and authentication key matching,
+-    /// confirming their authenticity.
+-    /// Enforcement: Formally verified via [high-level-req-2](multi_agent_script_prologue). Moreover, the native transaction validation patterns have been manually audited.
+-    ///
+-    /// No.: 3
+-    /// Requirement: After successful execution, base the transaction fee on the configuration set by the features library.
+-    /// Criticality: High
+-    /// Implementation: The epilogue function collects the transaction fee for either redistribution or burning based on
+-    /// the feature::collect_and_distribute_gas_fees result.
+-    /// Enforcement: Formally Verified via [high-level-req-3](epilogue). Moreover, the native transaction validation patterns have been manually audited.
+-    /// </high-level-req>
+-    ///
++    /// V3 legacy fee epilogues abort. This revision makes no formal
++    /// verification claim for the new settlement path.
+     spec module {
+         pragma verify = true;
+         pragma aborts_if_is_strict;
+@@ -292,9 +270,7 @@
+         pragma verify = false;
+     }
+ 
+-    /// Abort according to the conditions.
+-    /// `AptosCoinCapabilities` and `CoinInfo` should exists.
+-    /// Skip transaction_fee::burn_fee verification.
++    /// Disabled legacy v3 epilogue.
+     spec epilogue_extended(
+         account: signer,
+         storage_fee_refunded: u64,
+@@ -303,9 +279,8 @@
+         gas_units_remaining: u64,
+         is_simulation: bool,
+     ) {
+-        // TODO(fa_migration)
+-        pragma verify = false;
+-        include EpilogueGasPayerAbortsIf { gas_payer: signer::address_of(account) };
++        pragma verify = false;
++        aborts_if true;
+     }
+ 
+     spec epilogue(
+@@ -315,13 +290,11 @@
+         txn_max_gas_units: u64,
+         gas_units_remaining: u64,
+     ) {
+-        // TODO: temporary mockup
+-        pragma verify = false;
+-    }
+-
+-    /// Abort according to the conditions.
+-    /// `AptosCoinCapabilities` and `CoinInfo` should exist.
+-    /// Skip transaction_fee::burn_fee verification.
++        pragma verify = false;
++        aborts_if true;
++    }
++
++    /// Disabled legacy v3 epilogue.
+     spec epilogue_gas_payer_extended(
+         account: signer,
+         gas_payer: address,
+@@ -331,9 +304,8 @@
+         gas_units_remaining: u64,
+         is_simulation: bool,
+     ) {
+-        // TODO(fa_migration)
+-        pragma verify = false;
+-        include EpilogueGasPayerAbortsIf;
++        pragma verify = false;
++        aborts_if true;
+     }
+ 
+     spec epilogue_gas_payer(
+@@ -344,8 +316,8 @@
+         txn_max_gas_units: u64,
+         gas_units_remaining: u64,
+     ) {
+-        // TODO: temporary mockup
+-        pragma verify = false;
++        pragma verify = false;
++        aborts_if true;
+     }
+ 
+     spec unified_prologue(
+@@ -391,8 +363,8 @@
+         gas_units_remaining: u64,
+         is_simulation: bool,
+     ) {
+-        // TODO: temporary mockup
+-        pragma verify = false;
++        pragma verify = false;
++        aborts_if true;
+     }
+ 
+     spec unified_prologue_v2(
+@@ -439,78 +411,24 @@
+         is_simulation: bool,
+         is_orderless_txn: bool,
+     ) {
+-        // TODO: temporary mockup
+-        pragma verify = false;
+-    }
+-
+-
+-    spec schema EpilogueGasPayerAbortsIf {
+-        use std::option;
+-        use aptos_std::type_info;
+-        use aptos_framework::account::{Account};
+-        use aptos_framework::tao_coin::{TaoCoin};
+-        use aptos_framework::coin;
+-        use aptos_framework::coin::{CoinStore, CoinInfo};
+-        use aptos_framework::optional_aggregator;
+-        use aptos_framework::transaction_fee::{AptosCoinCapabilities, AptosCoinMintCapability};
+-
+-        account: signer;
+-        gas_payer: address;
+-        storage_fee_refunded: u64;
+-        txn_gas_price: u64;
+-        txn_max_gas_units: u64;
+-        gas_units_remaining: u64;
+-
+-        // Check transaction invariants.
+-        aborts_if !(txn_max_gas_units >= gas_units_remaining);
+-        let gas_used = txn_max_gas_units - gas_units_remaining;
+-        aborts_if !(txn_gas_price * gas_used <= MAX_U64);
+-        let transaction_fee_amount = txn_gas_price * gas_used;
+-
+-        // Check account invariants.
+-        let addr = signer::address_of(account);
+-        // TODO(fa_migration)
+-        // let pre_balance = global<coin::CoinStore<TaoCoin>>(gas_payer).coin.value;
+-        // let post balance = global<coin::CoinStore<TaoCoin>>(gas_payer).coin.value;
+-        let pre_account = global<account::Account>(addr);
+-        let post account = global<account::Account>(addr);
+-
+-        aborts_if !exists<CoinStore<TaoCoin>>(gas_payer);
+-        aborts_if !exists<Account>(addr);
+-        aborts_if !(global<Account>(addr).sequence_number < MAX_U64);
+-        // aborts_if pre_balance < transaction_fee_amount;
+-        // ensures balance == pre_balance - transaction_fee_amount + storage_fee_refunded;
+-        ensures account.sequence_number == pre_account.sequence_number + 1;
+-
+-        // Check burning.
+-        //   (Check the total supply aggregator when enabled.)
+-        let amount_to_burn = transaction_fee_amount - storage_fee_refunded;
+-        let apt_addr = type_info::type_of<TaoCoin>().account_address;
+-        let maybe_apt_supply = global<CoinInfo<TaoCoin>>(apt_addr).supply;
+-        let total_supply_enabled = option::is_some(maybe_apt_supply);
+-        let apt_supply = option::borrow(maybe_apt_supply);
+-        let apt_supply_value = optional_aggregator::optional_aggregator_value(apt_supply);
+-        let post post_maybe_apt_supply = global<CoinInfo<TaoCoin>>(apt_addr).supply;
+-        let post post_apt_supply = option::borrow(post_maybe_apt_supply);
+-        let post post_apt_supply_value = optional_aggregator::optional_aggregator_value(post_apt_supply);
+-
+-        aborts_if amount_to_burn > 0 && !exists<AptosCoinCapabilities>(@aptos_framework);
+-        aborts_if amount_to_burn > 0 && !exists<CoinInfo<TaoCoin>>(apt_addr);
+-        aborts_if amount_to_burn > 0 && total_supply_enabled && apt_supply_value < amount_to_burn;
+-        ensures total_supply_enabled ==> apt_supply_value - amount_to_burn == post_apt_supply_value;
+-
+-        // Check minting.
+-        let amount_to_mint = storage_fee_refunded - transaction_fee_amount;
+-        let total_supply = coin::supply<TaoCoin>;
+-        let post post_total_supply = coin::supply<TaoCoin>;
+-
+-        aborts_if amount_to_mint > 0 && !exists<CoinStore<TaoCoin>>(addr);
+-        aborts_if amount_to_mint > 0 && !exists<AptosCoinMintCapability>(@aptos_framework);
+-        aborts_if amount_to_mint > 0 && total_supply + amount_to_mint > MAX_U128;
+-        ensures amount_to_mint > 0 ==> post_total_supply == total_supply + amount_to_mint;
+-
+-        let aptos_addr = type_info::type_of<TaoCoin>().account_address;
+-        aborts_if (amount_to_mint != 0) && !exists<coin::CoinInfo<TaoCoin>>(aptos_addr);
+-        include coin::CoinAddAbortsIf<TaoCoin> { amount: amount_to_mint };
+-    }
++        pragma verify = false;
++        aborts_if true;
++    }
++
++    spec unified_epilogue_v3(
++        account: signer,
++        gas_payer: signer,
++        storage_fee_deposited: u64,
++        storage_fee_refunded: u64,
++        txn_gas_price: u64,
++        txn_max_gas_units: u64,
++        gas_units_remaining: u64,
++        is_simulation: bool,
++        is_orderless_txn: bool,
++    ) {
++        pragma verify = false;
++    }
++
++
++
+ }
+--- a/aptos-framework/sources/aptos_account.move
++++ b/aptos-framework/sources/aptos_account.move
+@@ -30,6 +30,7 @@
+     const EACCOUNT_DOES_NOT_ACCEPT_DIRECT_TOKEN_TRANSFERS: u64 = 4;
+     /// The lengths of the recipients and amounts lists don't match.
+     const EMISMATCHING_RECIPIENTS_AND_AMOUNTS_LENGTH: u64 = 5;
++    const EV3_LEGACY_FEE_TRANSFER_DISABLED: u64 = 6;
+ 
+     /// Configuration for whether an account can receive direct transfers of coins that they have not registered.
+     ///
+@@ -312,20 +313,9 @@
+         fungible_asset::is_address_balance_at_least(store_addr, amount)
+     }
+ 
+-    /// Create the holding store during genesis, before fee epilogues run.
+-    public(friend) fun initialize_fee_holding_store(owner: address) {
+-        ensure_primary_fungible_store_exists(owner);
+-    }
+-
+-    /// Move existing TaoCoin between primary stores for the fee epilogue.
+-    public(friend) fun transfer_for_gas(source: address, recipient: address, amount: u64) {
+-        if (amount != 0) {
+-            let source_store = primary_fungible_store_address(source);
+-            let recipient_store = ensure_primary_fungible_store_exists(recipient);
+-            fungible_asset::unchecked_deposit(
+-                recipient_store, fungible_asset::unchecked_withdraw(source_store, amount)
+-            );
+-        };
++    /// Legacy unchecked fee transfer is unavailable in this v3 framework.
++    public(friend) fun transfer_for_gas(_source: address, _recipient: address, _amount: u64) {
++        abort error::not_implemented(EV3_LEGACY_FEE_TRANSFER_DISABLED)
+     }
+ 
+     /// Burn from APT Primary FungibleStore for gas charge
+--- a/aptos-framework/sources/coin.move
++++ b/aptos-framework/sources/coin.move
+@@ -500,6 +500,24 @@
+         )
+     }
+ 
++    /// Diagnostic v3 genesis: remove the paired TaoCoin transfer ref exactly once.
++    /// Friends must not expose this function or the returned ref to user code.
++    public(friend) fun take_fee_transfer_ref<CoinType>(
++        framework: &signer, freeze_cap: FreezeCapability<CoinType>
++    ): TransferRef acquires CoinConversionMap, PairedFungibleAssetRefs {
++        system_addresses::assert_aptos_framework(framework);
++        assert!(is_apt<CoinType>(), error::invalid_argument(ECOIN_TYPE_MISMATCH));
++        let metadata = assert_paired_metadata_exists<CoinType>();
++        let metadata_addr = object_address(&metadata);
++        assert!(metadata_addr == @aptos_fungible_asset, error::invalid_argument(EPAIRED_FUNGIBLE_ASSET));
++        assert!(exists<PairedFungibleAssetRefs>(metadata_addr), error::internal(EPAIRED_FUNGIBLE_ASSET_REFS_NOT_FOUND));
++        let transfer_ref_opt = &mut borrow_global_mut<PairedFungibleAssetRefs>(metadata_addr).transfer_ref_opt;
++        assert!(option::is_some(transfer_ref_opt), error::not_found(ETRANSFER_REF_NOT_FOUND));
++        let transfer_ref = option::extract(transfer_ref_opt);
++        destroy_freeze_cap(freeze_cap);
++        transfer_ref
++    }
++
+     /// Get the TransferRef of paired fungible asset of a coin type from `FreezeCapability`.
+     public fun get_paired_transfer_ref<CoinType>(
+         _: &FreezeCapability<CoinType>
+--- a/aptos-framework/sources/tao_coin.move
++++ b/aptos-framework/sources/tao_coin.move
+@@ -8,7 +8,7 @@
+     use std::vector;
+     use std::option::{Self, Option};
+ 
+-    use aptos_framework::coin::{Self, BurnCapability, MintCapability};
++    use aptos_framework::coin::{Self, BurnCapability, FreezeCapability, MintCapability};
+     use aptos_framework::system_addresses;
+ 
+     friend aptos_framework::genesis;
+@@ -38,6 +38,15 @@
+ 
+     /// Can only called during genesis to initialize the Aptos coin.
+     public(friend) fun initialize(aptos_framework: &signer): (BurnCapability<TaoCoin>, MintCapability<TaoCoin>) {
++        let (burn_cap, freeze_cap, mint_cap) = initialize_with_fee_freeze_cap(aptos_framework);
++        coin::destroy_freeze_cap(freeze_cap);
++        (burn_cap, mint_cap)
++    }
++
++    /// The capability is consumed by the private fee-escrow genesis handoff.
++    public(friend) fun initialize_with_fee_freeze_cap(
++        aptos_framework: &signer
++    ): (BurnCapability<TaoCoin>, FreezeCapability<TaoCoin>, MintCapability<TaoCoin>) {
+         system_addresses::assert_aptos_framework(aptos_framework);
+ 
+         let (burn_cap, freeze_cap, mint_cap) = coin::initialize_with_parallelizable_supply<TaoCoin>(
+@@ -52,8 +61,7 @@
+         // have been initialized.
+         move_to(aptos_framework, MintCapStore { mint_cap });
+ 
+-        coin::destroy_freeze_cap(freeze_cap);
+-        (burn_cap, mint_cap)
++        (burn_cap, freeze_cap, mint_cap)
+     }
+ 
+     public fun has_mint_capability(account: &signer): bool {
+@@ -184,6 +192,17 @@
+     }
+ 
+     #[test_only]
++    public fun initialize_for_test_with_fee_freeze_cap(
++        aptos_framework: &signer
++    ): (BurnCapability<TaoCoin>, FreezeCapability<TaoCoin>, MintCapability<TaoCoin>) {
++        aggregator_factory::initialize_aggregator_factory_for_test(aptos_framework);
++        let (burn_cap, freeze_cap, mint_cap) = initialize_with_fee_freeze_cap(aptos_framework);
++        coin::create_coin_conversion_map(aptos_framework);
++        coin::create_pairing<TaoCoin>(aptos_framework);
++        (burn_cap, freeze_cap, mint_cap)
++    }
++
++    #[test_only]
+     public fun initialize_for_test(aptos_framework: &signer): (BurnCapability<TaoCoin>, MintCapability<TaoCoin>) {
+         aggregator_factory::initialize_aggregator_factory_for_test(aptos_framework);
+         let (burn_cap, mint_cap) = initialize(aptos_framework);

@@ -45,10 +45,41 @@ jobs:
           "$py" -c 'import bittensor.sp_core'
           cargo build --locked -p ranvier-node --bin ranvier-node
           "$py" tools/generate_parity_fixture.py --node "$CARGO_TARGET_DIR/debug/ranvier-node"
+          "$py" tools/generate_v3_aggregate_vectors.py --check
+          "$py" proofs/chain184-native-validation-experiment/test_prepare.py
+          fixture="$RUNNER_TEMP/v3-pv-fixture"
+          fixdir=contracts/v3-settlement/test/fixtures/guest-pv-synthetic
+          cargo run --locked -p ranvier-core --example v3_fixture -- "$fixdir/fixture.input" "$fixture"
+          cmp "$fixture/public_values.bin" "$fixdir/public_values.bin"
+          cmp "$fixture/envelope.bcs" "$fixdir/envelope.bcs"
           git diff --exit-code HEAD -- fixtures/
           cargo test --locked --workspace
           cd python
           "$py" -m pytest -q
+
+  forge:
+    name: Solidity settlement and proof tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@82dee4ba654bd2146511f85f0d013af94670c4de # v1.4.0
+        with:
+          version: v1.5.1
+      - name: Fetch the pinned solc
+        run: |
+          solc="$RUNNER_TEMP/solc-0.8.30"
+          curl --fail --location --retry 3 --output "$solc" \
+            https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.30+commit.73712a01
+          echo "f3e987dc6ecebd4bd350c48edcbc320b46cf9e3109bd3fc3d88f1acaf4c428f7  $solc" | sha256sum --check
+          chmod +x "$solc"
+      - name: Run the v3 settlement and tao-proof Forge suites
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          forge --version
+          (cd contracts/v3-settlement && forge test --offline --use "$RUNNER_TEMP/solc-0.8.30")
+          (cd contracts/tao-proof && forge test --offline --use "$RUNNER_TEMP/solc-0.8.30")
 
   native:
     name: Signed Move payments survive restart
@@ -57,6 +88,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          # The guest overlay preparer reads Ranvier commit 334fcf49 from history.
+          fetch-depth: 0
       - name: Fetch native toolchain and pinned dependencies
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
@@ -74,7 +107,9 @@ jobs:
           "$RUNNER_TEMP/aptos-bin/aptos" move compile --package-dir tools/aa-context-probe/move --fetch-deps-only
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ranvier-aptos-executor/Cargo.toml
+          cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path proofs/settlement-aggregator-host/Cargo.toml
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path tools/aa-context-probe/Cargo.toml
+          cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path tools/v3-integration-native/Cargo.toml
       - name: Compile and test the Move vault
         shell: bash .github/ci/loopback-only {0}
         run: |
@@ -83,6 +118,14 @@ jobs:
           "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
           "$aptos" move test --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
+          python3 tools/v3-integration-move-tests/run.py --aptos "$aptos" --out "$RUNNER_TEMP/v3-move-tests" \
+            --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16"
+      - name: Compile the v3 genesis and audit tools from generated inputs
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          python3 tools/v3-integration-native/check_build.py \
+            --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16" \
+            --registry-cache "$HOME/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f"
       - name: Compile and test typed action Move packages
         shell: bash .github/ci/loopback-only {0}
         run: |
@@ -139,6 +182,10 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --tests -j 2 -- --test-threads=1
+      - name: Test compressed-proof aggregation input framing
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path proofs/settlement-aggregator-host/Cargo.toml -j 2
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
+use crate::authenticated_state::WitnessState;
 use crate::ExecutionSettings;
 use anyhow::{ensure, Result};
 use aptos_block_executor::{
@@ -18,11 +20,9 @@ use aptos_types::{
     vm_status::VMStatus,
 };
 use aptos_vm::block_executor::AptosVMBlockExecutorWrapper;
-use std::sync::Arc;
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
 use move_vm_runtime::{AssumedVerifiedParentModules, VerifierIdentity};
-#[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-use crate::authenticated_state::WitnessState;
+use std::sync::Arc;
 
 #[derive(Clone)]
 enum ParentExecution {
@@ -32,7 +32,9 @@ enum ParentExecution {
 }
 
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
-pub(crate) fn reject_module_and_verifier_config_writes(outputs: &[TransactionOutput]) -> Result<()> {
+pub(crate) fn reject_module_and_verifier_config_writes(
+    outputs: &[TransactionOutput],
+) -> Result<()> {
     use aptos_types::{
         on_chain_config::{Features, GasSchedule, GasScheduleV2},
         state_store::state_key::{inner::StateKeyInner, StateKey},
@@ -42,11 +44,15 @@ pub(crate) fn reject_module_and_verifier_config_writes(outputs: &[TransactionOut
     let gas_v2_key = StateKey::on_chain_config::<GasScheduleV2>()?;
     for output in outputs {
         for (key, _) in output.write_set().write_op_iter() {
-            ensure!(key != &feature_key && key != &gas_v1_key && key != &gas_v2_key,
-                "verifier configuration write in assumed-parent range");
+            ensure!(
+                key != &feature_key && key != &gas_v1_key && key != &gas_v2_key,
+                "verifier configuration write in assumed-parent range"
+            );
             if let StateKeyInner::AccessPath(path) = key.inner() {
-                ensure!(path.try_get_module_id().is_none(),
-                    "module write in assumed-parent range");
+                ensure!(
+                    path.try_get_module_id().is_none(),
+                    "module write in assumed-parent range"
+                );
             }
         }
     }
@@ -70,8 +76,8 @@ impl CheckedForExecution {
 pub struct AptosExecutor {
     pool: Arc<rayon::ThreadPool>,
     config: BlockExecutorConfig,
-    #[cfg(not(target_os = "zkvm"))]
     draft_v3_verifier: Option<move_bytecode_verifier::verifier::VerifierConfig>,
+    v3_storage_escrow: bool,
 }
 
 impl AptosExecutor {
@@ -116,12 +122,16 @@ impl AptosExecutor {
         let mut config =
             BlockExecutorConfig::new_maybe_block_limit(workers, Some(settings.max_gas_per_block));
         config.local.allow_fallback = false;
-        Ok(Self { pool, config, #[cfg(not(target_os = "zkvm"))] draft_v3_verifier: None })
+        Ok(Self {
+            pool,
+            config,
+            draft_v3_verifier: None,
+            v3_storage_escrow: false,
+        })
     }
 
     /// Construct v3 execution only from the same qualified spec used by
     /// admission and cost evaluation. Qualification is currently unavailable.
-    #[cfg(not(target_os = "zkvm"))]
     pub fn new_v3(
         settings: ExecutionSettings,
         spec: &crate::execution_spec::QualifiedExecutionSpecV1,
@@ -132,16 +142,40 @@ impl AptosExecutor {
     /// Draft-only v3 execution. The pin must come from trusted local code or
     /// configuration, never from a transaction or witness. This does not qualify
     /// a profile, validate finalization, or establish genesis provenance.
-    #[cfg(not(target_os = "zkvm"))]
     pub fn new_v3_draft(
         settings: ExecutionSettings,
         spec: &crate::execution_spec::ExecutionSpecV1,
         trusted_pin: &[u8; 32],
     ) -> Result<Self> {
-        ensure!(spec.version == 1 && spec.matches_trusted_pin(trusted_pin)?, "untrusted execution spec");
+        ensure!(
+            spec.version == 1 && spec.matches_trusted_pin(trusted_pin)?,
+            "untrusted execution spec"
+        );
         let verifier = spec.v3_verifier_config()?;
         let mut executor = Self::new(settings)?;
         executor.draft_v3_verifier = Some(verifier);
+        Ok(executor)
+    }
+
+    /// The selected dependency graph must provide the actual v3 Move epilogue.
+    #[cfg(feature = "v3-escrow-vm")]
+    pub fn new_v3_escrow(
+        settings: ExecutionSettings,
+        spec: &crate::execution_spec::ExecutionSpecV1,
+        trusted_pin: &[u8; 32],
+    ) -> Result<Self> {
+        const _: () = assert!(aptos_vm::RANVIER_V3_ESCROW_ABI_VERSION == 1);
+        ensure!(
+            settings.concurrency_level == 1,
+            "v3 requires serial execution"
+        );
+        let mut executor = Self::new_v3_draft(settings, spec, trusted_pin)?;
+        executor.v3_storage_escrow = true;
+        executor
+            .config
+            .local
+            .module_cache_config
+            .prefetch_framework_code = false;
         Ok(executor)
     }
 
@@ -192,14 +226,20 @@ impl AptosExecutor {
         verifier_config: VerifierIdentity,
     ) -> Result<Vec<TransactionOutput>> {
         let count = u32::try_from(transactions.len())?;
-        let verified = transactions.into_iter()
+        let verified = transactions
+            .into_iter()
             .map(Transaction::UserTransaction)
             .map(SignatureVerifiedTransaction::from)
             .collect();
-        let assumption = AssumedVerifiedParentModules::new(
-            verifier_config, state.authenticated_module_rows(),
-        );
-        let outputs = self.execute_verified(state, verified, count, mode, ParentExecution::Assumed(assumption))?;
+        let assumption =
+            AssumedVerifiedParentModules::new(verifier_config, state.authenticated_module_rows());
+        let outputs = self.execute_verified(
+            state,
+            verified,
+            count,
+            mode,
+            ParentExecution::Assumed(assumption),
+        )?;
         reject_module_and_verifier_config_writes(&outputs)?;
         Ok(outputs)
     }
@@ -232,12 +272,24 @@ impl AptosExecutor {
         verifier_config: VerifierIdentity,
     ) -> Result<Vec<TransactionOutput>> {
         let count = u32::try_from(transactions.len())?;
-        let verified = transactions.into_iter()
-            .map(|transaction| SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(transaction.0.into_inner())))
+        let verified = transactions
+            .into_iter()
+            .map(|transaction| {
+                SignatureVerifiedTransaction::Valid(Transaction::UserTransaction(
+                    transaction.0.into_inner(),
+                ))
+            })
             .collect();
-        let assumption = AssumedVerifiedParentModules::new(verifier_config, state.authenticated_module_rows())
-            .require_matching_config();
-        let outputs = self.execute_verified(state, verified, count, mode, ParentExecution::Assumed(assumption))?;
+        let assumption =
+            AssumedVerifiedParentModules::new(verifier_config, state.authenticated_module_rows())
+                .require_matching_config();
+        let outputs = self.execute_verified(
+            state,
+            verified,
+            count,
+            mode,
+            ParentExecution::Assumed(assumption),
+        )?;
         reject_module_and_verifier_config_writes(&outputs)?;
         Ok(outputs)
     }
@@ -292,20 +344,25 @@ impl AptosExecutor {
         config.local.concurrency_level = workers;
         let manager = match assumption {
             ParentExecution::Cold => {
-                #[cfg(not(target_os = "zkvm"))]
                 let manager = if let Some(config) = &self.draft_v3_verifier {
-                    AptosModuleCacheManager::new_with_spec_verifier(config.clone())
-                } else { AptosModuleCacheManager::new() };
-                #[cfg(target_os = "zkvm")]
-                let manager = AptosModuleCacheManager::new();
+                    if self.v3_storage_escrow {
+                        AptosModuleCacheManager::new_with_v3_escrow_verifier(config.clone())
+                    } else {
+                        AptosModuleCacheManager::new_with_spec_verifier(config.clone())
+                    }
+                } else {
+                    AptosModuleCacheManager::new()
+                };
                 manager
-            },
+            }
             #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
             ParentExecution::Assumed(qualification) => {
-                #[cfg(not(target_os = "zkvm"))]
-                ensure!(self.draft_v3_verifier.is_none(), "v3 assumed-parent execution is not implemented");
+                ensure!(
+                    self.draft_v3_verifier.is_none(),
+                    "v3 assumed-parent execution is not implemented"
+                );
                 AptosModuleCacheManager::new_assuming_verified_parent(qualification)
-            },
+            }
         };
         let output = AptosVMBlockExecutorWrapper::execute_block_on_thread_pool::<
             _,
@@ -336,8 +393,12 @@ mod assumed_parent_output_tests {
 
     fn write(key: StateKey, value: u8) -> TransactionOutput {
         TransactionOutput::new_success_with_write_set(
-            WriteSetMut::new(vec![(key, WriteOp::legacy_modification(vec![value].into()))])
-                .freeze().unwrap(),
+            WriteSetMut::new(vec![(
+                key,
+                WriteOp::legacy_modification(vec![value].into()),
+            )])
+            .freeze()
+            .unwrap(),
         )
     }
 

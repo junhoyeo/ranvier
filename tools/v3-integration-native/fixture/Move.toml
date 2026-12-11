@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "GenericMoveIntegration"
+version = "1.0.0"
+upgrade_policy = "compatible"
+[addresses]
+app = "_"
+[dependencies]
+MoveStdlib = { local = "../aptos-move/framework/move-stdlib" }
+RanvierFramework = { local = "../aptos-move/framework/aptos-framework" }

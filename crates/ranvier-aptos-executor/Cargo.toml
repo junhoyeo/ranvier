@@ -40,6 +40,8 @@ num_cpus = "1"
 # Only the native comparison needs the source prepared from the pinned Aptos checkout.
 [features]
 prepared-entry-reference = []
+# Requires the profile-selected Aptos VM overlay; legacy VM graphs cannot compile it.
+v3-escrow-vm = []
 
 [[example]]
 name = "native_payment_entry"

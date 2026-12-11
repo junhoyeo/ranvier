@@ -1,0 +1,9 @@
+[profile.default]
+solc_version = "0.8.30"
+evm_version = "paris"
+via_ir = true
+optimizer = true
+optimizer_runs = 200
+remappings = ["aptos-jmt/=../aptos-jmt/", "tao-proof/=../tao-proof/"]
+allow_paths = ["../aptos-jmt", "../tao-proof"]
+fs_permissions = [{ access = "read", path = "./test/fixtures" }]
