@@ -4,8 +4,9 @@
 
 The genesis recipe stays unchanged: tests are spliced only into a private,
 newly materialized copy. Upstream friend test modules come from the same
-pinned Aptos revision. The output receipt records the pre-splice module hash
-and each filter's exact pass count; any failure or empty filter exits nonzero.
+pinned Aptos revision. The exit-recipient package's own tests run against the
+same copy. The output receipt records the pre-splice module hash and each run's
+pass count; any failure or a count other than the expected one exits nonzero.
 """
 import argparse
 import hashlib
@@ -36,7 +37,10 @@ SPLICES = {
     "aptos-framework/sources/tao_deposit.move": HERE / "tao_deposit_tests.move",
     "aptos-framework/sources/transaction_fee.move": HERE / "transaction_fee_tests.move",
 }
-FILTERS = ("tao_deposit", "tao_withdraw", "transaction_fee")
+# Exact counts: a deleted or skipped test fails the run. The transaction_fee
+# filter is a substring match and also selects three 0x1::stake fee tests.
+FILTERS = {"tao_deposit": 8, "tao_withdraw": 8, "transaction_fee": 16}
+EXIT_RECIPIENT_TESTS = 5
 RESULT = re.compile(r"Test result: OK\. Total tests: (\d+); passed: (\d+); failed: 0")
 
 
@@ -76,17 +80,20 @@ def main() -> None:
         path.write_text(body[:-1].rstrip() + "\n" + fragment.read_text() + "}\n")
         spliced[relative] = {"original_sha3_256": sha3(original),
                              "tests_sha3_256": sha3(fragment.read_bytes())}
+    runs = [(name, framework / "aptos-framework", ["--filter", name], expected)
+            for name, expected in FILTERS.items()]
+    runs.append(("exit_recipient", sources / "exit-recipient", [], EXIT_RECIPIENT_TESTS))
     results = []
-    for name in FILTERS:
+    for name, package, extra, expected in runs:
         run = subprocess.run(
-            [str(args.aptos), "move", "test", "--package-dir", str(framework / "aptos-framework"),
-             "--skip-fetch-latest-git-deps", "--filter", name],
+            [str(args.aptos), "move", "test", "--package-dir", str(package),
+             "--skip-fetch-latest-git-deps", *extra],
             capture_output=True, text=True,
         )
         (out / f"{name}.log").write_text(run.stdout + run.stderr)
         match = RESULT.search(run.stdout + run.stderr)
-        passed = run.returncode == 0 and match is not None and int(match[1]) == int(match[2]) > 0
-        results.append({"filter": name, "exit": run.returncode, "passed": passed,
+        passed = run.returncode == 0 and match is not None and int(match[1]) == int(match[2]) == expected
+        results.append({"filter": name, "exit": run.returncode, "passed": passed, "expected": expected,
                         "tests": int(match[1]) if match else None})
     receipt = {"aptos_revision": recipe.PIN, "aptos_cli_sha256": hashlib.sha256(args.aptos.read_bytes()).hexdigest(),
                "spliced": spliced, "results": results}

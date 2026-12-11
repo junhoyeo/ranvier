@@ -15,9 +15,12 @@ python3 tools/v3-integration-move-tests/run.py \
   --upstream "$APTOS_SOURCE" --aptos "$APTOS_CLI" --out "$NEW_DIR"
 ```
 
-It runs the `tao_deposit`, `tao_withdraw` and `transaction_fee` filters and
-fails if any filter fails or selects no test. `receipt.json` records the CLI
-hash, the original module hash and each pass count. The tests cover:
+It runs the `tao_deposit` (8), `tao_withdraw` (8) and `transaction_fee` (16)
+filters and the `exit-recipient` package's own tests (5). It fails unless each
+run passes exactly that many tests. The `transaction_fee` filter is a substring
+match: it selects 13 tests in `0x1::transaction_fee` and 3 `0x1::stake` fee
+tests. `receipt.json` records the CLI hash, the original module hash and each
+pass count. The tests cover:
 
 - one bind, then a contiguous minted deposit and a refunded deposit advancing
   the same instance-bound prefix digest (the refund mints nothing);
