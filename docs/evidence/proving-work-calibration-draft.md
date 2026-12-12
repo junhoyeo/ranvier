@@ -89,6 +89,12 @@ remain uncalibrated.
 
 ## Witness bytes and module loading
 
+The source for the archived #260 experiment is on the retained branches
+`test/witness-replay-calibration` (`88b95ef4`) and `test/witness-replay-only`
+(`8e7890fd`). [#309](https://github.com/junhoyeo/ranvier/issues/309) tracks
+calibration on current main. These commits identify the historical measurement;
+they are not a proposed policy or guest dependency.
+
 The replay-only witness experiment under
 `/Users/junhoyeo/ranvier-worktrees/witness260-run-88b95ef/` has serialized
 `bundle32/witness.bcs` = 772,200 bytes and `bundle4096/witness.bcs` = 776,266
