@@ -18,10 +18,13 @@ use move_binary_format::file_format::{
     IdentifierIndex, ModuleHandleIndex, Signature, SignatureIndex, SignatureToken, Visibility,
 };
 use move_core_types::{
-    account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
+    account_address::AccountAddress,
+    identifier::Identifier,
+    language_storage::ModuleId,
+    vm_status::{AbortLocation, StatusCode},
 };
 use ranvier_aptos_executor::{
-    wire::general_user_output::{check_user_output, ReservedAddressWrite, ReservedKind},
+    wire::general_user_output::{check_user_output, ReservedAddressWrite},
     AptosExecutor, ExecutionSettings,
 };
 use ranvier_core::Mode;
@@ -235,13 +238,9 @@ fn publisher_added_to_spec_reserved_set_is_rejected_for_the_same_real_output() {
     check_user_output(&state, &output, &[]).expect("ordinary output");
     let error = check_user_output(&state, &output, &[*sender.address()])
         .expect_err("spec-reserved publisher");
-    let typed = error
-        .downcast_ref::<ReservedAddressWrite>()
-        .expect("typed rejection");
-    assert_eq!(typed.kind, ReservedKind::Spec);
     assert_eq!(
-        typed.module,
-        ModuleId::new(*sender.address(), Identifier::new(MODULE).unwrap())
+        error.downcast_ref::<ReservedAddressWrite>(),
+        Some(&ReservedAddressWrite)
     );
     assert_eq!(error.to_string(), "reserved module write");
     check_user_output(
@@ -255,9 +254,10 @@ fn publisher_added_to_spec_reserved_set_is_rejected_for_the_same_real_output() {
 /// Real VM publication from signers at the protected addresses. The guard, not
 /// the VM, is the authority under test, so each case records what the VM did
 /// and requires a rejection whenever a module write exists.
+/// The VM itself accepts these publishes (kept success, module written), so
+/// the output guard is the only rejection. Each case asserts both facts.
 #[test]
-fn real_publish_from_protected_addresses_is_rejected_by_the_guard() {
-    let mut rejected_module_writes = 0;
+fn vm_accepts_protected_address_publishes_and_only_the_guard_rejects_them() {
     for literal in ["0xa11ce", "0xb", "0xf"] {
         let address = AccountAddress::from_hex_literal(literal).unwrap();
         let state = InMemoryStateStore::from_head_genesis();
@@ -266,30 +266,15 @@ fn real_publish_from_protected_addresses_is_rejected_by_the_guard() {
             &state,
             publish_txn(&sender, 0, module_bytes(&sender, Body::Original)),
         );
-        let wrote = writes_module(&output, &module_key(&sender));
-        let verdict = check_user_output(&state, &output, &[]);
-        if wrote {
-            assert!(kept_success(&output), "{literal}: {:?}", output.status());
-            let error = verdict.expect_err(literal);
-            let typed = error
-                .downcast_ref::<ReservedAddressWrite>()
-                .expect("typed rejection");
-            assert_eq!(*typed.module.address(), address, "{literal}");
-            let expected = if literal == "0xa11ce" {
-                ReservedKind::Ranvier
-            } else {
-                ReservedKind::Special
-            };
-            assert_eq!(typed.kind, expected, "{literal}");
-            rejected_module_writes += 1;
-        } else {
-            verdict.unwrap_or_else(|e| panic!("{literal}: no module write yet rejected: {e}"));
-        }
+        assert!(kept_success(&output), "{literal}: {:?}", output.status());
+        assert!(writes_module(&output, &module_key(&sender)), "{literal}");
+        let error = check_user_output(&state, &output, &[]).expect_err(literal);
+        assert_eq!(
+            error.downcast_ref::<ReservedAddressWrite>(),
+            Some(&ReservedAddressWrite),
+            "{literal}"
+        );
     }
-    assert!(
-        rejected_module_writes > 0,
-        "the VM produced no protected-address module write to test"
-    );
 }
 
 #[test]
@@ -301,14 +286,14 @@ fn failed_init_module_writes_no_module_and_same_id_publish_recovers() {
         &state,
         publish_txn(&sender, 0, module_bytes(&sender, Body::AbortingInit)),
     );
-    assert!(
-        matches!(
-            failed.status(),
-            TransactionStatus::Keep(ExecutionStatus::MoveAbort { .. })
-        ),
-        "{:?}",
-        failed.status()
-    );
+    match failed.status() {
+        TransactionStatus::Keep(ExecutionStatus::MoveAbort {
+            location: AbortLocation::Module(module),
+            code: 73,
+            ..
+        }) => assert_eq!(module.name().as_str(), MODULE),
+        status => panic!("expected init_module abort 73, got {status:?}"),
+    }
     assert!(failed.gas_used() > 0);
     assert!(!writes_module(&failed, &key));
     check_user_output(&state, &failed, &[]).expect("kept failure has no protected write");
@@ -328,11 +313,17 @@ fn failed_init_module_writes_no_module_and_same_id_publish_recovers() {
 }
 
 #[test]
-fn call_to_unpublished_module_is_kept_failure_without_module_write() {
+fn call_to_unpublished_module_is_kept_linker_error_without_module_write() {
     let state = InMemoryStateStore::from_head_genesis();
     let sender = funded(None, &state);
     let output = run_one(&state, call_txn(&sender, 0));
-    assert!(!kept_success(&output));
+    assert_eq!(
+        output.status(),
+        &TransactionStatus::Keep(ExecutionStatus::MiscellaneousError(Some(
+            StatusCode::LINKER_ERROR
+        )))
+    );
+    assert!(output.gas_used() > 0);
     assert!(!writes_module(&output, &module_key(&sender)));
     check_user_output(&state, &output, &[]).expect("no protected write");
 }

@@ -72,14 +72,12 @@ pub fn check_user_output(
                             access.address == *id.address(),
                             "inconsistent module address"
                         );
-                        let kind =
-                            reserved_kind(&access.address, &ranvier_address, additional_reserved);
-                        #[cfg(not(target_os = "zkvm"))]
-                        if let Some(kind) = kind {
-                            return Err(ReservedAddressWrite { module: id, kind }.into());
-                        }
-                        #[cfg(target_os = "zkvm")]
-                        ensure!(kind.is_none(), "reserved module write");
+                        self::require_unreserved!(
+                            !access.address.is_special()
+                                && access.address != ranvier_address
+                                && !additional_reserved.contains(&access.address),
+                            "reserved module write"
+                        );
                     }
                     Path::Resource(tag) => {
                         let protected = access.address == AccountAddress::ONE
@@ -221,26 +219,28 @@ pub fn check_tao_supply(
     check_delta(&old, &new, profile, fee_burn, withdrawal)
 }
 
-/// Why an address is reserved for module writes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReservedKind {
-    /// `0x0`-`0xf`.
-    Special,
-    /// The Ranvier system address `0xa11ce`.
-    Ranvier,
-    /// An address in the authenticated spec's `additional_reserved` set.
-    Spec,
-}
+// Reserved-module-write guard at the existing check. Guest builds keep the
+// original `anyhow::ensure!`; native builds return the typed reason.
+#[cfg(target_os = "zkvm")]
+use anyhow::ensure as require_unreserved;
 
-/// Typed form of the "reserved module write" rejection. Native builds only;
-/// the guest keeps its string-only rejection. Recover it with
+#[cfg(not(target_os = "zkvm"))]
+macro_rules! require_unreserved {
+    ($cond:expr, $msg:literal) => {
+        if !$cond {
+            return Err(ReservedAddressWrite.into());
+        }
+    };
+}
+#[cfg(not(target_os = "zkvm"))]
+use require_unreserved;
+
+/// Typed reason for the "reserved module write" rejection (native builds
+/// only; the guest keeps its string-only rejection). Recover it with
 /// `error.downcast_ref::<ReservedAddressWrite>()`.
 #[cfg(not(target_os = "zkvm"))]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReservedAddressWrite {
-    pub module: move_core_types::language_storage::ModuleId,
-    pub kind: ReservedKind,
-}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReservedAddressWrite;
 
 #[cfg(not(target_os = "zkvm"))]
 impl std::fmt::Display for ReservedAddressWrite {
@@ -251,23 +251,6 @@ impl std::fmt::Display for ReservedAddressWrite {
 
 #[cfg(not(target_os = "zkvm"))]
 impl std::error::Error for ReservedAddressWrite {}
-
-/// The single reserved-module-address predicate used by both builds.
-fn reserved_kind(
-    address: &AccountAddress,
-    ranvier_address: &AccountAddress,
-    additional_reserved: &[AccountAddress],
-) -> Option<ReservedKind> {
-    if address.is_special() {
-        Some(ReservedKind::Special)
-    } else if address == ranvier_address {
-        Some(ReservedKind::Ranvier)
-    } else if additional_reserved.contains(address) {
-        Some(ReservedKind::Spec)
-    } else {
-        None
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -398,18 +381,18 @@ mod tests {
     fn reserved_module_write_is_typed_and_other_rejections_are_not() {
         let module =
             |address: &str| ModuleId::new(address.parse().unwrap(), Identifier::new("m").unwrap());
-        for (address, extra, kind) in [
-            ("0x0", vec![], ReservedKind::Special),
-            ("0xf", vec![], ReservedKind::Special),
-            ("0xa11ce", vec![], ReservedKind::Ranvier),
-            ("0x10", vec!["0x10".parse().unwrap()], ReservedKind::Spec),
+        for (address, extra) in [
+            ("0x0", vec![]),
+            ("0xf", vec![]),
+            ("0xa11ce", vec![]),
+            ("0x10", vec!["0x10".parse().unwrap()]),
         ] {
             let id = module(address);
             let error =
                 check_user_output(&empty_state(), &output(StateKey::module_id(&id)), &extra)
                     .unwrap_err();
             let typed = error.downcast_ref::<ReservedAddressWrite>().unwrap();
-            assert_eq!(typed, &ReservedAddressWrite { module: id, kind });
+            assert_eq!(typed, &ReservedAddressWrite);
             assert_eq!(error.to_string(), "reserved module write");
         }
         let id = module("0x10");
