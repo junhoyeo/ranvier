@@ -58,8 +58,9 @@ R at each accepted boundary. The guest must authenticate and check these
 attributable flows and H, not infer them from informational gas totals or net
 balance alone. The v2 codec and historical R=0 behavior remain unchanged.
 The earlier frozen primary-holder candidate could receive transfers through a
-public path that bypassed the freeze check. The secondary-holder design in
-#276 is a candidate mitigation, not a qualification result. The final profile
+public path that bypassed the freeze check. The [secondary fee-holder design](v3-secondary-fee-holding.md) describes the
+replacement used by the integration profile; the design itself is not a
+qualification result. The final profile
 still needs independent review of its capabilities and transfer paths, signed
 execution coverage, and a newly pinned spec.
 `input_count` counts canonical VM transaction inputs, including system inputs;

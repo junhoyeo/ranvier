@@ -24,7 +24,7 @@ without new transactions.
 | #292 | Research overlay off canonical paths; four-fixture parity; missing input fails | Done. Canonical preparer, manifests and locks unchanged; fresh research and baseline ELFs match on all four fixtures; eight host differentials pass; missing fixture fails |
 | #293 | Account for every queued PR without importing unsafe defaults | Every PR #293 left open has a disposition below. #324, #327 and #328 opened later and are outside its queue |
 | #294 | Aptos owner withdrawal differs from L1 redemption | Merged earlier; documentation preserved |
-| #295 | Implement #292 on current source | Included; the six research files are byte-identical to the stage used for the #292 results |
+| #295 | Implement #292 on current source | Included with updates: the differential test, evidence JSON and VM patch match #295 at `b7838b54`; the research preparer, build script and design note were updated on main, which also includes `test_prepare.py` |
 | #296 | Preserve historical verifier measurements | Merged earlier; report preserved, overlay not activated |
 
 The new fixture is synthetic and uses a mock verifier. It is distinct from
@@ -34,23 +34,24 @@ contract deployment, PR merge or proof-key update is part of this consolidation.
 
 ## #293 queue dispositions
 
-#293 referenced 66 numbers: 23 PRs merged, 18 PRs closed without merge, 1
-closed issue, 22 open PRs and 2 open issues (#290, #292). The table below covers
-those 22 open PRs plus #295, which is in this branch's #283–#296 range but was
-opened after #293. They were compared file by file against this branch (heads
-fetched as read-only refs). None is an ancestor
-of this branch, and none is merged wholesale: each carries stale executor, VM or
-guest ancestry that the generic v3 path replaced. Their branches stay open and
-unchanged; a closing decision belongs to the owner.
+At the time of #328, #293 referenced 66 numbers: 23 merged PRs, 18 PRs closed
+without merge, one closed issue, 22 open PRs and two open issues (#290 and
+#292). The table covers those 22 PRs and #295, which opened after #293.
+None of their heads was an ancestor of the #328 integration tip. That is **not**
+true of main after #324: it contains the heads of #222 (`89ab4db6`, via
+`9ba55070`) and #272 (`a18f7c59`), as well as #210's first commit (`21d9b730`).
+The remaining drafts were closed without deleting branches. [#329](https://github.com/junhoyeo/ranvier/issues/329)
+records the subsequent file-by-file comparison with main at `1fe2b523` and
+distinguishes active follow-ups from historical or deprecated work.
 
 | PR | Disposition |
 | --- | --- |
 | #210 | Historical strict-zero builder isolated by #318. Its standalone audit lock remains #301; the current genesis audit is `audit-genesis` |
 | #222 | Exit-recipient module is byte-identical in the v3 recipe and now immutable (policy 2); isolated Move checks landed in #322; registration semantics remain #323. The no-derivable-authenticator host patch is byte-identical |
-| #224, #236 | Publish-candidate binding. The generic path executes signed user publication with cold verification and the reserved-address output guard (#317); a verifier-identity publication receipt is the open successor #310 |
+| #224, #236 | Publish-candidate binding. The generic path executes signed user publication with cold verification and the `check_user_output` reserved-address guard from #223; a verifier-identity publication receipt is the open successor #310 |
 | #235, #237, #238, #248, #252, #257 | AMM lab fixtures on the retired diagnostic batch path. Historical results archived by #311, #319 and #321; reuse is tracked by #312 and #320. The generic program executes publish-then-call without a lab adapter |
 | #251, #260 | Parked proving-work drafts ("do not merge"). Witness-size calibration remains #309; provisional coefficients are unchanged here |
-| #253, #254, #266 | Reserved-publisher diagnostics on #236. The reserved-module guard is applied in `check_user_output` and tested on a real output by #317 |
+| #253, #254, #266 | Reserved-publisher diagnostics on #236. #317 applies #223's `check_user_output` to a real, ordinary publication output with the publisher added to `additional_reserved`. It does not publish from a framework address or `0xa11ce` |
 | #272 | Superseded by the aggregate v3 vault on this branch (`AggregateAdmissionV3`, `AggregateNativeJmtVaultV3`), which adds bind-only initialization and closed pre-bind intake; real native settlement is recorded below |
 | #276 | Escrow, governance-hardening and publisher patches are byte-identical in the v3 recipe; the secondary patch is the reviewed variant. Four #276 holder-store Move tests absent from that variant run against the final framework through `tools/v3-integration-move-tests` (the `transaction_fee` filter selects 16 tests, all passing: 13 in `0x1::transaction_fee` and 3 `stake` fee tests), next to the executor's untransferable, frozen, non-concurrent holder reader |
 | #277 | Measurement kept; default activation removed (#292/#295) |

@@ -2,7 +2,7 @@
 
 # Verifying Move modules once: required trust and config binding
 
-> **Status: partially implemented.** On main: a diagnostic, assumption-scoped warm-module path (PR #212, merged 2026-12-05; `patches/aptos-block-executor-verify-once/` and the paired runtime overlay). The trust requirements in this document are a proposal. The audited genesis inventory, the spec and config binding, publish-in-proof acceptance and the qualification matrix in the last section are not done. Last verified against commit `63def1e` (2026-12-06).
+> **Status at `1fe2b523`:** #212's scoped warm-module path is diagnostic. The generic v3 guest runs with cold verification. Neither path implements the proposed verify-once publication receipt: the authenticated verifier identity, committed-write binding and qualification work are tracked in [#310](https://github.com/junhoyeo/ranvier/issues/310).
 
 **In short.** This document asks under what conditions a guest may skip re-running the Move bytecode verifier on a module it reads from authenticated state, and what must be bound for that shortcut to be sound. The answer is an induction: an audited genesis in which every module was verified under one pinned verifier configuration, plus a rule that every later module write is verified inside the proof. Main has a diagnostic implementation that treats parent-module validity as an explicit assumption, scoped to one execution and one configuration. It is not a provenance certificate, and general verify-once is not activated.
 
@@ -49,11 +49,14 @@ implicitly publish proofs: reject module writes from them unless the proven
 transition independently verifies the exact introduced modules and their
 required relationships.
 
-The simplest initial spec forbids every verifier-configuration write in every
-output, including writes that restore the same value, and rejects module writes
-outside the proved publish path. A config or verifier upgrade requires a new
-spec and an explicitly proven migration/re-verification of the complete
-relevant module state. A final-root-only comparison cannot detect a temporary
+The proposed v1 spec fixes `S` and `G`. It rejects verifier-configuration
+writes in every output, even writes that restore the old value, and rejects
+module writes outside the proven publish path. It requires no per-module
+certificate keys, synthetic writes or fees: the audited genesis and each
+accepted publish proof establish the invariant. A governed upgrade must
+re-verify all modules, including the framework, under the new spec. Do this
+in metered system batches in dependency order (grouping cycles) before
+ordinary execution resumes. A final-root-only comparison cannot detect a temporary
 config or module change. Module upgrade rules must also preserve any invariant
 about dependency/link validity; a certificate for old bytes does not certify
 changed dependencies. The verified-once cache may only avoid the local
@@ -67,23 +70,24 @@ Only after all sparse witness rows are authenticated against that root may a
 qualified module-row inventory be considered for a warm set. Do not use a
 fixed package allowlist or treat an unopened/absent module as valid. Compare
 the exact bytes loaded by the VM, including built-in overrides, against the
-qualified module identity and content digest. Newly staged bytes and overlay
-writes have no parent-state authority; force the full verifier even if they
-are byte-identical to an authenticated parent module. Failed or aborted
-publishes never confer authority on subsequent executions.
+qualified module identity and content digest. Newly staged bytes have no
+parent-state authority; verify them in full even if they match a parent module.
+At sequential commit, transaction N must bind each module write to verifier
+evidence for those exact bytes from that successful attempt under `G`. Only
+then may N+1 use that module within the same proof. Failed or aborted attempts
+confer no authority.
 
 Bind warm entries to `G` and an individual execution/environment. Do not use
 a process-global, flush-resistant, hash-only set. A cache flush, new runtime,
 config change or execution end invalidates its entries. Any reinstatement must
 be derived again from the still-authenticated parent and exact spec/config;
 no warm authority flows into a staged environment. The normal cache must not
-inherit warm assertions in a way that survives their scope. A mismatch or
-missing/unqualified provenance takes the normal full-verification path, never
-a warm hit. If a statement claims execution under the fixed `G` but the
-actual runtime uses `H`, cold verification under `H` does not prove execution
-under `G`: reject that statement, or use a different spec that explicitly
-permits cold `H`. A cold fallback must not create a `G` certificate for modules
-published under `H`.
+inherit warm assertions beyond their scope. In the proposed v1 path, missing
+or mismatched authenticated provenance rejects the transition. Ordinary loads
+must not fall back to a cold verifier to satisfy a claim about `G`. If the
+runtime uses another configuration, reject the claim. This is a requirement
+for [#310](https://github.com/junhoyeo/ranvier/issues/310), not a description
+of the shipped cold execution path or the diagnostic assumption API below.
 
 ## Current code and work remaining
 
