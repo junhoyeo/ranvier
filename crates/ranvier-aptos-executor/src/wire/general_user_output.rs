@@ -72,12 +72,14 @@ pub fn check_user_output(
                             access.address == *id.address(),
                             "inconsistent module address"
                         );
-                        ensure!(
-                            !access.address.is_special()
-                                && access.address != ranvier_address
-                                && !additional_reserved.contains(&access.address),
-                            "reserved module write"
-                        );
+                        let kind =
+                            reserved_kind(&access.address, &ranvier_address, additional_reserved);
+                        #[cfg(not(target_os = "zkvm"))]
+                        if let Some(kind) = kind {
+                            return Err(ReservedAddressWrite { module: id, kind }.into());
+                        }
+                        #[cfg(target_os = "zkvm")]
+                        ensure!(kind.is_none(), "reserved module write");
                     }
                     Path::Resource(tag) => {
                         let protected = access.address == AccountAddress::ONE
@@ -219,6 +221,54 @@ pub fn check_tao_supply(
     check_delta(&old, &new, profile, fee_burn, withdrawal)
 }
 
+/// Why an address is reserved for module writes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReservedKind {
+    /// `0x0`-`0xf`.
+    Special,
+    /// The Ranvier system address `0xa11ce`.
+    Ranvier,
+    /// An address in the authenticated spec's `additional_reserved` set.
+    Spec,
+}
+
+/// Typed form of the "reserved module write" rejection. Native builds only;
+/// the guest keeps its string-only rejection. Recover it with
+/// `error.downcast_ref::<ReservedAddressWrite>()`.
+#[cfg(not(target_os = "zkvm"))]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReservedAddressWrite {
+    pub module: move_core_types::language_storage::ModuleId,
+    pub kind: ReservedKind,
+}
+
+#[cfg(not(target_os = "zkvm"))]
+impl std::fmt::Display for ReservedAddressWrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("reserved module write")
+    }
+}
+
+#[cfg(not(target_os = "zkvm"))]
+impl std::error::Error for ReservedAddressWrite {}
+
+/// The single reserved-module-address predicate used by both builds.
+fn reserved_kind(
+    address: &AccountAddress,
+    ranvier_address: &AccountAddress,
+    additional_reserved: &[AccountAddress],
+) -> Option<ReservedKind> {
+    if address.is_special() {
+        Some(ReservedKind::Special)
+    } else if address == ranvier_address {
+        Some(ReservedKind::Ranvier)
+    } else if additional_reserved.contains(address) {
+        Some(ReservedKind::Spec)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,6 +393,31 @@ mod tests {
         )
         .is_ok());
         assert!(check_user_output(&empty_state(), &output(StateKey::raw(b"bad")), &[]).is_err());
+    }
+    #[test]
+    fn reserved_module_write_is_typed_and_other_rejections_are_not() {
+        let module =
+            |address: &str| ModuleId::new(address.parse().unwrap(), Identifier::new("m").unwrap());
+        for (address, extra, kind) in [
+            ("0x0", vec![], ReservedKind::Special),
+            ("0xf", vec![], ReservedKind::Special),
+            ("0xa11ce", vec![], ReservedKind::Ranvier),
+            ("0x10", vec!["0x10".parse().unwrap()], ReservedKind::Spec),
+        ] {
+            let id = module(address);
+            let error =
+                check_user_output(&empty_state(), &output(StateKey::module_id(&id)), &extra)
+                    .unwrap_err();
+            let typed = error.downcast_ref::<ReservedAddressWrite>().unwrap();
+            assert_eq!(typed, &ReservedAddressWrite { module: id, kind });
+            assert_eq!(error.to_string(), "reserved module write");
+        }
+        let id = module("0x10");
+        assert!(check_user_output(&empty_state(), &output(StateKey::module_id(&id)), &[]).is_ok());
+        let tag = "0x1::version::Version".parse().unwrap();
+        let config = output(StateKey::resource(&AccountAddress::ONE, &tag).unwrap());
+        let error = check_user_output(&empty_state(), &config, &[]).unwrap_err();
+        assert!(error.downcast_ref::<ReservedAddressWrite>().is_none());
     }
     #[test]
     fn tao_pairing_requires_both_directions() {
