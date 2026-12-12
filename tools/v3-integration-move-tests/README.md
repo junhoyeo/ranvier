@@ -16,8 +16,11 @@ python3 tools/v3-integration-move-tests/run.py \
 ```
 
 It runs the `tao_deposit` (8), `tao_withdraw` (8) and `transaction_fee` (16)
-filters and the `exit-recipient` package's own tests (5). It fails unless each
-run passes exactly that many tests. The `transaction_fee` filter is a substring
+filters, the `transaction_validation::v3_legacy_` (6) and
+`aptos_governance::v3_` (2) filters, and the `exit-recipient` package's own
+tests (5). It fails unless each run passes exactly that many tests. For the
+two module-qualified filters it also requires the passing names to equal the
+expected set below, so a rename or an extra match fails the run. The `transaction_fee` filter is a substring
 match: it selects 13 tests in `0x1::transaction_fee` and 3 `0x1::stake` fee
 tests. `receipt.json` records the CLI hash, the original module hash and each
 pass count. The tests cover:
@@ -30,6 +33,20 @@ pass count. The tests cover:
 - the secondary fee holder rejects public FA transfer and withdrawal and
   object transfer, and a TAO transfer to its address credits a distinct
   primary store while the frozen holder and escrow stay zero.
+
+The module-qualified filters select tests that live in the tracked patches, not
+in this directory:
+
+- `0x1::transaction_validation::v3_legacy_` (6, from `secondary.patch`):
+  `payer_zero_rejected`, `payer_equal_rejected`, `payer_simulation_rejected`,
+  `unified_zero_rejected`, `unified_equal_rejected` and
+  `unified_simulation_rejected`. They show that the legacy
+  `epilogue_gas_payer_extended` and `unified_epilogue_v2` fee writers abort
+  with `EV3_LEGACY_EPILOGUE_DISABLED` for gas equal to, and for gas above,
+  the refund, and in simulation.
+- `0x1::aptos_governance::v3_` (2, from `governance-hardening.patch`):
+  `testnet_signer_is_disabled` and `force_end_epoch_testnet_path_is_disabled`.
+  The testnet core-resources signer path aborts with permission denied.
 
 These are Move unit tests of framework source. Native/guest execution of the
 actual system dispatch is covered by the generic v3 executor captures.

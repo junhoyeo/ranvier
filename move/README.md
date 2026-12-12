@@ -7,13 +7,19 @@ repository root, run:
 ```sh
 aptos --version
 aptos move test --package-dir move
-aptos move compile --package-dir move
 aptos move compile-script --package-dir move --output-file move/build/agent_pay.mv
+aptos move compile --package-dir move --save-metadata
 ```
 
-The production module is `move/build/Ranvier/bytecode_modules/payment_vault.mv`.
-The last command exports the transaction script (not a module) and prints its
-script hash. The CLI defaults to Move 2.2 and emits bytecode v8, supported by
+The default package contains both `payment_vault.mv` and `exit_recipient.mv` in
+`move/build/Ranvier/bytecode_modules/`. The native smoke and benchmark fixtures
+publish the modules listed in `package-metadata.bcs` together; do not pair this
+metadata with just `payment_vault.mv`. `verify_vm.py` also exercises registration
+on fresh simulated state. These local checks do not qualify the authenticated
+v3 registration-to-exit path tracked by [#323](https://github.com/junhoyeo/ranvier/issues/323).
+`compile-script` exports the transaction script (not a module) and prints its
+hash. Run the package compile **after** it so the final package build includes
+`package-metadata.bcs`. The CLI defaults to Move 2.2 and emits bytecode v8, supported by
 the pinned VM. Build output is ignored by Git. These commands test the vault
 and compile the script; they do not publish the module or submit a transaction.
 

@@ -251,7 +251,7 @@ Selected PRs checked on December 6, 2026; the table is not an exhaustive list.
 | Deposits | L1 inbox; Move mint prototype; native and RV64 diagnostics | none specific | GRANDPA-anchored deposit finality; permissionless intake |
 | Withdrawals | Move burn prototype, outbox derivation, `claim` | #205 above; [#222](https://github.com/junhoyeo/ranvier/pull/222) exit recipients | A paid withdrawal |
 | DA, forced inclusion, exits | Ordering model; unverified `BatchAnnouncements` | #215, #217, #219, #221; [#220](https://github.com/junhoyeo/ranvier/pull/220), [#226](https://github.com/junhoyeo/ranvier/pull/226), [#227](https://github.com/junhoyeo/ranvier/pull/227) exit proofs; [#228](https://github.com/junhoyeo/ranvier/pull/228) replay | Integrated escape path |
-| DeFi and wallets | Draft CLMM, partial Aave port, typed-action prototype | [#208](https://github.com/junhoyeo/ranvier/pull/208), [#235](https://github.com/junhoyeo/ranvier/pull/235), [#237](https://github.com/junhoyeo/ranvier/pull/237) | Audit, deployment, proof-cost qualification |
+| DeFi and wallets | Draft CLMM, partial Aave port, typed-action prototype | [#208](https://github.com/junhoyeo/ranvier/pull/208), [#324](https://github.com/junhoyeo/ranvier/pull/324), [archived lab work and active follow-ups (#329)](https://github.com/junhoyeo/ranvier/issues/329) | Audit, deployment, proof-cost qualification |
 | Legacy subnet | Reference node, Python package, unsigned Subtensor encoders | none | Live subnet registration, on-chain weights |
 
 Tracking issue for opening the rollup to general use:

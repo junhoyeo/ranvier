@@ -48,6 +48,7 @@ jobs:
           "$py" tools/generate_lending_receipt_vectors.py --check
           "$py" tools/generate_v3_aggregate_vectors.py --check
           "$py" proofs/chain184-native-validation-experiment/test_prepare.py
+          "$py" -m unittest discover -s tools/witness-calibration/tests
           fixture="$RUNNER_TEMP/v3-pv-fixture"
           fixdir=contracts/v3-settlement/test/fixtures/guest-pv-synthetic
           cargo run --locked -p ranvier-core --example v3_fixture -- "$fixdir/fixture.input" "$fixture"
@@ -111,12 +112,16 @@ jobs:
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ranvier-aptos-executor/Cargo.toml
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path proofs/settlement-aggregator-host/Cargo.toml
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path tools/aa-context-probe/Cargo.toml
-          cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path tools/v3-integration-native/Cargo.toml
+          # The two v3 host tools use sources already fetched by these locks.
+          # Their local aptos-vm path does not exist until the offline overlay step.
       - name: Compile and test the Move vault
         shell: bash .github/ci/loopback-only {0}
         run: |
           aptos="$RUNNER_TEMP/aptos-bin/aptos"
           "$aptos" move test --package-dir move --skip-fetch-latest-git-deps
+          "$aptos" move compile-script --package-dir move --skip-fetch-latest-git-deps --output-file move/build/agent_pay.mv
+          python3 move/verify_vm.py --aptos "$aptos" --skip-fetch-latest-git-deps --evidence "$RUNNER_TEMP/default-package-vm"
+          # compile-script rebuilds the package without the metadata needed by vault_smoke.
           "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
           "$aptos" move test --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
@@ -135,6 +140,25 @@ jobs:
           python3 tools/v3-integration-native/check_build.py \
             --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16" \
             --registry-cache "$HOME/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f"
+      - name: Test the v3 diagnostics against a fresh integration genesis
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          export CARGO_PROFILE_TEST_DEBUG=0
+          native=tools/v3-integration-native/Cargo.toml
+          cargo build --locked --offline --manifest-path "$native" --bin genesis --bin audit-genesis
+          python3 tools/recursive-integration/prepare_genesis.py \
+            --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16" \
+            --aptos "$RUNNER_TEMP/aptos-bin/aptos" --genesis-builder "$CARGO_TARGET_DIR/debug/genesis" \
+            --output "$RUNNER_TEMP/v3-audit"
+          export RANVIER_V3_PARENT="$RUNNER_TEMP/v3-audit/genesis/parent.bcs"
+          export RANVIER_V3_PROFILE="$PWD/proofs/general-move-v3/profile/profile.bcs"
+          bundle="$RUNNER_TEMP/v3-audit/genesis/bundle.bcs"
+          "$CARGO_TARGET_DIR/debug/audit-genesis" "$RANVIER_V3_PARENT" "$RANVIER_V3_PROFILE" "$bundle"
+          cargo test --locked --offline --manifest-path "$native" --bin audit-genesis \
+            --test v3_storage_refund_native --test v3_min_gas -- --test-threads=1
+          make -C tools/genesis-module-audit test
+          make -C tools/genesis-module-audit run PARENT="$RANVIER_V3_PARENT" BUNDLE="$bundle" \
+            PROFILE="$RANVIER_V3_PROFILE" REPORT="$RUNNER_TEMP/module-audit.json"
       - name: Compile and test typed action Move packages
         shell: bash .github/ci/loopback-only {0}
         run: |
@@ -198,6 +222,8 @@ jobs:
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |
+          CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+            --example vault_smoke default_package
           cargo run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
             --example vault_smoke -- move/build/Ranvier --export "$RUNNER_TEMP/fixtures"
       - name: Exercise the native ledger and all three processes

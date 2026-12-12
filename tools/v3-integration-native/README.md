@@ -5,6 +5,29 @@ Host binaries for the #283–#296 v3 integration: `genesis` and `audit-genesis`
 build and check the instance-independent local genesis, `forced-cases` and
 `smoke-inputs` write test inputs.
 
+## audit-genesis
+
+```sh
+audit-genesis PARENT_BCS PROFILE_BCS BUNDLE_BCS
+```
+
+Reads the zero-genesis parent, the profile and the release bundle
+(`genesis` writes `parent.bcs` and `bundle.bcs`). The profile bytes must hash to the committed
+`proofs/general-move-v3/profile/profile-sha3.bin` (compiled in with
+`include_bytes!`); this pins the current candidate only. Besides the escrow,
+supply, feature and publisher checks it:
+
+- requires the escrow holder to equal `create_object_address(0x1, b"ranvier v3 fee escrow secondary")`;
+- requires installed `0x1::transaction_fee` and `0x1::transaction_validation`
+  bytes to equal the bundle's (only these two modules are compared);
+- decodes resources, resource-group members, table keys and values, and nested
+  `Any` values under the module layouts in the supplied state. It rejects
+  unclaimed or conflicting table handles and requires the derivable-AA
+  registry at `0x1` to be empty.
+
+This is a local state readback, not a proof that no capability is reachable.
+Run `cargo test --locked --offline --bin audit-genesis` from this directory.
+
 ## Compile check
 
 The crate needs two gitignored inputs:

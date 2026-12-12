@@ -176,8 +176,10 @@ pinned guest flags and `--offline --locked`. The ELF is written under
 
 To run the host differential over all four retained fixtures, set
 `REFERENCE_ROOT` to the absolute directory containing the `batch-*` directories.
-Use the research source stage so Cargo can update its diagnostic host lockfile
-without changing any tracked or canonical lockfile.
+Use the private research stage for the diagnostic host lockfile. The pinned
+Aptos sources used by the **host build** must also be private and writable:
+`aptos-cached-packages` generates framework files there. A writable target
+directory alone is not enough. Do not grant write access to a shared checkout.
 
 ```sh
 set -eu

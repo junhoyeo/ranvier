@@ -40,7 +40,19 @@ SPLICES = {
 # Exact counts: a deleted or skipped test fails the run. The transaction_fee
 # filter is a substring match and also selects three 0x1::stake fee tests.
 FILTERS = {"tao_deposit": 8, "tao_withdraw": 8, "transaction_fee": 16}
+# These patch-resident tests are selected by module and test prefix. The run
+# fails unless the passing names are exactly these.
+EXACT_TESTS = {
+    "transaction_validation::v3_legacy_": (
+        "payer_equal_rejected", "payer_simulation_rejected", "payer_zero_rejected",
+        "unified_equal_rejected", "unified_simulation_rejected", "unified_zero_rejected",
+    ),
+    "aptos_governance::v3_": (
+        "force_end_epoch_testnet_path_is_disabled", "testnet_signer_is_disabled",
+    ),
+}
 EXIT_RECIPIENT_TESTS = 5
+PASSED = re.compile(r"^\[ PASS    \] (\S+)$", re.MULTILINE)
 RESULT = re.compile(r"Test result: OK\. Total tests: (\d+); passed: (\d+); failed: 0")
 
 
@@ -82,6 +94,8 @@ def main() -> None:
                              "tests_sha3_256": sha3(fragment.read_bytes())}
     runs = [(name, framework / "aptos-framework", ["--filter", name], expected)
             for name, expected in FILTERS.items()]
+    runs += [(name, framework / "aptos-framework", ["--filter", name], len(names))
+             for name, names in EXACT_TESTS.items()]
     runs.append(("exit_recipient", sources / "exit-recipient", [], EXIT_RECIPIENT_TESTS))
     results = []
     for name, package, extra, expected in runs:
@@ -90,9 +104,13 @@ def main() -> None:
              "--skip-fetch-latest-git-deps", *extra],
             capture_output=True, text=True,
         )
-        (out / f"{name}.log").write_text(run.stdout + run.stderr)
-        match = RESULT.search(run.stdout + run.stderr)
+        output = run.stdout + run.stderr
+        (out / f"{re.sub(r'[^A-Za-z0-9_]+', '_', name).strip('_')}.log").write_text(output)
+        match = RESULT.search(output)
         passed = run.returncode == 0 and match is not None and int(match[1]) == int(match[2]) == expected
+        if name in EXACT_TESTS:
+            expected_names = sorted(f"0x1::{name}{test}" for test in EXACT_TESTS[name])
+            passed = passed and sorted(PASSED.findall(output)) == expected_names
         results.append({"filter": name, "exit": run.returncode, "passed": passed, "expected": expected,
                         "tests": int(match[1]) if match else None})
     receipt = {"aptos_revision": recipe.PIN, "aptos_cli_sha256": hashlib.sha256(args.aptos.read_bytes()).hexdigest(),

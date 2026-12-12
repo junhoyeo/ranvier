@@ -5,8 +5,10 @@ publication drafts onto current `main` and fills the three gaps that had no
 draft: the lending coordinator, wallet-authorized DeFi actions, and the AMM
 check beside them.
 
-Current base: `origin/main` at `f7cbf0b1` (2026-12-08), including #325's
-SP1 precompile overlays. The branch was first
+This is the branch record at `f7cbf0b1` (2026-12-08), including #325's
+SP1 precompile overlays. #324 subsequently merged into main as `1fe2b523`.
+[#329](https://github.com/junhoyeo/ranvier/issues/329) records which parts of
+the retired branches still have value. The branch was first
 assembled on `56b524a2`; the second merge brought in the 251 commits that
 landed on `main` afterwards, including the exit recipient, witness capture,
 shared batch, exit balance, v3 forced queue, and archive PRs.
@@ -71,7 +73,7 @@ Skipped for a concrete reason on this branch:
 
 | PR | Reason |
 | --- | --- |
-| #224 `feat/publish-evidence-commit`, and the stack that depends on it (#235, #236, #257, #261) | Its `[patch."https://github.com/aptos-labs/aptos-core"]` section points `aptos-vm` at `../../.chain184-guest/aptos-vm`, which does not exist in the repository. Merging it would replace a patch that resolves with one that cannot, breaking the executor for every crate in the workspace. Needs the guest patch tree to land first. |
+| #224 `feat/publish-evidence-commit`, and the stack that depends on it (#235, #236, #257, #261) | This stack targets the retired scoped-publication and AMM lab paths. Do not replay the stack or enable its overlays. #310 tracks verifier-bound publication evidence on the current executor; #329 identifies test scenarios worth porting. |
 | #281, #276, #275, #267, #265, #255, #253, #249, #241, #238, #229, #228, #226, #220, #219, #217, #205-adjacent experiments | Left open: overlapping experiment line that supersedes or is superseded by the drafts above; merging them together would put two incompatible `wire.rs` layouts in one tree. Each remains available for its own branch. Most of these, including #229, #267, #226, #219 and #220, have since reached `main` through their own PRs. |
 | #285, #280, #287, #288 | v3 guest diagnostics; no lending, wallet, or AMM code. |
 | #294, #232, #233 | Documentation-only PRs; #294 is a non-draft docs change to `main` and is better merged upstream on its own. It has since been merged. |
@@ -178,8 +180,8 @@ accounting or eligibility for public deployment.
 
 ## 5. Still open for a follow-up
 
-1. `#224` and its stack need the `.chain184-guest` patch tree; then #235, #236,
-   #257, and #261 can be replayed on top of this branch.
+1. Use #310 for the committed-publication requirement. Port only the applicable
+   test scenarios listed in #329, not the #224 stack or the lab guests.
 2. Qualify arbitrary publication and DeFi calls under the general v3 guest,
    including authenticated accounting, forced inclusion, DA and exits.
 3. Wire `eip712::Action` into `wire::chain184_wallet`'s admission so a signed

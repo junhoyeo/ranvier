@@ -114,6 +114,17 @@ source hashes and rejects changes during the build. The resulting ELF is
 Its SHA-256 and freshly derived machine key must match
 [`../settlement-aggregator/child_identity.rs`](../settlement-aggregator/child_identity.rs).
 
+That pin identifies the *retained* proof input. On the same macOS host with
+the compiler digest above, a clean build from `1fe2b523` produced ELF SHA-256
+`af5d82f890873fd3fba0adc66e208d07565fa287f887dcf165fc8f5d05f1c4c5`.
+The #329 port at `0fb7ba0e` produced
+`a58934ef61331e6b06c712b6c5b3bc817a2bb4ad0dc8c36d2c87472d2b82b761`.
+Their `.text` and `.rodata` contents match, but the ELF symbol tables and
+section-header offsets differ. Neither file matches the `4664d52f…` pin.
+Do not use either rebuild with the historical proof claim. Recover the
+byte-identical qualified ELF or separately qualify a new child and aggregator
+before deployment. Native tests are not a substitute for that check.
+
 Run independent native captures and `--execute-only` comparisons before actual
 proving. The [recursive integration procedure](../../tools/recursive-integration/README.md)
 continues through compressed children, aggregate Groth16 and local L1 settlement.

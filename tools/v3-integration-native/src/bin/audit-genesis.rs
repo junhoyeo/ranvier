@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Audit #285's secondary-holder invariants against the final v3 parent/profile.
+//! Audit #285's secondary-holder invariants and the typed genesis state
+//! inventory (#210) against the final v3 parent, release bundle and profile.
 //! This is a local readback, not a global capability-closure certificate.
+#[path = "audit_genesis/inventory.rs"]
+mod inventory;
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
+use aptos_framework::ReleaseBundle;
 use aptos_transaction_simulation::{InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
     account_address::create_derived_object_address,
@@ -20,6 +24,9 @@ use ranvier_aptos_executor::{
 use serde::Deserialize;
 use std::{fs, path::PathBuf};
 
+const CANDIDATE_PROFILE_SHA3: &[u8] =
+    include_bytes!("../../../../proofs/general-move-v3/profile/profile-sha3.bin");
+
 #[derive(Deserialize, serde::Serialize)]
 struct Parent {
     tag: [u8; 8],
@@ -29,7 +36,10 @@ struct Parent {
 
 fn main() -> Result<()> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
-    ensure!(args.len() == 2, "audit-genesis PARENT_BCS PROFILE_BCS");
+    ensure!(
+        args.len() == 3,
+        "audit-genesis PARENT_BCS PROFILE_BCS BUNDLE_BCS"
+    );
     let raw = fs::read(&args[0])?;
     let parent: Parent = bcs::from_bytes(&raw)?;
     ensure!(
@@ -38,9 +48,12 @@ fn main() -> Result<()> {
     );
     ensure!(bcs::to_bytes(&parent)? == raw, "noncanonical parent");
     let profile_bytes = fs::read(&args[1])?;
-    // This local measurement checks the supplied candidate profile, not admission.
-    // Promotion to a proving identity requires a separate source-pin review.
-    let pin = HashValue::sha3_256_of(&profile_bytes);
+    // The anchor is the committed current-candidate pin, never a digest of the caller's file.
+    let pin = HashValue::from_slice(CANDIDATE_PROFILE_SHA3)?;
+    ensure!(
+        HashValue::sha3_256_of(&profile_bytes) == pin,
+        "profile differs from the committed candidate profile pin"
+    );
     let profile = TrustedProfile::from_bytes_owned(&profile_bytes, pin.as_ref())?;
     let spec = &profile.data().spec;
     let root = state_commitment(&parent.values)?;
@@ -58,6 +71,7 @@ fn main() -> Result<()> {
     let accounting = v3_accounting::read(&state)?;
     accounting.check_boundary(&Default::default(), [1; 32], true)?;
     let holder = accounting.escrow.holder;
+    inventory::check_holder_address(holder)?;
     let primary = create_derived_object_address(holder, AccountAddress::TEN);
     ensure!(holder != primary, "holder is its derived primary store");
     ensure!(
@@ -126,6 +140,23 @@ fn main() -> Result<()> {
             "nonzero supply view"
         );
     }
+    let bundle_bytes = fs::read(&args[2])?;
+    let bundle: ReleaseBundle = bcs::from_bytes(&bundle_bytes)?;
+    ensure!(bcs::to_bytes(&bundle)? == bundle_bytes, "noncanonical bundle");
+    let bundle_modules: Vec<_> = bundle
+        .code()
+        .into_iter()
+        .map(|code| {
+            let module = move_binary_format::CompiledModule::deserialize(code)
+                .map_err(|err| anyhow::anyhow!("invalid module in release bundle: {err}"))?;
+            Ok((module.self_id(), code.to_vec()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let snapshot = state.to_btree_map();
+    let compared = inventory::check_installed_modules(&bundle_modules, |id| {
+        inventory::installed_module_bytes(&snapshot, id)
+    })?;
+    let state_inventory = inventory::inventory(snapshot.clone())?;
     let publisher: AccountAddress = "0xa11ce".parse()?;
     let account = state
         .get_resource::<AccountResource>(publisher)?
@@ -137,7 +168,6 @@ fn main() -> Result<()> {
         "publisher authority differs"
     );
     let registry_key = StateKey::resource(&publisher, &"0x1::code::PackageRegistry".parse()?)?;
-    let snapshot = state.to_btree_map();
     let registry: aptos_framework::natives::code::PackageRegistry = bcs::from_bytes(
         snapshot
             .get(&registry_key)
@@ -177,7 +207,10 @@ fn main() -> Result<()> {
             "reserved":accounting.escrow.reserved, "earned":accounting.escrow.earned,
             "supply_views_zero":3, "storage_principal":0, "binding":"Unbound",
             "required_features":[28,65,91], "disabled_features":[36,50,67,68],
-            "publisher_immutable":true, "profile_sha3":format!("{:x}",HashValue::sha3_256_of(&profile_bytes)),
+            "publisher_immutable":true,
+            "holder_seed_derived":true, "bundle_sha3":format!("{:x}",HashValue::sha3_256_of(&bundle_bytes)),
+            "bundle_compared_modules":compared.iter().map(|(id,b)| (id.to_string(), format!("{:x}",HashValue::sha3_256_of(b)))).collect::<Vec<_>>(),
+            "state_inventory":state_inventory, "profile_sha3":format!("{:x}",HashValue::sha3_256_of(&profile_bytes)),
         })
     );
     Ok(())
