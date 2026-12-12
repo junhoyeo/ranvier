@@ -201,12 +201,12 @@ def main():
             funder = "owner_a"
             prior = int(view("0x1::coin::balance", addr(funder)))
             label = f"fund_{lane}"
-            funded = entry(label, funder, "fund_vault", addr(owner), "u64:1000")
+            entry(label, funder, "fund_vault", addr(owner), "u64:1000")
             cost = report["transactions"][label]
             check(int(view("0x1::coin::balance", addr(funder))) == prior - 1000 - cost["gas_used"] * cost["gas_unit_price"],
                   "funding amount and gas must leave the funding signer")
             check(view(f"{MODULE}::vault_balance", addr(owner)) == "1000", "named vault was not funded")
-            last = entry(f"issue_{lane}", owner, "issue_capability", addr(agent), "u64:300", "u64:2000",
+            entry(f"issue_{lane}", owner, "issue_capability", addr(agent), "u64:300", "u64:2000",
                          "u64:0", "u64:100", "address:" + json.dumps([signers[recipient][1]]))
         # The single publish transaction must have installed the sibling exit module too.
         l1_a, l1_b = "11" * 32, "22" * 32
@@ -214,7 +214,7 @@ def main():
         exit_recipient("exit_zero", "owner_a", "00" * 32, abort=2)
         exit_recipient("exit_register", "owner_a", l1_a)
         exit_recipient("exit_replace", "owner_a", l1_b)
-        last = exit_recipient("exit_other", "owner_b", l1_a)
+        exit_recipient("exit_other", "owner_b", l1_a)
         check(stored_exit_recipient("owner_a") == "0x" + l1_b, "owner_a exit recipient was not replaced")
         check(stored_exit_recipient("owner_b") == "0x" + l1_a, "exit recipient is not isolated per signer")
         report["exit_recipient"] = {"owner_a": l1_b, "owner_b": l1_a}
@@ -226,8 +226,18 @@ def main():
         def legacy_supply(changes):
             return int.from_bytes(bytes.fromhex(changes[legacy_key]["modify"]["data"]), "little")
 
-        base_legacy = legacy_supply(read(funded / "write_set.json"))
-        base_supply = supply(read(last / "write_set.json"))
+        def latest_write(key):
+            # Most recent setup transaction that wrote `key`; not every transaction writes both supplies.
+            executed = sorted((int(p.name[1:p.name.index("]")]), p) for p in session.iterdir()
+                              if p.name.startswith("[") and "] execute " in p.name)
+            for _, directory in reversed(executed):
+                writes = read(directory / "write_set.json")
+                if key in writes:
+                    return writes
+            raise ValueError(f"no setup transaction wrote {key}")
+
+        base_legacy = legacy_supply(latest_write(legacy_key))
+        base_supply = supply(latest_write(SUPPLY_KEY))
         setup = session
         report["parent_delta_sha3_256"] = digest((setup / "delta.json").read_bytes())
         writes = {}
