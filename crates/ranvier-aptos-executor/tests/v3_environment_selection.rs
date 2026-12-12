@@ -104,3 +104,59 @@ fn v3_manager_never_falls_back_when_its_profile_lock_is_held() {
         .try_lock(&state, &config, TransactionSliceMetadata::unknown())
         .is_ok());
 }
+
+#[test]
+fn v3_manager_rejects_enabled_delayed_fields_feature() {
+    use aptos_block_executor::code_cache_global_manager::AptosModuleCacheManager;
+    use aptos_types::{
+        block_executor::{
+            config::BlockExecutorModuleCacheLocalConfig,
+            transaction_slice_metadata::TransactionSliceMetadata,
+        },
+        on_chain_config::{FeatureFlag, Features, GasScheduleV2},
+    };
+
+    let gas_bytes = include_bytes!("../fixtures/v3-diagnostic-spec/gas-v2.bcs");
+    let gas: GasScheduleV2 = bcs::from_bytes(gas_bytes).unwrap();
+    let base: Features = bcs::from_bytes(include_bytes!(
+        "../fixtures/v3-diagnostic-spec/features.bcs"
+    ))
+    .unwrap();
+    let mut enabled = base.clone();
+    enabled.enable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+    enabled.enable(FeatureFlag::RESOURCE_GROUPS_SPLIT_IN_VM_CHANGE_SET);
+    assert!(enabled.is_aggregator_v2_delayed_fields_enabled());
+
+    let state_with = |features: &Features| {
+        let mut values = BTreeMap::new();
+        values.insert(
+            StateKey::on_chain_config::<Features>().unwrap(),
+            StateValue::new_legacy(bcs::to_bytes(features).unwrap().into()),
+        );
+        values.insert(
+            StateKey::on_chain_config::<GasScheduleV2>().unwrap(),
+            StateValue::new_legacy(gas_bytes.to_vec().into()),
+        );
+        Parent { values }
+    };
+    let mut config = BlockExecutorModuleCacheLocalConfig::default();
+    config.prefetch_framework_code = false;
+    let acquire = |features: &Features| {
+        // The verifier config is derived from the same features, so only the
+        // delayed-field policy can make the v3 manager refuse the state.
+        let mut verifier = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
+            gas.feature_version,
+            features,
+        );
+        verifier.max_function_definitions = Some(2048);
+        AptosModuleCacheManager::new_with_v3_escrow_verifier(verifier)
+            .try_lock(
+                &state_with(features),
+                &config,
+                TransactionSliceMetadata::unknown(),
+            )
+            .map(|guard| guard.environment().uses_v3_storage_escrow())
+    };
+    assert!(acquire(&base).unwrap());
+    assert!(acquire(&enabled).is_err());
+}
