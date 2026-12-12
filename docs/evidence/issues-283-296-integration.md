@@ -46,7 +46,7 @@ distinguishes active follow-ups from historical or deprecated work.
 
 | PR | Disposition |
 | --- | --- |
-| #210 | Historical strict-zero builder isolated by #318. Its standalone audit lock remains #301; the current genesis audit is `audit-genesis` |
+| #210 | Historical strict-zero builder isolated by #318. The [standalone module diagnostic](../../tools/genesis-module-audit/README.md) now uses the current patched graph; its report is not a module or authority certificate. `audit-genesis` separately checks candidate state and authority inventory (#301, #329) |
 | #222 | Exit-recipient module is byte-identical in the v3 recipe and now immutable (policy 2); isolated Move checks landed in #322; registration semantics remain #323. The no-derivable-authenticator host patch is byte-identical |
 | #224, #236 | Publish-candidate binding. The generic path executes signed user publication with cold verification and the `check_user_output` reserved-address guard from #223; a verifier-identity publication receipt is the open successor #310 |
 | #235, #237, #238, #248, #252, #257 | AMM lab fixtures on the retired diagnostic batch path. Historical results archived by #311, #319 and #321; reuse is tracked by #312 and #320. The generic program executes publish-then-call without a lab adapter |
