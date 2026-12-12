@@ -119,6 +119,9 @@ jobs:
         run: |
           aptos="$RUNNER_TEMP/aptos-bin/aptos"
           "$aptos" move test --package-dir move --skip-fetch-latest-git-deps
+          "$aptos" move compile-script --package-dir move --skip-fetch-latest-git-deps --output-file move/build/agent_pay.mv
+          python3 move/verify_vm.py --aptos "$aptos" --skip-fetch-latest-git-deps --evidence "$RUNNER_TEMP/default-package-vm"
+          # compile-script rebuilds the package without the metadata needed by vault_smoke.
           "$aptos" move compile --package-dir move --skip-fetch-latest-git-deps --save-metadata
           "$aptos" move test --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-profiles/defi-local --skip-fetch-latest-git-deps --save-metadata
