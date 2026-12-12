@@ -1,4 +1,7 @@
 //! Publish and exercise the compiled Ranvier package on in-memory test genesis.
+#[path = "support/default_package.rs"]
+mod default_package;
+use default_package::read_package;
 use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
@@ -36,8 +39,7 @@ fn main() -> Result<()> {
         None
     };
     ensure!(args.next().is_none(), "unexpected extra arguments");
-    let metadata = fs::read(package.join("package-metadata.bcs"))?;
-    let module = fs::read(package.join("bytecode_modules/payment_vault.mv"))?;
+    let bundle = read_package(&package)?;
     let code = fs::read(package.join("bytecode_scripts/agent_pay.mv"))?;
     let state = InMemoryStateStore::from_head_genesis();
     let owner = Account::new_genesis_account(AccountAddress::from_hex_literal("0xa11ce")?);
@@ -91,7 +93,10 @@ fn main() -> Result<()> {
         "0x1::code".parse::<ModuleId>()?,
         "publish_package_txn",
         vec![],
-        vec![bcs::to_bytes(&metadata)?, bcs::to_bytes(&vec![module])?],
+        vec![
+            bcs::to_bytes(&bundle.metadata)?,
+            bcs::to_bytes(&bundle.modules)?,
+        ],
     )?;
     let vault = "0xa11ce::payment_vault".parse::<ModuleId>()?;
     let coin = vec!["0x1::aptos_coin::AptosCoin".parse::<TypeTag>()?];

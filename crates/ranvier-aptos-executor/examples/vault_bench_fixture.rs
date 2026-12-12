@@ -1,4 +1,7 @@
 //! Export two signed payment batches against one immutable, in-memory test parent.
+#[path = "support/default_package.rs"]
+mod default_package;
+use default_package::read_package;
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
@@ -41,8 +44,7 @@ fn main() -> Result<()> {
         .transpose()?
         .unwrap_or(32);
     ensure!(args.next().is_none() && count > 0, "{usage}");
-    let metadata = fs::read(package.join("package-metadata.bcs"))?;
-    let module = fs::read(package.join("bytecode_modules/payment_vault.mv"))?;
+    let bundle = read_package(&package)?;
     let script = fs::read(package.join("bytecode_scripts/agent_pay.mv"))?;
     let state = InMemoryStateStore::from_head_genesis();
     let chain = state.get_chain_id()?;
@@ -103,7 +105,10 @@ fn main() -> Result<()> {
         &"0x1::code".parse()?,
         "publish_package_txn",
         &[],
-        vec![bcs::to_bytes(&metadata)?, bcs::to_bytes(&vec![module])?],
+        vec![
+            bcs::to_bytes(&bundle.metadata)?,
+            bcs::to_bytes(&bundle.modules)?,
+        ],
     )?;
     let vault = "0xa11ce::payment_vault".parse::<ModuleId>()?;
     let coin = ["0x1::aptos_coin::AptosCoin".parse::<TypeTag>()?];
