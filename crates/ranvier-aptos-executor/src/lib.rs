@@ -271,3 +271,6 @@ mod tests {
         assert_eq!(APTOS_LICENSE, "Apache-2.0");
     }
 }
+
+#[cfg(test)]
+mod verify_once_publication_tests;
