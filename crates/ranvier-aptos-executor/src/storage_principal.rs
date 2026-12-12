@@ -44,3 +44,16 @@ pub fn storage_principal(before: &StateSnapshot, output: &TransactionOutput) -> 
     }
     result
 }
+
+/// Sum the deposits in a complete snapshot. This is not valid for sparse witnesses,
+/// so guests never build it.
+#[cfg(not(target_os = "zkvm"))]
+pub fn live_storage_principal(state: &StateSnapshot) -> u128 {
+    state
+        .values()
+        .map(|value| {
+            u128::from(value.metadata().slot_deposit())
+                + u128::from(value.metadata().bytes_deposit())
+        })
+        .sum()
+}
