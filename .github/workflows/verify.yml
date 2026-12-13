@@ -224,6 +224,7 @@ jobs:
         run: |
           aptos="$RUNNER_TEMP/aptos-bin/aptos"
           (cd tools/clmm-reference && python3 -m unittest -v)
+          (cd tools/amm-independent-observation && python3 -m unittest -v)
           python3 tools/clmm-reference/generate.py --seeds 1,2,3 --steps 18 --output "$RUNNER_TEMP/clmm-vectors.json"
           cmp "$RUNNER_TEMP/clmm-vectors.json" tools/clmm-reference/vectors.json
           python3 tools/clmm-fuzz/emit_move.py tools/clmm-reference/vectors.json "$RUNNER_TEMP/clmm-fuzz-vectors.move"
@@ -234,6 +235,8 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --tests -j 2 -- --test-threads=1
+          cargo build --locked --offline --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
+            --example amm_guest_fixture --example minimal_amm_fixture --example amm_independent_observation
       - name: Test compressed-proof aggregation input framing
         shell: bash .github/ci/loopback-only {0}
         run: |
