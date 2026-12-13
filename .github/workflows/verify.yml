@@ -50,6 +50,7 @@ jobs:
           "$py" proofs/chain184-native-validation-experiment/test_prepare.py
           "$py" -m unittest discover -s tools/witness-calibration/tests
           "$py" -m unittest discover -s qualification/bind-work
+          "$py" -m unittest discover -s qualification/witness-size
           fixture="$RUNNER_TEMP/v3-pv-fixture"
           fixdir=contracts/v3-settlement/test/fixtures/guest-pv-synthetic
           cargo run --locked -p ranvier-core --example v3_fixture -- "$fixdir/fixture.input" "$fixture"
@@ -146,7 +147,8 @@ jobs:
         run: |
           export CARGO_PROFILE_TEST_DEBUG=0
           native=tools/v3-integration-native/Cargo.toml
-          cargo build --locked --offline --manifest-path "$native" --bin genesis --bin audit-genesis --example bind_work_canonical
+          cargo build --locked --offline --manifest-path "$native" --bin genesis --bin audit-genesis \
+            --example bind_work_canonical --example witness_size_cells
           python3 tools/recursive-integration/prepare_genesis.py \
             --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16" \
             --aptos "$RUNNER_TEMP/aptos-bin/aptos" --genesis-builder "$CARGO_TARGET_DIR/debug/genesis" \
