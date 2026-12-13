@@ -7,7 +7,8 @@ import json
 import subprocess
 from pathlib import Path
 
-PLAN = ("failing_init_module_publish", "same_id_publish", "call_original", "compatible_upgrade", "call_upgraded")
+PLAN = ("failing_init_module_publish", "same_id_publish", "call_original", "compatible_upgrade", "call_upgraded",
+        "call_after_grant_consumed")
 
 
 def require(ok, message):
@@ -37,6 +38,9 @@ def compare(fixture, decoder, native_public, guest_public):
             "wrong input digest")
     require(h(actual["profile_sha3"]) == expected["profile_sha3_256"], "wrong pinned profile")
     require(h(actual["parent_digest"]) == expected["post_fund_parent_sha3_256"], "wrong funded parent")
+    v = expected["verifier"]
+    require(v["configs_match"] is True and v["native_prod_verifier_config_sha3_256"] == expected["expected_verifier_digest"],
+            "cold VM state and pinned verifier configuration differ")
     for field in ("expected_verifier_digest", "expected_deserializer_digest"):
         require(h(actual[field]) == expected[field], f"{field} differs from reference configuration")
     require((h(actual["trusted_root"]), actual["trusted_version"]) == (expected["pre_root"], expected["pre_version"]),
@@ -52,7 +56,7 @@ def compare(fixture, decoder, native_public, guest_public):
             require(h(run[field]) == cold[field], f"{label}: {field} differs from cold reference")
         for field in ("pre_version", "post_version"):
             require(run[field] == cold[field], f"{label}: {field} differs from cold reference")
-        require(run["kept_success"] is (i in (1, 2, 3)), f"{label}: unexpected status")
+        require(run["kept_success"] is (cold["status"] == "Keep(Success)"), f"{label}: unexpected status")
         require(cold["module_deletes"] == 0 and cold["module_puts"] == int(i in (1, 3)),
                 f"{label}: unexpected cold module writes")
         hit = run["scoped_hit"]

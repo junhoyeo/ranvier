@@ -135,11 +135,14 @@ enum Expect {
     Success,
 }
 
-fn module_writes(output: &TransactionOutput, key: &StateKey) -> (usize, usize) {
+fn module_writes(output: &TransactionOutput, key: &StateKey) -> Result<(usize, usize)> {
+    use aptos_types::state_store::state_key::inner::StateKeyInner;
     let mut puts = 0;
     let mut deletes = 0;
     for (k, op) in output.write_set().write_op_iter() {
-        if k == key {
+        if matches!(k.inner(), StateKeyInner::AccessPath(path) if path.try_get_module_id().is_some())
+        {
+            ensure!(k == key, "unexpected module written by the cold reference");
             if op.bytes().is_some() {
                 puts += 1;
             } else {
@@ -147,7 +150,7 @@ fn module_writes(output: &TransactionOutput, key: &StateKey) -> (usize, usize) {
             }
         }
     }
-    (puts, deletes)
+    Ok((puts, deletes))
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -283,6 +286,12 @@ fn main() -> Result<()> {
             Expect::Abort(UPGRADED_ABORT),
             (0, 0),
         ),
+        (
+            "call_after_grant_consumed",
+            call()?,
+            Expect::Abort(UPGRADED_ABORT),
+            (0, 0),
+        ),
     ];
 
     let mut signed: Vec<SignedTransaction> = vec![];
@@ -317,7 +326,7 @@ fn main() -> Result<()> {
             output.gas_used() > 0 && output.gas_used() <= MAX_GAS,
             "{name}: gas"
         );
-        let got = module_writes(output, &module_key);
+        let got = module_writes(output, &module_key)?;
         let module_write = output
             .write_set()
             .write_op_iter()
@@ -390,7 +399,6 @@ fn main() -> Result<()> {
                     "len": new_module.as_ref().map(|b| b.len()),
                 })],
             },
-            "status_digest": digest(output.status())?,
             "module_puts": got.0,
             "module_deletes": got.1,
             "pre_root": hex(&pre_r),
