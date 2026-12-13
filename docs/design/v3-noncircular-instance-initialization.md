@@ -158,7 +158,10 @@ not production qualification" (`manifest.json:2`). No funding mechanism for
 the executor/prover cost of bind is implemented on this branch — the system
 call runs with a zero fee statement (`v3_general.rs:978`) — so the schedule's
 numerical value and the deployment/operator funding remain unresolved release
-gates. The ED recovery/liveness decisions in the review text below remain
+gates. The [single-capture bind-work comparison](../../qualification/bind-work/README.md)
+records 85,603,213 observed PGU (a whole-guest SDK estimate) against
+256,834,990 abstract units counted for the batch. The comparison is neither a
+fee nor a measurement of the marginal cost of bind. The ED recovery/liveness decisions in the review text below remain
 open.
 
 ## Problem and source anchors

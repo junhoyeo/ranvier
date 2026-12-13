@@ -1,0 +1,15 @@
+{
+  "schema": "ranvier/bind-work-canonical/v1",
+  "profile_sha3": "d924ba56bca502f1a5b9e7c17489e09ba8358a340389303ba787c3b006dd82f8",
+  "request_bytes": 721179,
+  "request_sha3": "67f7f17111a3416ca66df0dc44a82a4cd7f9e4860d81de408cf634a121ce94cd",
+  "envelope": "Bind",
+  "witness_bytes": 720702,
+  "witness_cap": 2097152,
+  "batch_fixed": 85535726,
+  "witness_byte": 119,
+  "evaluate_cost_no_items_no_deposits": 171299264,
+  "bind_work": 85535726,
+  "total_bind_batch": 256834990,
+  "batch_budget": 1500000000
+}

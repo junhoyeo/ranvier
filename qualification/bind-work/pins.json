@@ -1,0 +1,20 @@
+{
+  "schema": "ranvier/bind-work-pins/v1",
+  "fixture": "single local bind candidate; not a production profile",
+  "profile_sha3": "d924ba56bca502f1a5b9e7c17489e09ba8358a340389303ba787c3b006dd82f8",
+  "guest_elf": {
+    "sha256": "4664d52f6e4c81a5ba5904cdfb6baa5fdc0f19a351fd79eba6a950628f38f6ef"
+  },
+  "request": {
+    "sha256": "02fcfbfb54f529821b8f7ceab42d1923a9eba6933432558485a0b415c7e4cf14",
+    "bytes": 721179,
+    "witness_bytes": 720702,
+    "sha3_256": "67f7f17111a3416ca66df0dc44a82a4cd7f9e4860d81de408cf634a121ce94cd"
+  },
+  "public_values": {
+    "sha256": "d78c60f7ba588912750caca31195ede2d94f395703b3688aa488c23b4222e453",
+    "bytes": 906
+  },
+  "execute_host_sha256": "3c8374df823fe4ad72ea31c0dddc9ac9cbcf5fc46bf39f7b3776e9c46c9564a7",
+  "gas_host_sha256": "7ac6e9cb2ff5690b3258a56f597ad09a175201cc986df340b45c938c3c90dfff"
+}
