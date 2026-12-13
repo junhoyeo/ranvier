@@ -35,11 +35,6 @@ def install(stage):
         stream.write('\n#[cfg(feature = "v3-escrow-vm")]\npub mod publication_evidence;\n')
     host = stage / "tools/v3-integration-native/src/bin/publication-replay.rs"
     shutil.copyfile(diagnostic / "native.rs", host)
-    # Exercise the same private recorder module in the host test graph, without
-    # compiling (or disabling) unrelated upstream aptos-vm unit tests.
-    (stage / "tools/v3-integration-native/tests/publication_recorder.rs").write_text(
-        '#[allow(dead_code)]\n#[path = "../../../.v3-guest/aptos-vm/src/ranvier_recorder.rs"]\nmod recorder;\n'
-    )
     # Use precisely the generic guest dependency versions and patch table,
     # but build a separately named diagnostic ELF, never a child for settlement.
     guest = stage / "proofs/publication-evidence-diagnostic"

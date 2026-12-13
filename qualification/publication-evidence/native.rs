@@ -4,6 +4,13 @@ use anyhow::{ensure, Result};
 use ranvier_aptos_executor::publication_evidence::{replay, Transcript};
 use std::{env, fs, io::Write};
 
+// Test the exact recorder linked into the patched VM. A bin unit test does not
+// require building unrelated native binaries (including the genesis builder).
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../../.v3-guest/aptos-vm/src/ranvier_recorder.rs"]
+mod recorder_controls;
+
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     ensure!(

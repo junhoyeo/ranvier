@@ -103,14 +103,15 @@ cargo +1.97.1 build --release --locked --offline --manifest-path proofs/execute-
 python3 "$q/compare.py" "$RUN_DIR/fixture" "$CARGO_TARGET_DIR/debug/publication-replay" "$RUN_DIR/native.bcs" --guest-public "$RUN_DIR/rv64.bcs"
 ```
 
-After the replay(s), run the negative controls. This uses the exact recorder
-source as a host test module. It resolves a separate, offline **test-only**
+After the replay(s), run the negative controls. This exercises the exact recorder source from the native replay binary’s tests. It resolves a separate, offline **test-only**
 executor lock in the disposable checkout, then runs the validator tests and
 the real-fixture scoped-call checks with `--locked`, including the normally
 ignored fixture test. It does not change the native or RV64 replay lock.
 
 ```sh
 python3 "$q/test_controls.py" "$stage" "$RUN_DIR/fixture"
+(cd "$stage" && python3 tools/recursive-integration/implementation_pins.py "$RUN_DIR/after-pins.json")
+cmp "$stage/build/publication-evidence/diagnostic.json" "$RUN_DIR/after-pins.json"
 ```
 
 ## Scope limits

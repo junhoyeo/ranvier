@@ -16,6 +16,11 @@ def main():
     stage = args.stage.resolve(strict=True)
     fixture = args.fixture.resolve(strict=True)
     tool = stage / "qualification/publication-evidence"
+    root = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=stage, text=True).strip())
+    remotes = subprocess.check_output(["git", "remote"], cwd=stage, text=True).strip()
+    branch = subprocess.run(["git", "symbolic-ref", "-q", "HEAD"], cwd=stage, stdout=subprocess.DEVNULL)
+    if root.resolve() != stage or remotes or branch.returncode != 1:
+        parser.error("tests may resolve their alternate lock only in the detached, no-remote diagnostic clone")
     record = stage / "build/publication-evidence/diagnostic.json"
     if not record.is_file() or json.loads(record.read_text())["vm"] != (tool / "diagnostic-vm.sha3").read_bytes().hex():
         parser.error("use a prepared diagnostic stage, not a canonical checkout")
@@ -24,7 +29,7 @@ def main():
     env = {**os.environ, "RANVIER_PUBLICATION_FIXTURE": str(fixture)}
     host = stage / "tools/v3-integration-native/Cargo.toml"
     subprocess.run(["cargo", "test", "--locked", "--offline", "--manifest-path", host,
-                    "--test", "publication_recorder"], cwd=stage, env=env, check=True)
+                    "--bin", "publication-replay", "recorder_controls::"], cwd=stage, env=env, check=True)
 
     # The standalone executor's dev graph normally resolves upstream aptos-vm.
     # Resolve *its own* alternate lock only in the disposable checkout. The

@@ -175,6 +175,8 @@ jobs:
             --bin publication-replay -- "$run/fixture/input.bcs" "$run/native.bcs"
           python3 "$diag/compare.py" "$run/fixture" "$CARGO_TARGET_DIR/debug/publication-replay" "$run/native.bcs"
           python3 "$diag/test_controls.py" "$run/stage" "$run/fixture"
+          (cd "$run/stage" && python3 tools/recursive-integration/implementation_pins.py "$run/after-pins.json")
+          cmp "$run/stage/build/publication-evidence/diagnostic.json" "$run/after-pins.json"
       - name: Compile and test typed action Move packages
         shell: bash .github/ci/loopback-only {0}
         run: |

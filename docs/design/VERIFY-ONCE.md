@@ -91,6 +91,13 @@ of the shipped cold execution path or the diagnostic assumption API below.
 
 ## Current code and work remaining
 
+The [isolated publication-evidence diagnostic](../../qualification/publication-evidence/README.md)
+tests the commit rule from #310 without changing any admission path. It records
+what its instrumented VM staged, checks the bytes against the materialized
+output and runs a read-only comparison for the next eligible call. Its
+full-state test anchor, scoped call results and new ELF are not inputs to the
+canonical guest. They do not authorize warm execution in settlement.
+
 The #188 baseline payment guest authenticates a specific parent witness and
 pins its feature/gas inputs; its wrapper rejects module/config writes in every
 output. Its old warm-up assumes parent module validity and uses a

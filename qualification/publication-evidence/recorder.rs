@@ -6,7 +6,7 @@
 
 use aptos_types::vm_status::{StatusCode, VMStatus};
 use bytes::Bytes;
-use move_binary_format::{access::ModuleAccess, CompiledModule};
+use move_binary_format::CompiledModule;
 use move_core_types::language_storage::ModuleId;
 use move_vm_runtime::RuntimeEnvironment;
 use std::collections::BTreeMap;
