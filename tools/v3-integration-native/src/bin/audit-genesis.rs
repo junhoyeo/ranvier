@@ -4,6 +4,8 @@
 //! This is a local readback, not a global capability-closure certificate.
 #[path = "audit_genesis/inventory.rs"]
 mod inventory;
+#[path = "audit_genesis/packages.rs"]
+mod packages;
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_framework::ReleaseBundle;
@@ -143,17 +145,9 @@ fn main() -> Result<()> {
     let bundle_bytes = fs::read(&args[2])?;
     let bundle: ReleaseBundle = bcs::from_bytes(&bundle_bytes)?;
     ensure!(bcs::to_bytes(&bundle)? == bundle_bytes, "noncanonical bundle");
-    let bundle_modules: Vec<_> = bundle
-        .code()
-        .into_iter()
-        .map(|code| {
-            let module = move_binary_format::CompiledModule::deserialize(code)
-                .map_err(|err| anyhow::anyhow!("invalid module in release bundle: {err}"))?;
-            Ok((module.self_id(), code.to_vec()))
-        })
-        .collect::<Result<Vec<_>>>()?;
     let snapshot = state.to_btree_map();
-    let compared = inventory::check_installed_modules(&bundle_modules, |id| {
+    let audited_bundle = packages::read_bundle(&snapshot, &bundle)?;
+    let compared = inventory::check_installed_modules(&audited_bundle.modules, |id| {
         inventory::installed_module_bytes(&snapshot, id)
     })?;
     let state_inventory = inventory::inventory(snapshot.clone())?;
@@ -207,7 +201,7 @@ fn main() -> Result<()> {
             "reserved":accounting.escrow.reserved, "earned":accounting.escrow.earned,
             "supply_views_zero":3, "storage_principal":0, "binding":"Unbound",
             "required_features":[28,65,91], "disabled_features":[36,50,67,68],
-            "publisher_immutable":true,
+            "publisher_immutable":true, "package_policies":audited_bundle.policies,
             "holder_seed_derived":true, "bundle_sha3":format!("{:x}",HashValue::sha3_256_of(&bundle_bytes)),
             "bundle_compared_modules":compared.iter().map(|(id,b)| (id.to_string(), format!("{:x}",HashValue::sha3_256_of(b)))).collect::<Vec<_>>(),
             "state_inventory":state_inventory, "profile_sha3":format!("{:x}",HashValue::sha3_256_of(&profile_bytes)),

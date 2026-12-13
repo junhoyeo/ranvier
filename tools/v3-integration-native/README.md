@@ -18,8 +18,13 @@ Reads the zero-genesis parent, the profile and the release bundle
 supply, feature and publisher checks it:
 
 - requires the escrow holder to equal `create_object_address(0x1, b"ranvier v3 fee escrow secondary")`;
+- requires the complete set of `(publisher, package name)` entries and their
+  metadata (including upgrade policy) to match the bundle and the installed
+  `0x1::code::PackageRegistry` resources. Publishers are read from module
+  bytecode, not inferred from the package names;
 - requires installed `0x1::transaction_fee` and `0x1::transaction_validation`
-  bytes to equal the bundle's (only these two modules are compared);
+  bytecode to equal the bundle's. This last byte comparison is limited to the
+  two named modules; the standalone module diagnostic checks the rest;
 - decodes resources, resource-group members, table keys and values, and nested
   `Any` values under the module layouts in the supplied state. It rejects
   unclaimed or conflicting table handles and requires the derivable-AA
@@ -27,6 +32,29 @@ supply, feature and publisher checks it:
 
 This is a local state readback, not a proof that no capability is reachable.
 Run `cargo test --locked --offline --bin audit-genesis` from this directory.
+
+## Package policies for this candidate
+
+For the pinned `cbc24b90…` local genesis, `genesis` checks the package names
+and requires **compatible** policy (1) for the six framework packages and
+**immutable** policy (2) for `RanvierV3ExitRecipient`. A change in either
+direction is a different candidate, even if the module bytecode is unchanged.
+`audit-genesis` reports the publisher, name and numeric policy for each
+package under `package_policies` after matching its metadata to genesis state.
+
+The installed registry entries for profile `d924ba56…` are:
+
+| Publisher | Packages | Policy |
+| --- | --- | --- |
+| `0x1` | `MoveStdlib`, `RanvierStdlib`, `RanvierFramework` | 1 |
+| `0x3` | `RanvierToken` | 1 |
+| `0x4` | `RanvierTokenObjects` | 1 |
+| `0x7` | `RanvierExperimental` | 1 |
+| `0xa11ce` | `RanvierV3ExitRecipient` | 2 |
+
+An upgrade policy is not an upgrade authority. These checks do not establish
+that anyone holds a signer, approve compatible upgrades in production, or
+replace proof and key qualification for changed genesis metadata.
 
 ## Compile check
 

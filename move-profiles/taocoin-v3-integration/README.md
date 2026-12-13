@@ -33,7 +33,11 @@ Overlay provenance, in order:
    first line of `tao_withdraw.move` still calls it an isolated prototype "not
    present in any qualified genesis". That line is stale, but it stays as it is:
    package metadata carries the module source, so editing it would change the
-   bundle and the qualified genesis root.
+   bundle and the qualified genesis root. In an isolated rebuild that changed
+   only that line to `/// V3 withdrawal module in the local integration genesis.`,
+   all 162 module hashes matched, but the root was `f9e10abf…` instead of
+   `cbc24b90…`. The committed profile rejected that parent. Apply the comment
+   fix with the next deliberately requalified genesis, not as a source-only fix.
 7. `exit-recipient/` — immutable `0xa11ce::exit_recipient` package.
 
 The materializer removes the upstream test derivable authenticator module.  Its
