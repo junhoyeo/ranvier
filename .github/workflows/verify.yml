@@ -155,8 +155,9 @@ jobs:
           export RANVIER_V3_PROFILE="$PWD/proofs/general-move-v3/profile/profile.bcs"
           bundle="$RUNNER_TEMP/v3-audit/genesis/bundle.bcs"
           "$CARGO_TARGET_DIR/debug/audit-genesis" "$RANVIER_V3_PARENT" "$RANVIER_V3_PROFILE" "$bundle"
+          export RANVIER_EXIT_FIXTURE_CHECK="$PWD/contracts/v3-settlement/test/fixtures/exit-recipient-native-cbc24b90.json"
           cargo test --locked --offline --manifest-path "$native" --bin genesis --bin audit-genesis \
-            --test v3_storage_refund_native --test v3_min_gas -- --test-threads=1
+            --test v3_storage_refund_native --test v3_min_gas --test v3_exit_recipient_native -- --test-threads=1
           make -C tools/genesis-module-audit test
           make -C tools/genesis-module-audit run PARENT="$RANVIER_V3_PARENT" BUNDLE="$bundle" \
             PROFILE="$RANVIER_V3_PROFILE" REPORT="$RUNNER_TEMP/module-audit.json"
