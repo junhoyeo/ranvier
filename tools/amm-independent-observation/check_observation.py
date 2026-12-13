@@ -136,6 +136,8 @@ def observation(data):
         pair = []
         for _ in range(2):
             values = [r.blob() for _ in range(r.uleb())]
+            require(len(values) == 5 and len(values[0]) == 32, "expected a pool address and four balances")
+            require(all(len(v) == 8 for v in values[1:]), "expected eight-byte u64 balances")
             pair.append((values, r.u128()))
         swaps.append(pair)
     hashes = [r.blob() for _ in range(r.uleb())]
@@ -187,11 +189,11 @@ def check(txs, data):
     expected = replay(txs)
     require(len(swaps) == len(expected) == 2, "swap count")
     pools = {values[0] for pair in swaps for values, _ in pair}
-    require(len(pools) == 1 and len(next(iter(pools))) == 32, "the pool address changes or is malformed")
+    require(len(pools) == 1, "the pool address changes")
     for n, (pair, want) in enumerate(zip(swaps, expected), 1):
         for (values, price), (balances, want_price), when in zip(pair, want, ("before", "after")):
             got = [int.from_bytes(v, "little") for v in values[1:]]
-            require(len(values) == 5 and got == balances and price == want_price,
+            require(got == balances and price == want_price,
                     f"swap {n} {when}: observation {got} at {price}, oracle {balances} at {want_price}")
     publisher = txs[0]["sender"]
     first, upgrade = carried(txs, publisher, range(3, 8)), carried(txs, publisher, range(16, 22))

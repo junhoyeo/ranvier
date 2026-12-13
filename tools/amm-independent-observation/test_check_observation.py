@@ -42,11 +42,11 @@ def digest(code):
     return hashlib.sha3_256(code).digest()
 
 
-def encode(swaps, hashes, probe):
+def encode(swaps, hashes, probe, balance_width=8):
     out = uleb(len(swaps))
     for pair in swaps:
         for balances, price in pair:
-            values = [POOL] + [b.to_bytes(8, "little") for b in balances]
+            values = [POOL] + [b.to_bytes(balance_width, "little") for b in balances]
             out += uleb(len(values)) + b"".join(blob(v) for v in values) + price.to_bytes(16, "little")
     return out + uleb(len(hashes)) + b"".join(blob(h) for h in hashes) + blob(probe)
 
@@ -85,6 +85,11 @@ class CheckObservation(unittest.TestCase):
     def test_oracle_reproduces_the_observation(self):
         tx, data = self.fixture()
         self.assertEqual(cc.check(tx, data), SNAPS)
+
+    def test_balance_views_must_be_u64(self):
+        for width in (7, 9):
+            with self.subTest(width=width), self.assertRaises(cc.Rejected):
+                cc.observation(encode(SNAPS, [], b"", balance_width=width))
 
     def test_rejects_other_numbers(self):
         tx, data = self.fixture()
