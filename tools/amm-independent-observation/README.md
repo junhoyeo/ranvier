@@ -130,11 +130,18 @@ malformed bytes, a wrong scenario and non-consecutive sequences.
 the pool with `tools/clmm-reference/model.py`, an integer oracle that its README says was written
 without reading the Move swap code: a pool at price 1 with fee tier 3000, liquidity 1,000,000 over ticks -60 to 60, minted
 amounts from the signed transactions, and two swaps of 100 X with the limit at tick -59. Both
-snapshots of both swaps must equal the observation. It reads the module id from each carried
-bytecode and requires the hashes in the observation to be the `pool` module of the first staged
-upload, the `pool` module of the upgrade and the `upgrade_probe` module, all published by the
-sender of the first transaction. The pool and probe constants of the fixture are not in the export.
+snapshots of both swaps must equal the observation. For each module digest it checks
+that a carried blob in the expected upload has that digest and the expected self-ID:
+`pool` before and after the upgrade, and `upgrade_probe` in the upgrade, at the
+first sender's address. This does not prove that the blob was published or installed;
+the Rust reader separately checks the stored modules.
 
+It derives the pool address from the transaction publisher, the named fixture assets,
+fee tier 3000, and the CLMM registry resource account. Each canonical snapshot must
+identify that pool; a constant but unrelated address is rejected.
+This derivation assumes the retained fixture sources, including their deterministic
+asset-seed selection. `--unpinned` is a diagnostic comparison under the same
+assumptions, not a general validator for different AMM bytecode.
 It pins `transactions.bcs` (171,820 bytes, SHA3-256
 `e92dda86ff523ba9906055712dd2eb0ac17f03486ca45a2750256e8118952997`) unless `--unpinned` is given.
 It verifies no signature, checks only that sequence numbers are consecutive, executes nothing and
