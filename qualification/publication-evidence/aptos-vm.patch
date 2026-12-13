@@ -1,0 +1,442 @@
+SPDX-License-Identifier: Apache-2.0
+
+Diagnostic-only AptosVM::ranvier_observe_user_transaction; apply with `patch -p1` from the aptos-vm package root.
+
+--- a/src/aptos_vm.rs
++++ b/src/aptos_vm.rs
+@@ -315,8 +315,129 @@
+     /// so, Block-STM replays the trace and performs these checks at post-commit time once. Note
+     /// that checks might still be performed in-place based on a heuristic such as payload type.
+     async_runtime_checks_enabled: bool,
++    /// Only set by `ranvier_observe_user_transaction` on its own fresh VM.
++    ranvier_recorder: Option<RanvierRecorder>,
++}
++
++/// Verifier inputs and submitted bytes of the one module publication observed in a transaction.
++/// Not `Clone`, not `Deserialize`: it can only come from the VM that executed the transaction.
++pub struct RanvierStagedPublication {
++    verifier: Vec<u8>,
++    deserializer: Vec<u8>,
++    modules: BTreeMap<ModuleId, Vec<u8>>,
++}
++
++impl RanvierStagedPublication {
++    /// Returns (staging verifier BCS, staging deserializer BCS, submitted module bytes).
++    pub fn into_parts(self) -> (Vec<u8>, Vec<u8>, BTreeMap<ModuleId, Vec<u8>>) {
++        (self.verifier, self.deserializer, self.modules)
++    }
+ }
+ 
++enum RanvierObservation {
++    Empty,
++    Staged(RanvierStagedPublication),
++    Sealed(RanvierStagedPublication),
++    Invalid(String),
++}
++
++/// Owned by exactly one VM instance; no shared, global or thread-local state.
++pub(crate) struct RanvierRecorder {
++    state: std::sync::Mutex<RanvierObservation>,
++}
++
++impl RanvierRecorder {
++    fn new() -> Self {
++        Self {
++            state: std::sync::Mutex::new(RanvierObservation::Empty),
++        }
++    }
++
++    fn invalidate(state: &mut RanvierObservation, reason: &str) {
++        if !matches!(state, RanvierObservation::Invalid(_)) {
++            *state = RanvierObservation::Invalid(reason.to_string());
++        }
++    }
++
++    /// Called right after the staging storage passed all publication checks.
++    pub(crate) fn stage(
++        &self,
++        runtime_environment: &move_vm_runtime::RuntimeEnvironment,
++        submitted: &[bytes::Bytes],
++        modules: &[CompiledModule],
++    ) -> Result<(), VMStatus> {
++        let mut state = self.state.lock().expect("recorder lock");
++        let result = Self::build(runtime_environment, submitted, modules);
++        match (&*state, result) {
++            (RanvierObservation::Empty, Ok(publication)) => {
++                *state = RanvierObservation::Staged(publication);
++                Ok(())
++            },
++            (RanvierObservation::Empty, Err(reason)) => {
++                Self::invalidate(&mut state, &reason);
++                Err(VMStatus::error(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR, Some(reason)))
++            },
++            _ => {
++                let reason = "second or stale publication observation";
++                Self::invalidate(&mut state, reason);
++                Err(VMStatus::error(
++                    StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
++                    Some(reason.to_string()),
++                ))
++            },
++        }
++    }
++
++    fn build(
++        runtime_environment: &move_vm_runtime::RuntimeEnvironment,
++        submitted: &[bytes::Bytes],
++        modules: &[CompiledModule],
++    ) -> Result<RanvierStagedPublication, String> {
++        let config = runtime_environment.vm_config();
++        if config.verifier_config.verify_nothing() {
++            return Err("verifier is disabled".to_string());
++        }
++        if submitted.len() != modules.len() {
++            return Err("submitted bytes and modules differ in length".to_string());
++        }
++        let mut staged = BTreeMap::new();
++        for (bytes, module) in submitted.iter().zip(modules) {
++            if runtime_environment
++                .get_module_bytes_override(module.self_addr(), module.self_name())
++                .is_some()
++            {
++                return Err(format!("builtin override for {}", module.self_id()));
++            }
++            if staged.insert(module.self_id(), bytes.to_vec()).is_some() {
++                return Err(format!("duplicate module {}", module.self_id()));
++            }
++        }
++        Ok(RanvierStagedPublication {
++            verifier: bcs::to_bytes(&config.verifier_config).map_err(|e| e.to_string())?,
++            deserializer: bcs::to_bytes(&config.deserializer_config).map_err(|e| e.to_string())?,
++            modules: staged,
++        })
++    }
++
++    /// Called once initialization and the user session change set finished successfully.
++    fn seal(&self) {
++        let mut state = self.state.lock().expect("recorder lock");
++        match std::mem::replace(&mut *state, RanvierObservation::Empty) {
++            RanvierObservation::Staged(publication) => {
++                *state = RanvierObservation::Sealed(publication)
++            },
++            _ => Self::invalidate(&mut state, "seal without a staged publication"),
++        }
++    }
++
++    fn finish(&self) -> RanvierObservation {
++        std::mem::replace(
++            &mut *self.state.lock().expect("recorder lock"),
++            RanvierObservation::Empty,
++        )
++    }
++}
++
+ impl AptosVM {
+     /// Creates a new VM instance based on the runtime environment. The VM can then be used by
+     /// block executor to create multiple tasks sharing the same execution configurations extracted
+@@ -340,6 +461,7 @@
+             // There is no tracing by default because it can only be done if there is access to
+             // Block-STM.
+             async_runtime_checks_enabled: false,
++            ranvier_recorder: None,
+         }
+     }
+ 
+@@ -1715,7 +1837,7 @@
+             function_compat_bug,
+         );
+ 
+-        session.finish_with_module_publishing_and_initialization(
++        let result = session.finish_with_module_publishing_and_initialization(
+             resolver,
+             module_storage,
+             gas_meter,
+@@ -1727,7 +1849,14 @@
+             bundle,
+             modules,
+             compatibility_checks,
+-        )
++            self.ranvier_recorder.as_ref(),
++        );
++        if result.is_ok() {
++            if let Some(recorder) = &self.ranvier_recorder {
++                recorder.seal();
++            }
++        }
++        result
+     }
+ 
+     fn charge_package_dependencies<'a>(
+@@ -2390,6 +2519,124 @@
+         }
+     }
+ 
++    /// Diagnostic: executes exactly one signed user transaction on a fresh VM with direct
++    /// storage, and returns the materialized output together with the staged publication
++    /// observed by the VM itself, if the transaction successfully published modules.
++    pub fn ranvier_observe_user_transaction(
++        env: &AptosEnvironment,
++        state: &(impl StateView + Sync),
++        txn: &SignedTransaction,
++        index: u32,
++    ) -> anyhow::Result<(TransactionOutput, Option<RanvierStagedPublication>)> {
++        let txn = txn
++            .clone()
++            .check_signature()
++            .map_err(|e| anyhow::anyhow!("invalid transaction signature: {e}"))?
++            .into_inner();
++
++        let mut vm = AptosVM::new(env, state);
++        vm.ranvier_recorder = Some(RanvierRecorder::new());
++        // Same accounting inputs as the block executor: the environment's features and gas
++        // feature version, not values re-read from the state view.
++        let resolver = StorageAdapter::new_with_config(
++            state,
++            vm.gas_feature_version(),
++            vm.features(),
++            None,
++        );
++        let code_storage = state.as_aptos_code_storage(env);
++        let log_context = AdapterLogSchema::new(state.id(), index as usize);
++        let (vm_status, vm_output) = vm.execute_user_transaction(
++            &resolver,
++            &code_storage,
++            &txn,
++            &log_context,
++            &AuxiliaryInfo::auxiliary_info_at_txn_index(index),
++        );
++
++        let observation = vm
++            .ranvier_recorder
++            .as_ref()
++            .expect("recorder was installed above")
++            .finish();
++        let succeeded = vm_status == VMStatus::Executed
++            && matches!(
++                vm_output.status(),
++                TransactionStatus::Keep(ExecutionStatus::Success)
++            );
++        let publication = Self::ranvier_select_publication(
++            observation,
++            succeeded,
++            vm_output.module_write_set().is_empty(),
++        )?;
++        if let Some(publication) = &publication {
++            Self::ranvier_check_module_writes(state, &vm_output, publication)?;
++        }
++
++        let output = vm_output
++            .try_materialize_into_transaction_output(&resolver)
++            .map_err(|status| anyhow::anyhow!("materialization failed: {status:?}"))?;
++        Ok((output, publication))
++    }
++
++    fn ranvier_select_publication(
++        observation: RanvierObservation,
++        succeeded: bool,
++        no_module_writes: bool,
++    ) -> anyhow::Result<Option<RanvierStagedPublication>> {
++        match observation {
++            RanvierObservation::Invalid(reason) => {
++                anyhow::bail!("publication observation rejected: {reason}")
++            },
++            _ if !succeeded => {
++                anyhow::ensure!(no_module_writes, "non-successful transaction has module writes");
++                Ok(None)
++            },
++            RanvierObservation::Empty => {
++                anyhow::ensure!(no_module_writes, "module writes without an observed publication");
++                Ok(None)
++            },
++            RanvierObservation::Sealed(publication) => Ok(Some(publication)),
++            RanvierObservation::Staged(_) => anyhow::bail!("publication observation was not sealed"),
++        }
++    }
++
++    fn ranvier_check_module_writes(
++        state: &impl StateView,
++        output: &VMOutput,
++        publication: &RanvierStagedPublication,
++    ) -> anyhow::Result<()> {
++        use aptos_types::write_set::{TransactionWrite, WriteOpKind};
++        let writes = output.module_write_set();
++        anyhow::ensure!(
++            writes.len() == publication.modules.len(),
++            "module write count differs from staged modules"
++        );
++        for (id, staged_bytes) in &publication.modules {
++            let key = StateKey::module_id(id);
++            let write = writes
++                .get(&key)
++                .ok_or_else(|| anyhow::anyhow!("staged module {id} has no write"))?;
++            anyhow::ensure!(write.module_id() == id, "module write id mismatch for {id}");
++            let write_op = write.write_op();
++            anyhow::ensure!(
++                write_op.bytes().map(|b| b.as_ref()) == Some(staged_bytes.as_slice()),
++                "module write bytes differ from staged bytes for {id}"
++            );
++            let existed = state.get_state_value(&key)?.is_some();
++            let expected = if existed {
++                WriteOpKind::Modification
++            } else {
++                WriteOpKind::Creation
++            };
++            anyhow::ensure!(
++                write_op.write_op_kind() == expected,
++                "module write kind for {id} is not {expected:?}"
++            );
++        }
++        Ok(())
++    }
++
+     fn execute_write_set(
+         &self,
+         resolver: &impl AptosMoveResolver,
+@@ -3633,3 +3880,119 @@
+         )]));
+     }
+ }
++
++#[cfg(test)]
++mod ranvier_recorder_tests {
++    use super::*;
++    use move_binary_format::file_format::empty_module;
++    use move_vm_runtime::RuntimeEnvironment;
++
++    fn module_at(address: AccountAddress, name: &str) -> CompiledModule {
++        let mut module = empty_module();
++        module.address_identifiers[0] = address;
++        module.identifiers[0] = Identifier::new(name).unwrap();
++        module
++    }
++
++    fn submitted(module: &CompiledModule) -> bytes::Bytes {
++        let mut bytes = vec![];
++        module.serialize(&mut bytes).unwrap();
++        bytes.into()
++    }
++
++    fn staged(env: &RuntimeEnvironment, module: &CompiledModule) -> Result<RanvierRecorder, VMStatus> {
++        let recorder = RanvierRecorder::new();
++        recorder.stage(env, &[submitted(module)], std::slice::from_ref(module))?;
++        Ok(recorder)
++    }
++
++    #[test]
++    fn staging_records_bytes_and_configs() {
++        let env = RuntimeEnvironment::new(vec![]);
++        let module = module_at(AccountAddress::from_hex_literal("0xcafe").unwrap(), "m");
++        let recorder = staged(&env, &module).unwrap();
++        recorder.seal();
++        let RanvierObservation::Sealed(publication) = recorder.finish() else {
++            panic!("expected a sealed observation")
++        };
++        let (verifier, deserializer, modules) = publication.into_parts();
++        assert_eq!(verifier, bcs::to_bytes(&env.vm_config().verifier_config).unwrap());
++        assert_eq!(deserializer, bcs::to_bytes(&env.vm_config().deserializer_config).unwrap());
++        assert_eq!(modules[&module.self_id()], submitted(&module).to_vec());
++    }
++
++    #[test]
++    fn builtin_override_is_rejected_and_never_selected() {
++        // Override is active when the enum option is on and the framework option is off.
++        let overriding = RuntimeEnvironment::new_for_move_third_party_tests(vec![], true, false);
++        let option = module_at(AccountAddress::ONE, "option");
++        assert!(staged(&overriding, &option).is_err());
++        let recorder = RanvierRecorder::new();
++        let _ = recorder.stage(&overriding, &[submitted(&option)], std::slice::from_ref(&option));
++        assert!(AptosVM::ranvier_select_publication(recorder.finish(), true, true).is_err());
++        // Control: the same module without override is accepted.
++        let plain = RuntimeEnvironment::new_for_move_third_party_tests(vec![], true, true);
++        assert!(staged(&plain, &option).is_ok());
++    }
++
++    #[test]
++    fn duplicate_module_and_second_stage_are_rejected() {
++        let env = RuntimeEnvironment::new(vec![]);
++        let module = module_at(AccountAddress::ONE, "m");
++        let recorder = RanvierRecorder::new();
++        assert!(recorder
++            .stage(&env, &[submitted(&module), submitted(&module)], &[module.clone(), module.clone()])
++            .is_err());
++        let recorder = staged(&env, &module).unwrap();
++        assert!(recorder.stage(&env, &[submitted(&module)], std::slice::from_ref(&module)).is_err());
++        recorder.seal();
++        assert!(AptosVM::ranvier_select_publication(recorder.finish(), true, false).is_err());
++    }
++
++    #[test]
++    fn seal_without_stage_and_double_seal_are_rejected() {
++        let env = RuntimeEnvironment::new(vec![]);
++        let recorder = RanvierRecorder::new();
++        recorder.seal();
++        assert!(AptosVM::ranvier_select_publication(recorder.finish(), true, true).is_err());
++        let recorder = staged(&env, &module_at(AccountAddress::ONE, "m")).unwrap();
++        recorder.seal();
++        recorder.seal();
++        assert!(AptosVM::ranvier_select_publication(recorder.finish(), true, false).is_err());
++    }
++
++    #[test]
++    fn abort_after_staging_returns_no_publication() {
++        let env = RuntimeEnvironment::new(vec![]);
++        let module = module_at(AccountAddress::ONE, "m");
++        // Staged but never sealed (init_module aborted, or the session failed).
++        let recorder = staged(&env, &module).unwrap();
++        assert!(AptosVM::ranvier_select_publication(recorder.finish(), false, true)
++            .unwrap()
++            .is_none());
++        assert!(AptosVM::ranvier_select_publication(
++            staged(&env, &module).unwrap().finish(),
++            true,
++            true
++        )
++        .is_err());
++        // Sealed, then the epilogue failed: status is not success.
++        let recorder = staged(&env, &module).unwrap();
++        recorder.seal();
++        assert!(AptosVM::ranvier_select_publication(recorder.finish(), false, true)
++            .unwrap()
++            .is_none());
++        // Surviving module writes on a failed transaction are an error.
++        let recorder = staged(&env, &module).unwrap();
++        recorder.seal();
++        assert!(AptosVM::ranvier_select_publication(recorder.finish(), false, false).is_err());
++    }
++
++    #[test]
++    fn plain_success_without_publication_is_none() {
++        assert!(AptosVM::ranvier_select_publication(RanvierObservation::Empty, true, true)
++            .unwrap()
++            .is_none());
++        assert!(AptosVM::ranvier_select_publication(RanvierObservation::Empty, true, false).is_err());
++    }
++}
+--- a/src/move_vm_ext/session/user_transaction_sessions/user.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/user.rs
+@@ -91,15 +91,24 @@
+         bundle: ModuleBundle,
+         modules: &[CompiledModule],
+         compatability_checks: Compatibility,
++        ranvier_recorder: Option<&crate::aptos_vm::RanvierRecorder>,
+     ) -> Result<UserSessionChangeSet, VMStatus> {
+         // Stage module bundle on top of module storage. In case modules cannot be added (for
+         // example, fail compatibility checks, create cycles, etc.), we return an error here.
++        let submitted = bundle.into_bytes();
+         let staging_module_storage = StagingModuleStorage::create_with_compat_config(
+             &destination,
+             compatability_checks,
+             module_storage,
+-            bundle.into_bytes(),
++            submitted.clone(),
+         )?;
++        if let Some(recorder) = ranvier_recorder {
++            recorder.stage(
++                staging_module_storage.runtime_environment(),
++                &submitted,
++                modules,
++            )?;
++        }
+ 
+         let init_func_name = ident_str!("init_module");
+         for module in modules {
