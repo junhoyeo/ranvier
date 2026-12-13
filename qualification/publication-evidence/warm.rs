@@ -382,10 +382,7 @@ mod tests {
         let parent: Parent = bcs::from_bytes(&parent_bytes).unwrap();
         let txns: Vec<SignedTransaction> =
             raw.iter().map(|t| bcs::from_bytes(t).unwrap()).collect();
-        assert!(
-            matches!(txns.len(), 5 | 6),
-            "failing init, publish, call, upgrade, call[, cold-only call]"
-        );
+        assert_eq!(txns.len(), 6, "six signed publication fixture steps required");
         let mut view = View {
             base: parent.values,
             writes: BTreeMap::new(),
@@ -502,9 +499,14 @@ mod tests {
         // 3: the upgrade is the next view; the old grant is stale for every later step.
         let (upgrade, staged3) = cold(&view, &txns[3], 3);
         let staged3 = staged3.expect("upgrade staged");
-        // The grant of attempt 1 cannot authorize the upgrade (index and target).
+        // The grant of attempt 1 is stale: its own root differs from this view...
+        rejects(again(&first), &view, &txns[3], 3, &upgrade, "root");
+        // ...and, re-seated to this view, it still is not for the next transaction.
+        let mut reseated = again(&first);
+        reseated.root = root(&view);
+        reseated.version = view.version;
         rejects(
-            again(&first),
+            reseated,
             &view,
             &txns[3],
             3,
@@ -514,6 +516,8 @@ mod tests {
         // Even a grant that does cover the framework publish entry cannot publish.
         let mut publishing = again(&first);
         publishing.index = 2;
+        publishing.root = root(&view);
+        publishing.version = view.version;
         publishing.modules = vec![(
             ModuleId::new(
                 move_core_types::account_address::AccountAddress::ONE,
@@ -557,20 +561,19 @@ mod tests {
         rejects(old_version, &view, &txns[4], 4, &call2, "version");
         // A grant is for the next transaction only: N+2 is rejected on its index alone.
         view.apply(&call2);
-        if let Some(later) = txns.get(5) {
-            let (later_cold, none) = cold(&view, later, 5);
-            assert!(none.is_none());
-            let mut reseated = again(&second);
-            reseated.root = root(&view);
-            reseated.version = view.version;
-            rejects(
-                reseated,
-                &view,
-                later,
-                5,
-                &later_cold,
-                "immediately following",
-            );
-        }
+        let later = &txns[5];
+        let (later_cold, none) = cold(&view, later, 5);
+        assert!(none.is_none());
+        let mut reseated = again(&second);
+        reseated.root = root(&view);
+        reseated.version = view.version;
+        rejects(
+            reseated,
+            &view,
+            later,
+            5,
+            &later_cold,
+            "immediately following",
+        );
     }
 }
