@@ -159,6 +159,21 @@ jobs:
           make -C tools/genesis-module-audit test
           make -C tools/genesis-module-audit run PARENT="$RANVIER_V3_PARENT" BUNDLE="$bundle" \
             PROFILE="$RANVIER_V3_PROFILE" REPORT="$RUNNER_TEMP/module-audit.json"
+      - name: Compare staged publication evidence with the cold VM output
+        shell: bash .github/ci/loopback-only {0}
+        run: |
+          diag=qualification/publication-evidence
+          run="$RUNNER_TEMP/publication-evidence"
+          mkdir "$run"
+          cargo run --locked --offline --manifest-path tools/v3-integration-native/Cargo.toml \
+            --example publication_evidence_fixture -- "$RUNNER_TEMP/v3-audit/genesis/parent.bcs" \
+            proofs/general-move-v3/profile/profile.bcs "$run/fixture"
+          cmp "$diag/fixture-pin.bcs" "$run/fixture/pin.bcs"
+          python3 "$diag/prepare.py" --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16" \
+            --registry-cache "$HOME/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f" --out "$run/stage"
+          cargo run --locked --offline --manifest-path "$run/stage/tools/v3-integration-native/Cargo.toml" \
+            --bin publication-replay -- "$run/fixture/input.bcs" "$run/native.bcs"
+          python3 "$diag/compare.py" "$run/fixture" "$CARGO_TARGET_DIR/debug/publication-replay" "$run/native.bcs"
       - name: Compile and test typed action Move packages
         shell: bash .github/ci/loopback-only {0}
         run: |
