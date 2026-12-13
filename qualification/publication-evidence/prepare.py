@@ -22,17 +22,24 @@ def install(stage):
     """Install the diagnostic sources only in the fully prepared disposable checkout."""
     diagnostic = stage / TOOL
     vm = stage / ".v3-guest/aptos-vm"
+    shutil.copyfile(diagnostic / "recorder.rs", vm / "src/ranvier_recorder.rs")
     run("patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", diagnostic / "aptos-vm.patch", cwd=vm)
     run("patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", diagnostic / "move-runtime.patch",
         cwd=stage / "patches/move-vm-runtime")
     executor = stage / "crates/ranvier-aptos-executor/src"
     shutil.copyfile(diagnostic / "runner.rs", executor / "publication_evidence.rs")
-    shutil.copyfile(diagnostic / "warm.rs", executor / "warm.rs")
+    private = executor / "publication_evidence"
+    private.mkdir()
+    shutil.copyfile(diagnostic / "warm.rs", private / "warm.rs")
     with (executor / "lib.rs").open("a") as stream:
         stream.write('\n#[cfg(feature = "v3-escrow-vm")]\npub mod publication_evidence;\n')
-        stream.write('#[cfg(feature = "v3-escrow-vm")]\nmod warm;\n')
     host = stage / "tools/v3-integration-native/src/bin/publication-replay.rs"
     shutil.copyfile(diagnostic / "native.rs", host)
+    # Exercise the same private recorder module in the host test graph, without
+    # compiling (or disabling) unrelated upstream aptos-vm unit tests.
+    (stage / "tools/v3-integration-native/tests/publication_recorder.rs").write_text(
+        '#[allow(dead_code)]\n#[path = "../../../.v3-guest/aptos-vm/src/ranvier_recorder.rs"]\nmod recorder;\n'
+    )
     # Use precisely the generic guest dependency versions and patch table,
     # but build a separately named diagnostic ELF, never a child for settlement.
     guest = stage / "proofs/publication-evidence-diagnostic"
@@ -67,6 +74,7 @@ def main():
     archived_script = subprocess.check_output(["git", "show", f"{revision}:{TOOL}/prepare.py"], cwd=ROOT)
     if archived_script != Path(__file__).read_bytes():
         p.error("run the preparer from the selected revision")
+    stage.mkdir(mode=0o700, exist_ok=False)
     run("git", "clone", "--local", "--shared", "--no-tags", "--no-checkout", "--", ROOT, stage, cwd=stage.parent)
     run("git", "checkout", "--quiet", "--detach", revision, cwd=stage)
     run("git", "remote", "remove", "origin", cwd=stage)

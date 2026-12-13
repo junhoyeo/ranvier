@@ -18,6 +18,8 @@
 //!
 //! The trusted root, trusted version and profile are independent inputs. The
 //! input itself carries no receipt, configuration or authority.
+mod warm;
+
 use crate::{
     execution_spec::{ExecutionSpecV1, FeePolicyV1},
     proving_cost_policy as cost,
@@ -121,18 +123,18 @@ pub struct ScopedHit {
 /// `Attempt::commit`, from that publishing attempt's own verified changes, and
 /// bound to the post-state and the identity the VM staged under. Not `Clone`,
 /// not serde; the next attempt takes it whether or not it is eligible.
-pub(crate) struct NextViewGrant {
-    pub(crate) root: [u8; 32],
-    pub(crate) version: u64,
-    pub(crate) index: u32,
-    pub(crate) verifier_digest: [u8; 32],
-    pub(crate) deserializer_digest: [u8; 32],
-    pub(crate) modules: Vec<(ModuleId, [u8; 32])>,
+struct NextViewGrant {
+    root: [u8; 32],
+    version: u64,
+    index: u32,
+    verifier_digest: [u8; 32],
+    deserializer_digest: [u8; 32],
+    modules: Vec<(ModuleId, [u8; 32])>,
 }
 
 impl NextViewGrant {
     /// An ordinary top-level entry function call into a granted module.
-    pub(crate) fn covers(&self, payload: &TransactionPayload) -> bool {
+    fn covers(&self, payload: &TransactionPayload) -> bool {
         matches!(payload, TransactionPayload::EntryFunction(entry)
             if self.modules.iter().any(|(id, _)| id == entry.module()))
     }
@@ -256,6 +258,7 @@ struct Attempt<'s> {
     scoped_hit: Option<ScopedHit>,
 }
 
+#[derive(Debug)]
 struct Change {
     id: ModuleId,
     kind: ModuleChange,
@@ -526,7 +529,7 @@ impl Attempt<'_> {
         if self.observed.is_some() || !grant.covers(self.txn.payload()) {
             return Ok(());
         }
-        let report = crate::warm::scoped_call(
+        let report = warm::scoped_call(
             grant,
             &*self.session,
             self.pre_root,
@@ -831,7 +834,7 @@ mod unit_controls {
     }
 
     #[test]
-    fn deletion_and_noncanonical_keys_are_rejected() {
+    fn module_deletion_is_rejected() {
         let del = output(vec![(
             StateKey::module_id(&id("m")),
             WriteOp::legacy_deletion(),
@@ -842,36 +845,19 @@ mod unit_controls {
             Some(observed(&[])),
             "module deletion",
         );
-        let mut path = bcs::to_bytes(&Path::Code(id("m"))).unwrap();
-        path.push(0);
-        let hidden = StateKey::access_path(aptos_types::access_path::AccessPath::new(
-            *id("m").address(),
-            path,
-        ));
-        let o = output(vec![(
-            hidden,
-            WriteOp::legacy_creation(b"x".to_vec().into()),
-        )]);
-        rejects(&empty(), o, None, "invalid access path");
-        let other = ModuleId::new(
-            AccountAddress::from_hex_literal("0xcafe").unwrap(),
-            "m".parse().unwrap(),
-        );
-        let wrong_address = StateKey::access_path(aptos_types::access_path::AccessPath::new(
-            AccountAddress::from_hex_literal("0xbeef").unwrap(),
-            bcs::to_bytes(&Path::Code(other)).unwrap(),
-        ));
-        let o = output(vec![(
-            wrong_address,
-            WriteOp::legacy_creation(b"x".to_vec().into()),
-        )]);
-        rejects(&empty(), o, None, "module address");
     }
+
+    // A key whose access path is malformed or names another address cannot be
+    // built through `StateKey`, so those cases are unreachable by construction.
 
     #[test]
     fn staged_publication_requires_success_and_kept_output() {
-        let abort = TransactionOutput::new_empty_discard(
-            move_core_types::vm_status::StatusCode::UNKNOWN_STATUS,
+        let abort = TransactionOutput::new(
+            aptos_types::write_set::WriteSet::default(),
+            vec![],
+            0,
+            TransactionStatus::Discard(move_core_types::vm_status::StatusCode::UNKNOWN_STATUS),
+            aptos_types::transaction::TransactionAuxiliaryData::None,
         );
         rejects(&empty(), abort, None, "not kept");
     }

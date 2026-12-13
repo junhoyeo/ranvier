@@ -14,7 +14,9 @@ v3 settlement statement. No production executor or verifier reads it.
   checks the unmodified implementation inventories against the profile, then
   checks the instrumented VM inventory against `diagnostic-vm.sha3`. The
   verifier, deserializer and native implementation inventories must not change.
-  These are source pins; they are not independent build attestations.
+  The transcript repeats that diagnostic source pin. The stage inventory and
+  hashes of the binaries that actually ran connect it to the run; the field
+  alone is not a build attestation.
 - The verifier configuration and the `Features` used to derive the expected
   deserializer configuration come from the **embedded** v3 profile. The actual
   staging environment must match both configurations. Built-in substitutions
@@ -27,7 +29,7 @@ v3 settlement statement. No production executor or verifier reads it.
 
 The development signer is created by a successful setup transaction *before*
 the measured failed initializer. This matters on the v3 profile: abort-hook
-account creation is deliberately unsupported. In this fixture the five
+account creation is deliberately unsupported. In this fixture the six
 measured attempts start at parent version **3**, root
 `8103005ea05e841c455dee8195e4ce3d6f11598da06a9c2d8d87998ee3471613`.
 
@@ -50,7 +52,9 @@ measured attempts start at parent version **3**, root
    under the same configuration. The grant contains only evidenced modules,
    is not deserializable, and cannot authorize a new module write. The VM must
    report an actual scoped hit for the requested module and reproduce the
-   **complete** cold output. The comparison output is never applied.
+   **complete** cold output. The comparison output is never applied. Attempts
+   outside the grant run normally with no scoped hit. The fixture has two
+   successive calls after an upgrade: only the first may use its grant.
 
 ## Reproduce locally
 
@@ -97,6 +101,16 @@ cargo +1.97.1 build --release --locked --offline --manifest-path proofs/execute-
   "$RV64_TARGET/riscv64im-succinct-zkvm-elf/release/ranvier-publication-evidence-diagnostic" \
   "$RUN_DIR/rv64.bcs" "$RUN_DIR/fixture/input.bcs"
 python3 "$q/compare.py" "$RUN_DIR/fixture" "$CARGO_TARGET_DIR/debug/publication-replay" "$RUN_DIR/native.bcs" --guest-public "$RUN_DIR/rv64.bcs"
+```
+
+After the replay(s), run the negative controls. This uses the exact recorder
+source as a host test module. It resolves a separate, offline **test-only**
+executor lock in the disposable checkout, then runs the validator tests and
+the real-fixture scoped-call checks with `--locked`, including the normally
+ignored fixture test. It does not change the native or RV64 replay lock.
+
+```sh
+python3 "$q/test_controls.py" "$stage" "$RUN_DIR/fixture"
 ```
 
 ## Scope limits

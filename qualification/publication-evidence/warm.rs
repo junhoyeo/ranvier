@@ -10,7 +10,7 @@
 //! own verified-parent scope contains only those modules. It compares the
 //! complete `TransactionOutput` BCS with the cold output and discards the
 //! scoped output. It never commits and grants nothing to any other step.
-use crate::publication_evidence::NextViewGrant;
+use super::NextViewGrant;
 use anyhow::{ensure, Context, Result};
 use aptos_block_executor::code_cache_global_manager::AptosModuleCacheManager;
 use aptos_crypto::HashValue;
@@ -30,7 +30,7 @@ use move_vm_runtime::{AssumedVerifiedParentModules, VerifierIdentity, WithRuntim
 use std::collections::BTreeSet;
 
 #[derive(Debug)]
-pub(crate) struct ScopedReport {
+pub(super) struct ScopedReport {
     /// Distinct grant modules whose local verification this scoped environment
     /// skipped through its own scope (observed inside the VM, per environment).
     pub targeted_hits: u32,
@@ -43,7 +43,7 @@ fn sha3(bytes: &[u8]) -> [u8; 32] {
 /// Replay the immediate next ordinary call under the grant. The grant is
 /// consumed whether or not the replay succeeds. `root` and `version` are the
 /// measured values of `state`.
-pub(crate) fn scoped_call(
+pub(super) fn scoped_call(
     grant: NextViewGrant,
     state: &(impl StateView + Sync),
     root: [u8; 32],
@@ -199,13 +199,18 @@ mod tests {
     use serde::Deserialize;
     use std::collections::BTreeMap;
 
-    const PROFILE_BYTES: &[u8] =
-        include_bytes!("../../../proofs/general-move-v3/profile/profile.bcs");
-    const PROFILE_SHA3: &[u8; 32] =
-        include_bytes!("../../../proofs/general-move-v3/profile/profile-sha3.bin");
+    const PROFILE_BYTES: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/general-move-v3/profile/profile.bcs"
+    ));
+    const PROFILE_SHA3: &[u8; 32] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/general-move-v3/profile/profile-sha3.bin"
+    ));
 
     #[derive(Deserialize)]
     struct Parent {
+        _tag: [u8; 8],
         version: u64,
         values: StateSnapshot,
     }
@@ -377,7 +382,10 @@ mod tests {
         let parent: Parent = bcs::from_bytes(&parent_bytes).unwrap();
         let txns: Vec<SignedTransaction> =
             raw.iter().map(|t| bcs::from_bytes(t).unwrap()).collect();
-        assert_eq!(txns.len(), 5, "failing init, publish, call, upgrade, call");
+        assert!(
+            matches!(txns.len(), 5 | 6),
+            "failing init, publish, call, upgrade, call[, cold-only call]"
+        );
         let mut view = View {
             base: parent.values,
             writes: BTreeMap::new(),
@@ -536,9 +544,33 @@ mod tests {
             .expect("scoped replay of the second call");
         assert_eq!(report.targeted_hits, 1);
         // The stale grant for the original bytes is rejected on the upgraded state.
+        // Re-seated to the current view so only the row hash can fail.
         let mut stale = again(&first);
         stale.index = 3;
         stale.version = view.version;
+        stale.root = root(&view);
         rejects(stale, &view, &txns[4], 4, &call2, "grant hash");
+        // The unmodified old grant fails on its own stale root, version and index.
+        rejects(again(&first), &view, &txns[4], 4, &call2, "root");
+        let mut old_version = again(&second);
+        old_version.version -= 1;
+        rejects(old_version, &view, &txns[4], 4, &call2, "version");
+        // A grant is for the next transaction only: N+2 is rejected on its index alone.
+        view.apply(&call2);
+        if let Some(later) = txns.get(5) {
+            let (later_cold, none) = cold(&view, later, 5);
+            assert!(none.is_none());
+            let mut reseated = again(&second);
+            reseated.root = root(&view);
+            reseated.version = view.version;
+            rejects(
+                reseated,
+                &view,
+                later,
+                5,
+                &later_cold,
+                "immediately following",
+            );
+        }
     }
 }
