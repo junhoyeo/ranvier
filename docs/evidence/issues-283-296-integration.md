@@ -127,10 +127,12 @@ Move, guest or profile source, so the qualified candidate is unchanged:
   four genesis artifacts, but the new #285 readback discovered that the exit
   recipient package metadata was compatibility policy 1, despite its README
   claiming immutable. The immutable policy is now explicit in Move.toml, and the
-  genesis builder rejects any exit-recipient package that is not policy 2. The
-  builder does not check the six `0x1` framework packages' upgrade policy; they
-  have no governance signer, and every batch re-checks their pinned module
-  hashes. This changes candidate genesis identity.
+  change from policy 1 to policy 2 produced a new candidate genesis identity.
+  For that candidate the [genesis builder and state auditor](../../tools/v3-integration-native/README.md#package-policies-for-this-candidate)
+  pin the six framework packages to their existing compatible policy (1) and
+  the exit-recipient package to immutable (2). The packages do not all share
+  one publisher, and a policy number alone says nothing about who can sign an
+  upgrade. These host checks do not change the genesis bytes.
   Existing #326 proofs remain historical evidence for their original root/key;
   they are not relabeled as proofs of this candidate. The candidate's own
   profile, guest, key and proofs are qualified below.

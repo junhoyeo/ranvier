@@ -7,7 +7,10 @@ mod genesis_context;
 mod genesis_host;
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::{ed25519::Ed25519PublicKey, HashValue};
-use aptos_framework::{natives::code::PackageMetadata, ReleaseBundle, ReleasePackage};
+use aptos_framework::{
+    natives::code::{PackageMetadata, UpgradePolicy},
+    ReleaseBundle, ReleasePackage,
+};
 use aptos_transaction_simulation::{InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
     chain_id::ChainId,
@@ -32,13 +35,28 @@ struct PackageWire {
     metadata: PackageMetadata,
     code: Vec<Vec<u8>>,
 }
-fn package(root: &Path) -> Result<ReleasePackage> {
-    let metadata_bytes = fs::read(root.join("package-metadata.bcs"))?;
-    let metadata: PackageMetadata = bcs::from_bytes(&metadata_bytes)?;
+fn checked_metadata(bytes: &[u8], name: &str, policy: UpgradePolicy) -> Result<PackageMetadata> {
+    let metadata: PackageMetadata = bcs::from_bytes(bytes)?;
     ensure!(
-        bcs::to_bytes(&metadata)? == metadata_bytes,
+        bcs::to_bytes(&metadata)? == bytes,
         "package metadata noncanonical"
     );
+    ensure!(
+        metadata.name == name,
+        "expected package {name}, found {}",
+        metadata.name
+    );
+    ensure!(
+        metadata.upgrade_policy == policy,
+        "{name}: expected upgrade policy {}, got {}",
+        policy.policy,
+        metadata.upgrade_policy.policy
+    );
+    Ok(metadata)
+}
+
+fn package(root: &Path, name: &str, policy: UpgradePolicy) -> Result<ReleasePackage> {
+    let metadata = checked_metadata(&fs::read(root.join("package-metadata.bcs"))?, name, policy)?;
     let mut code = BTreeMap::new();
     for entry in fs::read_dir(root.join("bytecode_modules"))? {
         let path = entry?.path();
@@ -95,11 +113,15 @@ fn main() -> Result<()> {
     ] {
         packages.push(package(
             &framework.join(directory).join("build").join(name),
+            name,
+            UpgradePolicy::compat(),
         )?);
     }
-    let exit_package = package(&args[0].join("exit-recipient/build/RanvierV3ExitRecipient"))?;
-    ensure!(exit_package.package_metadata().upgrade_policy.policy == 2,
-        "exit-recipient package metadata must be immutable");
+    let exit_package = package(
+        &args[0].join("exit-recipient/build/RanvierV3ExitRecipient"),
+        "RanvierV3ExitRecipient",
+        UpgradePolicy::immutable(),
+    )?;
     let exit_modules = exit_package.sorted_code_and_modules();
     ensure!(exit_modules.len() == 1
         && exit_modules[0].1.self_id() == "0xa11ce::exit_recipient".parse()?,
@@ -260,4 +282,31 @@ fn main() -> Result<()> {
     )?;
     println!("zero genesis root={}", hex(root.as_ref()));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn candidate_builder_rejects_an_unreviewed_policy_or_name() -> Result<()> {
+        let package = PackageMetadata {
+            name: "MoveStdlib".into(),
+            upgrade_policy: UpgradePolicy::compat(),
+            upgrade_number: 0,
+            source_digest: String::new(),
+            manifest: vec![],
+            modules: vec![],
+            deps: vec![],
+            extension: None,
+        };
+        let raw = bcs::to_bytes(&package)?;
+        assert_eq!(
+            checked_metadata(&raw, "MoveStdlib", UpgradePolicy::compat())?,
+            package
+        );
+        assert!(checked_metadata(&raw, "MoveStdlib", UpgradePolicy::immutable()).is_err());
+        assert!(checked_metadata(&raw, "OtherPackage", UpgradePolicy::compat()).is_err());
+        Ok(())
+    }
 }
