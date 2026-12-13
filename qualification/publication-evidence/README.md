@@ -123,3 +123,5 @@ genesis trust. Ordinary dependencies outside the single-call comparison are
 verified normally; this is not activation of the [strict v1 design](../../docs/design/VERIFY-ONCE.md).
 The diagnostic ELF, source pins and public bytes must **not** replace the
 qualified child ELF, key, aggregate proof or the 906-byte v3 transition.
+
+See the [recorded native/RV64 run](../../docs/evidence/publication-evidence-310.md) for the fixture outcomes, checks and artifact hashes.

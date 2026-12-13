@@ -82,7 +82,7 @@ pub struct Transcript {
     /// SHA3-256 of the canonical parent BCS.
     pub parent_digest: [u8; 32],
     pub profile_sha3: [u8; 32],
-    /// Committed pin of the diagnostic VM binary that produced this evidence.
+    /// Reviewed diagnostic VM source inventory, checked by the preparer; not an ELF digest.
     pub diagnostic_vm_sha3: [u8; 32],
     pub trusted_root: [u8; 32],
     pub trusted_version: u64,
