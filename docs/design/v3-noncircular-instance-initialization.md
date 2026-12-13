@@ -105,7 +105,11 @@ GRANDPA finality covers the deposit, and no contract in
 separately verifies stored GRANDPA justifications covering the bind, deposit,
 settlement and claim receipts offline. That check is evidence about the run,
 not an on-chain acceptance condition. Tying maturity to host-chain finality
-remains an open release decision.
+remains an open release decision. The [aggregate-vault tests](../../contracts/v3-settlement/test/AggregateInitLivenessV3.t.sol)
+exercise records on both sides of the maturity boundary, including a later
+record height on a different simulated fork. Stored justifications do not
+establish what was finalized when the operator chose the anchor or submitted
+the batch.
 
 **Separate existential-deposit treatment.** `ED_RESERVE` is an immutable
 `uint64` Rao amount
@@ -118,7 +122,11 @@ principal is read only from deposit-record prefixes
 (`AggregateNativeAtomicVaultV3.sol:198`; deposits created by
 `NativePublicationInboxV3.sol:87-96`). Every payout re-checks solvency against
 `ED_RESERVE + principal - paid` before and after the transfer
-(`AggregateNativeAtomicVaultV3.sol:200, 206`).
+(`AggregateNativeAtomicVaultV3.sol:200, 206`). The same tests leave the reserve in
+place after principal is paid and after escape. A delayed bind can still
+succeed with a fresh anchor, but a vault that never binds has no pre-init
+escape. These tests use a mock verifier and native precompiles; they do not
+provide a recovery authority or guarantee someone will produce a bind proof.
 
 **Acyclic graph as implemented.** With arrows from inputs to derived values:
 instance-independent genesis bytes with no instance → `genesisRoot` pinned by
