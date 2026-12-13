@@ -64,8 +64,10 @@ class Reader:
         value = shift = 0
         while True:
             byte = self.take(1)[0]
+            require(shift < 28 or byte <= 0x0F, "ULEB128 exceeds u32")
             value |= (byte & 0x7F) << shift
             if byte < 0x80:
+                require(not shift or byte != 0, "noncanonical ULEB128")
                 return value
             shift += 7
 
@@ -146,6 +148,23 @@ def observation(data):
     return swaps, hashes, probe
 
 
+def fixture_pool_address(publisher):
+    """Derive the fixture's asset metadata, registry account and named pool object."""
+    def named(owner, seed):
+        return hashlib.sha3_256(owner + seed + b"\xfe").digest()
+
+    asset_x = named(publisher, b"tUSDC")
+    # The generator selects the first Y seed giving the Move pool's required X > Y order.
+    for i in range(1024):
+        asset_y = named(publisher, f"rollback-output-{i}".encode())
+        if asset_x > asset_y:
+            break
+    else:
+        raise Rejected("no ordered asset pair for the fixture publisher")
+    registry = hashlib.sha3_256(publisher + b"ranvier-clmm-pool-registry" + b"\xff").digest()
+    return named(registry, asset_x + asset_y + FEE.to_bytes(8, "little"))
+
+
 def replay(txs):
     """Pool balances, caller balances and square-root prices before and after each swap."""
     mints = [int.from_bytes(txs[i]["args"][-1], "little") for i in (10, 11)]
@@ -188,14 +207,15 @@ def check(txs, data):
     require(len({t["sender"] for t in txs if t["function"] == "swap"}) == 1, "swaps come from different senders")
     expected = replay(txs)
     require(len(swaps) == len(expected) == 2, "swap count")
-    pools = {values[0] for pair in swaps for values, _ in pair}
-    require(len(pools) == 1, "the pool address changes")
+    publisher = txs[0]["sender"]
+    pool_address = fixture_pool_address(publisher)
+    require(all(values[0] == pool_address for pair in swaps for values, _ in pair),
+            "snapshot does not identify the fixture-derived pool")
     for n, (pair, want) in enumerate(zip(swaps, expected), 1):
         for (values, price), (balances, want_price), when in zip(pair, want, ("before", "after")):
             got = [int.from_bytes(v, "little") for v in values[1:]]
             require(got == balances and price == want_price,
                     f"swap {n} {when}: observation {got} at {price}, oracle {balances} at {want_price}")
-    publisher = txs[0]["sender"]
     first, upgrade = carried(txs, publisher, range(3, 8)), carried(txs, publisher, range(16, 22))
     require(len(hashes) == 2 and hashes[0] != hashes[1], "pool module hashes")
     for what, digest, modules, name in (("pool before the upgrade", hashes[0], first, "pool"),

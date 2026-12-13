@@ -6,7 +6,7 @@ import unittest
 
 import check_observation as cc
 
-POOL = bytes(range(32))
+POOL = bytes.fromhex("29ddaf5ae25d29dacae41ca638a8f2d58f0ae621d06a4592ba607a3f7a2663df")
 PUBLISHER = b"\x02" * 32
 # Public numbers of docs/evidence/amm-execute-only-host-history.md (observation 7cc31358...).
 SNAPS = [
@@ -42,11 +42,11 @@ def digest(code):
     return hashlib.sha3_256(code).digest()
 
 
-def encode(swaps, hashes, probe, balance_width=8):
+def encode(swaps, hashes, probe, balance_width=8, pool=POOL):
     out = uleb(len(swaps))
     for pair in swaps:
         for balances, price in pair:
-            values = [POOL] + [b.to_bytes(balance_width, "little") for b in balances]
+            values = [pool] + [b.to_bytes(balance_width, "little") for b in balances]
             out += uleb(len(values)) + b"".join(blob(v) for v in values) + price.to_bytes(16, "little")
     return out + uleb(len(hashes)) + b"".join(blob(h) for h in hashes) + blob(probe)
 
@@ -85,6 +85,23 @@ class CheckObservation(unittest.TestCase):
     def test_oracle_reproduces_the_observation(self):
         tx, data = self.fixture()
         self.assertEqual(cc.check(tx, data), SNAPS)
+
+    def test_pool_identity_is_derived_from_the_fixture(self):
+        # The real pinned pool, independently reconstructed by the Rust state reader.
+        sender = bytes.fromhex("ad8a90ea7bbda704b0c9e2c8a69d727f9e711d93b9a98968d91cc433f5984042")
+        pool = bytes.fromhex("1d0f48a010175aeaf7d9149225496d5349ebcc5673830154de622ebdeaf30bde")
+        self.assertEqual(cc.fixture_pool_address(sender), pool)
+        tx, data = self.fixture()
+        hashes, probe = cc.observation(data)[1:]
+        with self.assertRaises(cc.Rejected):
+            cc.check(tx, encode(SNAPS, hashes, probe, pool=pool))
+
+    def test_lengths_are_canonical_u32(self):
+        self.assertEqual(cc.Reader(uleb(128)).uleb(), 128)
+        self.assertEqual(cc.Reader(uleb(2**32 - 1)).uleb(), 2**32 - 1)
+        for data in (b"\x81\x00", uleb(2**32)):
+            with self.assertRaises(cc.Rejected):
+                cc.Reader(data).uleb()
 
     def test_balance_views_must_be_u64(self):
         for width in (7, 9):
