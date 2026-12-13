@@ -68,11 +68,14 @@ impl RanvierRecorder {
             (RanvierObservation::Empty, Ok(publication)) => {
                 *state = RanvierObservation::Staged(publication);
                 Ok(())
-            },
+            }
             (RanvierObservation::Empty, Err(reason)) => {
                 Self::invalidate(&mut state, &reason);
-                Err(VMStatus::error(StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR, Some(reason)))
-            },
+                Err(VMStatus::error(
+                    StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
+                    Some(reason),
+                ))
+            }
             _ => {
                 let reason = "second or stale publication observation";
                 Self::invalidate(&mut state, reason);
@@ -80,7 +83,7 @@ impl RanvierRecorder {
                     StatusCode::UNKNOWN_INVARIANT_VIOLATION_ERROR,
                     Some(reason.to_string()),
                 ))
-            },
+            }
         }
     }
 
@@ -121,7 +124,7 @@ impl RanvierRecorder {
         match std::mem::replace(&mut *state, RanvierObservation::Empty) {
             RanvierObservation::Staged(publication) => {
                 *state = RanvierObservation::Sealed(publication)
-            },
+            }
             _ => Self::invalidate(&mut state, "seal without a staged publication"),
         }
     }
@@ -142,15 +145,21 @@ pub(crate) fn select_publication(
     match observation {
         RanvierObservation::Invalid(reason) => {
             anyhow::bail!("publication observation rejected: {reason}")
-        },
+        }
         _ if !succeeded => {
-            anyhow::ensure!(no_module_writes, "non-successful transaction has module writes");
+            anyhow::ensure!(
+                no_module_writes,
+                "non-successful transaction has module writes"
+            );
             Ok(None)
-        },
+        }
         RanvierObservation::Empty => {
-            anyhow::ensure!(no_module_writes, "module writes without an observed publication");
+            anyhow::ensure!(
+                no_module_writes,
+                "module writes without an observed publication"
+            );
             Ok(None)
-        },
+        }
         RanvierObservation::Sealed(publication) => Ok(Some(publication)),
         RanvierObservation::Staged(_) => anyhow::bail!("publication observation was not sealed"),
     }
@@ -175,7 +184,10 @@ mod ranvier_recorder_tests {
         bytes.into()
     }
 
-    fn staged(env: &RuntimeEnvironment, module: &CompiledModule) -> Result<RanvierRecorder, VMStatus> {
+    fn staged(
+        env: &RuntimeEnvironment,
+        module: &CompiledModule,
+    ) -> Result<RanvierRecorder, VMStatus> {
         let recorder = RanvierRecorder::new();
         recorder.stage(env, &[submitted(module)], std::slice::from_ref(module))?;
         Ok(recorder)
@@ -191,8 +203,14 @@ mod ranvier_recorder_tests {
             panic!("expected a sealed observation")
         };
         let (verifier, deserializer, modules) = publication.into_parts();
-        assert_eq!(verifier, bcs::to_bytes(&env.vm_config().verifier_config).unwrap());
-        assert_eq!(deserializer, bcs::to_bytes(&env.vm_config().deserializer_config).unwrap());
+        assert_eq!(
+            verifier,
+            bcs::to_bytes(&env.vm_config().verifier_config).unwrap()
+        );
+        assert_eq!(
+            deserializer,
+            bcs::to_bytes(&env.vm_config().deserializer_config).unwrap()
+        );
         assert_eq!(modules[&module.self_id()], submitted(&module).to_vec());
     }
 
@@ -203,7 +221,11 @@ mod ranvier_recorder_tests {
         let option = module_at(AccountAddress::ONE, "option");
         assert!(staged(&overriding, &option).is_err());
         let recorder = RanvierRecorder::new();
-        let _ = recorder.stage(&overriding, &[submitted(&option)], std::slice::from_ref(&option));
+        let _ = recorder.stage(
+            &overriding,
+            &[submitted(&option)],
+            std::slice::from_ref(&option),
+        );
         assert!(select_publication(recorder.finish(), true, true).is_err());
         // Control: the same module without override is accepted.
         let plain = RuntimeEnvironment::new_for_move_third_party_tests(vec![], true, true);
@@ -216,10 +238,16 @@ mod ranvier_recorder_tests {
         let module = module_at(AccountAddress::ONE, "m");
         let recorder = RanvierRecorder::new();
         assert!(recorder
-            .stage(&env, &[submitted(&module), submitted(&module)], &[module.clone(), module.clone()])
+            .stage(
+                &env,
+                &[submitted(&module), submitted(&module)],
+                &[module.clone(), module.clone()]
+            )
             .is_err());
         let recorder = staged(&env, &module).unwrap();
-        assert!(recorder.stage(&env, &[submitted(&module)], std::slice::from_ref(&module)).is_err());
+        assert!(recorder
+            .stage(&env, &[submitted(&module)], std::slice::from_ref(&module))
+            .is_err());
         recorder.seal();
         assert!(select_publication(recorder.finish(), true, false).is_err());
     }
@@ -245,12 +273,7 @@ mod ranvier_recorder_tests {
         assert!(select_publication(recorder.finish(), false, true)
             .unwrap()
             .is_none());
-        assert!(select_publication(
-            staged(&env, &module).unwrap().finish(),
-            true,
-            true
-        )
-        .is_err());
+        assert!(select_publication(staged(&env, &module).unwrap().finish(), true, true).is_err());
         // Sealed, then the epilogue failed: status is not success.
         let recorder = staged(&env, &module).unwrap();
         recorder.seal();

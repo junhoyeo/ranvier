@@ -382,7 +382,11 @@ mod tests {
         let parent: Parent = bcs::from_bytes(&parent_bytes).unwrap();
         let txns: Vec<SignedTransaction> =
             raw.iter().map(|t| bcs::from_bytes(t).unwrap()).collect();
-        assert_eq!(txns.len(), 6, "six signed publication fixture steps required");
+        assert_eq!(
+            txns.len(),
+            6,
+            "six signed publication fixture steps required"
+        );
         let mut view = View {
             base: parent.values,
             writes: BTreeMap::new(),
