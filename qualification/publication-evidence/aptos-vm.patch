@@ -1,0 +1,205 @@
+SPDX-License-Identifier: Apache-2.0
+
+Diagnostic-only AptosVM::ranvier_observe_user_transaction; apply with `patch -p1` from the aptos-vm package root.
+Requires qualification/publication-evidence/recorder.rs installed as src/ranvier_recorder.rs.
+
+--- a/src/aptos_vm.rs
++++ b/src/aptos_vm.rs
+@@ -38,6 +38,8 @@
+     txn_commit_hook::NoOpTransactionCommitHook,
+     txn_provider::{default::DefaultTxnProvider, TxnProvider},
+ };
++use crate::ranvier_recorder::{select_publication, RanvierRecorder};
++pub use crate::ranvier_recorder::RanvierStagedPublication;
+ use aptos_crypto::HashValue;
+ use aptos_framework::natives::code::PublishRequest;
+ use aptos_gas_algebra::{Gas, GasQuantity, NumBytes, Octa};
+@@ -315,6 +317,8 @@
+     /// so, Block-STM replays the trace and performs these checks at post-commit time once. Note
+     /// that checks might still be performed in-place based on a heuristic such as payload type.
+     async_runtime_checks_enabled: bool,
++    /// Only set by `ranvier_observe_user_transaction` on its own fresh VM.
++    ranvier_recorder: Option<RanvierRecorder>,
+ }
+ 
+ impl AptosVM {
+@@ -340,6 +344,7 @@
+             // There is no tracing by default because it can only be done if there is access to
+             // Block-STM.
+             async_runtime_checks_enabled: false,
++            ranvier_recorder: None,
+         }
+     }
+ 
+@@ -1715,7 +1720,7 @@
+             function_compat_bug,
+         );
+ 
+-        session.finish_with_module_publishing_and_initialization(
++        let result = session.finish_with_module_publishing_and_initialization(
+             resolver,
+             module_storage,
+             gas_meter,
+@@ -1727,7 +1732,14 @@
+             bundle,
+             modules,
+             compatibility_checks,
+-        )
++            self.ranvier_recorder.as_ref(),
++        );
++        if result.is_ok() {
++            if let Some(recorder) = &self.ranvier_recorder {
++                recorder.seal();
++            }
++        }
++        result
+     }
+ 
+     fn charge_package_dependencies<'a>(
+@@ -2389,7 +2401,103 @@
+             },
+         }
+     }
++
++    /// Diagnostic: executes exactly one signed user transaction on a fresh VM with direct
++    /// storage, and returns the materialized output together with the staged publication
++    /// observed by the VM itself, if the transaction successfully published modules.
++    pub fn ranvier_observe_user_transaction(
++        env: &AptosEnvironment,
++        state: &(impl StateView + Sync),
++        txn: &SignedTransaction,
++        index: u32,
++    ) -> anyhow::Result<(TransactionOutput, Option<RanvierStagedPublication>)> {
++        let txn = txn
++            .clone()
++            .check_signature()
++            .map_err(|e| anyhow::anyhow!("invalid transaction signature: {e}"))?
++            .into_inner();
+ 
++        let mut vm = AptosVM::new(env, state);
++        vm.ranvier_recorder = Some(RanvierRecorder::new());
++        // Same accounting inputs as the block executor: the environment's features and gas
++        // feature version, not values re-read from the state view.
++        let resolver = StorageAdapter::new_with_config(
++            state,
++            vm.gas_feature_version(),
++            vm.features(),
++            None,
++        );
++        let code_storage = state.as_aptos_code_storage(env);
++        let log_context = AdapterLogSchema::new(state.id(), index as usize);
++        let (vm_status, vm_output) = vm.execute_user_transaction(
++            &resolver,
++            &code_storage,
++            &txn,
++            &log_context,
++            &AuxiliaryInfo::auxiliary_info_at_txn_index(index),
++        );
++
++        let observation = vm
++            .ranvier_recorder
++            .as_ref()
++            .expect("recorder was installed above")
++            .finish();
++        let succeeded = vm_status == VMStatus::Executed
++            && matches!(
++                vm_output.status(),
++                TransactionStatus::Keep(ExecutionStatus::Success)
++            );
++        let publication = select_publication(
++            observation,
++            succeeded,
++            vm_output.module_write_set().is_empty(),
++        )?;
++        if let Some(publication) = &publication {
++            Self::ranvier_check_module_writes(state, &vm_output, publication)?;
++        }
++
++        let output = vm_output
++            .try_materialize_into_transaction_output(&resolver)
++            .map_err(|status| anyhow::anyhow!("materialization failed: {status:?}"))?;
++        Ok((output, publication))
++    }
++
++    fn ranvier_check_module_writes(
++        state: &impl StateView,
++        output: &VMOutput,
++        publication: &RanvierStagedPublication,
++    ) -> anyhow::Result<()> {
++        use aptos_types::write_set::{TransactionWrite, WriteOpKind};
++        let writes = output.module_write_set();
++        anyhow::ensure!(
++            writes.len() == publication.modules().len(),
++            "module write count differs from staged modules"
++        );
++        for (id, staged_bytes) in publication.modules() {
++            let key = StateKey::module_id(id);
++            let write = writes
++                .get(&key)
++                .ok_or_else(|| anyhow::anyhow!("staged module {id} has no write"))?;
++            anyhow::ensure!(write.module_id() == id, "module write id mismatch for {id}");
++            let write_op = write.write_op();
++            anyhow::ensure!(
++                write_op.bytes().map(|b| b.as_ref()) == Some(staged_bytes.as_slice()),
++                "module write bytes differ from staged bytes for {id}"
++            );
++            let existed = state.get_state_value(&key)?.is_some();
++            let expected = if existed {
++                WriteOpKind::Modification
++            } else {
++                WriteOpKind::Creation
++            };
++            anyhow::ensure!(
++                write_op.write_op_kind() == expected,
++                "module write kind for {id} is not {expected:?}"
++            );
++        }
++        Ok(())
++    }
++
+     fn execute_write_set(
+         &self,
+         resolver: &impl AptosMoveResolver,
+@@ -3633,3 +3741,4 @@
+         )]));
+     }
+ }
++
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -120,6 +120,7 @@
+ pub mod keyless_validation;
+ pub mod move_vm_ext;
+ pub mod natives;
++mod ranvier_recorder;
+ pub mod sharded_block_executor;
+ pub mod system_module_names;
+ pub mod testing;
+--- a/src/move_vm_ext/session/user_transaction_sessions/user.rs
++++ b/src/move_vm_ext/session/user_transaction_sessions/user.rs
+@@ -91,15 +91,24 @@
+         bundle: ModuleBundle,
+         modules: &[CompiledModule],
+         compatability_checks: Compatibility,
++        ranvier_recorder: Option<&crate::ranvier_recorder::RanvierRecorder>,
+     ) -> Result<UserSessionChangeSet, VMStatus> {
+         // Stage module bundle on top of module storage. In case modules cannot be added (for
+         // example, fail compatibility checks, create cycles, etc.), we return an error here.
++        let submitted = bundle.into_bytes();
+         let staging_module_storage = StagingModuleStorage::create_with_compat_config(
+             &destination,
+             compatability_checks,
+             module_storage,
+-            bundle.into_bytes(),
++            submitted.clone(),
+         )?;
++        if let Some(recorder) = ranvier_recorder {
++            recorder.stage(
++                staging_module_storage.runtime_environment(),
++                &submitted,
++                modules,
++            )?;
++        }
+ 
+         let init_func_name = ident_str!("init_module");
+         for module in modules {

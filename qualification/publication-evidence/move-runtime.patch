@@ -1,0 +1,58 @@
+SPDX-License-Identifier: Apache-2.0
+
+Diagnostic-only per-environment observer of scoped parent hits; apply with `patch -p1` from the move-vm-runtime package root.
+
+--- a/src/storage/environment.rs
++++ b/src/storage/environment.rs
+@@ -128,6 +128,9 @@
+     /// Exact module identities currently staged for publication. Their local
+     /// verifier checks must never be satisfied by either cache.
+     staged_module_identities: Mutex<HashSet<(ModuleId, [u8; 32])>>,
++    /// Diagnostic observer: modules whose local verification this environment
++    /// skipped through its own parent scope. Never shared or cloned.
++    scoped_parent_hits: Mutex<Vec<ModuleId>>,
+     /// All registered native functions in the current context (binary). When a verified [Module]
+     /// is constructed, existing native functions are inlined in the module representation, so that
+     /// the interpreter can call them directly.
+@@ -192,6 +195,7 @@
+             vm_config,
+             assumed_verified_parent: Mutex::new(None),
+             staged_module_identities: Mutex::new(HashSet::new()),
++            scoped_parent_hits: Mutex::new(Vec::new()),
+             natives,
+             struct_name_index_map: Arc::new(StructNameIndexMap::empty()),
+             ty_tag_cache: Arc::new(TypeTagCache::empty()),
+@@ -292,6 +296,11 @@
+         eligible
+     }
+ 
++    /// Diagnostic: drains the modules this environment served from its parent scope.
++    pub fn take_scoped_parent_hits(&self) -> Vec<ModuleId> {
++        std::mem::take(&mut *self.scoped_parent_hits.lock())
++    }
++
+     /// Explicitly drops this environment's parent qualification.
+     pub fn clear_assumed_verified_parent(&self) {
+         *self.assumed_verified_parent.lock() = None;
+@@ -386,7 +395,12 @@
+             return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash);
+         }
+         match self.parent_decision(compiled_module.as_ref(), requested_id, module_hash, generation) {
+-            ParentDecision::Warm => return Ok(LocallyVerifiedModule(compiled_module, module_size)),
++            ParentDecision::Warm => {
++                if let Some(id) = requested_id {
++                    self.scoped_parent_hits.lock().push(id.clone());
++                }
++                return Ok(LocallyVerifiedModule(compiled_module, module_size));
++            },
+             ParentDecision::Cold => return self.build_locally_verified_module_for_publish(compiled_module, module_size, module_hash),
+             ParentDecision::NoScope => (),
+         }
+@@ -631,6 +645,7 @@
+             vm_config: self.vm_config.clone(),
+             assumed_verified_parent: Mutex::new(None),
+             staged_module_identities: Mutex::new(HashSet::new()),
++            scoped_parent_hits: Mutex::new(Vec::new()),
+             natives: self.natives.clone(),
+             struct_name_index_map: Arc::clone(&self.struct_name_index_map),
+             ty_tag_cache: Arc::clone(&self.ty_tag_cache),
