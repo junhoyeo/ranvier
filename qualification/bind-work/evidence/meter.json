@@ -1,0 +1,47 @@
+{
+  "execute_host": {
+    "bytes": 1678048,
+    "role": "execute_host",
+    "sha256": "3c8374df823fe4ad72ea31c0dddc9ac9cbcf5fc46bf39f7b3776e9c46c9564a7"
+  },
+  "execute_runs": [
+    {
+      "exit": 0,
+      "global_clk": 74394552,
+      "public_bytes": 906,
+      "public_sha256": "d78c60f7ba588912750caca31195ede2d94f395703b3688aa488c23b4222e453"
+    },
+    {
+      "exit": 0,
+      "global_clk": 74394552,
+      "public_bytes": 906,
+      "public_sha256": "d78c60f7ba588912750caca31195ede2d94f395703b3688aa488c23b4222e453"
+    }
+  ],
+  "gas_host": {
+    "bytes": 7801088,
+    "role": "gas_host",
+    "sha256": "7ac6e9cb2ff5690b3258a56f597ad09a175201cc986df340b45c938c3c90dfff"
+  },
+  "gas_run": {
+    "exit": 0,
+    "pgu": 85603213,
+    "public_bytes": 906,
+    "public_sha256": "d78c60f7ba588912750caca31195ede2d94f395703b3688aa488c23b4222e453",
+    "sdk_instructions": 74394552,
+    "syscalls": {
+      "KECCAK_PERMUTE": 12234
+    }
+  },
+  "guest_elf": {
+    "bytes": 27605616,
+    "role": "guest_elf",
+    "sha256": "4664d52f6e4c81a5ba5904cdfb6baa5fdc0f19a351fd79eba6a950628f38f6ef"
+  },
+  "request": {
+    "bytes": 721179,
+    "role": "request",
+    "sha256": "02fcfbfb54f529821b8f7ceab42d1923a9eba6933432558485a0b415c7e4cf14"
+  },
+  "schema": "ranvier/bind-work-meter/v1"
+}

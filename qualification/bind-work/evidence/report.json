@@ -1,0 +1,112 @@
+{
+  "abstract_units": {
+    "batch_budget": 1500000000,
+    "batch_fixed": 85535726,
+    "bind_work": 85535726,
+    "evaluate_cost_no_items_no_deposits": 171299264,
+    "total_bind_batch": 256834990,
+    "witness_byte": 119,
+    "witness_bytes": 720702
+  },
+  "all_checks_passed": true,
+  "checks": [
+    {
+      "check": "profile.bcs sha3-256 equals pin",
+      "ok": true
+    },
+    {
+      "check": "profile-sha3.bin equals pin",
+      "ok": true
+    },
+    {
+      "check": "meter schema",
+      "ok": true
+    },
+    {
+      "check": "guest ELF equals pin",
+      "ok": true
+    },
+    {
+      "check": "request equals pinned digest and length",
+      "ok": true
+    },
+    {
+      "check": "execute host equals pin",
+      "ok": true
+    },
+    {
+      "check": "gas host equals pin",
+      "ok": true
+    },
+    {
+      "check": "two execute runs, exit 0",
+      "ok": true
+    },
+    {
+      "check": "global_clk repeats",
+      "ok": true
+    },
+    {
+      "check": "gas run exit 0 with PGU",
+      "ok": true
+    },
+    {
+      "check": "every run has the pinned public length and digest",
+      "ok": true
+    },
+    {
+      "check": "canonical fields match the reference decode",
+      "ok": true
+    },
+    {
+      "check": "canonical schema",
+      "ok": true
+    },
+    {
+      "check": "canonical profile equals pin",
+      "ok": true
+    },
+    {
+      "check": "canonical request length and sha3-256 equal pin",
+      "ok": true
+    },
+    {
+      "check": "canonical decode is a Bind envelope",
+      "ok": true
+    },
+    {
+      "check": "canonical witness length equals pin",
+      "ok": true
+    },
+    {
+      "check": "witness within profile cap",
+      "ok": true
+    },
+    {
+      "check": "evaluate_cost equals batch_fixed + witness_byte * witness_bytes",
+      "ok": true
+    },
+    {
+      "check": "total equals evaluate_cost + bind_work",
+      "ok": true
+    },
+    {
+      "check": "total within batch budget",
+      "ok": true
+    }
+  ],
+  "comparison": {
+    "bind_work_equals_batch_fixed": true,
+    "observed_pgu_over_total_bind_batch": 0.3333,
+    "scope": "one fixture, one sample; observed PGU is a whole-guest estimate; no marginal attribution"
+  },
+  "observed_execute_only": {
+    "global_clk": 74394552,
+    "pgu": 85603213,
+    "sdk_instructions": 74394552,
+    "syscalls": {
+      "KECCAK_PERMUTE": 12234
+    }
+  },
+  "profile_sha3": "d924ba56bca502f1a5b9e7c17489e09ba8358a340389303ba787c3b006dd82f8"
+}
