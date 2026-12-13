@@ -719,7 +719,14 @@ fn cell(args: Args) -> Result<()> {
             .all(|(key, _)| !blob_keys.contains(key)),
         "the measured read wrote a seeded resource"
     );
+    let probe_key = StateKey::module_id(&probe.module.parse()?);
+    let probe_code = driver
+        .parent
+        .values
+        .get(&probe_key)
+        .context("installed probe module missing")?;
     let measured_json = json!({
+        "module_sha3": sha3(probe_code.bytes()),
         "signed_sha3": sha3(&bcs::to_bytes(&read)?),
         "signed_bytes": bcs::to_bytes(&read)?.len(),
         "sequence": CHUNKS + 1,

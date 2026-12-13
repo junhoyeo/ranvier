@@ -136,12 +136,14 @@ def cmd_compile(a):
 def parse_hosts(execute, gas, matched):
     clk = re.search(r"global_clk=(\d+)", execute.stderr)
     pgu = re.search(r"pgu=(\d+) instructions=(\d+) exit=(\d+) public_hex=([0-9a-f]*)", gas.stdout)
+    if not clk or not pgu or int(pgu[3]) != 0:
+        sys.exit("missing execution counters or nonzero guest exit")
     syscalls = {m[0]: int(m[1]) for m in re.findall(r"syscall=(\S+) count=(\d+)", gas.stdout)}
     return {
-        "global_clk": int(clk[1]) if clk else None,
-        "pgu": int(pgu[1]) if pgu else None,
-        "instructions": int(pgu[2]) if pgu else None,
-        "gas_host_public_hex": pgu[4] if pgu else None,
+        "global_clk": int(clk[1]),
+        "pgu": int(pgu[1]),
+        "instructions": int(pgu[2]),
+        "gas_host_public_hex": pgu[4],
         "syscalls": syscalls,
         "retained_runner": matched.stdout.strip(),
     }
@@ -150,6 +152,8 @@ def parse_hosts(execute, gas, matched):
 def cmd_guest(a):
     cell = Path(a.cell)
     request, reference = cell / "request.bcs", cell / "public-values.bin"
+    if a.repeat < 2:
+        sys.exit("guest measurements need at least two runs")
     runs = []
     for i in range(a.repeat):
         tmp = Path(a.out) / f"run{i}"
@@ -181,6 +185,8 @@ def cmd_guest(a):
         "identical_across_runs": all(r[k] == runs[0][k] for r in runs for k in keys),
     }
     write_new(Path(a.out) / "rv64.json", json.dumps(record, indent=2, sort_keys=True) + "\n")
+    if not record["identical_across_runs"]:
+        sys.exit("repeated execution counters differ")
     print(json.dumps({k: v for k, v in record.items() if k != "runs"} | {"runs": [
         {k: r[k] for k in keys} for r in runs]}, indent=2))
 
@@ -229,11 +235,34 @@ def cmd_controls(a):
 def cmd_report(a):
     probe = json.loads(Path(a.probe).read_text())
     cells, table = [], []
+    cohort = None
     for name, cell_dir, rv64 in (c.split("=") for c in a.cell):
         meta = json.loads(Path(cell_dir, "cell.json").read_text())
         run0 = json.loads(Path(rv64, "rv64.json").read_text())
-        row = run0["runs"][0]
+        cell = Path(cell_dir)
         measured = meta["measured"]
+        public = cell / "public-values.bin"
+        if (sha256(cell / "request.bcs") != run0["request_sha256"]
+                or sha256(public) != run0["reference_public_sha256"]):
+            sys.exit(f"{name}: RV64 request or public values do not match the supplied cell")
+        if (public.read_bytes() != (cell / "cold-public-values.bin").read_bytes()
+                or sha3(public) != measured["public_values_sha3"]
+                or sha3(cell / "witness.bcs") != measured["witness"]["sha3"]
+                or (cell / "witness.bcs").stat().st_size != measured["witness"]["bytes"]
+                or probe["module_sha3"] != measured["module_sha3"]):
+            sys.exit(f"{name}: cell artifacts do not match measured metadata or probe")
+        runs = run0["runs"]
+        if (len(runs) < 2 or not run0["identical_across_runs"]
+                or len({(r["global_clk"], r["pgu"], r["instructions"]) for r in runs}) != 1
+                or any(r["public_equal"] != {"retained_runner": True, "execute_host": True, "gas_host": True}
+                       for r in runs)):
+            sys.exit(f"{name}: repeated host counters or public values do not agree")
+        matched = (run0["elf_sha256"], meta["profile_sha3"], measured["signed_sha3"],
+                   measured["context"]["pre_version"])
+        if cohort is not None and matched != cohort:
+            sys.exit(f"{name}: cells differ in ELF, profile, signed read, or parent version")
+        cohort = matched
+        row = runs[0]
         cells.append({
             "name": name, "witness": str(Path(cell_dir, "witness.bcs").resolve()),
             "witness_sha3": measured["witness"]["sha3"], "pgu": row["pgu"], "clk": row["global_clk"],

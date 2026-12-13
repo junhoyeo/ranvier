@@ -124,8 +124,8 @@ BASE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['measured
 
 Cell a seeds one byte per chunk. Cell b seeds about half of what cell c needs.
 Cell c resizes only its last chunk so that the measured witness has exactly
-2,097,152 bytes, the configured cap. `--over-cap` additionally records the same
-cell with a witness of 2,097,153 bytes. `--controls` writes the omitted and extra
+2,097,152 bytes, the configured cap. `--over-cap` records a separate state with one more seeded byte,
+a different pre-state root and a witness of 2,097,153 bytes. `--controls` writes the omitted and extra
 opening variants.
 
 ```sh
@@ -145,7 +145,9 @@ for c in b c; do
   python3 $W/run_cells.py controls --cell "$RUN_DIR/cell-$c" --elf "$ELF" --execute-host "$EXEC" --out "$RUN_DIR/controls-$c"
 done
 
-# 7. Table and descriptive secants.
+# 7. Match each RV64 record to the request, public values, witness, and installed
+#    probe of its cell. Require a common ELF, profile, signed read and parent
+#    version. Then write the table and descriptive secants.
 python3 $W/run_cells.py report --probe "$RUN_DIR/sources/witness-probe/probe.json" \
   --cell a="$RUN_DIR/cell-a=$RUN_DIR/rv64-a" --cell b="$RUN_DIR/cell-b=$RUN_DIR/rv64-b" \
   --cell c="$RUN_DIR/cell-c=$RUN_DIR/rv64-c" --cells-json "$RUN_DIR/cells.json" --table "$RUN_DIR/table.md"
