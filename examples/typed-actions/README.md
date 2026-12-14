@@ -1,6 +1,16 @@
 # Offline typed-action vector
 
-Research fixture only. The private key is public and must never hold funds. From this directory run `npm ci` and `npm test` (Node 22.18+). `golden.json` includes the deterministic signature, BCS action and raw transaction. `test.ts --write` regenerates it; compare any change with the independent Rust check before accepting it.
+Research fixture only. The private key used by the existing vector generators is public and must never hold funds. From this directory run `npm ci` (Node 22.18+).
+
+## Preview a wallet request without signing
+
+Use `npm run --silent preview -- transfer` or `npm run --silent preview -- supply` to print the `eth_signTypedData_v4` request for the corresponding checked-in chain-184 fixture. The first parameter identifies the fixture wallet; the second is the JSON string a wallet would decode. It includes the domain, ordered types, primary type and message. The EVM signing-domain chain ID is 1; the signed destination chain ID is 184. The command checks the EIP-712 digest against the stored vector. Run `npm run test:preview` to verify the serialized requests offline. Neither command contacts a provider, opens a wallet, signs, or submits anything.
+
+The preview accepts only those two fixtures. It is not a general transaction builder, a MetaMask rendering test, or evidence of registration or admission on the current v3 candidate. The fixtures use the separate experimental genesis and its instance ID.
+
+## Reproduce the original vectors
+
+Run `npm test` for the original Supply vector. `golden.json` includes the deterministic signature, BCS action and raw transaction. `test.ts --write` regenerates it; compare any change with the independent Rust check before accepting it.
 
 For the independent EIP-712 and pinned Aptos digest cross-check, from the repository root:
 
