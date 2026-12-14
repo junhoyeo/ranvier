@@ -18,23 +18,24 @@
   },
   "exact_pin": {
    "patch": "proofs/chain184-native-validation-experiment/aptos-vm-exact-pin.patch",
-   "patch_sha256": "61c1e56d8aa1f45e0f8036578ffa32833336d6ad9bb7b01b24b4cbbfba5eb110",
+   "patch_sha256": "02caf2f12eb070b09eb80fde7a70c92b63ff8d958b586e74451542cea74280ce",
    "helper": "proofs/chain184-native-validation-experiment/pin_memo.rs",
-   "helper_sha256": "884548073b2eb5b314d0d486dfbef448101bdf279dfdd69d0b585a774dbc4477",
-   "tree_sha256": "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4",
+   "helper_sha256": "18dd3056818c14546dac251457c3527f400586eb5e689600ef557b1f7e45ff45",
+   "tree_sha256": "fb4955a4109b14c94b4341a80cddc3e03ce7ee710ecad96b2843303f89289d47",
    "applies_on": "cached_pin plus the helper file",
-   "note": "makes native_validation and its host-only diagnostics module public; research tree only"
+   "note": "Exact-pin research tree only. A comment and unit-test-name correction changed these source digests after the recorded runs; the measured ELF records specify their own inputs.",
+   "recorded_tree_before_wording_update": "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4"
   }
  },
  "new_or_changed_sources_sha256": {
-  "proofs/chain184-native-validation-experiment/aptos-vm-exact-pin.patch": "61c1e56d8aa1f45e0f8036578ffa32833336d6ad9bb7b01b24b4cbbfba5eb110",
-  "proofs/chain184-native-validation-experiment/pin_memo.rs": "884548073b2eb5b314d0d486dfbef448101bdf279dfdd69d0b585a774dbc4477",
-  "proofs/chain184-native-validation-experiment/exact-pin-census.rs": "15af4a071aba2805821d01095727e350b5288c4315556f125d8d0a671d6c86cb",
+  "proofs/chain184-native-validation-experiment/aptos-vm-exact-pin.patch": "02caf2f12eb070b09eb80fde7a70c92b63ff8d958b586e74451542cea74280ce",
+  "proofs/chain184-native-validation-experiment/pin_memo.rs": "18dd3056818c14546dac251457c3527f400586eb5e689600ef557b1f7e45ff45",
+  "proofs/chain184-native-validation-experiment/exact-pin-census.rs": "8a71b0abf344a280582caaf858ba9bd89b0ec5fd16f470a8494fb922daf28b1c",
   "proofs/chain184-native-validation-experiment/compare_adoption.py": "5a068f26d96b213496c627568fcb2a0203c94a21f8cf93835e7b022e8509b4aa",
-  "proofs/chain184-native-validation-experiment/prepare.py": "5184a30fd4388c17565e7596d6ac2340e440b5d02d2f12b66fe4959d00818847",
+  "proofs/chain184-native-validation-experiment/prepare.py": "9857e45395e4b5ad8e62ef20e1a62f05d455f8622025f389c7960d9ab800264b",
   "proofs/chain184-native-validation-experiment/test_prepare.py": "e2e486d889e3084cd5880d5b19cbfa103507dcdf79bbe579a2de1ebf1d5ca021",
-  "crates/ranvier-aptos-executor/tests/native_validation_adoption.rs": "b3860a7a3dd8ed54016818a33ea917c0eb14007ff2a8eae2c903871cf65c7a2c",
-  "crates/ranvier-aptos-executor/tests/support/native_validation_cases.rs": "6bea8d62dc1693d46e7755b717701bb4b760b8084a9cb8dbad825b6fe9449d1a"
+  "crates/ranvier-aptos-executor/tests/native_validation_adoption.rs": "e51e5b8a77e511daa3d0ecef4bf1cfea37fc9fb77229b45edd178041ff083cde",
+  "crates/ranvier-aptos-executor/tests/support/native_validation_cases.rs": "9f41c55dbb47c9b28fef43043c889da223ac4e0eeb804284cf2c987d9a113769"
  },
  "unchanged_sources_sha256": {
   "proofs/chain184-native-validation-experiment/aptos-vm.patch": "ef814f686686b49b02c0be1ab1c4559ce0e8b20ac6bfe14f95c089949b47a3ad",
@@ -145,7 +146,9 @@
       "exit": 0,
       "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680"
      }
-    }
+    },
+    "vm_tree_sha256": "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4",
+    "patch_sha256": "aa12d8aba05153f67bbb8746aceb6fd64842bfbf522cec256d413fbead87dd08"
    }
   },
   "public_bytes_equal_across_builds_and_to_historical_reference": true,

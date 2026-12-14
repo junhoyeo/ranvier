@@ -5,10 +5,10 @@
 //! compiled out of zkVM builds, so the guest cannot show which path ran). Run
 //! it with `--test-threads=1`: the counters are process-wide.
 //!
-//! It records which path every call of every case took, so that equal outputs
-//! of two builds cannot come from a native path that never ran.
+//! It records aggregate host counters for each completed case and checks the
+//! selected native/fallback expectations. It does not trace individual guest calls.
 use aptos_vm::native_validation::diagnostics::{self, Counters};
-use std::{env, fs, path::PathBuf};
+use std::{collections::BTreeSet, env, fs, path::PathBuf};
 
 #[path = "support/native_validation_cases.rs"]
 mod cases;
@@ -83,11 +83,19 @@ fn census_of_native_and_fallback_calls_per_case() {
     let fixture = cases::load_fixture();
     let mut rows = vec![];
     let mut problems = vec![];
-    for case in cases::cases() {
+    let all_cases = cases::cases();
+    let expected = all_cases.len();
+    let mut covered = BTreeSet::new();
+    for case in all_cases {
         diagnostics::reset();
         let report = cases::run_case(&case, &fixture);
         let counters = diagnostics::counters();
-        if report.skipped || report.error.is_some() {
+        if let Err(problem) = report.require_complete() {
+            problems.push(problem.to_string());
+            continue;
+        }
+        if !covered.insert(case.name) {
+            problems.push(format!("duplicate census case: {}", case.name));
             continue;
         }
         if let Some(problem) = path_problem(case.name, &counters, report.txns) {
@@ -107,9 +115,15 @@ fn census_of_native_and_fallback_calls_per_case() {
             "pin_rejected": counters.pin_rejected,
         }));
     }
+    if expected == 0 || covered.len() != expected {
+        problems.push(format!(
+            "incomplete census: {} of {expected} cases",
+            covered.len()
+        ));
+    }
     fs::write(
         out.join("census.json"),
-        serde_json::to_vec_pretty(&serde_json::json!({ "rows": rows, "problems": problems }))
+        serde_json::to_vec_pretty(&serde_json::json!({ "expected_cases": expected, "completed_cases": covered.len(), "rows": rows, "problems": problems }))
             .unwrap(),
     )
     .unwrap();

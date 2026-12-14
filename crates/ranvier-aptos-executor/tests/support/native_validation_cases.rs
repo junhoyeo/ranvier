@@ -471,7 +471,7 @@ pub fn cases() -> Vec<Case> {
     ]
 }
 
-#[derive(serde::Serialize)]
+#[derive(Default, serde::Serialize)]
 pub struct Report {
     pub case: String,
     pub note: String,
@@ -488,6 +488,35 @@ pub struct Report {
     /// Reads that reached the parent state view, per single-transaction block.
     pub reads: Vec<Vec<String>>,
     pub violations: Vec<String>,
+}
+
+impl Report {
+    pub fn require_complete(&self) -> Result<()> {
+        anyhow::ensure!(!self.skipped, "{}: case was skipped", self.case);
+        if let Some(error) = &self.error {
+            anyhow::bail!("{}: {error}", self.case);
+        }
+        anyhow::ensure!(
+            self.violations.is_empty(),
+            "{}: {:?}",
+            self.case,
+            self.violations
+        );
+        anyhow::ensure!(
+            self.txns > 0
+                && self.statuses.len() == self.txns
+                && self.output_digests.len() == self.txns
+                && self.reads.len() == self.txns,
+            "{}: incomplete transaction results",
+            self.case
+        );
+        anyhow::ensure!(
+            self.parallel_equals_serial && self.chain_equals_block,
+            "{}: serial, chained or parallel results differ",
+            self.case
+        );
+        Ok(())
+    }
 }
 
 fn executor(workers: usize) -> Result<AptosExecutor> {
@@ -551,16 +580,7 @@ pub fn run_case(case: &Case, fixture: &Fixture) -> Report {
     let mut report = Report {
         case: case.name.to_string(),
         note: case.note.to_string(),
-        skipped: false,
-        error: None,
-        txns: 0,
-        statuses: vec![],
-        output_digests: vec![],
-        block_digest: String::new(),
-        chain_equals_block: false,
-        parallel_equals_serial: false,
-        reads: vec![],
-        violations: vec![],
+        ..Report::default()
     };
     let mut fx = fixture.clone();
     if !(case.mutate)(&mut fx) {

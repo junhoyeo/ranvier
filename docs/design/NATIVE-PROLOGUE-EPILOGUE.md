@@ -219,7 +219,7 @@ ordered-read parity, not Block-STM adoption and not a production qualification.
 
 | Path | Purpose |
 | --- | --- |
-| `proofs/chain184-native-validation-experiment/aptos-vm-exact-pin.patch` | Opt-in delta on `aptos-vm.patch`. It decides the framework pin again on every use and adds host-only path counters (compiled out of zkVM builds, so the guest cannot show which path ran). It makes `native_validation` and its `diagnostics` module public: research tree only, not for a qualified tree. SHA-256 `61c1e56d8aa1f45e0f8036578ffa32833336d6ad9bb7b01b24b4cbbfba5eb110`, tree digest `ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4`. |
+| `proofs/chain184-native-validation-experiment/aptos-vm-exact-pin.patch` | Opt-in delta on `aptos-vm.patch`. It decides the framework pin again on every use and adds host-only path counters (compiled out of zkVM builds, so the guest cannot show which path ran). It makes `native_validation` and its `diagnostics` module public: research tree only, not for a qualified tree. SHA-256 `02caf2f12eb070b09eb80fde7a70c92b63ff8d958b586e74451542cea74280ce`, tree digest `fb4955a4109b14c94b4341a80cddc3e03ce7ee710ecad96b2843303f89289d47`. |
 | `proofs/chain184-native-validation-experiment/pin_memo.rs` | The pin decision helper, free of VM types, with its own unit tests. `prepare.py --exact-pin` copies it into the VM tree. |
 | `proofs/chain184-native-validation-experiment/prepare.py --exact-pin` | Stages that variant and its census test. Without the flag the stage is the one described above. |
 | `proofs/chain184-native-validation-experiment/exact-pin-census.rs` | Stage-only host test: which path each call took. It needs the host-only counters of the exact-pin variant; the cached-pin and canonical builds have none. |
@@ -238,9 +238,9 @@ ordered-read parity, not Block-STM adoption and not a production qualification.
   through the module storage of the current transaction and compares them with the pinned
   hashes. A mismatch, a missing module or a read error returns to the Move path of the pinned
   Aptos VM for that call (whether swallowing such errors is safe in parallel Block-STM is open;
-  see "Errors from native reads" below). Only the SHA3 of an allocation that was hashed before
-  is reused (same pointer and length of an immutable `Bytes`); the decision itself is never
-  remembered, and nothing is remembered about a failed read. From reading the block executor,
+  see "Errors from native reads" below). A fixed slot may reuse its prior **comparison result**
+  for the same immutable byte allocation. The overall decision is recomputed on every call,
+  including after a failed read. From reading the block executor,
   each use is an ordinary module read that Block-STM records in the transaction's captured
   reads and validates against in-block module updates (`CapturedReads::module_reads`,
   `validate_module_reads`); that is a code reading, not a measurement in a parallel block. The
@@ -258,8 +258,8 @@ All checks use the pinned retained fixtures; the matrix uses the 10-payment fixt
 host checks run against three VM trees of one stage: the canonical VM (`baseline`), the
 cached pin and the exact pin.
 
-1. `pin_memo.rs` unit tests (the helper alone, no VM): matching digests pass and only the digest
-   is reused on the next call; a nonmatching digest and a missing module fail; a read failure
+1. `pin_memo.rs` unit tests (the helper alone, no VM): matching modules pass and the next call reads them again
+   without rehashing the same allocations; a nonmatching digest and a missing module fail; a read failure
    fails and is not remembered; a later call looks up again and follows the bytes it is given;
    a remembered mismatch stays a mismatch.
 2. `synthetic_matrix_is_stable_under_block_stm`. Nineteen cases: the retained parent unchanged
@@ -269,8 +269,8 @@ cached pin and the exact pin.
    `BothComparison` and parallel-only runs (2, 4 and 8 workers, four repetitions each) must
    agree. The reads that reach the parent state view are recorded for every
    single-transaction block.
-3. `exact-pin-census.rs` (host only). The host-only counters show that each case took the path
-   its name claims, so equal outputs cannot come from a native path that never ran. The guest
+3. `exact-pin-census.rs` (host only). The host-only census requires a completed row for every scheduled case.
+   Its aggregate counters check native/fallback expectations where specified. The guest
    cannot show this.
 4. `native_validation_experiment`: the existing differential of the four fixtures against the
    retained Move outputs, serial and two-worker Block-STM.
@@ -291,7 +291,7 @@ All host builds used the executor crate of one stage with only the `aptos-vm` pa
 | matrix, 19 cases | pass | pass | pass |
 | outputs of every case equal to the canonical VM tree | reference | 0 differences | 0 differences |
 | serial, `BothComparison`, parallel-only with 2, 4 and 8 workers (4 repetitions each) | equal | equal | equal |
-| host-only path counters (`exact-pin-census.rs`) | not available | not available | every case took the path its name claims |
+| host-only path counters (`exact-pin-census.rs`) | not available | not available | all cases completed; totals checked for cases with native/fallback path expectations |
 
 The canonical graph, built from the upstream `aptos-vm`, gives the same outputs and the same 83
 read sequences as the canonical VM tree of the stage.
@@ -305,6 +305,9 @@ compared with the canonical VM run (`compare_adoption.py`):
 | same key set, different order or repeats | 31 | native success paths and a native prologue that returned to Move after reading |
 | overlay reads more | 43 | module keys only: the pin check reads up to 17 pinned modules on paths where Move stops before it loads them (rejected prologues) |
 | overlay reads less | 1 | the kept abort of the 11-transaction batch: Move loads `0x1::guid` to prepare the account type, the native path does not |
+
+The host census requires every scheduled case to complete before the run can pass.
+It records per-case totals, not a guest trace.
 
 No resource, resource group or table key differs in any block. So equal outputs here do
 not mean equal ordered reads: on every native success path the order differs, and the module
@@ -354,7 +357,9 @@ digest list on every call. It is not a cache for callers that change pin policie
 
 The committed delta uses zero-context hunks against the digest-checked input VM tree.
 The recorded build used a context-bearing patch (SHA-256 `aa12d8aba05153f67bbb8746aceb6fd64842bfbf522cec256d413fbead87dd08`)
-with the same resulting source tree; the patch-file digest itself is different.
+with the same source tree used in the `97a5b0f6` rerun. The current source-tree
+pin also includes a wording correction about the memoized comparison result and a
+helper test rename. The recorded ELFs remain identified by their own hashes.
 
 #### Reproduction of the checks
 

@@ -3,9 +3,9 @@
 //! that it can be tested alone:
 //! `rustc --edition 2021 --test pin_memo.rs -o /tmp/pin_memo_tests && /tmp/pin_memo_tests`.
 //!
-//! The decision is taken again from the modules of every call. Only the digest
-//! of an allocation that was already hashed is remembered, never the decision
-//! reached on an earlier view of the modules.
+//! Each call looks up the modules again. For a fixed module slot and immutable
+//! allocation, the helper remembers the previous digest-comparison result,
+//! not the result for the whole module view.
 
 use std::sync::Mutex;
 
@@ -133,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn matching_digests_pass_and_only_the_digest_is_reused() {
+    fn matching_modules_are_read_again_without_rehashing_the_same_allocation() {
         let memo = PinMemo::new(2);
         let modules = [Item::Bytes(buffer("a")), Item::Bytes(buffer("b"))];
         let first = call(&memo, &["a", "b"], &modules);

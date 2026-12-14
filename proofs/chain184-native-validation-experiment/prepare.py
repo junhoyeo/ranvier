@@ -25,8 +25,8 @@ VM_OUTPUT = "d86595437cb5403ed9ef967612dfc73c743d54eac8088e57f099f40f608f4577"
 # delta on top of the tree above is applied. Both files are read from this
 # directory, not from the staged revision; the digests of the delta and of the
 # resulting tree are checked.
-EXACT_PIN_PATCH = "61c1e56d8aa1f45e0f8036578ffa32833336d6ad9bb7b01b24b4cbbfba5eb110"
-EXACT_PIN_OUTPUT = "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4"
+EXACT_PIN_PATCH = "02caf2f12eb070b09eb80fde7a70c92b63ff8d958b586e74451542cea74280ce"
+EXACT_PIN_OUTPUT = "fb4955a4109b14c94b4341a80cddc3e03ce7ee710ecad96b2843303f89289d47"
 
 
 def require_digest(label, actual, expected):

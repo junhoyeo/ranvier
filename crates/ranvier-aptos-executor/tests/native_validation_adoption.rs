@@ -29,15 +29,11 @@ fn synthetic_matrix_is_stable_under_block_stm() {
         let name = format!("{}.json", report.case);
         fs::write(out.join(name), serde_json::to_vec_pretty(&report).unwrap()).unwrap();
         runs += 1;
-        for problem in &report.violations {
-            problems.push(format!("{}: {problem}", report.case));
-        }
-        if let Some(error) = &report.error {
-            problems.push(format!("{}: {error}", report.case));
-        } else if report.skipped {
+        if report.skipped {
             skipped.push(report.case.clone());
-        } else if !report.parallel_equals_serial {
-            problems.push(format!("{}: parallel run differs", report.case));
+        }
+        if let Err(problem) = report.require_complete() {
+            problems.push(problem.to_string());
         }
     }
     fs::write(
@@ -50,5 +46,28 @@ fn synthetic_matrix_is_stable_under_block_stm() {
         .unwrap(),
     )
     .unwrap();
-    assert!(problems.is_empty(), "{problems:#?}");
+    assert!(runs > 0 && problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn an_incomplete_case_cannot_count_toward_matrix_or_census_coverage() {
+    let mut report = cases::Report {
+        case: "sample".into(),
+        txns: 1,
+        statuses: vec!["Keep".into()],
+        output_digests: vec!["sample digest".into()],
+        reads: vec![vec![]],
+        chain_equals_block: true,
+        parallel_equals_serial: true,
+        ..Default::default()
+    };
+    assert!(report.require_complete().is_ok());
+    report.skipped = true;
+    assert!(report.require_complete().is_err());
+    report.skipped = false;
+    report.error = Some("fixture interrupted".into());
+    assert!(report.require_complete().is_err());
+    report.error = None;
+    report.parallel_equals_serial = false;
+    assert!(report.require_complete().is_err());
 }

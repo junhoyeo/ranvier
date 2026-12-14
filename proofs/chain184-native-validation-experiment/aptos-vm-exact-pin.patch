@@ -12,7 +12,7 @@
 +//! EXACT-PIN VARIANT: the framework pin is decided again on every use from the
 +//! module bytes the current transaction can see, so a module change inside a
 +//! block is observed by later transactions and tracked as an ordinary module
-+//! read. Only the SHA3 of an allocation that was already hashed is reused.
++//! read. A fixed slot can reuse the comparison result for identical immutable bytes.
 +//! Host-only counters in [`diagnostics`] record which path every call took.
 @@ -24,0 +31 @@
 +    pin_memo::{Lookup, PinMemo, Step},
