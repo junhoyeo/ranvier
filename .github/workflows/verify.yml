@@ -233,6 +233,7 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          python3 scripts/generate_clmm_tick_constants.py --check
           (cd tools/clmm-reference && python3 -m unittest -v)
           (cd tools/amm-independent-observation && python3 -m unittest -v)
           python3 tools/clmm-reference/generate.py --seeds 1,2,3 --steps 18 --output "$RUNNER_TEMP/clmm-vectors.json"

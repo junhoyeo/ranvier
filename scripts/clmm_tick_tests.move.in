@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Generated mathematical vectors; see scripts/generate_clmm_tick_constants.py.
+#[test_only]
+module flowx_clmm::tick_cleanroom_tests {
+    use flowx_clmm::tick_math;
+    use flowx_clmm::i32::{Self, I32};
+    fun tick(negative: bool, n: u32): I32 {
+        if (negative) i32::neg_from(n) else i32::from(n)
+    }
+    fun check(negative: bool, n: u32, expected: u128) {
+        let t = tick(negative, n);
+        assert!(tick_math::get_sqrt_price_at_tick(t) == expected, 1);
+    }
+    fun check_inverse(negative: bool, n: u32, expected: u128) {
+        let t = tick(negative, n);
+        assert!(i32::eq(tick_math::get_tick_at_sqrt_price(expected), t), 2);
+        let next = i32::add(t, i32::from(1));
+        let upper = tick_math::get_sqrt_price_at_tick(next);
+        assert!(i32::eq(tick_math::get_tick_at_sqrt_price(upper - 1), t), 3);
+    }
+$forward_tests
+    #[test]
+    fun inverse() {
+$inverse_calls
+    }
+    #[test]
+    fun index_validation() {
+        assert!(tick_math::is_valid_index(i32::neg_from(12), 3), 0);
+        assert!(!tick_math::is_valid_index(i32::neg_from(13), 3), 1);
+        assert!(!tick_math::is_valid_index(i32::from($outside_tick), 1), 2);
+    }
+    #[test]
+    #[expected_failure]
+    fun zero_spacing() { tick_math::is_valid_index(i32::from(0), 0); }
+    #[test]
+    #[expected_failure(abort_code = 1, location = flowx_clmm::tick_math)]
+    fun high_tick() { tick_math::get_sqrt_price_at_tick(i32::from($outside_tick)); }
+    #[test]
+    #[expected_failure(abort_code = 1, location = flowx_clmm::tick_math)]
+    fun low_tick() { tick_math::get_sqrt_price_at_tick(i32::neg_from($outside_tick)); }
+    #[test]
+    #[expected_failure(abort_code = 2, location = flowx_clmm::tick_math)]
+    fun low_price() { tick_math::get_tick_at_sqrt_price($below_min_price); }
+    #[test]
+    #[expected_failure(abort_code = 2, location = flowx_clmm::tick_math)]
+    fun high_price() { tick_math::get_tick_at_sqrt_price($max_price); }
+}
