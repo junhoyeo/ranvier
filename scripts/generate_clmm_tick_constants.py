@@ -8,12 +8,17 @@ interval sweep independently encloses the exact irrational result using
 90-digit directed decimal arithmetic. If the two interval endpoints do
 not have the same integer part, or the implementation differs, fail.
 """
+import argparse
 from decimal import Context, Decimal, ROUND_FLOOR, ROUND_CEILING
 from math import isqrt
+from pathlib import Path
+from string import Template
 import sys
 
 BOUND = 443636
 Q = 128
+MOVE_TESTS = Path(__file__).resolve().parents[1] / "move-packages/ranvier-clmm/sources/tick_cleanroom_tests.move"
+TEMPLATE = Path(__file__).with_name("clmm_tick_tests.move.in")
 
 def factor(tick):
     numerator, denominator = (10001, 10000) if tick >= 0 else (10000, 10001)
@@ -38,7 +43,7 @@ def sweep():
     hictx = Context(prec=90, rounding=ROUND_CEILING)
     # sqrt is correctly rounded to nearest; adjacent representable decimals
     # provide strict lower and upper bounds regardless of rounding direction.
-    base = Decimal(10001) / Decimal(10000)
+    base = Decimal("1.0001")
     center = loctx.sqrt(base)
     low_step, high_step = loctx.next_minus(center), hictx.next_plus(center)
     for sign, factors in ((1, POS), (-1, NEG)):
@@ -48,21 +53,70 @@ def sweep():
             step_hi = hictx.divide(Decimal(1), low_step)
         else:
             step_lo, step_hi = low_step, high_step
+        previous = None
         for n in range(BOUND + 1):
+            tick = sign * n
             expected = int(low)
-            assert expected == int(high), (sign*n, low, high)
+            if low > high or expected != int(high):
+                raise ValueError(f"tick {tick}: interval does not determine one Q64 floor")
             got = calculate(n, factors)
-            assert got == expected, (sign*n, got, expected)
-            if sign * n in selected:
-                samples[sign * n] = expected
+            if got != expected:
+                raise ValueError(f"tick {tick}: Q128 factors give {got}, expected {expected}")
+            if previous is not None and sign * (got - previous) <= 0:
+                raise ValueError(f"tick {tick}: represented prices are not strictly increasing with tick")
+            previous = got
+            if tick in selected:
+                samples[tick] = expected
             low = loctx.multiply(low, step_lo)
             high = hictx.multiply(high, step_hi)
-    print(f"Verified every tick in [-{BOUND}, {BOUND}] against directed intervals")
-    if "--vectors" in sys.argv:
-        for tick, value in sorted(samples.items()):
-            print(f"check({str(tick < 0).lower()}, {abs(tick)}, {value});")
+    return sorted(samples.items())
 
-if __name__ == "__main__":
+
+def call(name, tick, value):
+    return f"{name}({str(tick < 0).lower()}, {abs(tick)}, {value});"
+
+
+def move_tests(samples):
+    # Keep the established test corpus: 100 forward samples per function,
+    # and every 40th sample for the inverse (whose maximum price is excluded).
+    groups = []
+    for i in range(0, len(samples), 100):
+        rows = ["        " + call("check", t, p) for t, p in samples[i:i + 100]]
+        groups.append("\n".join(["    #[test]", f"    fun vectors_{i // 100}() {{", *rows, "    }"]))
+    inverse = ["        " + call("check_inverse", t, p) for t, p in samples[::40] if t < BOUND]
+    text = Template(TEMPLATE.read_text(encoding="utf-8")).substitute(
+        forward_tests="\n".join(groups), inverse_calls="\n".join(inverse),
+        outside_tick=BOUND + 1, below_min_price=samples[0][1] - 1, max_price=samples[-1][1],
+    )
+    return text.encode("utf-8"), len(inverse)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--vectors", action="store_true", help="print the sampled forward check calls")
+    mode.add_argument("--emit-move", action="store_true", help="emit the complete generated Move test module")
+    mode.add_argument("--check", nargs="?", const=MOVE_TESTS, type=Path, metavar="FILE",
+                      help="compare the generated Move test module with FILE (default: the tracked file)")
+    args = parser.parse_args()
+    samples = sweep()
+    if args.emit_move or args.check is not None:
+        generated, inverse_count = move_tests(samples)
+        if args.emit_move:
+            sys.stdout.buffer.write(generated)
+        elif not args.check.is_file() or args.check.read_bytes() != generated:
+            raise SystemExit(f"missing or different generated tick tests: {args.check}")
+        else:
+            print(f"Verified {2 * BOUND + 1} forward ticks and {2 * BOUND} increasing price intervals; "
+                  f"matched {len(samples)} forward and {inverse_count} inverse sample vectors in {args.check.name}")
+        return
     print("POS =", POS)
     print("NEG =", NEG)
-    sweep()
+    print(f"Verified every tick in [-{BOUND}, {BOUND}] against directed intervals")
+    if args.vectors:
+        for tick, value in samples:
+            print(call("check", tick, value))
+
+
+if __name__ == "__main__":
+    main()
