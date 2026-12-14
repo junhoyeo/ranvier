@@ -16,10 +16,7 @@ fn main() {
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     let mut stderr = io::stderr();
 
-    eprintln!(
-        "ranvier-worker {} protocol ready",
-        ranvier_core::VERSION
-    );
+    eprintln!("ranvier-worker {} protocol ready", ranvier_core::VERSION);
 
     for line in stdin.lock().lines() {
         let line = match line {
@@ -29,7 +26,10 @@ fn main() {
                 std::process::exit(1);
             }
         };
-        if line.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n')) {
+        if line
+            .bytes()
+            .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        {
             continue;
         }
         let request = match parse_request(&line) {

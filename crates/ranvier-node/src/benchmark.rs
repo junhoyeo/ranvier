@@ -607,7 +607,7 @@ impl Benchmark {
             std::slice::from_ref(&score),
             round as i64,
             round as i64 + 1,
-            &ZERO_DIGEST.to_string(),
+            ZERO_DIGEST,
         )?;
         let checkpoint_micros = checkpoint_started.elapsed().as_micros() as u64;
 
