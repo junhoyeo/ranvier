@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import json
 import os
+import queue
 import signal
+import threading
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -98,9 +102,13 @@ def test_hot_update_needs_an_integer_counter_in_both_engines(archive, worker_bin
 def test_subprocess_propagates_error_and_can_serve_next_request(archive, worker_binary) -> None:
     manifest, state = manifest_and_state(archive)
     with SubprocessWorker(worker_binary) as worker:
+        process = worker._process
+        assert process is not None
         with pytest.raises(WorkerError):
             worker.execute(manifest, state, mode="unsupported")
+        assert worker._process is process and process.poll() is None  # a healthy error reply keeps the child
         assert worker.execute(manifest, state).manifest_digest == manifest.digest
+        assert worker._process is process
 
 
 def test_client_restarts_a_terminated_worker(worker_binary) -> None:
@@ -118,10 +126,15 @@ def test_client_restarts_a_terminated_worker(worker_binary) -> None:
 def test_stopped_subprocess_worker_times_out(worker_binary) -> None:
     with SubprocessWorker(worker_binary, timeout_s=0.5) as worker:
         assert worker.ping()["status"] == "ok"
-        assert worker._process is not None
-        os.kill(worker._process.pid, signal.SIGSTOP)
+        stopped = worker._process
+        assert stopped is not None
+        os.kill(stopped.pid, signal.SIGSTOP)
         with pytest.raises(WorkerTimeout):
             worker.ping()
+        assert stopped.returncode == -signal.SIGKILL  # killed and reaped, not asked to shut down
+        assert worker._process is None
+        assert worker.ping()["status"] == "ok"  # the next request starts a fresh child
+        assert worker._process is not stopped
 
 
 def test_worker_from_env_falls_back_to_in_process(monkeypatch) -> None:
@@ -134,3 +147,40 @@ def test_worker_from_env_runs_the_configured_worker(monkeypatch, worker_binary) 
     with worker_from_env() as worker:
         assert isinstance(worker, SubprocessWorker)
         assert worker.ping()["status"] == "ok"
+
+
+@pytest.mark.parametrize("interrupted", [False, True], ids=["deadline", "caller_interrupt"])
+def test_incomplete_request_write_retires_child(monkeypatch, interrupted) -> None:
+    entered, released = threading.Event(), threading.Event()
+    child = Mock()
+    child.poll.return_value = None
+
+    def write(frame: bytes) -> None:
+        entered.set()
+        if not released.wait(timeout=5):  # independent test guard
+            raise AssertionError("timed-out child was not retired")
+        raise BrokenPipeError
+
+    def kill() -> None:
+        assert entered.wait(timeout=5)
+        released.set()  # a direct child's termination releases its blocked writer
+
+    child.stdin.write.side_effect = write
+    child.kill.side_effect = kill
+    worker = SubprocessWorker("unused", timeout_s=0.2)
+    worker._process = child
+    if interrupted:
+        def interrupt_wait(_queue, timeout):
+            assert entered.wait(timeout=5)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(queue.Queue, "get", interrupt_wait)
+    try:
+        with pytest.raises(KeyboardInterrupt if interrupted else WorkerTimeout):
+            worker.ping()
+    finally:
+        released.set()
+    assert worker._process is None
+    child.stdin.write.assert_called_once()  # no shutdown write or replay after expiry
+    assert json.loads(child.stdin.write.call_args.args[0])["method"] == "ping"
+    child.assert_has_calls([call.kill(), call.wait(), call.stdin.close(), call.stdout.close()])
