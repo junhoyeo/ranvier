@@ -126,6 +126,18 @@ impl WitnessState {
             .clone())
     }
     /// Missing opens are recorded even when the VM returns an error.
+    /// Test-only row enumeration for boundary negative controls.
+    #[cfg(test)]
+    pub(crate) fn test_row_keys(&self) -> Vec<StateKey> {
+        self.rows.keys().cloned().collect()
+    }
+
+    /// Test-only row removal to build a witness with a missing opening.
+    #[cfg(test)]
+    pub(crate) fn test_remove_row(&mut self, key: &StateKey) -> bool {
+        self.rows.remove(key).is_some()
+    }
+
     pub fn missing_keys(&self) -> Result<BTreeSet<StateKey>> {
         Ok(self
             .missing

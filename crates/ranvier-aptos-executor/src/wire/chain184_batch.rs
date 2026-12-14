@@ -246,6 +246,114 @@ mod replay_sequence_tests {
     }
 
     #[test]
+    fn closure_predicate_distinguishes_absence_missing_and_unused() {
+        let _guard = crate::VERIFIER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root =
+            HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc")
+                .unwrap();
+        let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
+        let pins_owner: AccountAddress =
+            "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+                .parse()
+                .unwrap();
+        // Authenticated absence: a read of a shipped row never enters the
+        // missing ledger, whatever the row's value.
+        let mut present = WitnessState::new(root, 7, bytes).unwrap();
+        let keys = present.test_row_keys();
+        assert!(!keys.is_empty());
+        let agent = {
+            use aptos_types::account_config::AccountResource;
+            StateKey::resource_typed::<AccountResource>(
+                &"0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83"
+                    .parse::<AccountAddress>()
+                    .unwrap(),
+            )
+        }
+        .unwrap();
+        if keys.contains(&agent) {
+            assert!(present.get_state_slot(&agent).is_ok());
+            assert!(present.missing_keys().unwrap().is_empty());
+        }
+        // Missing opening: removing a shipped row turns the same read into a
+        // recorded missing opening, not an authenticated absence.
+        let mut gapped = WitnessState::new(root, 7, bytes).unwrap();
+        let dropped = gapped.test_row_keys()[0].clone();
+        assert!(gapped.test_remove_row(&dropped));
+        assert!(gapped.get_state_slot(&dropped).is_err());
+        assert_eq!(gapped.missing_keys().unwrap().len(), 1);
+        assert!(gapped.ensure_no_extra().is_err());
+        // Unused rows: reading only one shipped row leaves the rest unused.
+        let mut partial = WitnessState::new(root, 7, bytes).unwrap();
+        let first = partial.test_row_keys()[0].clone();
+        assert!(partial.get_state_slot(&first).is_ok());
+        let err = partial.ensure_no_extra().unwrap_err().to_string();
+        assert!(err.contains("unused witness row"), "{err}");
+        let _ = pins_owner;
+    }
+
+    #[test]
+    fn a_witness_gap_never_yields_an_observation() {
+        let _guard = crate::VERIFIER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root =
+            HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc")
+                .unwrap();
+        let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
+        let signed = include_bytes!("../../fixtures/chain184-batch-warm/transactions.bcs");
+        let mut state = WitnessState::new(root, 7, bytes).unwrap();
+        let pins = TrustedPins {
+            parent_version: 7,
+            parent_root: root,
+            framework_digest: String::new(),
+            owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+                .parse()
+                .unwrap(),
+            agent: "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83"
+                .parse()
+                .unwrap(),
+            payer: "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6"
+                .parse()
+                .unwrap(),
+            provider: "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68"
+                .parse()
+                .unwrap(),
+            fee_holding: "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d"
+                .parse()
+                .unwrap(),
+            fixture_module_sha3: HashValue::from_hex(
+                "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21",
+            )
+            .unwrap(),
+            vault_module_sha3: HashValue::from_hex(
+                "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+            )
+            .unwrap(),
+        };
+        let context = BatchContext {
+            instance: [0; 32],
+            epoch: 0,
+            height: 1,
+        };
+        // Drop one shipped row that execution reads, then run the full adapter:
+        // the result must be an error at the boundary, never an observation.
+        let dropped = state.test_row_keys()[0].clone();
+        assert!(state.test_remove_row(&dropped));
+        let outcome = execute_batch(&state, signed, &pins, &context);
+        match outcome {
+            Err(err) => assert!(err.to_string().len() > 0),
+            Ok(observation) => {
+                panic!(
+                    "gapped witness yielded an observation with final_root {:?}",
+                    observation.final_root
+                )
+            }
+        }
+    }
+
+    #[test]
     fn every_index_requires_its_consecutive_sequence() {
         assert!(check_replay_sequence(None, 0, ReplayProtector::SequenceNumber(0)).is_ok());
         assert!(check_replay_sequence(None, 5, ReplayProtector::SequenceNumber(5)).is_ok());
@@ -1385,6 +1493,13 @@ fn execute_batch_inner(
         .as_ref()
         .map(|observation| u128::from(observation.amount))
         .unwrap_or(0);
+    // Fail closed at the adapter boundary, exactly once for every caller of
+    // execute_batch_inner: a missing opening recorded during execution or a
+    // row that nothing read must never yield an observation. Authenticated
+    // absence (a row whose value is None) is not a missing opening.
+    witness
+        .ensure_no_extra()
+        .context("witness closure at the adapter boundary")?;
     Ok(BatchObservation {
         parent_root: witness.root(),
         tx_roots: roots,
