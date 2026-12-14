@@ -31,6 +31,12 @@ The runtime changed during the read-only checks. For [498](https://github.com/Ra
 
 At finalized Testnet block **8,574,857**, `0xebd31112f0a9dc9d792bf5958860335c13f9b292fec7d170b22087fcbd9cb841`, the dedicated coldkey and hotkey each had **0 spendable rao**, with **no owned NetUID or registered UID**. No Ranvier transaction, reveal, checkpoint readback or recovery confirmation was obtained. No real NetUID, hashes, keys or scores should be fabricated to run the examples below.
 
+For commands that take `--manifest`, the CLI checks the local UTF-8 reference
+checkpoint, its canonical digest, supported version, subnet range and validator
+identity **before opening its Testnet connection**. Pretty-printed JSON is
+accepted. Passing this local check is not evidence of registration, stake,
+execution or chain inclusion. `status` needs no manifest.
+
 ## Operator prerequisites
 
 1. Verify offline backup **and recovery** of `ranvier-owner` / `ranvier-validator` privately; keep the encrypted keys and passwords separate. Never submit passwords, mnemonics, key material or wallet backups in an issue. The owner, not this CLI, obtains Testnet funding and creates/starts the Ranvier subnet.

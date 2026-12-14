@@ -398,6 +398,7 @@ impl Archive {
     }
 
     pub fn put_checkpoint(&self, checkpoint: &CheckpointManifest) -> Result<String> {
+        checkpoint.validate()?;
         let digest = self.put_object("checkpoint", &checkpoint.to_json())?;
         if digest != checkpoint.digest() {
             return Err(Error::integrity(

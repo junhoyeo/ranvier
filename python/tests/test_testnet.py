@@ -1,12 +1,15 @@
 """Pure artifact checks only: no chain, keyfile, signing or submission in tests."""
 
+import asyncio
+from importlib.metadata import version
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from ranvier.models import CheckpointEntry, CheckpointManifest, ZERO_DIGEST
-from ranvier.testnet import HOT, METADATA, check_registration, load_checkpoint
+from ranvier.testnet import HOT, METADATA, check_registration, load_checkpoint, run
 
 
 def checkpoint():
@@ -33,6 +36,29 @@ def test_manifest_digest_is_canonical_and_validator_must_match(tmp_path):
     path.write_text(json.dumps(raw))
     with pytest.raises(ValueError, match="validator"):
         load_checkpoint(path, CheckpointManifest.from_dict(raw).digest)
+
+
+@pytest.mark.parametrize("failure", ["invalid_encoding", "wrong_digest", "unsupported_version"])
+def test_invalid_local_checkpoint_does_not_construct_a_connection(tmp_path, monkeypatch, failure):
+    transport = pytest.importorskip("bittensor._transport.interface")
+    if (version("bittensor"), version("bittensor-core")) != ("11.3.7", "0.1.14"):
+        pytest.skip("operator preflight requires the documented SDK pair")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("local checkpoint validation must finish before opening a connection")
+
+    monkeypatch.setattr(transport, "SubstrateConnection", unexpected)
+    raw = checkpoint().to_dict()
+    if failure == "unsupported_version":
+        raw["version"] = 2
+    cp = CheckpointManifest.from_dict(raw)
+    path = tmp_path / "checkpoint.json"
+    path.write_bytes(json.dumps(raw).encode("utf-16" if failure == "invalid_encoding" else "utf-8"))
+    args = SimpleNamespace(cmd="verify-checkpoint", manifest=path,
+                           digest=ZERO_DIGEST if failure == "wrong_digest" else cp.digest)
+    reason = "invalid checkpoint manifest" if failure == "invalid_encoding" else "canonical digest mismatch"
+    with pytest.raises(ValueError, match=reason):
+        asyncio.run(run(args))
 
 
 def test_readback_requires_full_canonical_bytes_and_record_height():

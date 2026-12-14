@@ -800,8 +800,10 @@ class CheckpointEntry:
         require_digest(self.manifest_digest, "checkpoint_entry.manifest_digest")
         require_digest(self.result_digest, "checkpoint_entry.result_digest")
         require_digest(self.final_state_root, "checkpoint_entry.final_state_root")
-        _require_str(self.miner_hotkey, "checkpoint_entry.miner_hotkey")
-        _require_str(self.validator_hotkey, "checkpoint_entry.validator_hotkey")
+        for field_name, label in (("miner_hotkey", self.miner_hotkey), ("validator_hotkey", self.validator_hotkey)):
+            name = f"checkpoint_entry.{field_name}"
+            _require_str(label, name)
+            _require_canonical_leaves(label, name)
         _require_int(self.score_micro, "checkpoint_entry.score_micro")
 
     def to_dict(self) -> dict[str, Any]:
@@ -816,19 +818,16 @@ class CheckpointEntry:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "CheckpointEntry":
-        _require_keys(
-            raw,
-            (
-                "manifest_digest",
-                "result_digest",
-                "miner_hotkey",
-                "validator_hotkey",
-                "score_micro",
-                "final_state_root",
-            ),
-            "checkpoint_entry",
+        fields = (
+            "manifest_digest",
+            "result_digest",
+            "miner_hotkey",
+            "validator_hotkey",
+            "score_micro",
+            "final_state_root",
         )
-        return cls(**dict(raw))
+        raw = _require_wire_object(raw, "checkpoint_entry", fields)
+        return cls(**raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -852,7 +851,11 @@ class CheckpointManifest:
         require_digest(self.state_root, "checkpoint.state_root")
         _require_int(self.version, "checkpoint.version", minimum=1)
         _require_int(self.total_transactions, "checkpoint.total_transactions")
-        object.__setattr__(self, "entries", tuple(self.entries))
+        try:
+            entries = tuple(self.entries)
+        except TypeError as exc:
+            raise ValidationError("checkpoint.entries: expected an array") from exc
+        object.__setattr__(self, "entries", entries)
         _require(all(isinstance(entry, CheckpointEntry) for entry in self.entries), "checkpoint.entries: invalid entry")
 
     def to_dict(self) -> dict[str, Any]:
@@ -869,8 +872,9 @@ class CheckpointManifest:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "CheckpointManifest":
-        _require_keys(
+        raw = _require_wire_object(
             raw,
+            "checkpoint",
             (
                 "version",
                 "netuid",
@@ -881,7 +885,6 @@ class CheckpointManifest:
                 "entries",
                 "total_transactions",
             ),
-            "checkpoint",
         )
         return cls(
             version=raw["version"],
@@ -890,7 +893,7 @@ class CheckpointManifest:
             height=raw["height"],
             parent_checkpoint=raw["parent_checkpoint"],
             state_root=raw["state_root"],
-            entries=tuple(CheckpointEntry.from_dict(item) for item in raw["entries"]),
+            entries=tuple(CheckpointEntry.from_dict(item) for item in _require_array(raw["entries"], "checkpoint.entries")),
             total_transactions=raw["total_transactions"],
         )
 
