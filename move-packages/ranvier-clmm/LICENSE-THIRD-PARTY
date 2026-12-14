@@ -5,8 +5,13 @@ The upstream package declares MIT in package.json; its repository contains no
 license file. The port retains upstream source attribution. Legal review of
 the declaration and underlying provenance is required before deployment.
 
-Cetus integer-mate, revision 1fc772f
+Cetus integer-mate, reference revision 1fc772f61355de6b2be43275f909f120812c4bdc
 https://github.com/CetusProtocol/integer-mate
+
+The two test modules in tests/full_math_u64_tests.move and
+tests/full_math_u128_tests.move come directly from the tests/ directory at
+that revision, with the named address changed to flowx_clmm. This pin does
+not identify the original revision of the integer-mate code inherited via FlowX.
 
 MIT License
 
