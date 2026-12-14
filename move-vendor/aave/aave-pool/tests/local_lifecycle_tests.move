@@ -5,7 +5,7 @@ module aave_pool::local_lifecycle_tests {
     use data_feeds::registry;
     use std::string::{utf8, bytes};
     use std::vector;
-    use aptos_framework::account::create_account_for_test;
+    use aptos_framework::account::{create_account_for_test, create_signer_for_test};
     use aptos_framework::aptos_coin::AptosCoin;
     use aptos_framework::coin;
     use aptos_framework::event::emitted_events;
@@ -21,7 +21,10 @@ module aave_pool::local_lifecycle_tests {
     use aave_pool::liquidation_logic::{liquidation_call, LiquidationCall};
     use aave_pool::pool_data_provider;
     use aave_pool::user_logic;
+    use aave_pool::pool_logic;
+    use aave_pool::validation_logic;
     use aave_pool::token_helper::{
+        init_reserves,
         init_reserves_with_oracle,
         convert_to_currency_decimals
     };
@@ -32,6 +35,8 @@ module aave_pool::local_lifecycle_tests {
 
     const TEST_SUCCESS: u64 = 1;
     const TEST_FAILED: u64 = 2;
+    const HEALTH_FACTOR_ONE: u256 = 1_000_000_000_000_000_000;
+    const COLLATERAL_GRACE_SECONDS: u64 = 1;
 
     #[
         test(
@@ -346,5 +351,58 @@ module aave_pool::local_lifecycle_tests {
         assert!(u1_current_variable_debt_before == amount_to_liquidate, TEST_SUCCESS);
         assert!(u1_liquidity_index_after >= u1_liquidity_index_before, TEST_SUCCESS);
         assert!(u1_liquidity_rate_after < u1_liquidity_rate_before, TEST_SUCCESS);
+    }
+
+    // The entry path computes debt and health factor before calling this validator.
+    fun validate_local_liquidation(health_factor: u256, seconds_since_unpause: u64) {
+        let admin = create_signer_for_test(@aave_pool);
+        init_reserves(
+            &admin,
+            &create_signer_for_test(@aave_acl),
+            &create_signer_for_test(@std),
+            &create_signer_for_test(@aave_mock_underlyings)
+        );
+        let collateral_asset = mock_underlying_token_factory::token_address(utf8(b"U_1"));
+        let debt_asset = mock_underlying_token_factory::token_address(utf8(b"U_0"));
+        pool_configurator::set_reserve_pause_no_grace_period(&admin, collateral_asset, true);
+        pool_configurator::set_reserve_pause(
+            &admin, collateral_asset, false, COLLATERAL_GRACE_SECONDS
+        );
+        timestamp::fast_forward_seconds(seconds_since_unpause);
+
+        let collateral = pool::get_reserve_data(collateral_asset);
+        let debt = pool::get_reserve_data(debt_asset);
+        let debt_cache = pool_logic::cache(debt);
+        let user = user_config::init();
+        user_config::set_using_as_collateral(
+            &mut user, (pool::get_reserve_id(collateral) as u256), true
+        );
+        user_config::set_borrowing(&mut user, (pool::get_reserve_id(debt) as u256), true);
+        validation_logic::validate_liquidation_call(
+            &user, collateral, debt, &debt_cache, 1, health_factor
+        );
+    }
+
+    #[test]
+    fun test_liquidation_validation_just_below_one_after_grace() {
+        validate_local_liquidation(HEALTH_FACTOR_ONE - 1, COLLATERAL_GRACE_SECONDS + 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = 45, location = aave_pool::validation_logic)]
+    fun test_liquidation_validation_at_one() {
+        validate_local_liquidation(HEALTH_FACTOR_ONE, COLLATERAL_GRACE_SECONDS + 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = 45, location = aave_pool::validation_logic)]
+    fun test_liquidation_validation_just_above_one() {
+        validate_local_liquidation(HEALTH_FACTOR_ONE + 1, COLLATERAL_GRACE_SECONDS + 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = 97, location = aave_pool::validation_logic)]
+    fun test_liquidation_validation_at_collateral_grace_end() {
+        validate_local_liquidation(HEALTH_FACTOR_ONE - 1, COLLATERAL_GRACE_SECONDS);
     }
 }
