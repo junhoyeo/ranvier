@@ -12,6 +12,8 @@ A proposed derivable account abstraction (AA) function is `<ETH_AUTH_ADDR>::eip7
 
 Given the 20 raw EOA bytes, set `abstract_public_key = BCS(vector<u8>(UTF8("ranvier.ethereum.eoa.v1") || wallet_bytes))`. The framework derives the account as `SHA3-256(BCS(FunctionInfo) || BCS(abstract_public_key) || 0x05)`. The outer BCS encoding is required in addition to the inner vector encoding. `FunctionInfo` consists of the 32-byte module address followed by BCS strings for module and function. This is SHA3-256, not Keccak-256. Do not substitute hex text for the wallet bytes, or derive identity from a signature.
 
+The [Python address tool and local Move view check](../../examples/typed-actions/README.md#derive-the-experimental-move-address) compare both fixed experimental function identities against their respective committed vectors. Address derivation alone says nothing about account registration, balance or authority.
+
 ## Supply message
 
 Domain: name `Ranvier Supply`, version `1`, a verifier-recognized EVM `chainId`, and `bytes32 salt = keccak256(UTF8("ranvier.eip712.domain.v1") || instanceId32 || auth_module_address32)`. Both inputs after the tag are raw 32-byte values; do not truncate the Move address. The chain ID represents the wallet signing context, not the destination chain. The destination is bound separately in the message. No target-wallet behavior is asserted.

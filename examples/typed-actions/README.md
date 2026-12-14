@@ -2,6 +2,18 @@
 
 Research fixture only. The private key used by the existing vector generators is public and must never hold funds. From this directory run `npm ci` (Node 22.18+).
 
+## Derive the experimental Move address
+
+Address mapping uses the 20 public EOA bytes and a fixed authentication function, not a signature or a connected wallet. Select the profile explicitly:
+
+```sh
+python3 derive_address.py --profile chain184 0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf
+```
+
+The command reports the authenticator, lowercase EOA bytes, abstract public key and full 32-byte Move address. Letter case does not change the mapping; this tool does not validate an EIP-55 display checksum. `chain184` uses `0x1::eip712_account::authenticate`; `prototype` uses `0xcafe::eip712_account::authenticate`. The same EOA maps to different accounts under those identities. This does not show that a function is registered, a wallet is controlled, or an account is funded or usable on any network. Do not send assets to these addresses.
+
+To compare both Python results with the committed ethers vectors and Aptos's actual `derive_account_address_view`, run `python3 check_address_views.py --aptos /path/to/aptos` with CLI 7.11.1. The check creates a temporary local simulation session and runs two read-only views. It does not compile or publish a module, sign a transaction or connect to a node.
+
 ## Preview a wallet request without signing
 
 Use `npm run --silent preview -- transfer` or `npm run --silent preview -- supply` to print the `eth_signTypedData_v4` request for the corresponding checked-in chain-184 fixture. The first parameter identifies the fixture wallet; the second is the JSON string a wallet would decode. It includes the domain, ordered types, primary type and message. The EVM signing-domain chain ID is 1; the signed destination chain ID is 184. The command checks the EIP-712 digest against the stored vector. Run `npm run test:preview` to verify the serialized requests offline. Neither command contacts a provider, opens a wallet, signs, or submits anything.

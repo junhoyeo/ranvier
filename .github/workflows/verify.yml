@@ -191,6 +191,7 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          python3 examples/typed-actions/check_address_views.py --aptos "$aptos"
           "$aptos" move test --package-dir move-profiles/ethereum-typed-actions --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-profiles/ethereum-typed-actions --skip-fetch-latest-git-deps --save-metadata
           "$aptos" move test --package-dir tools/aa-context-probe/move --skip-fetch-latest-git-deps
