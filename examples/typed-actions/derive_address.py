@@ -20,12 +20,12 @@ def bcs_bytes(data: bytes) -> bytes:
     return bytes([len(data)]) + data
 
 
-def derive(profile: str, wallet: str) -> dict[str, str]:
+def derive_from_bytes(profile: str, eoa: bytes) -> dict[str, str]:
+    """Map 20 address bytes; encoded display text is not an abstract public key."""
+    if not isinstance(eoa, bytes) or len(eoa) != 20:
+        raise ValueError("wallet must be exactly 20 raw bytes")
     if profile not in MODULE_ADDRESSES:
         raise ValueError(f"unknown experimental profile: {profile}")
-    if not re.fullmatch(r"0x[0-9a-fA-F]{40}", wallet):
-        raise ValueError("wallet must be 0x followed by exactly 40 hex digits")
-    eoa = bytes.fromhex(wallet[2:])
     module_address = MODULE_ADDRESSES[profile]
     function_info = module_address.to_bytes(32, "big") + bcs_bytes(MODULE.encode()) + bcs_bytes(FUNCTION.encode())
     abstract_key = bcs_bytes(b"ranvier.ethereum.eoa.v1" + eoa)
@@ -37,6 +37,12 @@ def derive(profile: str, wallet: str) -> dict[str, str]:
         "abstractPublicKey": "0x" + abstract_key.hex(),
         "account": "0x" + account,
     }
+
+
+def derive(profile: str, wallet: str) -> dict[str, str]:
+    if not isinstance(wallet, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", wallet):
+        raise ValueError("wallet must be 0x followed by exactly 40 hex digits")
+    return derive_from_bytes(profile, bytes.fromhex(wallet[2:]))
 
 
 if __name__ == "__main__":

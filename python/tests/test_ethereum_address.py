@@ -3,6 +3,7 @@
 
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 
@@ -32,13 +33,19 @@ def test_matches_committed_address_vector(profile, module, filename):
         }
 
 
-def test_leading_zero_bytes_are_not_dropped():
-    raw = "00" * 19 + "01"
-    result = run("--profile", "chain184", "0x" + raw)
-    assert result.returncode == 0, result.stderr
-    value = json.loads(result.stdout)
-    assert value["wallet"] == "0x" + raw
-    assert bytes.fromhex(value["abstractPublicKey"][2:])[-20:] == bytes.fromhex(raw)
+def test_raw_api_preserves_leading_zero_bytes_and_rejects_display_text():
+    derive_from_bytes = runpy.run_path(EXAMPLE / "derive_address.py")["derive_from_bytes"]
+    vector = json.loads((EXAMPLE / "address-leading-zero.json").read_bytes())
+    raw = bytes(range(20))
+    assert "0x" + raw.hex() == vector["wallet"]
+    for profile, account in vector["accounts"].items():
+        record = derive_from_bytes(profile, raw)
+        assert record["abstractPublicKey"] == vector["abstractPublicKey"]
+        assert record["account"] == account
+        assert record["wallet"] == vector["wallet"]
+    for text in (vector["wallet"], vector["wallet"].encode("ascii"), raw.hex().encode("ascii")):
+        with pytest.raises(ValueError, match="20 raw bytes"):
+            derive_from_bytes("chain184", text)
 
 
 @pytest.mark.parametrize("args", [
