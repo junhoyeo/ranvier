@@ -65,6 +65,8 @@ This checks the canonical finalized height/hash, finds the exact hashed extrinsi
 
 ## Weights, only after the checkpoint receipt
 
+`Validator.commit_weights` and the local reveal/legacy hash helpers do not submit weights. The operator CLI's `submit` uses neither their deterministic default salt nor their hash. For a direct `set_mechanism_weights`, verify the stored row at finalized inclusion. For `commit_timelocked_mechanism_weights`, a matching queue entry at inclusion proves only that the commit was queued. To verify a later auto-reveal, check the events, weight row and parent queue at the reveal block as described below.
+
 The tool uses the checkpoint's accepted integer `score_micro` entries and resolves raw hex or SS58 miner identities to current UIDs (and back) at the same snapshot. It sums scores per miner, rejects duplicate miner/batch rows, clips to the subnet's weight limit and uses SDK u16 quantization. The UID vector is sorted; it does not fill out the row with unrelated miners. Check registration, effective stake, permit, version, rate, mechanism count and row limits. The caller's weights version key defaults to 0; pass `--weights-version-key "$VERSION"` only when it describes the validator's actual implementation. A cryptographic signature on a checkpoint is not independent verification that the off-chain scores were deserved.
 
 ```sh

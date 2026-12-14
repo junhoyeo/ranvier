@@ -17,9 +17,9 @@
 //! earns half the maximum utility. A timeout counts as a deadline failure, so
 //! dropping a hard batch never improves a score.
 //!
-//! Weights are committed with a salt and revealed after the commitment round. The
-//! off chain commitment binds the normalized weights, and the on chain commit hash
-//! is the one Subtensor recomputes on reveal, so the two cannot drift.
+//! Weight commitments here are local. The SHA-256 commitment covers the normalized
+//! weights and a salt; `chain_commit_hash` models the legacy hash. Neither submits
+//! weights. The separate Testnet operator path is documented in `docs/testnet-operator.md`.
 
 use crate::archive::Archive;
 use crate::checkpoint::{CheckpointEntry, CheckpointManifest};
@@ -728,7 +728,9 @@ impl Validator {
 
     // -- weights ------------------------------------------------------------
 
-    /// Build the off chain weight commitment for a scoring round.
+    /// Build the local dry-run weight commitment for a scoring round. With no salt
+    /// supplied the salt is derived from the weights, so it is not secret. This is
+    /// not a Subtensor commit or reveal.
     pub fn commit_weights(
         &self,
         weights: &BTreeMap<String, f64>,
@@ -762,7 +764,8 @@ impl Validator {
         sha256_hex(&preimage) == commit.commitment
     }
 
-    /// The on chain commit hash Subtensor recomputes when the weights are revealed.
+    /// The legacy-style commit hash for this model's weights and salt. A dry-run
+    /// helper; the actual Subtensor submission does not use it.
     pub fn chain_commit_hash(
         &self,
         validator: &Hotkey,
@@ -1012,8 +1015,8 @@ impl CheckpointPublisher {
     }
 }
 
-/// The commitment a validator publishes for a round of weights, ready for the
-/// commit call.
+/// The local dry-run commitment for a round of weights. It is not sent to any
+/// chain by this function.
 pub fn weight_round(
     validator: &Hotkey,
     netuid: u16,

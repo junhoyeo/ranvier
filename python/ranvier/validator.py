@@ -575,6 +575,11 @@ class Validator:
     # -- weights ------------------------------------------------------------
 
     def commit_weights(self, weights: Mapping[str, float], salt: bytes | None = None) -> "WeightsCommit":
+        """Local dry-run commitment; nothing is sent to Subtensor.
+
+        The default salt is derived from the weights and is not secret. The separate
+        operator submission path is documented in ``docs/testnet-operator.md``.
+        """
         normalized = self.normalize_weights(weights)
         salt = salt or hashlib.sha256(b"ranvier-salt" + canonical_json(normalized)).digest()
         commitment = sha256_hex(
@@ -585,6 +590,7 @@ class Validator:
         return record
 
     def reveal_weights(self, commitment: str) -> dict[str, Any]:
+        """Return the locally stored dry-run record; this is not a chain reveal."""
         record = self._pending_commitments.get(commitment)
         if record is None:
             raise ValidatorError(f"validator: no pending commitment {commitment}")

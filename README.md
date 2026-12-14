@@ -263,7 +263,8 @@ The node crate is organized as follows.
   recovery path.
 - `miner.rs` holds receipt construction and attestation.
 - `validator.rs` holds serial and parallel replay, the field comparison, scoring,
-  weight commitments, and local checkpoint archival.
+  the local weight commitment model, and local checkpoint archival. It does not
+  submit weights to Subtensor.
 - `subtensor.rs` holds unsigned SCALE call encoders, a read-only HTTP client, and
   conformance tests against public runtime metadata. It has no extrinsic writer.
 - `archive.rs` holds the content addressed store and the atomic head write.
