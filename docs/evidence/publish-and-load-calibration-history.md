@@ -64,7 +64,16 @@ proof inputs, or workstation paths are included.
 | Verifier-fix rerun instructions | `4b89278fad9211d4ff2feac72d3ed61180e5d4f795017be3a2b40d202d9b8598` |
 | Repeated offline comparator receipts | `b864e096f39e033e7fb876f2fcb3e3cf8c78dfbeaa6aa11c4750d36a68e29670` |
 
-Future calibration must isolate the harness from default execution, pin the
-source/ELF and verify the same inputs on both hosts. Do not treat setup
-failures as successful oversized calls or reuse these samples as coefficients
-without the separate calibration gates.
+## What a new measurement must establish (#306)
+
+The two isolated tools from [#268](https://github.com/junhoyeo/ranvier/pull/268) are on `main`: the [Move source generator](../../tools/generate_publish_calibration.py) and the [module table inspector](../../crates/ranvier-aptos-executor/examples/publish_calibration_tables.rs). The generator emits source, not bytecode. The inspector describes a compiled module; a successful decode does not verify it or predict its cost. The [source-only regression test](../../python/tests/test_publish_calibration_source.py) covers the generator, not the inspector or VM.
+
+Keep the [original five-gate plan at the #263 source revision](https://github.com/junhoyeo/ranvier/blob/29485ce51b340ea2c87cdc5e3001ace1e9962e94/docs/design/PUBLISH-SIZE-CALIBRATION.md#remaining-implementation-and-gates). The summary below is not a substitute for that plan’s input/allocation limits or its full set of independent failure controls. Meet all five gates on the current graph without importing the historical execution overlays:
+
+1. **Pin the inputs.** Retain hashes of the source, compiled modules, package metadata, signed input and parent state. Record the effective gas, verifier and deserializer configuration. Leave an unknown limit unknown.
+2. **Verify setup separately.** Check the local setup transaction, resulting parent root/version, publisher identity, sequence, balance and absence of the module. A laboratory balance is not funding authority.
+3. **Match native execution.** Using the same input and cold configuration, check the status, created module bytes, full outputs and post-root against authenticated sparse replay. Keep setup outcomes separate from the measured call.
+4. **Match guest execution.** Identify the actual RV64 ELF and its source and build inputs separately. Compare its public bytes with the native capture for this exact workload before recording clocks or estimated PGU. Execution does not establish a proof or fee policy.
+5. **Check the boundary and failure classes.** Record accepted, pre-execution discard, kept failure and host/guest failure separately. Check mismatched roots/openings and the actual configured size boundary. Do not report a maximum without a verified limit and a successful exact-bound case.
+
+The historical 500/767 setup discards and the staged kept failure above remain setup results. Neither the source test nor a readable table count supplies the missing matched native/RV64 run, source-to-ELF identity, coefficient or upper bound.
