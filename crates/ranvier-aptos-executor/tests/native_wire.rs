@@ -156,6 +156,39 @@ fn invalid_signature_is_discarded_without_mutating_parent_or_consuming_sequence(
 }
 
 #[test]
+fn head_bound_execution_uses_the_expected_legacy_parent() {
+    use ranvier_aptos_executor::wire::{execute_native_for_head, ExpectedParent};
+
+    let f = &*FIXTURE;
+    let batch = encode_batch(VERSION, f.root, f.chain, std::slice::from_ref(&f.valid)).unwrap();
+    let root = format!("{:x}", f.root);
+    let parent = ExpectedParent {
+        version: VERSION,
+        state_root: &root,
+        chain_id: f.chain,
+    };
+    let execute = |p: &ExpectedParent<'_>| {
+        execute_native_for_head(
+            &f.parent,
+            &batch,
+            "ranvier-local-ledger-v1",
+            p,
+            Mode::SequentialOnly,
+            1,
+        )
+    };
+    let out = execute(&parent).unwrap();
+    assert_eq!(out.final_root, format!("{:x}", f.expected_final_root));
+
+    let next = ExpectedParent {
+        version: VERSION + out.kept,
+        state_root: &out.final_root,
+        ..parent
+    };
+    assert!(execute(&next).is_err());
+}
+
+#[test]
 fn untimed_serial_transition_matches_native_for_success_abort_and_rejection() {
     use ranvier_aptos_executor::wire::{execute_native, execute_serial_transition};
     let f = &*FIXTURE;

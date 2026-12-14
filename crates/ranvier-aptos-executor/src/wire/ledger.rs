@@ -126,6 +126,43 @@ pub fn execute_native(
     materialize(Prepared::load(parent, batch, workers)?, mode)
 }
 
+/// Parent fields from the signed work and the peer's configured chain, not from the batch.
+#[cfg(not(target_os = "zkvm"))]
+pub struct ExpectedParent<'a> {
+    pub version: u64,
+    pub state_root: &'a str,
+    pub chain_id: u8,
+}
+
+#[cfg(not(target_os = "zkvm"))]
+impl ExpectedParent<'_> {
+    pub(super) fn check(&self, version: u64, root: &HashValue, chain_id: u8) -> Result<()> {
+        ensure!(
+            version == self.version
+                && format!("{root:x}") == self.state_root
+                && chain_id == self.chain_id,
+            "VM input did not match signed parent"
+        );
+        Ok(())
+    }
+}
+
+/// Execute on an ordinary native profile only after binding the prepared input to the expected head.
+#[cfg(not(target_os = "zkvm"))]
+pub fn execute_native_for_head(
+    parent: &[u8],
+    batch: &[u8],
+    domain: &str,
+    expected: &ExpectedParent<'_>,
+    mode: Mode,
+    workers: usize,
+) -> Result<NativeOutput> {
+    let input = Prepared::load(parent, batch, workers)?;
+    expected.check(input.parent.version, &input.parent_root, input.chain_id)?;
+    crate::profile::validate_ledger_domain(domain, input.test_tao.as_ref())?;
+    materialize(input, mode)
+}
+
 /// Execute the canonical batch through the same signed VM path and ledger
 /// finalization as native execution, without consulting a host clock.
 pub fn execute_serial_transition(parent: &[u8], batch: &[u8]) -> Result<SerialTransition> {
@@ -329,4 +366,31 @@ fn finalize(input: Prepared, outputs: Vec<TransactionOutput>) -> Result<SerialTr
         kept,
         changes,
     })
+}
+
+#[cfg(all(test, not(target_os = "zkvm")))]
+mod expected_parent_tests {
+    use super::*;
+
+    #[test]
+    fn requires_version_exact_root_spelling_and_chain() {
+        let root = HashValue::new([0xab; 32]);
+        let canonical = format!("{root:x}");
+        let expected = ExpectedParent {
+            version: 7,
+            state_root: &canonical,
+            chain_id: 4,
+        };
+        assert!(expected.check(7, &root, 4).is_ok());
+        assert!(expected.check(8, &root, 4).is_err());
+        assert!(expected.check(7, &HashValue::zero(), 4).is_err());
+        assert!(expected.check(7, &root, 5).is_err());
+
+        let upper = canonical.to_ascii_uppercase();
+        let noncanonical = ExpectedParent {
+            state_root: &upper,
+            ..expected
+        };
+        assert!(noncanonical.check(7, &root, 4).is_err());
+    }
 }

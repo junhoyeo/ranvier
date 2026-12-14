@@ -273,6 +273,7 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           cargo build --locked -p ranvier-node --features aptos-backend --bins
+          cargo test --locked --offline -p ranvier-node --features aptos-backend --test native_wallet -- --test-threads=1
           RANVIER_TEST_LEDGER_FIXTURES="$RUNNER_TEMP/fixtures" \
             cargo test --locked -p ranvier-node --features aptos-backend --test native_ledger -- --ignored
           python3 tools/native_http_acceptance.py "$CARGO_TARGET_DIR/debug/ranvier-native-http" "$RUNNER_TEMP/fixtures"

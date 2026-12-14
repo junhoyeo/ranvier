@@ -49,6 +49,8 @@ pub use ledger::{
     execute_serial_transition, observe_test_storage_fees, pin_snapshot_rows, NativeOutput,
     PinnedParent, SerialTransition, SnapshotRows, StorageFeeObservation,
 };
+#[cfg(not(target_os = "zkvm"))]
+pub use ledger::{execute_native_for_head, ExpectedParent};
 use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;

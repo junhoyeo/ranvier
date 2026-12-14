@@ -113,11 +113,8 @@ fn build_id(domain: &str) -> Result<&str> {
     })
 }
 
-/// Execute one batch the way this anchor's profile admits it. The anchor
-/// domain is the profile choice for the coordinator, miner and validator: a
-/// `chain184_wallet::ledger_domain` anchor runs the chain-184 wallet admission
-/// for the instance it names, any other domain runs the existing native path
-/// with the existing domain check.
+/// Execute against this anchor's profile when the caller has no separately supplied head.
+/// Requests signed by the coordinator must use `execute_for_head` instead.
 pub fn execute_for_anchor(
     anchor: &Anchor,
     parent: &[u8],
@@ -134,6 +131,31 @@ pub fn execute_for_anchor(
                 out.test_tao.as_ref(),
             )?;
             Ok(out)
+        }
+    }
+}
+
+/// Execute a peer request on its signed parent, within the configured anchor's epoch and chain.
+pub fn execute_for_head(
+    anchor: &Anchor,
+    expected: &Head,
+    parent: &[u8],
+    batch: &[u8],
+    mode: Mode,
+    workers: usize,
+) -> Result<wire::NativeOutput> {
+    ensure!(expected.epoch == anchor.epoch, "ledger epoch mismatch");
+    let expected = wire::ExpectedParent {
+        version: expected.version,
+        state_root: &expected.state_root,
+        chain_id: anchor.chain_id,
+    };
+    match chain184_wallet::ledger_instance(&anchor.domain)? {
+        Some(instance) => chain184_wallet::execute_native_for_head(
+            parent, batch, &instance, &expected, mode, workers,
+        ),
+        None => {
+            wire::execute_native_for_head(parent, batch, &anchor.domain, &expected, mode, workers)
         }
     }
 }
