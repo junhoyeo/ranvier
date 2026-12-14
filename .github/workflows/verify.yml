@@ -48,6 +48,9 @@ jobs:
           "$py" tools/generate_lending_receipt_vectors.py --check
           "$py" tools/generate_v3_aggregate_vectors.py --check
           "$py" proofs/chain184-native-validation-experiment/test_prepare.py
+          rustc --edition 2021 --test proofs/chain184-native-validation-experiment/pin_memo.rs \
+            -o "$RUNNER_TEMP/native-pin-tests"
+          "$RUNNER_TEMP/native-pin-tests"
           "$py" -m unittest discover -s tools/witness-calibration/tests
           "$py" -m unittest discover -s qualification/bind-work
           "$py" -m unittest discover -s qualification/witness-size

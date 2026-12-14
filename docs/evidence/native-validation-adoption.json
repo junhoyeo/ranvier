@@ -1,0 +1,887 @@
+{
+ "scope": "Research only. Local VM host tests and SP1 6.10 executor-only RV64 runs of the native prologue/epilogue experiment. No proof, program key, chain, node or finality evidence. Equal outputs here are not ordered-read parity, Block-STM adoption or a production qualification.",
+ "base_revision": "ad4ddbddaf73aa38394ee9e8ac88f36175136307",
+ "recorded_utc": "2026-12-14T00:13:36Z",
+ "toolchains": {
+  "host": "cargo/rustc 1.97.1",
+  "rv64": "SP1 RV64 rustc 1.96.0-dev (guest/rv64/toolchain), cargo 1.97.1, --offline --locked"
+ },
+ "historical_note": "native-prologue-epilogue.json and the tables in NATIVE-PROLOGUE-EPILOGUE.md describe older builds and stay valid for them. Nothing here replaces or re-pins them; aptos-vm.patch is unchanged.",
+ "vm_trees": {
+  "canonical_overlay_vm": {
+   "tree_sha256": "e290dc4bdd9f38219b19088ab873201ba9425016ff1f771378c4903eb7aaef88"
+  },
+  "cached_pin": {
+   "patch": "proofs/chain184-native-validation-experiment/aptos-vm.patch",
+   "patch_sha256": "ef814f686686b49b02c0be1ab1c4559ce0e8b20ac6bfe14f95c089949b47a3ad",
+   "tree_sha256": "d86595437cb5403ed9ef967612dfc73c743d54eac8088e57f099f40f608f4577"
+  },
+  "exact_pin": {
+   "patch": "proofs/chain184-native-validation-experiment/aptos-vm-exact-pin.patch",
+   "patch_sha256": "02caf2f12eb070b09eb80fde7a70c92b63ff8d958b586e74451542cea74280ce",
+   "helper": "proofs/chain184-native-validation-experiment/pin_memo.rs",
+   "helper_sha256": "18dd3056818c14546dac251457c3527f400586eb5e689600ef557b1f7e45ff45",
+   "tree_sha256": "fb4955a4109b14c94b4341a80cddc3e03ce7ee710ecad96b2843303f89289d47",
+   "applies_on": "cached_pin plus the helper file",
+   "note": "Exact-pin research tree only. A comment and unit-test-name correction changed these source digests after the recorded runs; the measured ELF records specify their own inputs.",
+   "recorded_tree_before_wording_update": "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4"
+  }
+ },
+ "new_or_changed_sources_sha256": {
+  "proofs/chain184-native-validation-experiment/aptos-vm-exact-pin.patch": "02caf2f12eb070b09eb80fde7a70c92b63ff8d958b586e74451542cea74280ce",
+  "proofs/chain184-native-validation-experiment/pin_memo.rs": "18dd3056818c14546dac251457c3527f400586eb5e689600ef557b1f7e45ff45",
+  "proofs/chain184-native-validation-experiment/exact-pin-census.rs": "8a71b0abf344a280582caaf858ba9bd89b0ec5fd16f470a8494fb922daf28b1c",
+  "proofs/chain184-native-validation-experiment/compare_adoption.py": "5a068f26d96b213496c627568fcb2a0203c94a21f8cf93835e7b022e8509b4aa",
+  "proofs/chain184-native-validation-experiment/prepare.py": "9857e45395e4b5ad8e62ef20e1a62f05d455f8622025f389c7960d9ab800264b",
+  "proofs/chain184-native-validation-experiment/test_prepare.py": "e2e486d889e3084cd5880d5b19cbfa103507dcdf79bbe579a2de1ebf1d5ca021",
+  "crates/ranvier-aptos-executor/tests/native_validation_adoption.rs": "e51e5b8a77e511daa3d0ecef4bf1cfea37fc9fb77229b45edd178041ff083cde",
+  "crates/ranvier-aptos-executor/tests/support/native_validation_cases.rs": "9f41c55dbb47c9b28fef43043c889da223ac4e0eeb804284cf2c987d9a113769"
+ },
+ "unchanged_sources_sha256": {
+  "proofs/chain184-native-validation-experiment/aptos-vm.patch": "ef814f686686b49b02c0be1ab1c4559ce0e8b20ac6bfe14f95c089949b47a3ad",
+  "proofs/chain184-native-validation-experiment/build_guest.sh": "f9bbf5b4eaae7879b5c8b498ac183b150b34fd6ae2b62dd94308764745da17f3",
+  "proofs/chain184-settlement-draft/prepare_overlays.py": "0235e643f3506c25a5e0a14223d0a09bf1008c5102eb1d3a3e4c20fd11365717"
+ },
+ "stages": {
+  "a": "prepare.py, exit 0, input, patch and output tree digests checked",
+  "c": "prepare.py --exact-pin, exit 0, additionally helper copy, exact-pin patch and tree digests checked"
+ },
+ "pin_memo_unit_tests": {
+  "command": "rustc --edition 2021 --test proofs/chain184-native-validation-experiment/pin_memo.rs -o /tmp/pin_memo_tests && /tmp/pin_memo_tests",
+  "tests": 6,
+  "passed": 6,
+  "test_binary_sha256": "17bf92ac1970c074842b68a0c9dda83bd831145c88351ce0ae4c3b75c224627d"
+ },
+ "rv64_execute_only": {
+  "runner_sha256": "263ff2848393635737bf62b27895ad12286786c62e580899d1db557379fb95eb",
+  "fixtures": [
+   "1",
+   "10",
+   "100",
+   "w1"
+  ],
+  "new_builds_at_ad4ddbdd": {
+   "canonical_vm": {
+    "elf_sha256": "e58b5c839e42a4abe51f04b5978eaee5111406e8d2e9f62f331d3bd4b824900d",
+    "rows": {
+     "1": {
+      "cycles": 34332336,
+      "estimated_pgu": 40858646,
+      "exit": 0,
+      "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb"
+     },
+     "10": {
+      "cycles": 87543029,
+      "estimated_pgu": 91189475,
+      "exit": 0,
+      "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514"
+     },
+     "100": {
+      "cycles": 574385453,
+      "estimated_pgu": 552991491,
+      "exit": 0,
+      "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950"
+     },
+     "w1": {
+      "cycles": 40251144,
+      "estimated_pgu": 46533903,
+      "exit": 0,
+      "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680"
+     }
+    }
+   },
+   "cached_pin": {
+    "elf_sha256": "c051dea097749bbe8c35b922411902050baebb0fc8e93b906d1e83d01a8325ee",
+    "rows": {
+     "1": {
+      "cycles": 31879475,
+      "estimated_pgu": 39075807,
+      "exit": 0,
+      "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb"
+     },
+     "10": {
+      "cycles": 71164281,
+      "estimated_pgu": 76864256,
+      "exit": 0,
+      "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514"
+     },
+     "100": {
+      "cycles": 429986149,
+      "estimated_pgu": 421548477,
+      "exit": 0,
+      "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950"
+     },
+     "w1": {
+      "cycles": 36765059,
+      "estimated_pgu": 43885648,
+      "exit": 0,
+      "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680"
+     }
+    }
+   },
+   "exact_pin": {
+    "elf_sha256": "ab1b8828e110829823207d9a597759b9bcccae97398900ccf75698224a6a3834",
+    "rows": {
+     "1": {
+      "cycles": 31956014,
+      "estimated_pgu": 39158747,
+      "exit": 0,
+      "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb"
+     },
+     "10": {
+      "cycles": 72161707,
+      "estimated_pgu": 77795124,
+      "exit": 0,
+      "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514"
+     },
+     "100": {
+      "cycles": 439250397,
+      "estimated_pgu": 430104271,
+      "exit": 0,
+      "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950"
+     },
+     "w1": {
+      "cycles": 36937199,
+      "estimated_pgu": 44057072,
+      "exit": 0,
+      "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680"
+     }
+    },
+    "vm_tree_sha256": "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4",
+    "patch_sha256": "aa12d8aba05153f67bbb8746aceb6fd64842bfbf522cec256d413fbead87dd08"
+   }
+  },
+  "public_bytes_equal_across_builds_and_to_historical_reference": true,
+  "exact_pin_overhead_vs_cached_pin_at_100_payments": {
+   "cycles": 9264248,
+   "pgu": 8555794
+  },
+  "historical_elfs_rerun_with_retained_runner": {
+   "baseline_3d013659": {
+    "elf_sha256": "3d013659e34c5cb28ccd38d6aa23d05cdcac9df9c5f99fc8fdaa76e2ac64e586",
+    "rows": {
+     "1": {
+      "cycles": 33793367,
+      "estimated_pgu": 40408938,
+      "exit": 0,
+      "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb"
+     },
+     "10": {
+      "cycles": 83329365,
+      "estimated_pgu": 87652009,
+      "exit": 0,
+      "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514"
+     },
+     "100": {
+      "cycles": 536633327,
+      "estimated_pgu": 521339794,
+      "exit": 0,
+      "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950"
+     },
+     "w1": {
+      "cycles": 39337733,
+      "estimated_pgu": 45770031,
+      "exit": 0,
+      "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680"
+     }
+    }
+   },
+   "research_46f9ce9b": {
+    "elf_sha256": "46f9ce9b366399bfdc3b92f5737501c4e87f6681aaf57085453ea4df66aa8c76",
+    "rows": {
+     "1": {
+      "cycles": 31398308,
+      "estimated_pgu": 38680123,
+      "exit": 0,
+      "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb"
+     },
+     "10": {
+      "cycles": 67084036,
+      "estimated_pgu": 73436094,
+      "exit": 0,
+      "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514"
+     },
+     "100": {
+      "cycles": 393039548,
+      "estimated_pgu": 390471117,
+      "exit": 0,
+      "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950"
+     },
+     "w1": {
+      "cycles": 35921330,
+      "estimated_pgu": 43184803,
+      "exit": 0,
+      "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680"
+     }
+    }
+   },
+   "result": "counters and public bytes equal the integration tables in NATIVE-PROLOGUE-EPILOGUE.md and public_sha256 in native-prologue-epilogue.json"
+  },
+  "limits": "Executor counters, one build per variant, bit-reproducibility not checked, no proof. The guest cannot show which path ran.",
+  "integration_rerun": {
+   "source_commit": "97a5b0f62f0ba6787b517489684e86a9d1aacbe1",
+   "scope": "Independent clean source-stage rebuild of the research exact-pin variant; execute-only on the same four retained payment fixtures. No proof or deployment.",
+   "vm_tree_sha256": "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4",
+   "old_elf_sha256": "ab1b8828e110829823207d9a597759b9bcccae97398900ccf75698224a6a3834",
+   "rebuilt_elf_sha256": "613232ce79df18032ef14920a38cb5357852f93f198b3facba3e3e955167acd8",
+   "rebuilt_elf_bytes": 25888296,
+   "identical_elf": false,
+   "runner_sha256": "263ff2848393635737bf62b27895ad12286786c62e580899d1db557379fb95eb",
+   "rows": {
+    "1": {
+     "cycles": 31955100,
+     "estimated_pgu": 39150190,
+     "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb",
+     "exit": 0
+    },
+    "10": {
+     "cycles": 72155439,
+     "estimated_pgu": 77771170,
+     "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514",
+     "exit": 0
+    },
+    "100": {
+     "cycles": 439172865,
+     "estimated_pgu": 429918853,
+     "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950",
+     "exit": 0
+    },
+    "w1": {
+     "cycles": 36935173,
+     "estimated_pgu": 44046218,
+     "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680",
+     "exit": 0
+    }
+   },
+   "all_public_bytes_match_reference": true,
+   "counters_match_recorded_exact_pin": false,
+   "interpretation": "The committed compact patch reconstructed the same checked exact-pin VM source tree. The build contexts differed and the ELF/counter differences have not been attributed. No qualified artifact or key was changed."
+  },
+  "final_reviewed_source": {
+   "source_commit": "a6705bee0357e04f8c4f22707214fe631babf88c",
+   "vm_tree_sha256": "fb4955a4109b14c94b4341a80cddc3e03ce7ee710ecad96b2843303f89289d47",
+   "elf_sha256": "b7dab9bdefa3b760a9127d1a7ad5d24d1744d46da1ed40ea09de63349100654e",
+   "rows": {
+    "1": {
+     "cycles": 31954403,
+     "estimated_pgu": 39149665,
+     "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb",
+     "exit": 0
+    },
+    "10": {
+     "cycles": 72148049,
+     "estimated_pgu": 77765128,
+     "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514",
+     "exit": 0
+    },
+    "100": {
+     "cycles": 439132083,
+     "estimated_pgu": 429888478,
+     "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950",
+     "exit": 0
+    },
+    "w1": {
+     "cycles": 36933515,
+     "estimated_pgu": 44044854,
+     "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680",
+     "exit": 0
+    }
+   },
+   "scope": "Fresh build from the committed exact-pin stage, using the retained runner on the same four normal payment fixtures. Each 256-byte public output matched the historical reference; this is not a proof or a qualification of the ELF.",
+   "host_census": {
+    "expected_cases": 19,
+    "completed_cases": 19,
+    "problems": []
+   }
+  }
+ },
+ "host_tests": {
+  "profile": "debug test profile; one stage crate, only the aptos-vm path changed per build; canonical graph built from the checkout with --locked",
+  "binaries_sha256": {
+   "canonical/native_validation_adoption": "9692979d4014711cb288e5262b239111ab26a92bc05ffe3f861fa80b2fe79b33",
+   "baseline/native_validation_adoption": "0c1b3beb39f8ee605da53b208750409052a2fae426d0d428fe9c309d200ad2ad",
+   "baseline/native_validation_experiment": "78da0f73f7595f25dd7e86243cf0ee75d77da62b4aa18242c0f72dfdf6dd96c5",
+   "v1/native_validation_adoption": "9981c7d3a6d0f8d8e659478646af7cf7034143ccebb5143518392a081f9255a2",
+   "v1/native_validation_experiment": "1357f2d5f151f02a9c93952df3048637dcfc47f40f2d80337627443426d11457",
+   "v2/native_validation_adoption": "4db6834b231b5c0cf2a6a437c7205b36978e478baed0baec71e3f0150c84d895",
+   "v2/native_validation_census": "81bf09b98719e839cefd3ed3c32f881645060580586594e2a5d5fc150abbb080",
+   "v2/native_validation_experiment": "d30fe2ef5bc0792bc17f3957f68d42d343b565703de2527880abc01e2115677c"
+  },
+  "native_validation_experiment": {
+   "baseline": {
+    "fixtures": {
+     "1": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s"
+     },
+     "10": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s"
+     },
+     "100": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.36s"
+     },
+     "w1": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s"
+     }
+    },
+    "missing_fixture": {
+     "rc": 101,
+     "result": "test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    }
+   },
+   "v1": {
+    "fixtures": {
+     "1": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s"
+     },
+     "10": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s"
+     },
+     "100": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.09s"
+     },
+     "w1": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s"
+     }
+    },
+    "missing_fixture": {
+     "rc": 101,
+     "result": "test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    }
+   },
+   "v2": {
+    "fixtures": {
+     "1": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s"
+     },
+     "10": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s"
+     },
+     "100": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.49s"
+     },
+     "w1": {
+      "rc": 0,
+      "result": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s"
+     }
+    },
+    "missing_fixture": {
+     "rc": 101,
+     "result": "test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    }
+   }
+  },
+  "synthetic_matrix": {
+   "canonical": {
+    "result": {
+     "rc": 0,
+     "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 37.23s"
+    },
+    "runs": 19,
+    "skipped": [],
+    "problems": []
+   },
+   "baseline": {
+    "result": {
+     "rc": 0,
+     "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.24s"
+    },
+    "runs": 19,
+    "skipped": [],
+    "problems": []
+   },
+   "v1": {
+    "result": {
+     "rc": 0,
+     "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 36.55s"
+    },
+    "runs": 19,
+    "skipped": [],
+    "problems": []
+   },
+   "v2": {
+    "result": {
+     "rc": 0,
+     "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 39.93s"
+    },
+    "runs": 19,
+    "skipped": [],
+    "problems": []
+   }
+  },
+  "census_exact_pin_host_only": {
+   "result": {
+    "rc": 0,
+    "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 37.80s"
+   },
+   "rows": [
+    {
+     "case": "base",
+     "txns": 4,
+     "prologue_native": 60,
+     "prologue_rejected": 74,
+     "prologue_unsupported": 0,
+     "epilogue_native": 60,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 2771,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "base_full_batch",
+     "txns": 11,
+     "prologue_native": 239,
+     "prologue_rejected": 469,
+     "prologue_unsupported": 0,
+     "epilogue_native": 239,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 15113,
+     "pin_hashed": 986,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "sender_materialized",
+     "txns": 4,
+     "prologue_native": 60,
+     "prologue_rejected": 77,
+     "prologue_unsupported": 0,
+     "epilogue_native": 60,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 2822,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "sender_wrong_key",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 60,
+     "prologue_unsupported": 0,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "payer_wrong_key",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 60,
+     "prologue_unsupported": 0,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "sender_sequence_ahead",
+     "txns": 4,
+     "prologue_native": 45,
+     "prologue_rejected": 54,
+     "prologue_unsupported": 0,
+     "epilogue_native": 45,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 1921,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "sender_account_malformed",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 0,
+     "prologue_unsupported": 60,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "time_expired",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 60,
+     "prologue_unsupported": 0,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "chain_id_mismatch",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 60,
+     "prologue_unsupported": 0,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "payer_balance_zero",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 60,
+     "prologue_unsupported": 0,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "payer_balance_below_max_fee",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 60,
+     "prologue_unsupported": 0,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "payer_balance_exactly_max_fee",
+     "txns": 4,
+     "prologue_native": 15,
+     "prologue_rejected": 84,
+     "prologue_unsupported": 0,
+     "epilogue_native": 15,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 1411,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "holding_store_absent",
+     "txns": 4,
+     "prologue_native": 15,
+     "prologue_rejected": 45,
+     "prologue_unsupported": 0,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 30,
+     "pin_identity_hit": 1003,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "feature_fa_store_off",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 78,
+     "prologue_unsupported": 60,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 60,
+     "pin_identity_hit": 2839,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "feature_default_account_off",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 45,
+     "prologue_unsupported": 15,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "feature_default_account_and_sponsorship_off",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 0,
+     "prologue_unsupported": 60,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 493,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "feature_payload_v2_off",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 0,
+     "prologue_unsupported": 138,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 60,
+     "pin_identity_hit": 0,
+     "pin_hashed": 0,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "feature_abstraction_off",
+     "txns": 4,
+     "prologue_native": 0,
+     "prologue_rejected": 0,
+     "prologue_unsupported": 138,
+     "epilogue_native": 0,
+     "epilogue_unsupported": 60,
+     "pin_identity_hit": 0,
+     "pin_hashed": 0,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    },
+    {
+     "case": "feature_fee_statement_off",
+     "txns": 4,
+     "prologue_native": 60,
+     "prologue_rejected": 78,
+     "prologue_unsupported": 0,
+     "epilogue_native": 60,
+     "epilogue_unsupported": 0,
+     "pin_identity_hit": 2839,
+     "pin_hashed": 527,
+     "pin_unreadable": 0,
+     "pin_rejected": 0
+    }
+   ],
+   "problems": []
+  }
+ },
+ "matrix_comparison": {
+  "fixture": "batch-10 (retained parent, 10 payments + withdrawal)",
+  "cases": 19,
+  "feature_flag_cases": 6,
+  "comparator": "compare_adoption.py fails on missing, extra or malformed cases and on any output difference",
+  "output_mismatches_vs_canonical_vm_tree": {
+   "cached_pin": 0,
+   "exact_pin": 0
+  },
+  "upstream_vm_graph_vs_canonical_vm_tree": {
+   "output_mismatches": 0,
+   "reads": {
+    "identical": 83
+   }
+  },
+  "reads_cached_pin_and_exact_pin_vs_canonical_vm_tree": {
+   "classes": {
+    "identical": 8,
+    "overlay reads a strict subset": 1,
+    "overlay reads a strict superset": 43,
+    "same key set, different order or repeats": 31
+   },
+   "identical_for_both_variants": true,
+   "non_module_keys_that_differ": 0,
+   "modules_only_in_overlay_reads": {
+    "aptos_account": 38,
+    "bcs": 28,
+    "event": 8,
+    "features": 8,
+    "from_bcs": 43,
+    "fungible_asset": 38,
+    "hash": 43,
+    "object": 38,
+    "permissioned_signer": 38,
+    "transaction_fee": 43,
+    "vector": 43,
+    "account": 6,
+    "chain_id": 4
+   },
+   "modules_only_in_baseline_reads": {
+    "guid": 1
+   },
+   "per_case": [
+    {
+     "case": "base",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 4,
+     "overlay_reads_more": 0,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "base_full_batch",
+     "blocks": 11,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 10,
+     "overlay_reads_more": 0,
+     "overlay_reads_less": 1
+    },
+    {
+     "case": "chain_id_mismatch",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "feature_abstraction_off",
+     "blocks": 4,
+     "identical": 4,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 0,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "feature_default_account_and_sponsorship_off",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "feature_default_account_off",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "feature_fa_store_off",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 4,
+     "overlay_reads_more": 0,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "feature_fee_statement_off",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 4,
+     "overlay_reads_more": 0,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "feature_payload_v2_off",
+     "blocks": 4,
+     "identical": 4,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 0,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "holding_store_absent",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 1,
+     "overlay_reads_more": 3,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "payer_balance_below_max_fee",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "payer_balance_exactly_max_fee",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 1,
+     "overlay_reads_more": 3,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "payer_balance_zero",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "payer_wrong_key",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "sender_account_malformed",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "sender_materialized",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 4,
+     "overlay_reads_more": 0,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "sender_sequence_ahead",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 3,
+     "overlay_reads_more": 1,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "sender_wrong_key",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    },
+    {
+     "case": "time_expired",
+     "blocks": 4,
+     "identical": 0,
+     "same_keys_other_order_or_repeats": 0,
+     "overlay_reads_more": 4,
+     "overlay_reads_less": 0
+    }
+   ]
+  },
+  "scope_of_reads": "Reads that reach the parent state view of single-transaction blocks. Not Block-STM captured reads."
+ },
+ "open": [
+  "Per-transaction Block-STM captured reads are not compared; the claim that module reads are recorded and validated is a code reading.",
+  "Ordered reads differ on native success paths; module read sets differ on rejected paths and one kept abort.",
+  "No run changes a framework module; nothing is evidence about speculative module dependencies or a framework change inside a block.",
+  "Native reads turn resolver and module-storage errors into 'run Move'. Resource-group read halts return the error without a failure flag; no source-supported contract that the fallback read meets the same halt. Reason against production adoption; not exercised.",
+  "Error ordering with several simultaneous faults is not covered.",
+  "Matrix does not cover permissioned/abstract signers, concurrent balances, refunds, overflow, multi-agent/script/orderless shapes.",
+  "No proof, program key, verifier or node activation; guests built once; hosted CI not run."
+ ]
+}
