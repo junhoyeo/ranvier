@@ -30,6 +30,8 @@ use ranvier_aptos_executor::{
 };
 use std::{collections::BTreeMap, fs};
 
+mod native_abi;
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SnapshotView {
     tag: [u8; 8],
@@ -117,6 +119,22 @@ fn validate_parent(bytes: &[u8], expected_root: &str) -> Result<(SnapshotView, u
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "compare-native-abi") {
+        ensure!(
+            args.len() == 3,
+            "usage: ranvier-genesis-module-audit compare-native-abi <candidate-bundle.bcs> <vendor-head-bundle.bcs>"
+        );
+        ensure!(
+            native_abi::run(
+                &fs::read(&args[1])?,
+                &fs::read(&args[2])?,
+                BUNDLE_SHA3,
+                sha3
+            )?,
+            "native ABI declarations differ from the vendor bundle"
+        );
+        return Ok(());
+    }
     ensure!(
         args.len() == 3,
         "usage: ranvier-genesis-module-audit <parent.bcs> <release-bundle.bcs> <profile.bcs>"
@@ -272,20 +290,7 @@ fn main() -> Result<()> {
     for (id, (module, _)) in &modules {
         for def in module.function_defs().iter().filter(|def| def.is_native()) {
             let name = module.identifier_at(module.function_handle_at(def.function).name);
-            let vector_bytecode = id.address()
-                == &move_core_types::language_storage::CORE_CODE_ADDRESS
-                && id.name().as_str() == "vector"
-                && [
-                    "empty",
-                    "length",
-                    "borrow",
-                    "borrow_mut",
-                    "push_back",
-                    "pop_back",
-                    "destroy_empty",
-                    "swap",
-                ]
-                .contains(&name.as_str());
+            let vector_bytecode = native_abi::is_vm_lowered(id, name.as_str());
             let key = (*id.address(), id.name().to_owned(), name.to_owned());
             ensure!(
                 vector_bytecode || (registry.contains(&key) && genesis_registry.contains(&key)),
