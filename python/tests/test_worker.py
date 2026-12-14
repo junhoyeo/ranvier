@@ -44,12 +44,14 @@ def test_in_process_worker_returns_bound_receipt(archive) -> None:
 
 
 @pytest.mark.parametrize("mode", ["sequential_only", "parallel_only", "both_comparison"])
-def test_native_receipt_matches_reference(archive, worker_binary, mode) -> None:
+def test_rust_reference_worker_matches_python_reference(archive, worker_binary, mode) -> None:
     manifest, state = manifest_and_state(archive)
     expected = InProcessWorker().execute(manifest, state)
     with SubprocessWorker(worker_binary) as worker:
-        assert worker.ping()["status"] == "ok"
+        health = worker.ping()
+        assert health["status"] == "ok"
         observed = worker.execute(manifest, state, mode=mode)
+        assert (health["backend"], health["backend_version"]) == (observed.worker_name, observed.worker_version)
     assert observed.digest == expected.digest
     assert observed.final_state_root == expected.final_state_root
 
@@ -74,7 +76,7 @@ def test_client_restarts_a_terminated_worker(worker_binary) -> None:
 
 
 @pytest.mark.skipif(not hasattr(signal, "SIGSTOP"), reason="requires POSIX process suspension")
-def test_stopped_native_worker_times_out(worker_binary) -> None:
+def test_stopped_subprocess_worker_times_out(worker_binary) -> None:
     with SubprocessWorker(worker_binary, timeout_s=0.5) as worker:
         assert worker.ping()["status"] == "ok"
         assert worker._process is not None

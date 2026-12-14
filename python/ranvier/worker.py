@@ -13,9 +13,11 @@ Two clients implement the same interface:
     compiled worker binary.
 
 ``SubprocessWorker``
-    Spawns the compiled Rust worker and speaks the wire protocol below. The same
-    protocol is spoken by the aptos backed executor, so the orchestrator does not
-    change when the production backend is enabled.
+    Speaks JSON-RPC to the configured binary. The bundled ``ranvier-worker``
+    runs the Rust reference executor; ``ping()`` reports its configured backend
+    name and version separately from the worker package version. The native
+    signed Aptos service uses a different interface. Client selection is not
+    evidence of native execution.
 """
 
 from __future__ import annotations

@@ -28,6 +28,7 @@
 
 use crate::coordinator::{Coordinator, IdempotencyKey, TransactionSpec};
 use crate::error::{Error, ErrorKind, Result};
+use crate::execution::SharedBackend;
 use crate::keys::{fresh_nonce, request_message, verify_hotkey_signature, Hotkey};
 use crate::miner::{Miner, SignedReceipt};
 use axum::body::Bytes;
@@ -239,13 +240,21 @@ fn signed_response(signed: &SignedReceipt, replayed: bool) -> Response {
         .into_response()
 }
 
+fn health_fields(role: &str, backend: &SharedBackend) -> BTreeMap<String, Json> {
+    BTreeMap::from([
+        ("status".into(), Json::Str("ok".into())),
+        ("role".into(), Json::Str(role.into())),
+        ("version".into(), Json::Str(crate::VERSION.into())),
+        ("backend".into(), Json::Str(backend.name().into())),
+        (
+            "backend_version".into(),
+            Json::Str(backend.version().into()),
+        ),
+    ])
+}
+
 async fn health_handler(State(service): State<Arc<MinerService>>) -> Response {
-    let mut map = BTreeMap::new();
-    map.insert("status".to_string(), Json::Str("ok".to_string()));
-    map.insert(
-        "role".to_string(),
-        Json::Str("miner".to_string()),
-    );
+    let mut map = health_fields("miner", service.miner.backend());
     map.insert(
         "hotkey".to_string(),
         Json::Str(service.miner.hotkey_address()),
@@ -257,10 +266,6 @@ async fn health_handler(State(service): State<Arc<MinerService>>) -> Response {
     map.insert(
         "scheme".to_string(),
         Json::Str(service.miner.hotkey().scheme_name().to_string()),
-    );
-    map.insert(
-        "backend".to_string(),
-        Json::Str(service.miner.backend().name().to_string()),
     );
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -472,10 +477,8 @@ impl CoordinatorService {
     }
 }
 
-async fn coordinator_health() -> Response {
-    let mut map = BTreeMap::new();
-    map.insert("status".to_string(), Json::Str("ok".to_string()));
-    map.insert("role".to_string(), Json::Str("coordinator".to_string()));
+async fn coordinator_health(State(service): State<Arc<CoordinatorService>>) -> Response {
+    let mut map = health_fields("coordinator", service.coordinator.backend());
     map.insert("miner".to_string(), Json::Null);
     let mut headers = HeaderMap::new();
     headers.insert(
