@@ -244,9 +244,12 @@ fn health_fields(role: &str, backend: &SharedBackend) -> BTreeMap<String, Json> 
     BTreeMap::from([
         ("status".into(), Json::Str("ok".into())),
         ("role".into(), Json::Str(role.into())),
-        ("version".into(), Json::Str(env!("CARGO_PKG_VERSION").into())),
+        ("version".into(), Json::Str(crate::VERSION.into())),
         ("backend".into(), Json::Str(backend.name().into())),
-        ("backend_version".into(), Json::Str(backend.version().into())),
+        (
+            "backend_version".into(),
+            Json::Str(backend.version().into()),
+        ),
     ])
 }
 

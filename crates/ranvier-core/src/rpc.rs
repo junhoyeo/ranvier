@@ -183,13 +183,25 @@ mod tests {
     #[test]
     fn ping_distinguishes_worker_version_from_configured_backend_version() {
         let request = parse_request(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).unwrap();
-        let mut worker = Worker::new(ReferenceExecutor::new("custom-reference", "test-vm-revision"));
+        let mut worker = Worker::new(ReferenceExecutor::new(
+            "custom-reference",
+            "test-vm-revision",
+        ));
         let response = worker.handle(&request).unwrap();
         let result = response.get("result").unwrap();
-        assert_eq!(result.get("protocol").and_then(Json::as_i64), Some(PROTOCOL_VERSION));
-        assert_eq!(result.get("version").and_then(Json::as_str), Some(env!("CARGO_PKG_VERSION")));
-        assert_eq!(result.get("backend").and_then(Json::as_str), Some("custom-reference"));
-        assert_eq!(result.get("backend_version").and_then(Json::as_str), Some("test-vm-revision"));
+        assert_eq!(result.get("protocol").and_then(Json::as_i64), Some(1));
+        assert_eq!(
+            result.get("version").and_then(Json::as_str),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+        assert_eq!(
+            result.get("backend").and_then(Json::as_str),
+            Some("custom-reference")
+        );
+        assert_eq!(
+            result.get("backend_version").and_then(Json::as_str),
+            Some("test-vm-revision")
+        );
     }
 
     #[test]
@@ -240,7 +252,7 @@ mod tests {
             r#"{{"version":1,"network_domain":"test","epoch":0,"round":0,
                 "parent_state_root":"{}",
                 "gas_parameters":{{"max_gas_per_tx":100,"gas_unit_price":1}},
-                "vm":{{"name":"ranvier-reference","version":"0.1.0"}},
+                "vm":{{"name":"local-reference","version":"test-revision"}},
                 "policy_module":{{"address":"0xranvier","module":"payment_vault","version":1}},
                 "block_context":{{"height":1,"hash":"{}","timestamp_secs":10}},
                 "transactions":[{{"index":0,"sender":"alice","sequence_number":0,
@@ -253,13 +265,19 @@ mod tests {
             manifest_text, state_text
         );
         let request = parse_request(&request).unwrap();
-        let response = worker().handle(&request).unwrap();
+        let mut server = Worker::new(ReferenceExecutor::new("local-reference", "test-revision"));
+        let ping = parse_request(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).unwrap();
+        let health = server.handle(&ping).unwrap();
+        let health = health.get("result").unwrap();
+        let response = server.handle(&request).unwrap();
         let result = response.get("result").unwrap();
         assert_eq!(
             result.get("mode").unwrap().as_str(),
             Some("both_comparison")
         );
         let receipt = crate::models::ResultReceipt::from_json(result.get("receipt").unwrap()).unwrap();
+        assert_eq!(health.get("backend").and_then(Json::as_str), Some(receipt.worker_name.as_str()));
+        assert_eq!(health.get("backend_version").and_then(Json::as_str), Some(receipt.worker_version.as_str()));
         assert_eq!(
             result.get("output_digest").unwrap().as_str().unwrap(),
             receipt.digest()

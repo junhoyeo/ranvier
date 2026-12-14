@@ -140,14 +140,34 @@ async fn coordinator_health_reports_its_configured_executor_before_genesis() {
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
     let backend = Arc::new(InProcessBackend::new("test-reference", "custom-revision"));
-    let coordinator = Arc::new(Coordinator::new(archive, backend, CoordinatorConfig::default()));
+    let coordinator = Arc::new(Coordinator::new(
+        archive,
+        backend,
+        CoordinatorConfig::default(),
+    ));
     let service = Arc::new(CoordinatorService::new(coordinator));
-    let server = CoordinatorHttpServer::start(service, "127.0.0.1:0".parse().unwrap()).await.unwrap();
+    let server = CoordinatorHttpServer::start(service, "127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
     let health = SignedHttpClient::new(server.url()).health().await.unwrap();
-    assert_eq!(health.get("role").and_then(Json::as_str), Some("coordinator"));
-    assert_eq!(health.get("version").and_then(Json::as_str), Some(env!("CARGO_PKG_VERSION")));
-    assert_eq!(health.get("backend").and_then(Json::as_str), Some("test-reference"));
-    assert_eq!(health.get("backend_version").and_then(Json::as_str), Some("custom-revision"));
+    assert_eq!(health.get("status").and_then(Json::as_str), Some("ok"));
+    assert_eq!(
+        health.get("role").and_then(Json::as_str),
+        Some("coordinator")
+    );
+    assert_eq!(health.get("miner"), Some(&Json::Null));
+    assert_eq!(
+        health.get("version").and_then(Json::as_str),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        health.get("backend").and_then(Json::as_str),
+        Some("test-reference")
+    );
+    assert_eq!(
+        health.get("backend_version").and_then(Json::as_str),
+        Some("custom-revision")
+    );
     server.shutdown().await;
 }
 

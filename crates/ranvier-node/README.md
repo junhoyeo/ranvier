@@ -27,8 +27,9 @@ of `ranvier-node` speak the reference protocol in both builds.
 The existing Rust miner and coordinator `GET /health` responses report the
 serving crate's package `version` and the configured executor's `backend` name
 and `backend_version`. The [reference worker](../ranvier-worker/README.md)
-reports the same distinction on `ping`. These are informational descriptors,
-not signed build attestations or L1 confirmations. They do not change the
+reports the same distinction on `ping`. Health metadata is unauthenticated and
+self-reported: a backend version is a VM label, not a binary digest, signed
+build attestation or L1 confirmation. They do not change the
 native HTTP service, signed receipts or their encodings.
 
 ## Build and test

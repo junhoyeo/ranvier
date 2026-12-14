@@ -15,7 +15,7 @@ response per request on stdout, diagnostics on stderr. The worker exits 0 on
 
 | Method | Result |
 | --- | --- |
-| `ping` | Status, worker name, crate `version`, `protocol` (currently 1), and the configured executor’s `backend` name and `backend_version`. |
+| `ping` | Status, worker name, `ranvier-core` package `version` (the shared workspace version), `protocol` (currently 1), and the executor’s `backend` name and `backend_version`. |
 | `execute` | Executes one manifest with the reference executor. |
 | `shutdown` | Stops the loop. No response is written. |
 
