@@ -14,7 +14,7 @@ without new transactions.
 | --- | --- | --- |
 | #283 | Provisional v3 exit ABI/limits bound to the exact spec | Merged earlier. The generic vault/resolver and spec commitment carry it; v3 Forge suite passes |
 | #284 | v6 variable-deposit cost schema and cap, provisional values | Merged earlier. Unchanged; the candidate profile keeps the provisional coefficients and is not called calibrated |
-| #285 | Rebuild the secondary-holder genesis on the final framework, two reproductions | Done on the final #326 recipe. Two clean builds agree; `audit-genesis` rechecks the #285 holder, escrow, supply, principal, feature and publisher invariants and found the mutable exit package, now fixed (policy 2) |
+| #285 | Rebuild the secondary-holder genesis on the final framework, two reproductions | Done locally for the accepted `cbc24b90…` candidate. Two clean builds agree; `audit-genesis` checks holder, escrow, supply, principal, feature and publisher invariants. The candidate uses immutable exit-package policy 2; that does not imply global capability closure. |
 | #286 | Root-specific authority/asset inventory and limits | Merged earlier. Profile module pins and the genesis audit cover the candidate root |
 | #287 | Synthetic PV/manifest/envelope Forge harness, reproducible codec, negatives | Imported and adapted (24 tests) against the retained direct-child `NativeAtomicVaultV3`, not the aggregate vault; the codec regenerates both fixture files byte-for-byte. CI compares the bytes and runs the Forge suites |
 | #288 | Real guest issuance and 906-byte public values without a prebound instance | Superseded by `proofs/general-move-v3`: deposit issuance runs in the guest, the instance comes from bind, and native/RV64 bytes match. Real proof of the candidate is the qualification below |
@@ -56,7 +56,7 @@ distinguishes active follow-ups from historical or deprecated work.
 | #276 | Escrow, governance-hardening and publisher patches are byte-identical in the v3 recipe; the secondary patch is the reviewed variant. Four #276 holder-store Move tests absent from that variant run against the final framework through `tools/v3-integration-move-tests` (the `transaction_fee` filter selects 16 tests, all passing: 13 in `0x1::transaction_fee` and 3 `stake` fee tests), next to the executor's untransferable, frozen, non-concurrent holder reader |
 | #277 | Measurement kept; default activation removed (#292/#295) |
 | #281 | Superseded by `v3_withdrawals`, `v3_accounting` and `v3_fees`, which authenticate the boundary from actual VM outputs and state |
-| #285 | Its zero-bootstrap patch is byte-identical in the recipe; its genesis checks are re-run against the final framework by `audit-genesis` (#316's requirement) |
+| #285 | Its zero-bootstrap patch is byte-identical in the current recipe. `audit-genesis` checks the freshly built current state, not the historical #285 parent. This is the local readback portion of #316, not its production authority gate; see the [snapshot and reader map](v3-escrow-genesis-diagnostic-history.md#current-secondary-holder-candidate-316). |
 | #287 | Imported (see table above) |
 | #288 | Superseded by `proofs/general-move-v3` (see table above) |
 | #295 | Included (see table above) |
