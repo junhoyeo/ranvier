@@ -126,7 +126,10 @@ principal is read only from deposit-record prefixes
 place after principal is paid and after escape. A delayed bind can still
 succeed with a fresh anchor, but a vault that never binds has no pre-init
 escape. These tests use a mock verifier and native precompiles; they do not
-provide a recovery authority or guarantee someone will produce a bind proof.
+provide a recovery authority or guarantee someone will produce a bind proof. The [offline
+bind-plan check](../../qualification/prebind-context/README.md) can prepare the
+height-one inputs from a predicted CREATE address before paying the reserve.
+It does not authenticate the future deployment or make the reserve recoverable.
 
 **Acyclic graph as implemented.** With arrows from inputs to derived values:
 instance-independent genesis bytes with no instance → `genesisRoot` pinned by
