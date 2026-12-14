@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -28,6 +30,7 @@ from ranvier import (
 from ranvier.models import (
     CanonicalizationError,
     EventRecord,
+    MAX_SAFE_INTEGER,
     StateWrite,
     STATUS_ABORT,
     STATUS_SUCCESS,
@@ -57,6 +60,16 @@ def test_canonical_json_rejects_unsafe_integers() -> None:
 def test_canonical_json_rejects_non_string_keys() -> None:
     with pytest.raises(CanonicalizationError):
         canonical_json({1: "one"})
+
+
+@pytest.mark.parametrize("value", ["\ud800", {"\ud800": 1}, {"a": [{"\udfff": 1}]}])
+def test_canonical_json_rejects_text_that_is_not_utf8_in_values_and_keys(value) -> None:
+    with pytest.raises(CanonicalizationError):
+        canonical_json(value)
+
+
+def test_canonical_json_keeps_valid_non_ascii_text_unchanged() -> None:
+    assert canonical_json({"\u00e9": "\U0001f600", "a": 1}) == b'{"a":1,"\xc3\xa9":"\xf0\x9f\x98\x80"}'
 
 
 def test_digest_hex_matches_sha256_of_canonical_bytes() -> None:
@@ -204,6 +217,183 @@ def test_receipt_rejects_unknown_fields() -> None:
     payload["extra"] = 1
     with pytest.raises(ValidationError):
         ResultReceipt.from_dict(payload)
+
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+PARITY_RECEIPT = json.loads((FIXTURES / "parity_batch.json").read_text())["receipt"]
+ABSENT = object()
+MAX = MAX_SAFE_INTEGER
+
+# Edits of the v1 receipt in fixtures/parity_batch.json, keyed by a dotted path. Result 0 is a
+# success with three writes and an event; results 3 and 6 are aborts. ABSENT deletes the key and
+# any other value replaces it. Each edit of INVALID_RECEIPT_EDITS must be a ValidationError.
+INVALID_RECEIPT_EDITS = {
+    "version": [ABSENT, None, True, 0, 2, 1.0, "1"],
+    "extra": [1],
+    "mode": ["sequential_only"],
+    "metrics": [{}],
+    "manifest_digest": [ABSENT, "ab", "AB" * 32],
+    "worker_name": [ABSENT, 7, "", "\ud800"],
+    "worker_version": [ABSENT, "", "\udfff"],
+    "total_gas_used": [ABSENT, True, 1.5, -1, MAX + 1, 478],
+    "transactions": [ABSENT, None, {}, "x", []],
+    "transactions.0": [None, []],
+    "transactions.0.extra": [1],
+    "transactions.0.index": [ABSENT, True, 0.0, -1, 1, MAX + 1],
+    "transactions.0.status": [ABSENT, 0, "other", "SUCCESS"],
+    "transactions.0.abort_code": [ABSENT, 0, 5],
+    "transactions.0.gas_used": [ABSENT, True, 1.5, -1, MAX + 1],
+    "transactions.0.sequence_number": [ABSENT, True, 1.5, -1, MAX + 1],
+    "transactions.0.writes": [ABSENT, None, {}, "x"],
+    "transactions.0.events": [ABSENT, None, {}, "x"],
+    "transactions.3.abort_code": [ABSENT, None, True, 1.5, 0, -1, MAX + 1],
+    "transactions.3.status": ["success", "other"],
+    "transactions.0.writes.0": [None, "k", [], {}, {"key": "k", "extra": 1}]
+    + [{"key": "k", "deleted": flag} for flag in (None, 0, 1, 1.0, "true", "false", "", [], {})]
+    + [{"key": "k", "deleted": True, "value": value} for value in (0, 1, "", "x", False, [], {})],
+    "transactions.0.writes.0.key": [ABSENT, 7, "", "\ud800"],
+    "transactions.0.events.0": [
+        None, [], {"type": "t"}, {"data": {}}, {"type": "t", "data": {}, "extra": 1},
+    ],
+    "transactions.0.events.0.type": [ABSENT, 7, "", "\ud800"],
+    "transactions.0.events.0.data": [ABSENT, None, [], "x"],
+}
+# Forms that stay valid: an abort code at both ends of its range, a discard, empty lists, a
+# deletion with an absent or null value, and every JSON leaf the canonical profile can encode.
+VALID_RECEIPT_EDITS = {
+    "transactions.3.abort_code": [1, MAX],
+    "transactions.3.status": ["discard"],
+    "transactions.0.writes": [[]],
+    "transactions.0.events": [[]],
+    "transactions.0.writes.0": [
+        {"key": "k", "deleted": True},
+        {"key": "k", "deleted": True, "value": None},
+    ],
+    "transactions.0.writes.0.value": [None, MAX, -MAX, "text", [1, {"a": None}], {"a": {"b": True}}],
+    "transactions.0.events.0.data": [{}, {"amount": MAX}],
+}
+# Values the canonical profile refuses: floats, integers outside the safe range, text that is not
+# UTF-8 (as a value or as a mapping key), bytes and non string mapping keys.
+NONCANONICAL_LEAVES = [
+    1.5, 1.0, float("nan"), float("inf"), MAX + 1, -MAX - 1, "\ud800", {"\ud800": 1}, b"x", {1: "x"},
+    [1, {"a": 1.5}], {"a": {"b": [MAX + 1]}},
+]
+
+
+def _edited_receipt(path: str, value: object) -> dict:
+    raw = copy.deepcopy(PARITY_RECEIPT)
+    *parents, last = path.split(".")
+    node = raw
+    for part in parents:
+        node = node[int(part)] if isinstance(node, list) else node[part]
+    if isinstance(node, list):
+        node[int(last)] = value
+    elif value is ABSENT:
+        del node[last]
+    else:
+        node[last] = value
+    return raw
+
+
+def _edits(table: dict) -> list:
+    return [
+        pytest.param(path, value, id=f"{path}={'<absent>' if value is ABSENT else repr(value)}")
+        for path, values in table.items()
+        for value in values
+    ]
+
+
+@pytest.mark.parametrize("path,value", _edits(INVALID_RECEIPT_EDITS))
+def test_receipt_decoder_rejects_malformed_v1_receipts(path, value) -> None:
+    with pytest.raises(ValidationError):
+        ResultReceipt.from_dict(_edited_receipt(path, value))
+
+
+@pytest.mark.parametrize("path,value", _edits(VALID_RECEIPT_EDITS))
+def test_receipt_decoder_keeps_valid_forms(path, value) -> None:
+    receipt = ResultReceipt.from_dict(_edited_receipt(path, value))
+    assert ResultReceipt.from_dict(receipt.to_dict()) == receipt
+    assert len(receipt.digest) == 64
+
+
+@pytest.mark.parametrize(
+    "status,code,valid",
+    [
+        (STATUS_SUCCESS, None, True),
+        (STATUS_SUCCESS, 0, False),
+        (STATUS_SUCCESS, 1, False),
+        (STATUS_ABORT, 1, True),
+        (STATUS_ABORT, MAX, True),
+        (STATUS_ABORT, None, False),
+        (STATUS_ABORT, 0, False),
+        (STATUS_ABORT, -1, False),
+        (STATUS_ABORT, True, False),
+        (STATUS_ABORT, MAX + 1, False),
+        ("discard", 3, True),
+        ("discard", None, False),
+        ("discard", 0, False),
+        ("other", None, False),
+    ],
+)
+def test_result_status_and_abort_code_must_pair(status, code, valid) -> None:
+    raw = {
+        "index": 0,
+        "status": status,
+        "abort_code": code,
+        "gas_used": 0,
+        "sequence_number": 0,
+        "writes": [],
+        "events": [],
+    }
+    if valid:
+        assert TransactionResult.from_dict(raw).to_dict() == raw
+    else:
+        with pytest.raises(ValidationError):
+            TransactionResult.from_dict(raw)
+
+
+@pytest.mark.parametrize("decoder", [ResultReceipt, TransactionResult, StateWrite, EventRecord])
+@pytest.mark.parametrize("raw", [None, [], "x", 1, True, {1: 0, "x": 1}])
+def test_receipt_decoders_reject_non_objects_and_non_string_field_names(decoder, raw) -> None:
+    with pytest.raises(ValidationError):
+        decoder.from_dict(raw)
+
+
+@pytest.mark.parametrize("leaf", NONCANONICAL_LEAVES, ids=repr)
+@pytest.mark.parametrize(
+    "path,wrap",
+    [
+        ("transactions.0.writes.0.value", lambda leaf: leaf),
+        ("transactions.0.events.0.data", lambda leaf: {"leaf": leaf}),
+    ],
+)
+def test_receipt_decoder_rejects_leaves_the_canonical_profile_cannot_encode(path, wrap, leaf) -> None:
+    with pytest.raises(CanonicalizationError):
+        canonical_json(wrap(leaf))
+    with pytest.raises(ValidationError):
+        ResultReceipt.from_dict(_edited_receipt(path, wrap(leaf)))
+
+
+@pytest.mark.parametrize(
+    "raw,canonical",
+    [
+        ({"key": "k"}, b'{"key":"k","value":null}'),
+        ({"key": "k", "value": None}, b'{"key":"k","value":null}'),
+        ({"key": "k", "value": 3, "deleted": False}, b'{"key":"k","value":3}'),
+        ({"key": "k", "deleted": True}, b'{"deleted":true,"key":"k"}'),
+        ({"key": "k", "deleted": True, "value": None}, b'{"deleted":true,"key":"k"}'),
+    ],
+)
+def test_write_optional_forms_normalize_to_the_canonical_encoding(raw, canonical) -> None:
+    assert canonical_json(StateWrite.from_dict(raw).to_dict()) == canonical
+
+
+@pytest.mark.parametrize("name", ["parity_batch.json", "parity_gas_contention.json"])
+def test_parity_fixture_receipts_decode_to_their_committed_bytes(name) -> None:
+    fixture = json.loads((FIXTURES / name).read_text())
+    receipt = ResultReceipt.from_dict(fixture["receipt"])
+    assert canonical_json(receipt.to_dict()) == canonical_json(fixture["receipt"])
+    assert receipt.digest == fixture["expected"]["receipt_digest"]
 
 
 def test_idempotency_key_is_stable_across_gas_repricing(archive) -> None:

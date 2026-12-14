@@ -423,7 +423,7 @@ impl ReferenceExecutor {
         results: Vec<TransactionResult>,
         mode: Mode,
     ) -> Result<ExecutionOutcome, ExecError> {
-        let total_gas_used = results.iter().map(|item| item.gas_used).sum();
+        let total_gas_used = crate::models::checked_total_gas(&results)?;
         let receipt = ResultReceipt {
             manifest_digest: manifest.digest(),
             parent_state_root: state::state_root(parent_state),
