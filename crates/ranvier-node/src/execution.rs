@@ -78,17 +78,9 @@ pub trait ExecutionBackend<Batch = InputManifest, State = Json, Outcome = Execut
 }
 
 /// The reference executor from the protocol core, called in process.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct InProcessBackend {
     executor: ReferenceExecutor,
-}
-
-impl Default for InProcessBackend {
-    fn default() -> Self {
-        Self {
-            executor: ReferenceExecutor::default(),
-        }
-    }
 }
 
 impl InProcessBackend {

@@ -755,7 +755,7 @@ mod tests {
                 &"ab".repeat(32),
                 101,
                 1,
-                Some(&ZERO_DIGEST.to_string()),
+                Some(ZERO_DIGEST),
             )
             .unwrap();
         let error = coordinator.submit(&second, Mode::SequentialOnly).unwrap_err();

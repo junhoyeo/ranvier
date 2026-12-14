@@ -253,14 +253,13 @@ fn hotkey(arguments: &Arguments) -> Result<Hotkey> {
 }
 
 fn mode(arguments: &Arguments) -> Result<Mode> {
-    match arguments.value("mode").unwrap_or("sequential_only") {
-        value => Mode::parse(value).ok_or_else(|| {
-            Error::validation(format!(
-                "--mode: expected sequential_only, parallel_only, or both_comparison, received {}",
-                value
-            ))
-        }),
-    }
+    let value = arguments.value("mode").unwrap_or("sequential_only");
+    Mode::parse(value).ok_or_else(|| {
+        Error::validation(format!(
+            "--mode: expected sequential_only, parallel_only, or both_comparison, received {}",
+            value
+        ))
+    })
 }
 
 fn replay_mode(arguments: &Arguments) -> Result<ReplayMode> {

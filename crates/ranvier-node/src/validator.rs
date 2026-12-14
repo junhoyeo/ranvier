@@ -1210,14 +1210,14 @@ mod tests {
             replay: ReplaySummary::default(),
         };
         let score = validator
-            .score(accepted.clone(), 500, "miner", "profile", &ZERO_DIGEST.to_string())
+            .score(accepted.clone(), 500, "miner", "profile", ZERO_DIGEST)
             .unwrap();
         assert_eq!(score.correctness, 1);
         assert_eq!(score.deadline_compliance, 1);
         assert!(score.utility > 0.0);
 
         let late = validator
-            .score(accepted, 5_000, "miner", "profile", &ZERO_DIGEST.to_string())
+            .score(accepted, 5_000, "miner", "profile", ZERO_DIGEST)
             .unwrap();
         assert_eq!(late.deadline_compliance, 0);
         assert_eq!(late.utility, 0.0);
@@ -1307,7 +1307,7 @@ mod tests {
         rejected.outcome.accepted = false;
         let publisher = CheckpointPublisher::new(archive, 1, "validator:test");
         let checkpoint = publisher
-            .build(&[accepted.clone(), rejected], 0, 1, &ZERO_DIGEST.to_string())
+            .build(&[accepted.clone(), rejected], 0, 1, ZERO_DIGEST)
             .unwrap();
         assert_eq!(checkpoint.entries.len(), 1);
         assert_eq!(checkpoint.entries[0].manifest_digest, accepted.manifest_digest);

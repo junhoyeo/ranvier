@@ -111,7 +111,7 @@ async fn the_full_pipeline_archives_a_checkpoint_without_an_extrinsic() {
             std::slice::from_ref(&score),
             0,
             1,
-            &ZERO_DIGEST.to_string(),
+            ZERO_DIGEST,
         )
         .unwrap();
     assert_eq!(checkpoint.entries.len(), 1);
@@ -363,7 +363,7 @@ async fn a_checkpoint_without_entries_still_round_trips() {
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
     let publisher = CheckpointPublisher::new(archive.clone(), 1, "validator:e2e");
     let checkpoint = publisher
-        .persist(&[], 0, 1, &ZERO_DIGEST.to_string())
+        .persist(&[], 0, 1, ZERO_DIGEST)
         .unwrap();
     assert_eq!(checkpoint.entries.len(), 0);
     let restored = CheckpointManifest::from_json(&checkpoint.to_json()).unwrap();
