@@ -1,6 +1,20 @@
 # Implementation and work-in-progress status
 
-This is a historical snapshot as of December 6, 2026, at main `6af5a0a`. Measurements and PR states below refer to that snapshot and their pinned fixtures; later changes may supersede them. At that snapshot, every PR linked below had merged into main unless marked as an open draft. Merging did not qualify any of this work: the guest crates remain labelled source-only and not proof eligible, and nothing is deployed or funded.
+## Later private-chain settlements
+
+These are three separate qualification runs. Each ran on a private chain and checked the payout against a stored GRANDPA justification. Block heights are local to each chain.
+
+| Run | Accepted transition and payout | Claim block | Justification block |
+| --- | --- | ---: | ---: |
+| [#205, v2](evidence/private-native-settlement-qualification.md) | Issuance and payment/withdrawal heads; 40,000 test rao paid to the diagnostic beneficiary | 4,241 | 4,608 |
+| [#326, recursive v3](evidence/recursive-aggregation-326-local.md) | Bind and two-child application aggregate; 40,000 test rao paid | 2,722 | 3,072 |
+| [#283–#296, changed-genesis recursive v3 candidate](evidence/issues-283-296-integration.md#immutable-candidate-qualification) | Fresh chain, separately pinned guest and aggregate key; bind, settlement and a payout of 40,000 test rao | 2,472 | 2,560 |
+
+The runs do not establish public-chain settlement, an externally audited genesis or verifier, a reproducible build of the qualified guest, or authority to deploy or handle funds. They do not pay a claim on any other chain. [#31](https://github.com/junhoyeo/ranvier/issues/31) tracks settlement binding; [#316](https://github.com/junhoyeo/ranvier/issues/316) and [#329](https://github.com/junhoyeo/ranvier/issues/329) record remaining genesis and release decisions.
+
+## December 6 historical snapshot
+
+The rest of this document describes December 6, 2026, at main `6af5a0a`. Measurements and PR states below refer to that snapshot and their pinned fixtures; later changes may supersede them. At that snapshot, every PR linked below had merged into main unless marked as an open draft. Merging did not qualify any of this work: the guest crates remain labelled source-only and not proof eligible, and nothing is deployed or funded.
 
 After that snapshot, main `0fdcb30` includes [#271](https://github.com/junhoyeo/ranvier/pull/271), a local verifier optimization, and [#270](https://github.com/junhoyeo/ranvier/pull/270), a v3 transition codec, not an integrated v3 settlement. Their inclusion does not qualify the guest or establish settlement.
 
@@ -83,7 +97,7 @@ First-party code is licensed under AGPL-3.0-or-later after [#202](https://github
 
 Hosted GitHub Actions jobs are blocked by an account billing or spending-limit failure, first recorded on December 4, 2026. The last successful hosted run was on December 3. Runs on December 6 still end in seconds with the annotation "The job was not started because an Actions budget is preventing further use." PRs merged since then had no hosted result. Some record local runs of the `verify.yml` steps in their descriptions and some record only partial local checks. For example, [#199](https://github.com/junhoyeo/ranvier/pull/199) records local Move and executor checks before its merge into the feature branch. Local runs do not replace hosted CI.
 
-A live L1-accepted payment settlement remains outstanding. The settlement contract now pins the chain-adapted verifier (#206), and the local proof passed it in a verifier-only run. Still missing are a proof bound to a real publication and accepted head, an audited genesis, a reproducible build of the proved ELF, and a funded deployment qualification. The [40,000-rao withdrawal](https://github.com/junhoyeo/ranvier/issues/31) remains unpaid; see also [#147](https://github.com/junhoyeo/ranvier/pull/147). These items are not resolved by local execution measurements.
+At this snapshot the settlement contract pinned the chain-adapted verifier (#206), and the local proof had passed it in a verifier-only run. There was no proof bound to a real publication and accepted head, audited genesis, reproducible build of the proved ELF, or funded deployment qualification. The [40,000-rao withdrawal request](https://github.com/junhoyeo/ranvier/pull/147) had not been paid. For the later payouts on separate private chains, see [the qualification records above](#later-private-chain-settlements).
 
 ## Other merged work not covered above
 

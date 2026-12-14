@@ -2,7 +2,7 @@
 
 Ranvier is a research prototype of a Move-VM validity rollup for Bittensor's Subtensor. Signed Move transactions execute off-chain on the pinned Aptos Move VM. The v3 proving path requires serial execution; the legacy native service also has a Block-STM experiment. The same pinned VM, built with patched guest dependencies, is compiled into an SP1 6.10.0 RV64 guest, and Solidity contracts for the Subtensor EVM are written to accept a Groth16 proof of that execution before a settlement head advances. TAO deposits are meant to enter through an L1 inbox contract.
 
-**This is not a public deployment and has not been externally audited. Issue #205 completed a private-chain v2 deposit-to-withdrawal test, including a 40,000-rao payout authenticated against stored GRANDPA finality. Production v3 integration remains unfinished. Do not deposit public-network assets into this prototype.**
+**This is not a public deployment and has not been externally audited. Separate private v2 and v3 runs accepted proofs and paid test withdrawals. The [settlement records](docs/STATUS.md#later-private-chain-settlements) identify the tested profiles and stored GRANDPA justifications. Production v3 qualification remains unfinished. Do not deposit public-network assets into this prototype.**
 
 The repository started as a Bittensor subnet reference model: a coordinator, miner and validator that replay batches and score latency. That model is still in the code and still tested, but it is the legacy track.
 
@@ -10,7 +10,7 @@ The repository started as a Bittensor subnet reference model: a coordinator, min
 
 | Track | State | Start here |
 | --- | --- | --- |
-| **Rollup path** (current work): sparse-witness SP1 guests, proof-binding and settlement contracts, L1 inbox | Private v2 settlement and payout were demonstrated in #205. The general v3 guest and its accounting, forced inclusion, DA and exits still require integration and qualification. | [Status](docs/STATUS.md), [architecture](docs/ARCHITECTURE.md), [`proofs/chain184-settlement-draft`](proofs/chain184-settlement-draft/README.md), [`contracts/tao-proof`](contracts/tao-proof/README.md) |
+| **Rollup path** (current work): sparse-witness SP1 guests, proof-binding and settlement contracts, L1 inbox | Private v2 and v3 fixtures reached settlement and payout. This does not qualify production accounting, forced inclusion, data availability or exits. | [Status](docs/STATUS.md), [architecture](docs/ARCHITECTURE.md), [`proofs/chain184-settlement-draft`](proofs/chain184-settlement-draft/README.md), [`contracts/tao-proof`](contracts/tao-proof/README.md) |
 | **Native payment service**: signed Move payments under scoped spending grants, with a durable SQLite ledger, a Block-STM miner and an independent serial validator on loopback | Runs locally with test assets. These service runs do not produce a witness or proof; rollup guest experiments are separate. | [Native process guide](crates/ranvier-node/NATIVE_HTTP.md), [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md), [standalone VM execution](crates/ranvier-node/NATIVE_EXECUTION.md) |
 | **Legacy reference subnet model**: Rust and Python reference executors, hinted replay, latency scoring, unsigned Subtensor call encoding | Kept for protocol and incentive experiments. It does not run the Aptos VM or Block-STM. | [Legacy reference subnet model](#legacy-reference-subnet-model) |
 
@@ -18,12 +18,12 @@ The [documentation index](docs/README.md) lists the design notes, evidence files
 
 ## What is not established
 
-- **Private v2 settlement completed.** [#205](https://github.com/junhoyeo/ranvier/issues/205) accepted issuance and payment/withdrawal heads, then paid 40,000 test rao. The beneficiary was an uncontrolled diagnostic address. This is private-chain evidence, not public v3 deployment qualification.
+- **Private v2 settlement completed.** [#205](https://github.com/junhoyeo/ranvier/issues/205) accepted issuance and payment/withdrawal heads, then paid 40,000 test rao. Control of the diagnostic beneficiary was not established. This is private-chain evidence, not public v3 deployment qualification.
 - **The early payment Groth16 proof is synthetic test evidence.** Its publication and predecessor are synthetic. A chain-adapted verifier accepted it on a private, network-isolated spec-498 chain in a verifier-only run. That run is not a publication-bound settlement, a payout or finality. See [the proof record](docs/evidence/payment-groth16-1d71844.md) and [the verifier run](contracts/tao-proof/qualification/PAIRED-HISTORY.md).
 - **The proved ELF has not been reproduced.** Rebuilds from pinned sources produce different ELF bytes, and the existing proof does not authenticate them ([#197](https://github.com/junhoyeo/ranvier/issues/197), [evidence](proofs/chain184-settlement-draft/reproducibility-evidence.md)).
 - **The guest assumes parent modules were verified.** An authenticated parent root proves module bytes, not that they passed the bytecode verifier. No audited genesis establishes that assumption ([design note](docs/design/VERIFY-ONCE.md)).
-- **No batch proof.** Batch numbers in the status page are RV64 execution steps, not proof times or prover costs.
-- **No custody.** There is no funded deployment, TAO escrow, enforceable withdrawal claim, forced inclusion or terminal exit on Subtensor. No local balance is redeemable TAO or Alpha.
+- **Execution measurements are not proofs.** The December 6 batch numbers are RV64 execution steps. The later private v3 runs separately produced and submitted aggregate proofs for their pinned inputs; these records do not establish a general prover cost.
+- **No public custody.** There is no funded public deployment, public TAO escrow, or enforceable public withdrawal, forced-inclusion or terminal-exit claim. No local balance is redeemable TAO or Alpha.
 - **No public consensus or data availability.** The local coordinator chooses the head.
 - **Hosted CI is not running.** GitHub Actions jobs have not started since an account budget block in early December 2026; see [status](docs/STATUS.md#verification-and-open-settlement-work). Merges since then rely on local gate runs.
 - **DeFi packages are local ports.** The CLMM, lending and Ethereum typed-action code is unaudited and not production-ready.
@@ -36,7 +36,7 @@ The test profile and legacy AptosCoin fixture are different native genesis state
 
 ## Implementation status
 
-See [current status](docs/STATUS.md) for settlement measurements, DeFi work, verification limits, and open settlement items.
+See [settlement status](docs/STATUS.md) for the later private qualification records and the dated December 6 measurements.
 
 | Component | What the implementation does | What this does not establish |
 | --- | --- | --- |
@@ -46,15 +46,15 @@ See [current status](docs/STATUS.md) for settlement measurements, DeFi work, ver
 | Subtensor | The Rust node archives actual local checkpoints. Its read-only HTTP client cannot submit transactions. Unsigned encoders are tested against [finalized Testnet metadata](https://github.com/junhoyeo/ranvier/issues/4#issuecomment-7351588663). | Local checkpoints and submission hashes do not prove inclusion or finality. A live result requires a network, NetUID, finalized block and storage readback. |
 | Custody and exits | The owner can withdraw unspent assets held in the Aptos Move vault. | That Move withdrawal does not redeem TAO or subnet alpha on Subtensor. It does not provide public Subtensor custody or exit rights. |
 | SP1 guests | `proofs/` holds SP1 6.10.0 RV64 guest and host probe crates. The chain184 payment guest links the same `ranvier-aptos-executor` crate as the native path and was executed and proved locally on one pinned capture. | One fixture is not a general transition proof. The guest READMEs mark the crates source-only and not proof eligible. Step counts are not proof times. |
-| Settlement contracts | `contracts/tao-proof` holds the statement codec, fail-closed settlement wiring, the deposit inbox and redemption contracts, and byte-pinned SP1 Groth16 verifiers including a spec-498 port. Foundry tests and private spec-498 runs exercise them. | Nothing is deployed to a public chain. The pins bind code identity, not audit status. The private #205 v2 heads and payout do not qualify this branch's v3 draft. |
+| Settlement contracts | `contracts/tao-proof` holds the statement codec, fail-closed settlement wiring, the deposit inbox and redemption contracts, and byte-pinned SP1 Groth16 verifiers including a spec-498 port. Foundry tests and private spec-498 runs exercise them. | Nothing is deployed to a public chain. The pins bind code identity, not audit status. Each private qualification applies to its pinned chain, verifier and inputs only. |
 
 ## Architecture
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the whole system. This section is a summary.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) maps the December 6 system. This section summarizes its main components.
 
-**Rollup path:** the design has four stages, and each one exists only as local code. (1) The native service below executes an ordered signed batch on the pinned Aptos VM. (2) A sparse witness opens the state rows the batch touches against the parent root. (3) An SP1 RV64 guest re-executes the batch on that witness and commits public values binding the parent, the result and the deposit and withdrawal accounting. (4) A settlement contract on the Subtensor EVM checks those values against its own storage and the inbox's deposit records, calls a pinned Groth16 verifier, and only then advances its head. All four stages have run for the private v2 #205 flow. The same complete flow under the general v3 design remains open. [Batched settlement](docs/design/BATCHED-SETTLEMENT.md) is a design proposal with an execution-only prototype.
+**Rollup path:** the design has four stages. (1) The native service below executes an ordered signed batch on the pinned Aptos VM. (2) A sparse witness opens the state rows the batch touches against the parent root. (3) An SP1 RV64 guest re-executes the batch on that witness and commits public values binding the parent, the result and the deposit and withdrawal accounting. (4) A settlement contract on the Subtensor EVM checks those values against its own storage and the inbox's deposit records, calls a pinned Groth16 verifier, and only then advances its head. All four stages ran on pinned fixtures for private v2 and recursive v3 qualifications. The native loopback service does not automatically build or submit these proofs. The earlier [batched settlement study](docs/design/BATCHED-SETTLEMENT.md) is an execution-only prototype.
 
-The intended execution program is one general Move VM guest: the same ELF handles payments, lending, swaps and arbitrary contract publication. The component guests in `proofs/` are transitional diagnostics. [#326](https://github.com/junhoyeo/ranvier/issues/326) proposes parallel compressed proofs of contiguous chunks and one lightweight recursive aggregator producing the final Groth16 proof.
+The intended execution program is one general Move VM guest: the same ELF handles payments, lending, swaps and arbitrary contract publication. The component guests in `proofs/` are transitional diagnostics. In the [#326 private run](docs/evidence/recursive-aggregation-326-local.md), the host produced compressed proofs of two contiguous chunks and the recursive aggregator bound them in the final Groth16 proof.
 
 **Native service:** a signed submitter sends an ordered batch to the coordinator. The coordinator supplies its authenticated parent snapshot to the miner and validator. Only the coordinator writes the ledger. A retry with the original key, parent and signed bytes returns the original receipt after a restart. This service uses separate processes, real loopback HTTP and local test assets; it does not connect to a public chain.
 
@@ -419,7 +419,7 @@ serial and parallel replay both verify the same receipt.
 
 ## Remaining work
 
-- The rollup path's open items are listed in [status](docs/STATUS.md#verification-and-open-settlement-work): a full v3 proof accepted on L1, an audited genesis, a reproducible general guest build and deployment qualification. The private v2 publication-bound milestone is complete.
+- The [private v2 and v3 milestones](docs/STATUS.md#later-private-chain-settlements) do not qualify public deployment. An audited genesis and verifier, a reproducible general guest build and public settlement qualification remain open.
 - Measure with larger native states and real service workloads before treating local timings as capacity. The native ledger currently materializes a full parent snapshot; the database commit, peer validation, and VM intervals are different costs.
 - Public deployment would require authenticated canonical-state distribution, network and identity policy beyond trusted loopback peers, and enforceable custody, proof and exit rules. Publishing a checkpoint is not a substitute for these.
 - The [manual SDK Testnet acceptance procedure](docs/testnet-operator.md) covers a finalized checkpoint and weight readback on an owned subnet. Real Ranvier receipts still require verified wallet recovery, funding, an eligible UID and separate owner approval for each transaction. Native Rust writes remain disabled.

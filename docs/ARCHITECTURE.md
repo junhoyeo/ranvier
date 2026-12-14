@@ -1,14 +1,8 @@
 # Ranvier architecture
 
-An end-to-end map for a new engineer. It describes `main` at `0fdcb30`
-(December 6, 2026) and says, for every stage, whether it runs on `main`, exists
-only in an open pull request, or has not been built. For measurements and
-day-to-day progress see [STATUS.md](STATUS.md); for every other document see the
-[docs index](README.md).
+This map describes `main` at `0fdcb30` on December 6, 2026. Read the diagrams, PR states and lifecycle table below as of that commit. For later results, including accepted v2 and v3 proofs and payouts on separate private chains, see [private-chain settlement records](STATUS.md#later-private-chain-settlements). For the current repository entry points see the [README](../README.md) and [docs index](README.md).
 
-**Read this first.** Ranvier is a prototype. Nothing here is deployed on a
-public chain, no proof has ever advanced an L1 head, and no withdrawal has been
-paid. Do not deposit TAO or subnet alpha.
+**This prototype is not a public deployment. Do not deposit TAO or subnet alpha.**
 
 ## What Ranvier is trying to be
 
