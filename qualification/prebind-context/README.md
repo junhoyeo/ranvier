@@ -30,16 +30,23 @@ Verifier/native precompiles in the test harness are not target-runtime evidence.
 ## Run offline
 
 From the repository root, use the [generated native inputs](../../tools/v3-integration-native/README.md#compile-check)
-and set `PARENT` to the generated candidate `parent.bcs`.
+and set `PARENT` to the generated candidate `parent.bcs`. Set `RUN_ROOT` to an
+existing directory on approved build storage. Verify the mount and available
+space first: a directory name alone does not identify the device. The example
+uses a fresh target and temporary directory there; it does not create the root
+or default to the checkout's `target` directory.
 
 ```sh
 set -eu
 : "${PARENT:?Set PARENT to the local candidate parent.bcs}"
+: "${RUN_ROOT:?Set RUN_ROOT to an existing directory on approved build storage}"
 repo=$PWD
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+run_root=$(CDPATH= cd -- "$RUN_ROOT" && pwd -P)
+work=$(mktemp -d "$run_root/prebind.XXXXXX")
+export CARGO_TARGET_DIR="$work/target" TMPDIR="$work/tmp"
+mkdir "$TMPDIR"
 profile=proofs/general-move-v3/profile/profile.bcs
 manifest=tools/v3-integration-native/Cargo.toml
-work=$(mktemp -d)
 cargo +1.97.1 build --locked --offline --manifest-path "$manifest" \
   --example prebind_context --bin ranvier-v3-integration-native
 "$CARGO_TARGET_DIR/debug/examples/prebind_context" "$profile" \
@@ -50,9 +57,10 @@ cargo +1.97.1 build --locked --offline --manifest-path "$manifest" \
 ```
 
 The builder refuses an existing output directory. `capture` compares full-state
-and sparse execution and checks the post-root. CI is configured to run this
-example against a freshly generated genesis and check the portable SHA-256
-record; it does not fetch private receipts or run a prover. Linux can use
+and sparse execution and checks the post-root. CI is configured to check the
+supplied anchor-85 plan against a freshly generated genesis and the portable
+SHA-256 record. That step does not check the separate anchor-102 control or
+run either request on RV64. It fetches no private receipts and runs no prover. Linux can use
 `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ## What the retained fixture establishes
@@ -77,12 +85,36 @@ of 424 blocks at the recorded inclusion height is within that deployment's
 10,000-block limit. This is an arithmetic check, not a finality or future
 inclusion guarantee.
 
-Using the public inputs and anchor 102 reproduced the recorded bind request.
-For anchor 85 the witness, writes and post-parent matched the control. The
-decoded public values differed only in `anchorBlock`. Both requests reproduced
-the native public bytes on the retained generic guest (`4664d52f…`, execute-only).
-The committed [digests](expected.sha256) are for the counterfactual, not a proof
-that it was submitted or accepted on a chain.
+These are historical fixture measurements, not a fresh run of the Rust example.
+The independent fixture construction reproduced the recorded request at anchor
+102. At anchor 85 the witness, writes and post-parent matched the control, and
+only `anchorBlock` differed in the decoded public values. Both requests matched
+the corresponding native public bytes on the retained generic guest
+(`4664d52f…`, execute-only).
+
+For a public cross-check, use the repository’s decoder from the root:
+
+```sh
+python3 tools/recursive-integration/public_values.py \
+  contracts/tao-proof/test/vectors/recursive-283-296-bind.public
+```
+
+This is the one-child bind **aggregate**. Its vault, queue, instance, genesis
+root/version and zero-length forced prefix agree with the public plan and
+pinned profile. With that empty prefix, `forcedAccTo` is the queue’s initial
+checkpoint. The record contains anchor **102**, not **85**. It does not contain
+the deployer nonce or the inbox address. Reading it does not verify a proof or
+reserve a nonce.
+
+To qualify a new executable, generate and capture both the supplied plan and a
+separate copy with `anchor_block` set to 102, each in a new output directory.
+Check anchor 85 against [expected.sha256](expected.sha256) and anchor 102 against
+the [recorded request and public-value pins](../bind-work/pins.json). Compare
+the envelope, witness, VM outputs and post-parent bytes across the two captures;
+the decoded child public values must differ only in `anchorBlock`. Then check
+each exact request against its own native result on the pinned RV64 guest.
+Neither the public comparison nor a matching constructor address replaces those
+execution gates.
 
 A different nonce or constructor key can produce a **self-consistent plan for
 a different vault or instance**. Before any real use, independently check the
