@@ -39,6 +39,7 @@ from .models import (
     Transaction,
     TransactionResult,
     canonical_json,
+    parse_reference_json,
     digest_hex,
     sha256_hex,
     ValidationError,
@@ -112,10 +113,7 @@ def state_to_json(state: Mapping[str, Any]) -> bytes:
 
 
 def state_from_json(blob: bytes | str) -> dict[str, Any]:
-    import json
-
-    raw = json.loads(blob)
-    return _normalize_state(raw)
+    return _normalize_state(parse_reference_json(blob))
 
 
 def _normalize_state(state: Mapping[str, Any]) -> dict[str, Any]:

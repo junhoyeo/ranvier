@@ -26,6 +26,21 @@ native service is documented under
 | `ranvier.benchmark` | Benchmark harness comparing the layered roles with a serial baseline. |
 | `ranvier.testnet`, `ranvier.testnet_weights` | Manual Bittensor Testnet acceptance procedure for a checkpoint and weights. |
 
+## Reading reference JSON
+
+`ranvier.models.parse_reference_json` accepts one UTF-8 JSON value. Object
+names must be unique after unescaping. Numbers must be integers in the signed
+safe range (`-(2^53-1)` through `2^53-1`), and strings must contain valid
+Unicode scalars. Whitespace, key order and valid escape spellings may vary;
+`canonical_json` still determines the bytes used for a commitment.
+
+The Python snapshot text reader, typed archive reads and worker response
+reader use this profile. A worker reply must have the integer ID the client
+sent and exactly one of `result` and `error`. The Rust worker ignores lines
+containing only JSON whitespace and parses other lines as received. Raw
+archive blobs are still read and hashed exactly as stored. This does not
+change the signed HTTP or native protocol, or set stdio frame or nesting limits.
+
 ## Install and test
 
 Python 3.10 or newer. From the repository root, as in the root README:
