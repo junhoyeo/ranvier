@@ -10,7 +10,9 @@
 use anyhow::{ensure, Context, Result};
 use ranvier_aptos_executor::{wire, StateSnapshot};
 use ranvier_core::Mode;
-use ranvier_node::native_ledger::{execute_for_anchor, Anchor, Head, Ledger, Receipt, WitnessLookup};
+use ranvier_node::native_ledger::{
+    execute_for_anchor, execute_for_head, Anchor, Head, Ledger, Receipt, WitnessLookup,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -88,11 +90,34 @@ fn miner_and_validator_agree_and_the_ledger_commits_a_wallet_transfer() -> Resul
 
     // The same calls, modes and worker counts the miner and validator roles make.
     let snapshot = ledger.pinned_snapshot()?;
-    let miner = execute_for_anchor(&flow.anchor, snapshot.bytes(), &a, Mode::ParallelOnly, 2)?;
-    let validator =
-        execute_for_anchor(&flow.anchor, snapshot.bytes(), &a, Mode::SequentialOnly, 1)?;
+    let miner = execute_for_head(
+        &flow.anchor,
+        &flow.genesis_head,
+        snapshot.bytes(),
+        &a,
+        Mode::ParallelOnly,
+        2,
+    )?;
+    let validator = execute_for_head(
+        &flow.anchor,
+        &flow.genesis_head,
+        snapshot.bytes(),
+        &a,
+        Mode::SequentialOnly,
+        1,
+    )?;
     assert!(evidence(&miner) == evidence(&validator));
     assert!(miner.outputs_bcs == file("a.out.bcs")?);
+    // A is a valid batch, but the next recorded head is not its parent.
+    assert!(execute_for_head(
+        &flow.anchor,
+        &flow.a_head,
+        snapshot.bytes(),
+        &a,
+        Mode::SequentialOnly,
+        1,
+    )
+    .is_err());
 
     // The coordinator's own transition from the same snapshot, then the
     // comparison it makes against the attested result, then the commit.

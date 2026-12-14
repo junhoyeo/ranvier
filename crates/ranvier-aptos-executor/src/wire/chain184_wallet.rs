@@ -588,6 +588,29 @@ pub fn execute_native(
     mode: Mode,
     workers: usize,
 ) -> Result<NativeOutput> {
+    execute_native_inner(parent, batch_bytes, instance, None, mode, workers)
+}
+
+/// Bind the canonical wallet envelope to the expected head before checking its parent and executing.
+pub fn execute_native_for_head(
+    parent: &[u8],
+    batch_bytes: &[u8],
+    instance: &[u8; 32],
+    expected: &ExpectedParent<'_>,
+    mode: Mode,
+    workers: usize,
+) -> Result<NativeOutput> {
+    execute_native_inner(parent, batch_bytes, instance, Some(expected), mode, workers)
+}
+
+fn execute_native_inner(
+    parent: &[u8],
+    batch_bytes: &[u8],
+    instance: &[u8; 32],
+    expected: Option<&ExpectedParent<'_>>,
+    mode: Mode,
+    workers: usize,
+) -> Result<NativeOutput> {
     ensure!(is_wallet_batch(batch_bytes), "not a wallet profile batch");
     let batch: super::Batch = bcs::from_bytes(batch_bytes).context("invalid wallet batch")?;
     ensure!(
@@ -597,6 +620,9 @@ pub fn execute_native(
             && bcs::to_bytes(&batch)? == batch_bytes,
         "wrong or noncanonical wallet batch envelope"
     );
+    if let Some(expected) = expected {
+        expected.check(batch.parent_version, &batch.parent_root, batch.chain_id)?;
+    }
     let txns = batch
         .transactions
         .iter()

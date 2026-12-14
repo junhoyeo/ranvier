@@ -21,7 +21,7 @@ use ranvier_core::{
     Mode,
 };
 use ranvier_node::native_ledger::{
-    execute_for_anchor, Anchor, Head, Ledger, PinnedSnapshot, Receipt,
+    execute_for_head, Anchor, Head, Ledger, PinnedSnapshot, Receipt,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -317,23 +317,14 @@ impl Service {
                         Role::Validator => (Mode::SequentialOnly, 1),
                         _ => unreachable!(),
                     };
-                    ensure!(
-                        w.submission.parent.epoch == c.config.anchor.epoch,
-                        "ledger epoch mismatch"
-                    );
-                    let out = execute_for_anchor(
+                    let out = execute_for_head(
                         &c.config.anchor,
+                        &w.submission.parent,
                         &w.snapshot,
                         &w.submission.batch,
                         mode,
                         threads,
                     )?;
-                    ensure!(
-                        out.parent_version == w.submission.parent.version
-                            && out.parent_root == w.submission.parent.state_root
-                            && out.chain_id == c.config.anchor.chain_id,
-                        "VM input did not match signed parent"
-                    );
                     Ok(Evidence {
                         batch_digest: out.batch_digest,
                         final_root: out.final_root,
