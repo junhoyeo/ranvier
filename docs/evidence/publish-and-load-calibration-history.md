@@ -48,6 +48,56 @@ attributed to the exact #268 generator head
 | fixed-match1000 | Verifier-fix rerun | 134,780,241 | 13,985 | 62,759 |
 | fixed-near | Verifier-fix rerun | 178,420,364 | 18,262 | 65,655 |
 
+## Isolated tool validation is separate from guest calibration
+
+[#313](https://github.com/junhoyeo/ranvier/pull/313) records a real build and inspection at
+[`9d653e6d`](https://github.com/junhoyeo/ranvier/tree/9d653e6db4b2f267355fd3f0f4426b695a73c2f4), the
+isolated successor to #268. It used Rust 1.97.1 locked/offline and Aptos CLI
+7.11.1. Three generated two-function modules compiled and were inspected:
+
+| Shape | Compiled module bytes | Instructions |
+| --- | ---: | ---: |
+| Baseline | 147 | 4 |
+| 64 padding bytes requested | 223 | 4 |
+| Five linear operations requested | 197 | 14 |
+
+Both incompatible option combinations were refused before a package was
+created. These are the **recorded #313 results**: not new compiler runs, not
+measurements on the exact #268 head, and not fees, verifier limits or RV64
+costs. The PR body does not pin the inspector binary, the compiled module
+hashes, or the complete table-count output. Relative to #268, #313 added the
+two generator rejections and reformatted the inspector.
+
+At [`73177ba0`](https://github.com/junhoyeo/ranvier/tree/73177ba08c0ce1fd6e4d405140aae5a26afa37af), the generator
+and inspector still have exactly the #313 Git blobs `79cb3980df1eacbca7a7354b8755a95a0c3fb948`
+and `c081349889a5bdcd271986514df74ba39383dd02`, respectively. The standalone executor
+manifest and lockfile changed. The 79 package records reachable in those two
+lockfiles from the inspector’s direct imports (`anyhow` 1.0.105 and
+`move-binary-format` 0.0.3 from Aptos `e33e3c1…`) agree on package identities,
+sources/checksums and dependency edges. That is a
+lockfile comparison, not evidence of identical enabled features, build flags
+or executable bytes.
+
+For an independent check of a **new** inspector run, these committed modules
+were disassembled offline with Aptos CLI 7.11.1 (macOS binary SHA-256
+`d1455419676e22e8df3a13021f56f774f5abf40cad6642892f8d322449ed1ba1`). Definition counts use the
+CLI’s `--disassembler-version v2` output and instruction counts use its `v1`
+numbered output; those option names are not bytecode versions. Both modules
+are bytecode v8:
+
+| Input | SHA-256 | Bytes | Function definitions | Instructions |
+| --- | --- | ---: | ---: | ---: |
+| [`refund_slot.mv`](../../fixtures/v3-storage-refund/refund_slot.mv) | `e4a5e1ffd00ecd0284fe234f46831d4bc36ed27751b89b42f023a4761b82bd5b` | 485 | 4 | 56 |
+| [`mem.mv`](../../proofs/hash-native-bench/fixtures/mem.mv) | `d7d4b44777eaaadaaf3d653b88117a793abe7feadacaf6c2d19b3c6e353d2246` | 193 | 2 | 5 |
+
+[`check.mv`](../../proofs/move-core-session/fixture/check.mv) is a **script**:
+CLI module-mode disassembly refused it; script mode accepted it. The two
+module rows above are CLI reference counts only. They do not verify the
+Rust inspector's function-handle or signature counts, or qualify the host or
+guest execution of a publish transaction. For the next Rust run retain the
+inspector binary hash, module hashes and complete stdout. Compare the fields
+above and report handle/signature counts separately.
+
 ## Retained fingerprints
 
 These SHA-256 values identify local evidence. They do not make the evidence
