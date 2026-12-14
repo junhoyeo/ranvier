@@ -184,6 +184,20 @@ class Measure(unittest.TestCase):
             with self.assertRaises(ValueError):
                 measure.load_cells(self.cells(Path(t), drop="module_sha3"))
 
+    def test_other_metric_is_required_when_selected(self):
+        sys.path.insert(0, str(TOOLS))
+        import measure
+        with tempfile.TemporaryDirectory() as t:
+            path = self.cells(Path(t))
+            with self.assertRaises(ValueError):
+                measure.load_cells(path, "clk")
+            spec = json.loads(path.read_text())
+            for cell, clk in zip(spec["cells"], (219780089, 219956789)):
+                cell["clk"] = clk
+            path.write_text(json.dumps(spec))
+            s = measure.secants(measure.load_cells(path, "clk"), "clk")
+            self.assertEqual((s[0]["metric"], s[0]["delta"]), ("clk", 176700))
+
 
 class Generator(unittest.TestCase):
     def test_reserved_publishers_rejected(self):

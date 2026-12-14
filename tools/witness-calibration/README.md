@@ -34,7 +34,7 @@ reserved publishers (below) instead of pinning the lab account, and
 | `check_pair.py` | Check a pair of export directories (manifest, compiler record, readset, artifacts) against independent pins. Expects chain id 4, 2 transactions, 8 prerequisites, as recorded. |
 | `preflight.py` | Check case, signed bytes, outputs, witness, observations, receipt and ELF against pins; copy them into a new private directory. |
 | `compare_public.py` | Compare a guest public value with the one rebuilt from the pinned case, outputs and observations. |
-| `measure.py` | Print secant slopes between fully pinned cells. Every field is required, none defaults to a clean control. |
+| `measure.py` | Print secant slopes between fully pinned cells, by default for `pgu`; a second argument such as `clk` selects another integer field. Every field is required, none defaults to a clean control. |
 | `tests/test_pipeline.py` | Offline synthetic positive and negative tests. |
 
 Tests: `python3 -m unittest discover -s tools/witness-calibration/tests`.
@@ -64,7 +64,7 @@ pins come from a source independent of the tool that produced the bytes.
 `tests/test_pipeline.py` runs make_case, preflight and compare_public in
 sequence on synthetic bytes, including mismatched pins.
 
-## Protocol
+## Protocol (retired lab formats)
 
 1. Generate sources with the generator and the pinned staging source
    (`large_packages.move`, SHA-256 `442da1db...fdfae`). Compile with the pinned
@@ -80,16 +80,21 @@ sequence on synthetic bytes, including mismatched pins.
    the post-execution Blob lookup, setup gas, host-side decoding. Do not add a
    slope to other whole-wrapper numbers.
 
-## Missing inputs (no real number is claimed)
+## Scope of these tools
 
-- A guest that takes the `Case`, witness and signed transactions. The retired
-  lab guest is not on main.
-- The exporter and capture code that produce `transactions.bcs`, `outputs.bcs`,
-  `manifest.json`, `witness.bcs`, `observations.bcs` and `receipt.bcs`. They
-  exist only on the replay branches above.
-- Independent pins for the fixture roots, and execute-only results.
+These tools check the #260 lab formats (the 280-byte `Case`, capture receipts,
+the lab public framing) and compute secants. The retired lab guest and its
+exporter are still not on main, so `make_case.py`, `check_pair.py`,
+`preflight.py` and `compare_public.py` have no live producer.
 
-The only existing numbers are the archived witness260 pair: 772,200 and
+The current-guest measurement lives in
+[`qualification/witness-size`](../../qualification/witness-size/README.md): a
+pinned ELF, signed workload cells on the pinned parent, execute-only runs and
+controls. Its driver writes the `cells.json` that `measure.py` reads, and
+`measure.py CELLS.json clk` reports the SP1 clock secants instead of PGU. See
+its `RESULTS.md` for the numbers and their limits.
+
+The only older numbers are the archived witness260 pair: 772,200 and
 776,266 bytes, 239,482,675 and 239,724,163 PGU, a secant of 59.392031
 PGU/byte. The cells differ in contents and roots, so it is confounded. The
 test suite reproduces that secant from synthetic files of those sizes.
