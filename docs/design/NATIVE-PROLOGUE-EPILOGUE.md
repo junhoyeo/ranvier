@@ -345,8 +345,12 @@ A later clean source stage at `97a5b0f6` reproduced the exact-pin VM tree
 `613232ce79df18032ef14920a38cb5357852f93f198b3facba3e3e955167acd8`). All four 256-byte public outputs matched their
 historical references. For 100 payments the rebuild measured 439,172,865 cycles
 and 429,918,853 estimated PGU, compared with 439,250,397 and 430,104,271 above.
-The difference has not been attributed. Do not use matching public bytes as a
-claim of bit-identical builds or identical cost. No program key was changed.
+The difference has not been attributed. A fresh build at `a6705bee`
+used the corrected pin-memo wording and host-only coverage checks. Its ELF was
+`b7dab9bdefa3b760a9127d1a7ad5d24d1744d46da1ed40ea09de63349100654e`; all four public
+outputs still matched. At 100 payments it measured 439,132,083 cycles and
+429,888,478 estimated PGU. Do not use matching public bytes as a claim of
+bit-identical builds or identical cost. No program key was changed.
 
 The retained historical ELFs `3d013659…` and `46f9ce9b…` were rerun with the same runner. Their
 counters and public bytes equal the older tables above and the older evidence JSON.

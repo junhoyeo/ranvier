@@ -256,6 +256,43 @@
    "all_public_bytes_match_reference": true,
    "counters_match_recorded_exact_pin": false,
    "interpretation": "The committed compact patch reconstructed the same checked exact-pin VM source tree. The build contexts differed and the ELF/counter differences have not been attributed. No qualified artifact or key was changed."
+  },
+  "final_reviewed_source": {
+   "source_commit": "a6705bee0357e04f8c4f22707214fe631babf88c",
+   "vm_tree_sha256": "fb4955a4109b14c94b4341a80cddc3e03ce7ee710ecad96b2843303f89289d47",
+   "elf_sha256": "b7dab9bdefa3b760a9127d1a7ad5d24d1744d46da1ed40ea09de63349100654e",
+   "rows": {
+    "1": {
+     "cycles": 31954403,
+     "estimated_pgu": 39149665,
+     "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb",
+     "exit": 0
+    },
+    "10": {
+     "cycles": 72148049,
+     "estimated_pgu": 77765128,
+     "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514",
+     "exit": 0
+    },
+    "100": {
+     "cycles": 439132083,
+     "estimated_pgu": 429888478,
+     "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950",
+     "exit": 0
+    },
+    "w1": {
+     "cycles": 36933515,
+     "estimated_pgu": 44044854,
+     "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680",
+     "exit": 0
+    }
+   },
+   "scope": "Fresh build from the committed exact-pin stage, using the retained runner on the same four normal payment fixtures. Each 256-byte public output matched the historical reference; this is not a proof or a qualification of the ELF.",
+   "host_census": {
+    "expected_cases": 19,
+    "completed_cases": 19,
+    "problems": []
+   }
   }
  },
  "host_tests": {
