@@ -151,7 +151,7 @@ jobs:
           export CARGO_PROFILE_TEST_DEBUG=0
           native=tools/v3-integration-native/Cargo.toml
           cargo build --locked --offline --manifest-path "$native" --bin genesis --bin audit-genesis \
-            --example bind_work_canonical --example witness_size_cells
+            --example bind_work_canonical --example witness_size_cells --example export_vendor_framework
           python3 tools/recursive-integration/prepare_genesis.py \
             --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16" \
             --aptos "$RUNNER_TEMP/aptos-bin/aptos" --genesis-builder "$CARGO_TARGET_DIR/debug/genesis" \
@@ -166,6 +166,9 @@ jobs:
           make -C tools/genesis-module-audit test
           make -C tools/genesis-module-audit run PARENT="$RANVIER_V3_PARENT" BUNDLE="$bundle" \
             PROFILE="$RANVIER_V3_PROFILE" REPORT="$RUNNER_TEMP/module-audit.json"
+          vendor="$RUNNER_TEMP/pinned-aptos-head.bcs"
+          "$CARGO_TARGET_DIR/debug/examples/export_vendor_framework" "$vendor"
+          make -C tools/genesis-module-audit abi BUNDLE="$bundle" VENDOR_HEAD="$vendor"
       - name: Compare staged publication evidence with the cold VM output
         shell: bash .github/ci/loopback-only {0}
         run: |

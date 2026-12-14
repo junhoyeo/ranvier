@@ -8,7 +8,7 @@ BUILD_PROFILE ?= dev
 PROFILE ?= $(CURDIR)/../../proofs/general-move-v3/profile/profile.bcs
 REPORT ?= $(CURDIR)/report.json
 
-.PHONY: lock graph test run
+.PHONY: lock graph test run abi
 
 lock:
 	$(CARGO) metadata --locked --offline --format-version 1 > /dev/null
@@ -21,7 +21,7 @@ graph: lock
 test: lock
 	$(CARGO) test --locked --offline
 
-# The tool always exits nonzero: it is not a certificate or an admission gate.
+# The state audit always exits nonzero: it is not a certificate or an admission gate.
 # `run` succeeds only when that exit is the final non-certifying one and a
 # report was printed; any earlier verification failure fails `run`.
 run: lock graph
@@ -31,3 +31,8 @@ run: lock graph
 	if [ $$rc -ne 1 ] || ! grep -Fxq 'Error: unqualified draft: no verifier certificate or admission decision produced' "$$dir/err"; then cat "$$dir/err" >&2; exit 1; fi; \
 	python3 -c 'import json, sys; r = json.load(sys.stdin); sys.exit(0 if r.get("completed") is True and r.get("status") == "UNQUALIFIED_DRAFT_NOT_A_CERTIFICATE" else 1)' < "$$dir/out" && \
 	cp "$$dir/out" "$(REPORT)" && echo "audit completed (not a certificate); report: $(REPORT)"
+
+# Compare candidate native declarations with the pinned vendor HEAD release.
+abi: graph
+	@test -n "$(BUNDLE)" && test -n "$(VENDOR_HEAD)" || { echo "set BUNDLE and VENDOR_HEAD" >&2; exit 2; }
+	$(CARGO) run --locked --offline --profile "$(BUILD_PROFILE)" -- compare-native-abi "$(BUNDLE)" "$(VENDOR_HEAD)"
