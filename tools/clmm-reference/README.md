@@ -17,6 +17,34 @@ python3 generate.py --seeds 1,2,3 --steps 18 --output vectors.json
 The generator is deterministic for the Python random implementation. `small.json`
 is a small integration fixture; `vectors.json` contains seeded longer sequences.
 
+## Published swap-step cases
+
+[`test_v3_swap_vectors.py`](test_v3_swap_vectors.py) checks the first four ordinary
+one-for-zero cases in [Uniswap v3-core v1.0.0, `SwapMath.spec.ts`](https://github.com/Uniswap/v3-core/blob/e3589b192d0be27e100cd0daaf6c97204fdb1899/test/SwapMath.spec.ts)
+(commit `e3589b192d0be27e100cd0daaf6c97204fdb1899`, test blob `2dbd9205e7d2ecb6c6eef0091fa5c5166b99bfc2`).
+The comparison uses the published amounts and fees, not a copied Solidity
+implementation. Run it with `python3 -m unittest -v test_v3_swap_vectors`.
+
+The starting price ratio is 1:1, liquidity is `2 * 10**18`, the amount specified
+is `10**18` raw units and the fee is 600 parts per million. The model encodes
+the price as `isqrt((numerator << 128) // denominator)` (Q64.64). This is the
+Q64 floor of the same ratio; it is **not** the Q64.96 price used by v3.
+
+| Case | Target ratio | Host result at the original raw token quantities |
+| --- | --- | --- |
+| Exact input and exact output, target reached | 101/100 | Output and fee agree. Input is 9,975,124,224,178,054 at Q64.64 versus 9,975,124,224,178,055 at Q64.96. The test checks the upward-target ceiling formula at both precisions, not a tolerance. |
+| Exact input, amount exhausted | 1000/100 | All three raw amounts agree; the price stays below the target. |
+| Exact output, requested amount received | 10000/100 | All three raw amounts agree; the price stays below the target. |
+
+Price precision and token units are separate. The [Move test](../../move-packages/ranvier-clmm/sources/swap_math.move)
+uses `2 * 10**9` and `10**9` units for the first three analogous cases. The
+host test checks those fixtures’ amount and fee values **at that scale**; it
+does not obtain them by rescaling rounded v3 outputs. In the capped exact-out
+case the Move test uses an input-price helper for its additional price bound,
+whereas upstream uses an output-price helper. The fourth ordinary v3 case is
+here as a host check, not a claimed Move vector. This is not a fresh Move VM
+run, a full v3 compatibility result, an audit or a proof.
+
 ## Contract
 
 Top-level `version`, `seeds`, and `cases` are followed by fresh-pool cases.

@@ -6,7 +6,8 @@
 //!   runs the serial baseline.
 //! * [`miner`] executes batches in process and attests the receipts.
 //! * [`validator`] replays, compares every semantic field, scores with the bounded
-//!   latency utility, and publishes checkpoints and weight commitments.
+//!   latency utility, and builds local checkpoints and weight commitments. It does
+//!   not submit them to Subtensor.
 //! * [`benchmark`] measures the node against the coordinator only baseline.
 //!
 //! [`execution`] separates the reference manifest/state contract used by network

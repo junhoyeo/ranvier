@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import sys
 
-from .models import CheckpointManifest
+from .models import CanonicalizationError, CheckpointManifest, ValidationError, parse_reference_json
 
 ENDPOINT = "wss://test.finney.opentensor.ai:443"
 GENESIS = "0x8f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd978263105"
@@ -103,7 +103,10 @@ async def status(raw, h):
 
 
 def load_checkpoint(path, digest):
-    cp = CheckpointManifest.from_dict(json.loads(path.read_bytes()))
+    try:
+        cp = CheckpointManifest.from_dict(parse_reference_json(path.read_bytes()))
+    except (CanonicalizationError, ValidationError) as exc:
+        raise ValueError(f"invalid checkpoint manifest: {exc}") from exc
     require(cp.version == 1 and cp.digest == digest, "checkpoint version or canonical digest mismatch")
     require(
         0 < cp.netuid < 65536 and cp.entries and cp.total_transactions > 0,
@@ -320,7 +323,7 @@ async def checkpoint_budget(raw, cp, h):
     return initial + field
 
 
-async def operate(raw, args):
+async def operate(raw, args, cp):
     from bittensor.keyfiles import Keypair
     from bittensor._transport.codec import ss58_decode
 
@@ -335,7 +338,7 @@ async def operate(raw, args):
         )
         emit(mode="read-only", block=h, height=height, **pins, **extra)
         return
-    cp = load_checkpoint(args.manifest, args.digest)
+    require(cp is not None, "expected a validated local checkpoint")
     if args.cmd in ("verify-checkpoint", "verify-weights") or args.action == "weights":
         receipt = await verify_checkpoint(raw, cp, args.checkpoint_block, args.checkpoint_tx)
         if args.cmd == "verify-checkpoint":
@@ -486,10 +489,11 @@ async def run(args):
         version("bittensor") == "11.3.7" and version("bittensor-core") == "0.1.14",
         "requires bittensor==11.3.7 and bittensor-core==0.1.14",
     )
+    cp = None if args.cmd == "status" else load_checkpoint(args.manifest, args.digest)
     from bittensor._transport.interface import SubstrateConnection
 
     async with SubstrateConnection(ENDPOINT, fallback_urls=[], max_retries=1) as raw:
-        await operate(raw, args)
+        await operate(raw, args, cp)
 
 
 def main():

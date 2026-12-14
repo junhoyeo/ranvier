@@ -24,6 +24,35 @@ documentation says it carries no verification or admission authority.
 | `tao_deposits`, `tao_reserves`, `tao_deposit_witness` | Ordered deposit prefix bytes, reserve conservation checks, and the chain-83 deposit witness vector. |
 | `alpha_effects` | Bytes for a narrow, fixture-specific Alpha effects commitment. |
 
+## Reference receipt and snapshot inputs
+
+The v1 receipt decoders check the field set and version before treating a
+record as a receipt. Positions, sequences, gas and total gas are nonnegative
+integers within the safe JSON range. Positions must match their order and
+per-transaction gas must add to the declared total without leaving that range.
+A successful result has no abort code; aborts and discards have positive codes.
+A write's optional `deleted` flag is a Boolean; a deletion has no non-null
+value. Events carry an object. These checks do not change the commitments of
+valid receipts, set AptosVM gas, or authenticate a submitted receipt.
+
+Use an object of `accounts`, `capabilities`, `objects` and `sequences` objects
+for a canonical reference snapshot. Both reference executors check the state
+before running the batch, including entries the batch does not use:
+
+- An account is an object with an integer `balance`; a sequence is an integer.
+  Both must be in `0..=2^53-1`.
+- A capability is an object. If supplied, `vault` and `agent` are strings,
+  `revoked` is a Boolean, and `allowed_recipients` is an array of strings.
+  `budget_total`, `budget_spent`, `expires_at`, `nonce_min`, `nonce_max` and
+  each element in the `nonces` array use the same unsigned safe-integer range.
+  Omitted fields keep their existing defaults. Extension fields are retained.
+- Objects can hold arbitrary canonical JSON for `read`. `hot_update` requires
+  an object with an integer `value`; other entries are not initialized counters.
+
+Valid snapshots are not rewritten. Python's helper still fills omitted
+sections before hashing; Rust hashes the supplied state. These execution
+checks do not migrate archives, authenticate a parent, or set transport limits.
+
 ## Test
 
 Part of the root workspace. From the repository root:

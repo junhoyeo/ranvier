@@ -7,7 +7,7 @@ or any independent auditor is byte identical.
 
 Canonical profile:
 
-* Object keys are sorted by Unicode code point and serialized with no whitespace.
+* Object keys are unique. For commitments they are sorted by Unicode code point and serialized with no whitespace.
 * Values are restricted to null, booleans, integers, strings, arrays, and objects.
   Floating point numbers and raw byte strings are rejected, because their textual
   representation is not stable across languages.
@@ -38,6 +38,7 @@ __all__ = [
     "ExecutionDivergenceError",
     "frozendict",
     "canonical_json",
+    "parse_reference_json",
     "digest_hex",
     "sha256_hex",
     "GasParameters",
@@ -57,6 +58,7 @@ __all__ = [
 
 
 MAX_SAFE_INTEGER = 2**53 - 1
+_SAFE_INTEGER_DIGITS = len(str(MAX_SAFE_INTEGER))
 HEX_DIGEST_LENGTH = 64
 ZERO_DIGEST = "0" * HEX_DIGEST_LENGTH
 
@@ -122,6 +124,14 @@ def _thaw(value: Any) -> Any:
     return value
 
 
+def _check_utf8(text: str, path: str) -> None:
+    if not text.isascii():
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise CanonicalizationError(f"{path}: string is not valid UTF-8") from exc
+
+
 def _canonicalize(value: Any, path: str = "$") -> Any:
     if value is None or isinstance(value, bool):
         return value
@@ -134,10 +144,7 @@ def _canonicalize(value: Any, path: str = "$") -> Any:
             f"{path}: floating point values are not canonical; use integers with an explicit unit"
         )
     if isinstance(value, str):
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError as exc:  # pragma: no cover - defensive
-            raise CanonicalizationError(f"{path}: string is not valid UTF-8") from exc
+        _check_utf8(value, path)
         return value
     if isinstance(value, (bytes, bytearray)):
         raise CanonicalizationError(f"{path}: bytes must be hex encoded before hashing")
@@ -146,6 +153,8 @@ def _canonicalize(value: Any, path: str = "$") -> Any:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise CanonicalizationError(f"{path}: object keys must be strings")
+            if not key.isascii():
+                _check_utf8(key, f"{path} (object key)")
             encoded[key] = _canonicalize(item, f"{path}.{key}")
         return encoded
     if isinstance(value, (list, tuple)):
@@ -163,6 +172,61 @@ def canonical_json(value: Any) -> bytes:
         ensure_ascii=False,
         allow_nan=False,
     ).encode("utf-8")
+
+
+def _parse_wire_integer(token: str) -> int:
+    # Reject tokens that cannot fit before converting to a Python integer.
+    if len(token) <= _SAFE_INTEGER_DIGITS + token.startswith("-"):
+        number = int(token)
+        if -MAX_SAFE_INTEGER <= number <= MAX_SAFE_INTEGER:
+            return number
+    raise CanonicalizationError("JSON integer exceeds the safe range")
+
+
+def _reject_noninteger(_token: str) -> Any:
+    raise CanonicalizationError("JSON numbers must be integers in the reference profile")
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise CanonicalizationError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _check_wire_strings(value: Any) -> None:
+    # json.loads accepts isolated UTF-16 surrogate escapes. Check decoded strings
+    # in place, including names, without copying the whole parsed document.
+    if isinstance(value, str):
+        _check_utf8(value, "JSON")
+    elif isinstance(value, list):
+        for item in value:
+            _check_wire_strings(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _check_utf8(key, "JSON object key")
+            _check_wire_strings(item)
+
+
+def parse_reference_json(data: bytes | str) -> Any:
+    """Decode one reference JSON value. Whitespace and member order need not be canonical."""
+    try:
+        # json.loads(bytes) also accepts UTF-16/32 and strips some BOMs. The wire is UTF-8.
+        text = data.decode("utf-8") if isinstance(data, bytes) else data
+        if not isinstance(text, str):
+            raise CanonicalizationError("expected UTF-8 bytes or a JSON string")
+        value = json.loads(
+            text, object_pairs_hook=_unique_object, parse_int=_parse_wire_integer,
+            parse_float=_reject_noninteger, parse_constant=_reject_noninteger,
+        )
+        _check_wire_strings(value)
+        return value
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CanonicalizationError(f"invalid reference JSON: {exc}") from exc
+    except RecursionError as exc:
+        raise CanonicalizationError("reference JSON exceeds the local parser's nesting capacity") from exc
 
 
 def sha256_hex(data: bytes) -> str:
@@ -203,6 +267,43 @@ def _require_str(value: Any, name: str, allow_empty: bool = False) -> str:
 def _require_keys(raw: Mapping[str, Any], allowed: Iterable[str], where: str) -> None:
     unknown = sorted(set(raw) - set(allowed))
     _require(not unknown, f"{where}: unknown fields {unknown}")
+
+
+def _require_wire_object(
+    raw: Any, where: str, required: tuple[str, ...], optional: tuple[str, ...] = ()
+) -> Mapping[str, Any]:
+    """Check an external JSON object against its exact field set.
+
+    A non object, a non string field name, an unknown field and a missing required
+    field are all a ValidationError, never a KeyError or a TypeError.
+    """
+
+    _require(isinstance(raw, Mapping), f"{where}: expected an object")
+    _require(all(isinstance(key, str) for key in raw), f"{where}: field names must be strings")
+    _require_keys(raw, (*required, *optional), where)
+    missing = [key for key in required if key not in raw]
+    _require(not missing, f"{where}: missing fields {missing}")
+    return raw
+
+
+def _require_array(value: Any, name: str) -> Any:
+    _require(isinstance(value, (list, tuple)), f"{name}: expected an array")
+    return value
+
+
+def _require_canonical_leaves(value: Any, name: str) -> None:
+    """Reject values that the canonical profile cannot encode.
+
+    Receipt decoders call this on the strings and free form JSON of a receipt (names,
+    write keys and values, event types and data), so that a float, an integer outside
+    the safe range, a string that is not UTF-8 or a non string mapping key fails at the
+    boundary instead of when the digest is computed.
+    """
+
+    try:
+        _canonicalize(value, name)
+    except CanonicalizationError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,6 +545,16 @@ class InputManifest:
 
 @dataclass(frozen=True, slots=True)
 class StateWrite:
+    """One write or one deletion inside a transaction result.
+
+    ``to_dict`` emits ``{"key", "value"}`` for a write (the value may be null) and
+    ``{"key", "deleted": true}`` for a deletion. ``from_dict`` also reads a write whose
+    ``value`` is absent (null) and one whose ``deleted`` is absent (false). A present
+    ``deleted`` must be a JSON boolean: null, numbers, strings, arrays and objects are
+    rejected instead of being coerced. A deletion carries no value, so its ``value``
+    is absent or null.
+    """
+
     key: str
     value: Any = None
     deleted: bool = False
@@ -463,8 +574,9 @@ class StateWrite:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "StateWrite":
-        _require_keys(raw, ("key", "value", "deleted"), "write")
-        return cls(key=raw["key"], value=raw.get("value"), deleted=bool(raw.get("deleted", False)))
+        raw = _require_wire_object(raw, "write", ("key",), ("value", "deleted"))
+        _require_canonical_leaves(raw, "write")
+        return cls(key=raw["key"], value=raw.get("value"), deleted=raw["deleted"] if "deleted" in raw else False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,7 +594,8 @@ class EventRecord:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "EventRecord":
-        _require_keys(raw, ("type", "data"), "event")
+        raw = _require_wire_object(raw, "event", ("type", "data"))
+        _require_canonical_leaves(raw, "event")
         return cls(type=raw["type"], data=raw["data"])
 
 
@@ -491,6 +604,7 @@ STATUS_ABORT = "abort"
 STATUS_DISCARD = "discard"
 VALID_STATUSES = (STATUS_SUCCESS, STATUS_ABORT, STATUS_DISCARD)
 MODES = ("sequential_only", "parallel_only", "both_comparison")
+RECEIPT_VERSION = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -530,10 +644,10 @@ class TransactionResult:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "TransactionResult":
-        _require_keys(
+        raw = _require_wire_object(
             raw,
-            ("index", "status", "abort_code", "gas_used", "sequence_number", "writes", "events"),
             "transaction_result",
+            ("index", "status", "abort_code", "gas_used", "sequence_number", "writes", "events"),
         )
         return cls(
             index=raw["index"],
@@ -541,14 +655,33 @@ class TransactionResult:
             abort_code=raw["abort_code"],
             gas_used=raw["gas_used"],
             sequence_number=raw["sequence_number"],
-            writes=tuple(StateWrite.from_dict(item) for item in raw["writes"]),
-            events=tuple(EventRecord.from_dict(item) for item in raw["events"]),
+            writes=tuple(StateWrite.from_dict(item) for item in _require_array(raw["writes"], "result.writes")),
+            events=tuple(EventRecord.from_dict(item) for item in _require_array(raw["events"], "result.events")),
         )
 
 
 @dataclass(frozen=True, slots=True)
 class ResultReceipt:
-    """Semantic execution output. ``metrics`` is excluded from the commitment."""
+    """Semantic execution output. ``metrics`` is excluded from the commitment.
+
+    Wire contract of the committed v1 form, enforced by ``from_dict``:
+
+    * The object has exactly these required fields: ``version``, ``manifest_digest``,
+      ``parent_state_root``, ``final_state_root``, ``worker_name``, ``worker_version``,
+      ``transactions`` and ``total_gas_used``. ``mode`` and ``metrics`` are not part of
+      it. ``version`` is the JSON integer 1.
+    * Digests are 64 lowercase hex characters. Names are non empty strings.
+    * ``total_gas_used`` and each result's ``index``, ``gas_used`` and ``sequence_number``
+      are integers in ``0..=MAX_SAFE_INTEGER``. Each ``index`` equals its position and the
+      total equals the sum of the result gas.
+    * A result has exactly ``index``, ``status``, ``abort_code``, ``gas_used``,
+      ``sequence_number``, ``writes`` and ``events``. ``success`` carries ``abort_code``
+      null. ``abort`` and ``discard`` carry an integer in ``1..=MAX_SAFE_INTEGER``.
+    * A write has a non empty ``key`` and the optional ``value`` and ``deleted`` described
+      on ``StateWrite``. An event has exactly a non empty ``type`` and an object ``data``.
+    * Text (including object keys) must encode as UTF-8. Write values and event data
+      must be canonical JSON: null, booleans, safe integers, strings, arrays or objects.
+    """
 
     manifest_digest: str
     parent_state_root: str
@@ -588,7 +721,7 @@ class ResultReceipt:
         """
 
         return {
-            "version": 1,
+            "version": RECEIPT_VERSION,
             "manifest_digest": self.manifest_digest,
             "parent_state_root": self.parent_state_root,
             "final_state_root": self.final_state_root,
@@ -610,8 +743,9 @@ class ResultReceipt:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "ResultReceipt":
-        _require_keys(
+        raw = _require_wire_object(
             raw,
+            "receipt",
             (
                 "version",
                 "manifest_digest",
@@ -622,18 +756,25 @@ class ResultReceipt:
                 "transactions",
                 "total_gas_used",
             ),
-            "receipt",
         )
+        _require(
+            type(raw["version"]) is int and raw["version"] == RECEIPT_VERSION,
+            f"receipt.version: expected integer {RECEIPT_VERSION}",
+        )
+        for name in ("worker_name", "worker_version"):
+            _require_canonical_leaves(raw[name], f"receipt.{name}")
         return cls(
             manifest_digest=raw["manifest_digest"],
             parent_state_root=raw["parent_state_root"],
             final_state_root=raw["final_state_root"],
-            mode=raw.get("mode", "sequential_only"),
+            mode="sequential_only",
             worker_name=raw["worker_name"],
             worker_version=raw["worker_version"],
-            transactions=tuple(TransactionResult.from_dict(item) for item in raw["transactions"]),
+            transactions=tuple(
+                TransactionResult.from_dict(item)
+                for item in _require_array(raw["transactions"], "receipt.transactions")
+            ),
             total_gas_used=raw["total_gas_used"],
-            metrics=raw.get("metrics", {}),
         )
 
     @property
@@ -659,8 +800,10 @@ class CheckpointEntry:
         require_digest(self.manifest_digest, "checkpoint_entry.manifest_digest")
         require_digest(self.result_digest, "checkpoint_entry.result_digest")
         require_digest(self.final_state_root, "checkpoint_entry.final_state_root")
-        _require_str(self.miner_hotkey, "checkpoint_entry.miner_hotkey")
-        _require_str(self.validator_hotkey, "checkpoint_entry.validator_hotkey")
+        for field_name, label in (("miner_hotkey", self.miner_hotkey), ("validator_hotkey", self.validator_hotkey)):
+            name = f"checkpoint_entry.{field_name}"
+            _require_str(label, name)
+            _require_canonical_leaves(label, name)
         _require_int(self.score_micro, "checkpoint_entry.score_micro")
 
     def to_dict(self) -> dict[str, Any]:
@@ -675,19 +818,16 @@ class CheckpointEntry:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "CheckpointEntry":
-        _require_keys(
-            raw,
-            (
-                "manifest_digest",
-                "result_digest",
-                "miner_hotkey",
-                "validator_hotkey",
-                "score_micro",
-                "final_state_root",
-            ),
-            "checkpoint_entry",
+        fields = (
+            "manifest_digest",
+            "result_digest",
+            "miner_hotkey",
+            "validator_hotkey",
+            "score_micro",
+            "final_state_root",
         )
-        return cls(**dict(raw))
+        raw = _require_wire_object(raw, "checkpoint_entry", fields)
+        return cls(**raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -711,7 +851,11 @@ class CheckpointManifest:
         require_digest(self.state_root, "checkpoint.state_root")
         _require_int(self.version, "checkpoint.version", minimum=1)
         _require_int(self.total_transactions, "checkpoint.total_transactions")
-        object.__setattr__(self, "entries", tuple(self.entries))
+        try:
+            entries = tuple(self.entries)
+        except TypeError as exc:
+            raise ValidationError("checkpoint.entries: expected an array") from exc
+        object.__setattr__(self, "entries", entries)
         _require(all(isinstance(entry, CheckpointEntry) for entry in self.entries), "checkpoint.entries: invalid entry")
 
     def to_dict(self) -> dict[str, Any]:
@@ -728,8 +872,9 @@ class CheckpointManifest:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "CheckpointManifest":
-        _require_keys(
+        raw = _require_wire_object(
             raw,
+            "checkpoint",
             (
                 "version",
                 "netuid",
@@ -740,7 +885,6 @@ class CheckpointManifest:
                 "entries",
                 "total_transactions",
             ),
-            "checkpoint",
         )
         return cls(
             version=raw["version"],
@@ -749,7 +893,7 @@ class CheckpointManifest:
             height=raw["height"],
             parent_checkpoint=raw["parent_checkpoint"],
             state_root=raw["state_root"],
-            entries=tuple(CheckpointEntry.from_dict(item) for item in raw["entries"]),
+            entries=tuple(CheckpointEntry.from_dict(item) for item in _require_array(raw["entries"], "checkpoint.entries")),
             total_transactions=raw["total_transactions"],
         )
 

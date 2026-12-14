@@ -31,6 +31,12 @@ The runtime changed during the read-only checks. For [498](https://github.com/Ra
 
 At finalized Testnet block **8,574,857**, `0xebd31112f0a9dc9d792bf5958860335c13f9b292fec7d170b22087fcbd9cb841`, the dedicated coldkey and hotkey each had **0 spendable rao**, with **no owned NetUID or registered UID**. No Ranvier transaction, reveal, checkpoint readback or recovery confirmation was obtained. No real NetUID, hashes, keys or scores should be fabricated to run the examples below.
 
+For commands that take `--manifest`, the CLI checks the local UTF-8 reference
+checkpoint, its canonical digest, supported version, subnet range and validator
+identity **before opening its Testnet connection**. Pretty-printed JSON is
+accepted. Passing this local check is not evidence of registration, stake,
+execution or chain inclusion. `status` needs no manifest.
+
 ## Operator prerequisites
 
 1. Verify offline backup **and recovery** of `ranvier-owner` / `ranvier-validator` privately; keep the encrypted keys and passwords separate. Never submit passwords, mnemonics, key material or wallet backups in an issue. The owner, not this CLI, obtains Testnet funding and creates/starts the Ranvier subnet.
@@ -64,6 +70,8 @@ btcheck verify-checkpoint --manifest "$MANIFEST" --digest "$DIGEST" \
 This checks the canonical finalized height/hash, finds the exact hashed extrinsic in that block, matches its signer and entire call, requires its indexed `System.ExtrinsicSuccess`, and compares `Commitments.CommitmentOf[(netuid, hotkey)]` at **that hash** to the exact bytes and registration height. Never substitute a best head, a pool hash or the latest state for this read.
 
 ## Weights, only after the checkpoint receipt
+
+`Validator.commit_weights` and the local reveal/legacy hash helpers do not submit weights. The operator CLI's `submit` uses neither their deterministic default salt nor their hash. For a direct `set_mechanism_weights`, verify the stored row at finalized inclusion. For `commit_timelocked_mechanism_weights`, a matching queue entry at inclusion proves only that the commit was queued. To verify a later auto-reveal, check the events, weight row and parent queue at the reveal block as described below.
 
 The tool uses the checkpoint's accepted integer `score_micro` entries and resolves raw hex or SS58 miner identities to current UIDs (and back) at the same snapshot. It sums scores per miner, rejects duplicate miner/batch rows, clips to the subnet's weight limit and uses SDK u16 quantization. The UID vector is sorted; it does not fill out the row with unrelated miners. Check registration, effective stake, permit, version, rate, mechanism count and row limits. The caller's weights version key defaults to 0; pass `--weights-version-key "$VERSION"` only when it describes the validator's actual implementation. A cryptographic signature on a checkpoint is not independent verification that the off-chain scores were deserved.
 

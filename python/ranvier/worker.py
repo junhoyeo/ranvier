@@ -13,26 +13,29 @@ Two clients implement the same interface:
     compiled worker binary.
 
 ``SubprocessWorker``
-    Spawns the compiled Rust worker and speaks the wire protocol below. The same
-    protocol is spoken by the aptos backed executor, so the orchestrator does not
-    change when the production backend is enabled.
+    Speaks JSON-RPC to the configured binary. The bundled ``ranvier-worker``
+    runs the Rust reference executor; ``ping()`` reports its configured backend
+    name and version separately from the worker package version. The native
+    signed Aptos service uses a different interface. Client selection is not
+    evidence of native execution.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import queue
 import subprocess
 import threading
-from dataclasses import dataclass
-from typing import Any, Mapping, Protocol, Sequence
+import time
+from typing import Any, BinaryIO, Mapping, Protocol, Sequence
 
 from .models import (
+    CanonicalizationError,
     InputManifest,
     ResultReceipt,
     ValidationError,
     canonical_json,
+    parse_reference_json,
 )
 from .state import ReferenceExecutor, snapshot_state
 
@@ -86,10 +89,12 @@ class InProcessWorker:
         return self._executor.execute(manifest, snapshot_state(state), mode=mode).receipt
 
 
-@dataclass(frozen=True)
-class _Pending:
-    identifier: int
-    manifest_digest: str
+def _close_pipe(stream: BinaryIO | None) -> None:
+    if stream is not None:
+        try:
+            stream.close()
+        except OSError:
+            pass  # The child may already have closed its end.
 
 
 class SubprocessWorker:
@@ -110,51 +115,54 @@ class SubprocessWorker:
         self.timeout_s = timeout_s
         self.extra_args = list(extra_args)
         self._env = dict(os.environ if env is None else env)
-        self._process: subprocess.Popen[str] | None = None
+        self._process: subprocess.Popen[bytes] | None = None
         self._counter = 0
         self._lock = threading.Lock()
 
     # -- lifecycle ----------------------------------------------------------
 
-    def _start(self) -> subprocess.Popen[str]:
-        if self._process is not None and self._process.poll() is None:
-            return self._process
+    def _start(self) -> subprocess.Popen[bytes]:
+        if self._process is not None:
+            if self._process.poll() is None:
+                return self._process
+            self._abort(self._process)  # Reap and release the previous worker's pipes.
         self._process = subprocess.Popen(
             [self.binary, *self.extra_args],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
             env=self._env,
         )
         return self._process
 
-    def close(self) -> None:
-        process = self._process
+    def _abort(self, process: subprocess.Popen[bytes], io_thread: threading.Thread | None = None) -> None:
+        """Retire the direct child under the request lock. Never replay its request."""
         self._process = None
-        if process is None:
-            return
-        try:
-            if process.poll() is None:
-                if process.stdin:
-                    process.stdin.write(canonical_json({"jsonrpc": "2.0", "method": "shutdown", "id": 0}).decode())
-                    process.stdin.write("\n")
-                    process.stdin.flush()
-                try:
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-        finally:
-            for stream in (process.stdin, process.stdout, process.stderr):
-                if stream is not None:
-                    try:
-                        stream.close()
-                    except OSError:
-                        pass
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        if io_thread is not None and io_thread.is_alive():
+            io_thread.join()  # The direct worker's pipe ends are closed now.
+        _close_pipe(process.stdin)
+        _close_pipe(process.stdout)
+
+    def close(self) -> None:
+        with self._lock:
+            process = self._process
+            if process is None:
+                return
+            # EOF is a graceful shutdown for the idle reference worker.
+            _close_pipe(process.stdin)
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self._abort(process)
+            else:
+                self._process = None
+                _close_pipe(process.stdout)
 
     def __enter__(self) -> "SubprocessWorker":
-        self._start()
+        with self._lock:
+            self._start()
         return self
 
     def __exit__(self, *exc_info: Any) -> None:
@@ -165,7 +173,6 @@ class SubprocessWorker:
     def _request(self, method: str, params: Mapping[str, Any]) -> dict[str, Any]:
         with self._lock:
             process = self._start()
-            assert process.stdin is not None and process.stdout is not None
             self._counter += 1
             identifier = self._counter
             envelope = {
@@ -175,57 +182,75 @@ class SubprocessWorker:
                 "method": method,
                 "params": params,
             }
+            line = self._exchange(process, canonical_json(envelope), identifier)
             try:
-                process.stdin.write(canonical_json(envelope).decode("utf-8"))
-                process.stdin.write("\n")
-                process.stdin.flush()
-            except (BrokenPipeError, OSError) as exc:
-                raise WorkerError(f"worker: failed to send request {identifier}: {exc}") from exc
+                return self._decode_response(line, identifier)
+            except WorkerProtocolError:
+                self._abort(process)
+                raise
 
-            line = self._read_line(process, identifier)
+    @staticmethod
+    def _decode_response(line: bytes, identifier: int) -> dict[str, Any]:
         try:
-            response = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise WorkerProtocolError(f"worker: response is not JSON: {line[:200]!r}") from exc
+            response = parse_reference_json(line)
+        except CanonicalizationError as exc:
+            raise WorkerProtocolError(f"worker: invalid reference JSON: {exc}") from exc
+        if not isinstance(response, Mapping):
+            raise WorkerProtocolError("worker: response must be a JSON object")
         if response.get("jsonrpc") != "2.0":
             raise WorkerProtocolError("worker: response is missing the jsonrpc 2.0 marker")
-        if response.get("id") != identifier:
-            raise WorkerProtocolError(f"worker: response id {response.get('id')} does not match request {identifier}")
-        if "error" in response and response["error"] is not None:
+        response_id = response.get("id")
+        if type(response_id) is not int or response_id != identifier:
+            raise WorkerProtocolError(f"worker: response id does not match request {identifier}")
+        if "error" in response:
+            if "result" in response:
+                raise WorkerProtocolError("worker: response contains both a result and an error")
             error = response["error"]
-            raise WorkerError(f"worker error {error.get('code')}: {error.get('message')}: {error.get('data', '')}")
+            if (
+                not isinstance(error, Mapping)
+                or type(error.get("code")) is not int
+                or not isinstance(error.get("message"), str)
+            ):
+                raise WorkerProtocolError("worker: error envelope must carry an integer code and a string message")
+            raise WorkerError(f"worker error {error['code']}: {error['message']}: {error.get('data', '')}")
         result = response.get("result")
         if not isinstance(result, Mapping):
             raise WorkerProtocolError("worker: response result must be an object")
         return dict(result)
 
-    def _read_line(self, process: subprocess.Popen[str], identifier: int) -> str:
-        assert process.stdout is not None
-        result: queue.Queue[str | None] = queue.Queue()
+    def _exchange(self, process: subprocess.Popen[bytes], frame: bytes, identifier: int) -> bytes:
+        stdin, stdout = process.stdin, process.stdout
+        assert stdin is not None and stdout is not None
+        result: queue.Queue[bytes | Exception] = queue.Queue(maxsize=1)
 
-        def read() -> None:
+        def exchange() -> None:
             try:
-                result.put(process.stdout.readline())  # type: ignore[union-attr]
-            except Exception:  # pragma: no cover - defensive
-                result.put(None)
+                stdin.write(frame)
+                stdin.write(b"\n")
+                stdin.flush()
+                result.put(stdout.readline())
+            except (OSError, ValueError) as exc:
+                result.put(exc)
 
-        thread = threading.Thread(target=read, daemon=True)
-        thread.start()
+        deadline = time.monotonic() + self.timeout_s
+        thread = threading.Thread(target=exchange, daemon=True)
         try:
-            line = result.get(timeout=self.timeout_s)
+            thread.start()
+            reply = result.get(timeout=max(0.0, deadline - time.monotonic()))
         except queue.Empty as exc:
-            self.close()
-            raise WorkerTimeout(f"worker: no response to request {identifier} within {self.timeout_s}s") from exc
-        if line is None or line == "":
-            return_code = process.poll()
-            stderr = ""
-            if process.stderr is not None:
-                try:
-                    stderr = process.stderr.read()[-800:]
-                except Exception:  # pragma: no cover - defensive
-                    stderr = ""
-            raise WorkerError(f"worker: process closed the stream (exit {return_code}): {stderr.strip()}")
-        return line
+            self._abort(process, thread)
+            raise WorkerTimeout(f"worker: request {identifier} exceeded its {self.timeout_s}s pipe deadline") from exc
+        except BaseException:
+            # A caller interrupt can leave the I/O thread mid-request. Do not reuse its pipes.
+            self._abort(process, thread)
+            raise
+        if isinstance(reply, Exception):
+            self._abort(process, thread)
+            raise WorkerError(f"worker: pipe I/O failed for request {identifier}") from reply
+        if not reply:
+            self._abort(process, thread)
+            raise WorkerError(f"worker: output closed before a reply to request {identifier}")
+        return reply
 
     # -- operations ---------------------------------------------------------
 

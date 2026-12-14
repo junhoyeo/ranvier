@@ -29,11 +29,10 @@ fn main() {
                 std::process::exit(1);
             }
         };
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        if line.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n')) {
             continue;
         }
-        let request = match parse_request(trimmed) {
+        let request = match parse_request(&line) {
             Ok(request) => request,
             Err(detail) => {
                 let response = error_response(Json::Null, ERROR_PARSE, "parse error", &detail);

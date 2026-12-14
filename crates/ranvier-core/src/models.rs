@@ -43,6 +43,12 @@ fn require_digest(value: &Json, name: &str) -> ModelResult<String> {
     let text = value
         .as_str()
         .ok_or_else(|| ModelError::new(format!("{}: expected a string", name)))?;
+    check_digest(text, name)?;
+    Ok(text.to_owned())
+}
+
+/// Check the text form of a reference digest, not the contents it names.
+pub fn check_digest(text: &str, name: &str) -> ModelResult<()> {
     if text.len() != HEX_DIGEST_LENGTH
         || !text
             .chars()
@@ -53,7 +59,7 @@ fn require_digest(value: &Json, name: &str) -> ModelResult<String> {
             name
         )));
     }
-    Ok(text.to_string())
+    Ok(())
 }
 
 fn require_str(value: &Json, name: &str) -> ModelResult<String> {
@@ -87,7 +93,8 @@ fn field<'a>(object: &'a BTreeMap<String, Json>, key: &str) -> ModelResult<&'a J
         .ok_or_else(|| ModelError::new(format!("missing field '{}'", key)))
 }
 
-fn require_fields<'a>(
+/// Require an object with no unknown fields. Callers read each required field separately.
+pub fn require_fields<'a>(
     value: &'a Json,
     name: &str,
     allowed: &[&str],
@@ -110,10 +117,46 @@ fn require_text<'a>(value: &'a Json, name: &str) -> ModelResult<&'a str> {
 
 fn require_bounded_int(value: &Json, name: &str, minimum: i64) -> ModelResult<i64> {
     let number = require_int(value, name)?;
-    if !(minimum..=crate::json::MAX_SAFE_INTEGER).contains(&number) {
-        return Err(ModelError::new(format!("{}: integer out of range", name)));
-    }
+    require_safe(number, name, minimum)?;
     Ok(number)
+}
+
+/// Check the canonical integer range and the field's (possibly stricter) lower bound.
+pub fn require_safe(value: i64, name: &str, minimum: i64) -> ModelResult<()> {
+    let max = crate::json::MAX_SAFE_INTEGER;
+    if (minimum.max(-max)..=max).contains(&value) {
+        Ok(())
+    } else {
+        Err(ModelError::new(format!("{}: integer out of range", name)))
+    }
+}
+
+/// Parsed JSON already has canonical integers; typed Json callers must obey the same range.
+fn check_receipt_value(value: &Json, field: &str) -> ModelResult<()> {
+    let mut pending = vec![value];
+    while let Some(item) = pending.pop() {
+        match item {
+            Json::Int(number) => require_safe(*number, field, -crate::json::MAX_SAFE_INTEGER)?,
+            Json::Array(values) => pending.extend(values),
+            Json::Object(values) => pending.extend(values.values()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Sum of per-transaction gas. Each term and the total must lie in
+/// `0..=MAX_SAFE_INTEGER`; a negative term can never offset another.
+pub fn checked_total_gas(results: &[TransactionResult]) -> ModelResult<i64> {
+    let mut total = 0i64;
+    for result in results {
+        require_safe(result.gas_used, "result.gas_used", 0)?;
+        total = total
+            .checked_add(result.gas_used)
+            .ok_or_else(|| ModelError::new("receipt.total_gas_used: sum overflows"))?;
+        require_safe(total, "receipt.total_gas_used", 0)?;
+    }
+    Ok(total)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -409,16 +452,31 @@ impl StateWrite {
     }
 
     pub fn from_json(value: &Json) -> ModelResult<Self> {
-        let object = require_object(value, "write")?;
-        let deleted = object
-            .get("deleted")
-            .and_then(Json::as_bool)
-            .unwrap_or(false);
-        Ok(Self {
+        let object = require_fields(value, "write", &["key", "value", "deleted"])?;
+        let deleted = match object.get("deleted") {
+            None => false,
+            Some(Json::Bool(flag)) => *flag,
+            Some(_) => return Err(ModelError::new("write.deleted: expected a boolean")),
+        };
+        let write = Self {
             key: require_str(field(object, "key")?, "write.key")?,
             value: object.get("value").cloned().unwrap_or(Json::Null),
             deleted,
-        })
+        };
+        write.validate()?;
+        Ok(write)
+    }
+
+    fn validate(&self) -> ModelResult<()> {
+        if self.key.is_empty() {
+            return Err(ModelError::new("write.key: expected a nonempty string"));
+        }
+        if self.deleted && self.value != Json::Null {
+            return Err(ModelError::new(
+                "write.value: a deleted write carries no value",
+            ));
+        }
+        check_receipt_value(&self.value, "write.value")
     }
 }
 
@@ -444,11 +502,23 @@ impl EventRecord {
     }
 
     pub fn from_json(value: &Json) -> ModelResult<Self> {
-        let object = require_object(value, "event")?;
-        Ok(Self {
+        let object = require_fields(value, "event", &["type", "data"])?;
+        let event = Self {
             event_type: require_str(field(object, "type")?, "event.type")?,
             data: field(object, "data")?.clone(),
-        })
+        };
+        event.validate()?;
+        Ok(event)
+    }
+
+    fn validate(&self) -> ModelResult<()> {
+        if self.event_type.is_empty() {
+            return Err(ModelError::new("event.type: expected a nonempty string"));
+        }
+        if self.data.as_object().is_none() {
+            return Err(ModelError::new("event.data: expected an object"));
+        }
+        check_receipt_value(&self.data, "event.data")
     }
 }
 
@@ -492,12 +562,21 @@ impl TransactionResult {
     }
 
     pub fn from_json(value: &Json) -> ModelResult<Self> {
-        let object = require_object(value, "transaction_result")?;
+        let object = require_fields(
+            value,
+            "transaction_result",
+            &[
+                "index",
+                "status",
+                "abort_code",
+                "gas_used",
+                "sequence_number",
+                "writes",
+                "events",
+            ],
+        )?;
         let status = require_str(field(object, "status")?, "result.status")?;
-        if ![STATUS_SUCCESS, STATUS_ABORT, STATUS_DISCARD].contains(&status.as_str()) {
-            return Err(ModelError::new("result.status: unknown status"));
-        }
-        Ok(Self {
+        let result = Self {
             index: require_int(field(object, "index")?, "result.index")?,
             status,
             abort_code: match field(object, "abort_code")? {
@@ -517,7 +596,39 @@ impl TransactionResult {
                 .iter()
                 .map(EventRecord::from_json)
                 .collect::<ModelResult<Vec<_>>>()?,
-        })
+        };
+        result.validate_fields()?;
+        Ok(result)
+    }
+
+    fn validate_fields(&self) -> ModelResult<()> {
+        if ![STATUS_SUCCESS, STATUS_ABORT, STATUS_DISCARD].contains(&self.status.as_str()) {
+            return Err(ModelError::new("result.status: unknown status"));
+        }
+        require_safe(self.index, "result.index", 0)?;
+        require_safe(self.gas_used, "result.gas_used", 0)?;
+        require_safe(self.sequence_number, "result.sequence_number", 0)?;
+        match (self.status == STATUS_SUCCESS, self.abort_code) {
+            (true, None) => {}
+            (true, Some(_)) => {
+                return Err(ModelError::new(
+                    "result.abort_code: a successful transaction carries no abort code",
+                ))
+            }
+            (false, Some(code)) => require_safe(code, "result.abort_code", 1)?,
+            (false, None) => {
+                return Err(ModelError::new(
+                    "result.abort_code: an abort or discard carries an abort code",
+                ))
+            }
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> ModelResult<()> {
+        self.validate_fields()?;
+        self.writes.iter().try_for_each(StateWrite::validate)?;
+        self.events.iter().try_for_each(EventRecord::validate)
     }
 }
 
@@ -567,21 +678,37 @@ impl ResultReceipt {
     }
 
     pub fn from_json(value: &Json) -> ModelResult<Self> {
-        let object = require_object(value, "receipt")?;
+        let object = require_fields(
+            value,
+            "receipt",
+            &[
+                "version",
+                "manifest_digest",
+                "parent_state_root",
+                "final_state_root",
+                "worker_name",
+                "worker_version",
+                "transactions",
+                "total_gas_used",
+            ],
+        )?;
+        if require_int(field(object, "version")?, "receipt.version")? != 1 {
+            return Err(ModelError::new("receipt.version: unsupported version"));
+        }
         let transactions = require_array(field(object, "transactions")?, "receipt.transactions")?
             .iter()
             .map(TransactionResult::from_json)
             .collect::<ModelResult<Vec<_>>>()?;
         let receipt = Self {
-            manifest_digest: require_digest(
+            manifest_digest: require_str(
                 field(object, "manifest_digest")?,
                 "receipt.manifest_digest",
             )?,
-            parent_state_root: require_digest(
+            parent_state_root: require_str(
                 field(object, "parent_state_root")?,
                 "receipt.parent_state_root",
             )?,
-            final_state_root: require_digest(
+            final_state_root: require_str(
                 field(object, "final_state_root")?,
                 "receipt.final_state_root",
             )?,
@@ -591,14 +718,33 @@ impl ResultReceipt {
                 "receipt.worker_version",
             )?,
             transactions,
-            total_gas_used: require_int(field(object, "total_gas_used")?, "receipt.total_gas_used")?,
+            total_gas_used: require_int(
+                field(object, "total_gas_used")?,
+                "receipt.total_gas_used",
+            )?,
         };
-        receipt.validate()?;
+        receipt.validate_fields()?;
         Ok(receipt)
     }
 
     pub fn validate(&self) -> ModelResult<()> {
-        let total: i64 = self.transactions.iter().map(|item| item.gas_used).sum();
+        self.transactions
+            .iter()
+            .try_for_each(TransactionResult::validate)?;
+        self.validate_fields()
+    }
+
+    fn validate_fields(&self) -> ModelResult<()> {
+        check_digest(&self.manifest_digest, "receipt.manifest_digest")?;
+        check_digest(&self.parent_state_root, "receipt.parent_state_root")?;
+        check_digest(&self.final_state_root, "receipt.final_state_root")?;
+        if self.worker_name.is_empty() || self.worker_version.is_empty() {
+            return Err(ModelError::new(
+                "receipt: worker name and version must be nonempty",
+            ));
+        }
+        require_safe(self.total_gas_used, "receipt.total_gas_used", 0)?;
+        let total = checked_total_gas(&self.transactions)?;
         if total != self.total_gas_used {
             return Err(ModelError::new(format!(
                 "receipt.total_gas_used: {} does not equal the sum of transaction gas {}",
@@ -691,6 +837,174 @@ mod tests {
             total_gas_used: 3,
         };
         assert!(receipt.validate().is_err());
+    }
+
+    fn result(
+        index: i64,
+        status: &str,
+        abort_code: Option<i64>,
+        gas_used: i64,
+    ) -> TransactionResult {
+        TransactionResult {
+            index,
+            status: status.to_string(),
+            abort_code,
+            gas_used,
+            sequence_number: index,
+            writes: vec![
+                StateWrite::put("accounts/a", Json::Int(1)),
+                StateWrite::delete("accounts/b"),
+            ],
+            events: vec![EventRecord::new("t", Json::Object(BTreeMap::new()))],
+        }
+    }
+
+    fn receipt_of(transactions: Vec<TransactionResult>, total_gas_used: i64) -> ResultReceipt {
+        ResultReceipt {
+            manifest_digest: ZERO_DIGEST.to_string(),
+            parent_state_root: ZERO_DIGEST.to_string(),
+            final_state_root: ZERO_DIGEST.to_string(),
+            worker_name: "w".to_string(),
+            worker_version: "1".to_string(),
+            transactions,
+            total_gas_used,
+        }
+    }
+
+    fn parse(text: &str) -> Json {
+        crate::json::parse(text).unwrap()
+    }
+
+    #[test]
+    fn receipt_round_trips_with_every_status() {
+        let receipt = receipt_of(
+            vec![
+                result(0, STATUS_SUCCESS, None, 4),
+                result(1, STATUS_ABORT, Some(9), 5),
+                result(2, STATUS_DISCARD, Some(3), 0),
+            ],
+            9,
+        );
+        receipt.validate().unwrap();
+        let encoded = receipt.to_json().encode();
+        let restored = ResultReceipt::from_json(&parse(&encoded)).unwrap();
+        assert_eq!(restored, receipt);
+        assert_eq!(restored.to_json().encode(), encoded);
+        assert_eq!(restored.digest(), receipt.digest());
+    }
+
+    #[test]
+    fn programmatic_gas_cannot_cancel_or_leave_the_safe_range() {
+        let negative = receipt_of(
+            vec![
+                result(0, STATUS_SUCCESS, None, -5),
+                result(1, STATUS_SUCCESS, None, 5),
+            ],
+            0,
+        );
+        assert!(negative.validate().is_err());
+        assert!(checked_total_gas(&negative.transactions).is_err());
+        let top = crate::json::MAX_SAFE_INTEGER;
+        let at_cap = vec![result(0, STATUS_SUCCESS, None, top)];
+        assert_eq!(checked_total_gas(&at_cap).unwrap(), top);
+        let over = vec![
+            result(0, STATUS_SUCCESS, None, top),
+            result(1, STATUS_SUCCESS, None, 1),
+        ];
+        assert!(checked_total_gas(&over).is_err());
+        assert!(receipt_of(vec![], -1).validate().is_err());
+    }
+
+    #[test]
+    fn result_status_and_abort_code_must_agree() {
+        for (status, code) in [
+            (STATUS_SUCCESS, Some(1)),
+            (STATUS_ABORT, None),
+            (STATUS_DISCARD, Some(0)),
+            (STATUS_ABORT, Some(-1)),
+            ("other", None),
+        ] {
+            assert!(
+                result(0, status, code, 0).validate().is_err(),
+                "{status} {code:?}"
+            );
+        }
+        assert!(
+            result(0, STATUS_ABORT, Some(crate::json::MAX_SAFE_INTEGER), 0)
+                .validate()
+                .is_ok()
+        );
+        assert!(
+            result(0, STATUS_ABORT, Some(crate::json::MAX_SAFE_INTEGER + 1), 0)
+                .validate()
+                .is_err()
+        );
+    }
+
+    fn with_field(mut object: Json, key: &str, value: Json) -> Json {
+        object.as_object_mut().unwrap().insert(key.into(), value);
+        object
+    }
+
+    #[test]
+    fn receipt_decoder_requires_its_version_and_known_fields() {
+        let good = receipt_of(vec![result(0, STATUS_SUCCESS, None, 2)], 2).to_json();
+        let mut missing_version = good.clone();
+        missing_version.as_object_mut().unwrap().remove("version");
+        assert!(ResultReceipt::from_json(&missing_version).is_err());
+        for (name, value) in [
+            ("version", Json::Int(2)),
+            ("version", Json::Bool(true)),
+            ("worker_name", Json::Str(String::new())),
+            ("worker_version", Json::Str(String::new())),
+            ("manifest_digest", Json::Str(String::new())),
+            ("extra", Json::Null),
+        ] {
+            assert!(
+                ResultReceipt::from_json(&with_field(good.clone(), name, value)).is_err(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn result_decoder_checks_the_fields_of_nested_events_and_writes() {
+        let good = result(0, STATUS_SUCCESS, None, 2).to_json();
+        assert!(TransactionResult::from_json(&with_field(good, "extra", Json::Null)).is_err());
+        let event = EventRecord::new("Transfer", Json::object()).to_json();
+        for (field, value) in [
+            ("type", Json::Str(String::new())),
+            ("data", Json::Array(vec![])),
+            ("extra", Json::Null),
+        ] {
+            assert!(EventRecord::from_json(&with_field(event.clone(), field, value)).is_err());
+        }
+        let put = StateWrite::put("accounts/a", Json::Null);
+        assert_eq!(StateWrite::from_json(&put.to_json()).unwrap(), put);
+        for (field, value) in [
+            ("key", Json::Str(String::new())),
+            ("deleted", Json::Null),
+            ("deleted", Json::Int(1)),
+            ("extra", Json::Null),
+        ] {
+            assert!(StateWrite::from_json(&with_field(put.to_json(), field, value)).is_err());
+        }
+        let delete = StateWrite::delete("accounts/a");
+        assert_eq!(
+            StateWrite::from_json(&with_field(delete.to_json(), "value", Json::Null)).unwrap(),
+            delete
+        );
+        assert!(
+            StateWrite::from_json(&with_field(delete.to_json(), "value", Json::Int(1))).is_err()
+        );
+        let outer_bound = crate::json::MAX_SAFE_INTEGER + 1;
+        let data = with_field(
+            Json::object(),
+            "n",
+            Json::Array(vec![Json::Int(outer_bound)]),
+        );
+        assert!(EventRecord::new("sample", data.clone()).validate().is_err());
+        assert!(StateWrite::put("objects/a", data).validate().is_err());
     }
 
     #[test]

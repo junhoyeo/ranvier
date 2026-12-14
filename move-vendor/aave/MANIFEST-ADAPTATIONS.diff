@@ -1,0 +1,56 @@
+diff --git a/aave-config/Move.toml b/aave-config/Move.toml
+index aca746778bc2376a6730ab728b35ca0003fc80a1..04527e8c892ed2c1a20eec59e790b26da65e0ab7 100644
+--- a/aave-config/Move.toml
++++ b/aave-config/Move.toml
+@@ -13 +13 @@
+-AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "mainnet" }
++AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+diff --git a/aave-math/Move.toml b/aave-math/Move.toml
+index f0dadcaff1c398d76e393db3b36ee3db21e7a503..8533bf2aaa0ba1b81eeed87154fd79de522d1fa8 100644
+--- a/aave-math/Move.toml
++++ b/aave-math/Move.toml
+@@ -13 +13 @@
+-AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "mainnet" }
++AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+diff --git a/aave-acl/Move.toml b/aave-acl/Move.toml
+index 92eef33e47b6b2452e0abcb03e49c04da5b7c6a3..87c0cdc527537a6397474a37b5c8848ad7024b80 100644
+--- a/aave-acl/Move.toml
++++ b/aave-acl/Move.toml
+@@ -13 +13 @@
+-AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "mainnet" }
++AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+diff --git a/aave-oracle/Move.toml b/aave-oracle/Move.toml
+index c0f8004329ccab5b6fd6ae10c6eaca774d4fab55..d15d4a15137a3f7815e869314b255015e185ea30 100644
+--- a/aave-oracle/Move.toml
++++ b/aave-oracle/Move.toml
+@@ -11 +11 @@
+-AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "mainnet" }
++AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+@@ -14 +14 @@
+-ChainlinkDataFeeds = { local = "../chainlink-data-feeds" }
++LocalFeeds = { local = "../local-feeds" }
+diff --git a/aave-pool/Move.toml b/aave-pool/Move.toml
+index ade8ef0c492bcd0f487182f7441244dff3f821eb..1e8e0f64e0e9608d7be68ccc6f3b703e86d79614 100644
+--- a/aave-pool/Move.toml
++++ b/aave-pool/Move.toml
+@@ -13,5 +13,5 @@
+-AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "mainnet" }
+-AaveAcl = { local = "./aave-acl" }
+-AaveConfig = { local = "./aave-config" }
+-AaveMath = { local = "./aave-math" }
+-AaveOracle = { local = "./aave-oracle" }
++AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
++AaveAcl = { local = "../aave-acl" }
++AaveConfig = { local = "../aave-config" }
++AaveMath = { local = "../aave-math" }
++AaveOracle = { local = "../aave-oracle" }
+@@ -20 +20 @@
+-AaveMockUnderlyings = { local = "./aave-mock-underlyings" }
++AaveMockUnderlyings = { local = "../aave-mock-underlyings" }
+diff --git a/aave-mock-underlyings/Move.toml b/aave-mock-underlyings/Move.toml
+index dba09c89e217329a129fade5382a00c3543565ff..84390fb334402d9d38e56438534684e58807d867 100644
+--- a/aave-mock-underlyings/Move.toml
++++ b/aave-mock-underlyings/Move.toml
+@@ -13 +13 @@
+-AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "mainnet" }
++AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework/", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }

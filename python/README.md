@@ -26,6 +26,41 @@ native service is documented under
 | `ranvier.benchmark` | Benchmark harness comparing the layered roles with a serial baseline. |
 | `ranvier.testnet`, `ranvier.testnet_weights` | Manual Bittensor Testnet acceptance procedure for a checkpoint and weights. |
 
+## Reading reference JSON
+
+`ranvier.models.parse_reference_json` accepts one UTF-8 JSON value. Object
+names must be unique after unescaping. Numbers must be integers in the signed
+safe range (`-(2^53-1)` through `2^53-1`), and strings must contain valid
+Unicode scalars. Whitespace, key order and valid escape spellings may vary;
+`canonical_json` still determines the bytes used for a commitment.
+
+A reference checkpoint has an array of entries. Its digest fields are
+64 lowercase hexadecimal characters and its hotkeys are nonempty UTF-8
+labels. Version is a positive safe integer; the other integer fields are
+nonnegative safe integers. These structural checks do not establish that
+scores are eligible, a signer controls an account, or a chain accepted the
+compact commitment. The operator tool applies its own narrower checks.
+
+The Python snapshot text reader, typed archive reads, reference-worker replies
+and [signed reference HTTP bodies](EXECUTE-AUTH.md#reference-http-body) use
+this profile. The HTTP server verifies the received bytes before it parses
+them. A worker reply must have the integer ID the client
+sent and exactly one of `result` and `error`. The Rust worker ignores lines
+containing only JSON whitespace and parses other lines as received. Raw
+archive blobs are still read and hashed exactly as stored. This does not
+change authenticated byte preimages, native execution, or stdio frame or nesting limits.
+
+`SubprocessWorker.timeout_s` covers the request write, flush and wait for a
+reply under one deadline. Timeout or broken I/O retires the direct child. The
+client never retries the failed request itself: it might already have reached
+the worker. A later, independent request starts a fresh process. A well-formed
+remote error does not retire a healthy worker. Diagnostics go to the caller's
+stderr rather than an unread pipe. An idle worker shuts down on stdin EOF.
+
+The timeout is not a bound on lock acquisition, process creation, JSON work
+or OS cleanup time. Run the worker itself, not a launcher whose descendants
+keep the pipe handles open. This client is not a process-tree supervisor.
+
 ## Install and test
 
 Python 3.10 or newer. From the repository root, as in the root README:

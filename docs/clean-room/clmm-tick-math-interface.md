@@ -15,9 +15,24 @@ Module: `flowx_clmm::tick_math`. Ticks use `flowx_clmm::i32::I32`, a signed 32-b
 
 For a zero tick, the represented square-root price is exactly one in Q64.64. Within the valid domain, represented prices increase with ticks. An inverse lookup at an exactly represented tick returns that tick, except the maximum tick whose price is excluded from the inverse domain.
 
+## Verify the generated tests
+
+Run `python3 scripts/generate_clmm_tick_constants.py --check` from the repository
+root. The host calculation checks every forward tick against directed decimal
+intervals and checks strict ordering between adjacent prices. It then regenerates
+`tick_cleanroom_tests.move` from the test template and compares the complete file
+byte-for-byte. Use `--emit-move` to print the generated module without writing
+into the checkout; `--vectors` retains the original forward-call listing.
+
+The Move corpus has 930 forward samples and 24 sampled inverse ticks. Each
+inverse case checks its tick price and the price just below the next tick. The
+maximum price has a separate rejection test. Regenerating the corpus is not
+running it: the Move test command in CI is separate, and the sampled inverse
+cases do not establish an exhaustive Move inverse result.
+
 ## Current callers
 
 - `sqrt_price_math` uses `min_sqrt_price` and `max_sqrt_price` to check resulting prices.
 - The test-only `test_utils` uses `min_tick` and `max_tick` to derive spacing-aligned bounds.
 - The test-only `boundary_tests` uses `get_sqrt_price_at_tick`, `min_sqrt_price`, and `max_sqrt_price`.
-- The pool and other planned modules have not yet been ported; their eventual calls are not specified here.
+- [`pool.move`](../../move-packages/ranvier-clmm/sources/pool.move) maps the initial price to a tick and uses the forward and inverse functions during liquidity changes and swaps.

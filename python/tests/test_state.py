@@ -18,7 +18,7 @@ from ranvier.models import (
     GasParameters,
     StateWrite,
 )
-from ranvier.state import ABORT_CODE, GAS_BASE, GAS_PER_EVENT, GAS_PER_READ, GAS_PER_WRITE, apply_writes, state_root
+from ranvier.state import ABORT_CODE, GAS_BASE, GAS_PER_EVENT, GAS_PER_READ, GAS_PER_WRITE, apply_writes, state_from_json, state_root
 
 
 def execute(archive, transactions, state=None, mode="sequential_only", timestamp=1_000):
@@ -27,6 +27,12 @@ def execute(archive, transactions, state=None, mode="sequential_only", timestamp
     manifest = compile_batch(coordinator, transactions, timestamp=timestamp)
     executor = ReferenceExecutor()
     return executor.execute(manifest, state, mode=mode)
+
+
+@pytest.mark.parametrize("raw", ["null", '{"unexpected":{}}', '{"accounts":[]}'])
+def test_reference_snapshot_requires_an_object_with_known_section_objects(raw) -> None:
+    with pytest.raises(ValidationError):
+        state_from_json(raw)
 
 
 def test_transfer_updates_balances_and_sequence(archive) -> None:

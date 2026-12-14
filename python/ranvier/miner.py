@@ -21,7 +21,6 @@ orchestration code does not change.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import threading
 import time
@@ -50,6 +49,7 @@ from .models import (
     ResultReceipt,
     ValidationError,
     canonical_json,
+    parse_reference_json,
     digest_hex,
 )
 from .state import snapshot_state, state_root
@@ -284,7 +284,7 @@ class SignedHttpServer:
                         self._respond(400, {"error": "incomplete_body"})
                         return
                     auth.authorize(self.command, self.path, raw, self.headers)
-                    body = json.loads(raw)
+                    body = _http_object(raw, "request")
                     manifest = InputManifest.from_dict(body["manifest"])
                     state = body.get("state")
                     if state is None:
@@ -344,17 +344,21 @@ class SignedHttpServer:
         self.stop()
 
 
+def _http_object(body: bytes, kind: str) -> Mapping[str, Any]:
+    try:
+        payload = parse_reference_json(body)
+    except CanonicalizationError as exc:
+        raise ValidationError(f"transport: invalid JSON {kind}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValidationError(f"transport: expected a JSON {kind} object")
+    return payload
+
+
 def _read_response(response: BinaryIO, limit: int = MAX_HTTP_BODY_BYTES) -> Mapping[str, Any]:
     body = response.read(limit + 1)
     if len(body) > limit:
         raise ValidationError("transport: response exceeds the HTTP body limit")
-    try:
-        payload = json.loads(body)
-    except (ValueError, RecursionError) as exc:
-        raise ValidationError(f"transport: invalid JSON response: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise ValidationError("transport: expected a JSON response object")
-    return payload
+    return _http_object(body, "response")
 
 
 class SignedHttpClient:
@@ -381,6 +385,8 @@ class SignedHttpClient:
         state: Mapping[str, Any] | None = None,
     ) -> SignedReceipt:
         body = canonical_json({"manifest": manifest.to_dict(), "state": snapshot_state(state) if state is not None else None})
+        if len(body) > MAX_HTTP_BODY_BYTES:
+            raise ValidationError("transport: request exceeds the HTTP body limit")
         request = urllib.request.Request(
             f"{self.base_url}{EXECUTE_PATH}",
             data=body,

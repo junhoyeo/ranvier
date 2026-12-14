@@ -8,7 +8,7 @@
 use ranvier_node::archive::Archive;
 use ranvier_node::coordinator::{Coordinator, CoordinatorConfig, TransactionSpec};
 use ranvier_node::error::ErrorKind;
-use ranvier_node::execution::reference_backend;
+use ranvier_node::execution::{reference_backend, InProcessBackend};
 use ranvier_node::keys::{Scheme, Hotkey};
 use ranvier_node::miner::Miner;
 use ranvier_node::keys::request_message;
@@ -136,6 +136,42 @@ async fn coordinator_submit_returns_the_receipt_in_the_committed_head() {
 }
 
 #[tokio::test]
+async fn coordinator_health_reports_its_configured_executor_before_genesis() {
+    let directory = tempfile::TempDir::new().unwrap();
+    let archive = Arc::new(Archive::open(directory.path()).unwrap());
+    let backend = Arc::new(InProcessBackend::new("test-reference", "custom-revision"));
+    let coordinator = Arc::new(Coordinator::new(
+        archive,
+        backend,
+        CoordinatorConfig::default(),
+    ));
+    let service = Arc::new(CoordinatorService::new(coordinator));
+    let server = CoordinatorHttpServer::start(service, "127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let health = SignedHttpClient::new(server.url()).health().await.unwrap();
+    assert_eq!(health.get("status").and_then(Json::as_str), Some("ok"));
+    assert_eq!(
+        health.get("role").and_then(Json::as_str),
+        Some("coordinator")
+    );
+    assert_eq!(health.get("miner"), Some(&Json::Null));
+    assert_eq!(
+        health.get("version").and_then(Json::as_str),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        health.get("backend").and_then(Json::as_str),
+        Some("test-reference")
+    );
+    assert_eq!(
+        health.get("backend_version").and_then(Json::as_str),
+        Some("custom-revision")
+    );
+    server.shutdown().await;
+}
+
+#[tokio::test]
 async fn unsigned_coordinator_cannot_bind_a_public_listener() {
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
@@ -152,6 +188,9 @@ async fn a_signed_execute_round_trip_verifies_and_archives() {
     let client = SignedHttpClient::new(harness.server.url());
     let health = client.health().await.unwrap();
     assert_eq!(health.get("status").and_then(Json::as_str), Some("ok"));
+    assert_eq!(health.get("version").and_then(Json::as_str), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(health.get("backend").and_then(Json::as_str), Some(harness.miner.backend().name()));
+    assert_eq!(health.get("backend_version").and_then(Json::as_str), Some(harness.miner.backend().version()));
     assert_eq!(
         health.get("hotkey").and_then(Json::as_str),
         Some(harness.miner.hotkey_address().as_str())

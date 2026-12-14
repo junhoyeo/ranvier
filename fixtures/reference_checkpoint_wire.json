@@ -1,0 +1,102 @@
+{
+  "description": "Synthetic local checkpoint from the existing Python model test. Not a chain receipt, eligibility record or weight plan.",
+  "checkpoint": {
+    "version": 1,
+    "netuid": 1,
+    "epoch": 3,
+    "height": 9,
+    "parent_checkpoint": "0000000000000000000000000000000000000000000000000000000000000000",
+    "state_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "entries": [
+      {
+        "manifest_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "result_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "miner_hotkey": "miner",
+        "validator_hotkey": "validator",
+        "score_micro": 500000,
+        "final_state_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "total_transactions": 4
+  },
+  "expected_digest": "4cf2d8fc3bfdf80db7e2918e302f93c636d0f7a85b53b5f45846f023d13cc771",
+  "expected_commitment_utf8": "{\"digest\":\"4cf2d8fc3bfdf80db7e2918e302f93c636d0f7a85b53b5f45846f023d13cc771\",\"entries\":1,\"height\":9,\"kind\":\"ranvier/checkpoint-commitment/v1\",\"state_root\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+  "invalid_checkpoint_edits": {
+    "version": [
+      0,
+      true
+    ],
+    "epoch": [
+      -1
+    ],
+    "netuid": [
+      "1"
+    ],
+    "height": [
+      false
+    ],
+    "total_transactions": [
+      -1
+    ],
+    "parent_checkpoint": [
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "state_root": [
+      "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+    ],
+    "entries": [
+      {},
+      "",
+      null,
+      [
+        {}
+      ]
+    ],
+    "unexpected": [
+      null
+    ]
+  },
+  "invalid_entry_edits": {
+    "manifest_digest": [
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+    ],
+    "result_digest": [
+      "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    ],
+    "final_state_root": [
+      "not-a-root"
+    ],
+    "miner_hotkey": [
+      ""
+    ],
+    "validator_hotkey": [
+      false
+    ],
+    "score_micro": [
+      -1,
+      true
+    ],
+    "unexpected": [
+      null
+    ]
+  },
+  "other_valid": {
+    "version": 2,
+    "netuid": 65536,
+    "epoch": 9007199254740991,
+    "height": 9,
+    "parent_checkpoint": "0000000000000000000000000000000000000000000000000000000000000000",
+    "state_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "entries": [
+      {
+        "manifest_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "result_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "miner_hotkey": "reader-π",
+        "validator_hotkey": "validator",
+        "score_micro": 9007199254740991,
+        "final_state_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "total_transactions": 4
+  }
+}

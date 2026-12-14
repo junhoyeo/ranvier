@@ -12,6 +12,8 @@ A proposed derivable account abstraction (AA) function is `<ETH_AUTH_ADDR>::eip7
 
 Given the 20 raw EOA bytes, set `abstract_public_key = BCS(vector<u8>(UTF8("ranvier.ethereum.eoa.v1") || wallet_bytes))`. The framework derives the account as `SHA3-256(BCS(FunctionInfo) || BCS(abstract_public_key) || 0x05)`. The outer BCS encoding is required in addition to the inner vector encoding. `FunctionInfo` consists of the 32-byte module address followed by BCS strings for module and function. This is SHA3-256, not Keccak-256. Do not substitute hex text for the wallet bytes, or derive identity from a signature.
 
+The [Python address tool and local Move view check](../../examples/typed-actions/README.md#derive-the-experimental-move-address) compare both fixed experimental function identities against their respective committed vectors. Address derivation alone says nothing about account registration, balance or authority.
+
 ## Supply message
 
 Domain: name `Ranvier Supply`, version `1`, a verifier-recognized EVM `chainId`, and `bytes32 salt = keccak256(UTF8("ranvier.eip712.domain.v1") || instanceId32 || auth_module_address32)`. Both inputs after the tag are raw 32-byte values; do not truncate the Move address. The chain ID represents the wallet signing context, not the destination chain. The destination is bound separately in the message. No target-wallet behavior is asserted.
@@ -35,6 +37,8 @@ The proposed sole wrapper argument is `vector<u8>` containing the canonical BCS 
 The pinned transaction context does not distinguish a single-sender envelope from a zero-secondary multi-agent envelope or an explicit self fee-payer envelope. The local policy allows these context-equivalent shapes while rejecting a different payer or any secondary signer. In the native test, zero-secondary multi-agent succeeded, but explicit self FeePayer failed with `ACCOUNT_AUTHENTICATION_GAS_LIMIT_EXCEEDED`; do not promise self FeePayer support. Admission and guest rules still require a separate design and qualification. The VM's digest binds the complete envelope appropriate to each form.
 
 ## Evidence and limits
+
+The [offline wallet-request preview](../../examples/typed-actions/README.md#preview-a-wallet-request-without-signing) renders the chain-184 experimental `Supply` and `Transfer` vectors as JSON-RPC method parameters without signing. Those are the exact `Ranvier Supply` and `Ranvier Transfer` domains used by the experimental Move authenticator. The separate [`Ranvier DeFi` hash vectors](../../crates/ranvier-core/src/eip712.rs) use other type strings; they are not accepted actions of that authenticator. Neither family establishes a production wallet ABI.
 
 `examples/typed-actions/golden.json` contains the local vector, including BCS action, raw transaction, EIP-712 digest and deterministic signature. The signature uses public test key 1, never suitable for funds. TypeScript uses ethers for EIP-712; `tools/aa-context-probe/src/bin/vector.rs` independently builds EIP-712 hashes and compares the transaction digest against pinned Aptos types. Each changes each of the 19 typed fields and requires a different digest. The independent Rust reference supports fixture integers only up to 128 bits; it is not a complete uint256 implementation. These hash-binding tests alone do not prove that mutated transactions are rejected.
 
