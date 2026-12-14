@@ -41,6 +41,17 @@ containing only JSON whitespace and parses other lines as received. Raw
 archive blobs are still read and hashed exactly as stored. This does not
 change the signed HTTP or native protocol, or set stdio frame or nesting limits.
 
+`SubprocessWorker.timeout_s` covers the request write, flush and wait for a
+reply under one deadline. Timeout or broken I/O retires the direct child. The
+client never retries the failed request itself: it might already have reached
+the worker. A later, independent request starts a fresh process. A well-formed
+remote error does not retire a healthy worker. Diagnostics go to the caller's
+stderr rather than an unread pipe. An idle worker shuts down on stdin EOF.
+
+The timeout is not a bound on lock acquisition, process creation, JSON work
+or OS cleanup time. Run the worker itself, not a launcher whose descendants
+keep the pipe handles open. This client is not a process-tree supervisor.
+
 ## Install and test
 
 Python 3.10 or newer. From the repository root, as in the root README:
