@@ -23,6 +23,9 @@ any production use. Unlicensed feed packages are not included.
   Aave's own custom-price path bypasses feed age checks.
 - `aave-pool/tests/local_lifecycle_tests.move` adapts the upstream liquidation
   test to add a partial repay, collateral withdrawal, and authorized feed update.
+  Four first-party tests call the liquidation validator just below, at, and above
+  a health factor of 1 and at the collateral grace deadline. They supply the health
+  factor directly; they do not exercise price updates or the close-factor cap.
 - The pool still uses the upstream APT fee path. It has not been adapted to
   the TaoCoin local-test profile and is not yet suitable for deployment there.
 
