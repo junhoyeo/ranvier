@@ -30,28 +30,32 @@ def check(aptos: Path, scratch: Path) -> None:
 
     # No network/fork, funded accounts, signed transactions or module publication.
     run("move", "sim", "init", "--path", str(session))
+    leading = json.loads((HERE / "address-leading-zero.json").read_bytes())
     for profile, module, filename in [
         ("prototype", "0xcafe", "golden.json"),
         ("chain184", "0x1", "golden-chain184.json"),
     ]:
         golden = json.loads((HERE / filename).read_bytes())
-        wallet = golden["message"]["wallet"]
-        derived = derive(profile, wallet)
-        if (derived["abstractPublicKey"] != golden["abstractPublicKey"]
-                or derived["account"] != golden["message"]["account"]):
-            raise ValueError(f"{profile}: Python derivation differs from {filename}")
-        # A Move address may be displayed without its leading zeroes.
-        [address] = run(
-            "move", "view", "--session", str(session),
-            "--function-id", "0x1::account_abstraction::derive_account_address_view",
-            "--args", f"address:{module}", "string:eip712_account", "string:authenticate",
-            "hex:" + derived["abstractPublicKey"][2:],
-        )
-        if not re.fullmatch(r"0x[0-9a-fA-F]{1,64}", address):
-            raise ValueError(f"{profile}: invalid address from Move view")
-        if int(address, 16).to_bytes(32, "big") != bytes.fromhex(derived["account"][2:]):
-            raise ValueError(f"{profile}: Move view differs from {filename}")
-        print(f"{profile}: Python, Move view and {filename} agree on {derived['account']}")
+        for label, wallet, key, expected in [
+            (filename, golden["message"]["wallet"], golden["abstractPublicKey"], golden["message"]["account"]),
+            ("address-leading-zero.json", leading["wallet"], leading["abstractPublicKey"], leading["accounts"][profile]),
+        ]:
+            derived = derive(profile, wallet)
+            if derived["abstractPublicKey"] != key or derived["account"] != expected:
+                raise ValueError(f"{profile}: Python derivation differs from {label}")
+            # The framework accepts an abstract public key, not an EOA. Its returned
+            # address may be displayed without leading zeroes.
+            [address] = run(
+                "move", "view", "--session", str(session),
+                "--function-id", "0x1::account_abstraction::derive_account_address_view",
+                "--args", f"address:{module}", "string:eip712_account", "string:authenticate",
+                "hex:" + key[2:],
+            )
+            if not re.fullmatch(r"0x[0-9a-fA-F]{1,64}", address):
+                raise ValueError(f"{profile}: invalid address from Move view")
+            if int(address, 16).to_bytes(32, "big") != bytes.fromhex(expected[2:]):
+                raise ValueError(f"{profile}: Move view differs from {label}")
+            print(f"{profile}: Python, Move view and {label} agree on {expected}")
 
 
 if __name__ == "__main__":
