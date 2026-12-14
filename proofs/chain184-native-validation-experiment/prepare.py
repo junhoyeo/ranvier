@@ -20,6 +20,13 @@ CANONICAL = Path("proofs/chain184-settlement-draft/prepare_overlays.py")
 VM_INPUT = "e290dc4bdd9f38219b19088ab873201ba9425016ff1f771378c4903eb7aaef88"
 PATCH = "ef814f686686b49b02c0be1ab1c4559ce0e8b20ac6bfe14f95c089949b47a3ad"
 VM_OUTPUT = "d86595437cb5403ed9ef967612dfc73c743d54eac8088e57f099f40f608f4577"
+# Opt-in variant that decides the framework pin again on every use. Its
+# decision helper `pin_memo.rs` is copied next to the patched sources, then a
+# delta on top of the tree above is applied. Both files are read from this
+# directory, not from the staged revision; the digests of the delta and of the
+# resulting tree are checked.
+EXACT_PIN_PATCH = "61c1e56d8aa1f45e0f8036578ffa32833336d6ad9bb7b01b24b4cbbfba5eb110"
+EXACT_PIN_OUTPUT = "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4"
 
 
 def require_digest(label, actual, expected):
@@ -37,6 +44,8 @@ def main():
     parser.add_argument("registry_archives", type=Path)
     parser.add_argument("output", type=Path, help="new directory outside this checkout")
     parser.add_argument("--revision", default="HEAD", help="Git revision or integration tree to stage")
+    parser.add_argument("--exact-pin", action="store_true",
+                        help="stage the exact-pin variant and its counter census test instead of the cached-pin experiment")
     args = parser.parse_args()
     output = args.output.parent.resolve() / args.output.name
     if output.exists() or output.is_symlink():
@@ -68,6 +77,14 @@ def main():
         shutil.copytree(baseline_vm, vm)
         run("patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", str(patch), cwd=vm)
         require_digest("native validation output tree", tree_digest(vm), VM_OUTPUT)
+        if args.exact_pin:
+            variant = HERE / "aptos-vm-exact-pin.patch"
+            require_digest("exact-pin patch", hashlib.sha256(variant.read_bytes()).hexdigest(), EXACT_PIN_PATCH)
+            shutil.copyfile(HERE / "pin_memo.rs", vm / "src/pin_memo.rs")
+            run("patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", str(variant), cwd=vm)
+            require_digest("exact-pin output tree", tree_digest(vm), EXACT_PIN_OUTPUT)
+            shutil.copyfile(HERE / "exact-pin-census.rs",
+                            stage / "crates/ranvier-aptos-executor/tests/native_validation_census.rs")
 
         # The current executor also compiles v3 constructors. Select the paired
         # manager/environment APIs in this archive only; the payment preparer

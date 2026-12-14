@@ -1,0 +1,227 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -118 +118 @@
+-mod native_validation;
++pub mod native_validation;
+@@ -119,0 +120 @@
++mod pin_memo;
+--- a/src/native_validation.rs
++++ b/src/native_validation.rs
+@@ -20,0 +21,6 @@
++//!
++//! EXACT-PIN VARIANT: the framework pin is decided again on every use from the
++//! module bytes the current transaction can see, so a module change inside a
++//! block is observed by later transactions and tracked as an ordinary module
++//! read. Only the SHA3 of an allocation that was already hashed is reused.
++//! Host-only counters in [`diagnostics`] record which path every call took.
+@@ -24,0 +31 @@
++    pin_memo::{Lookup, PinMemo, Step},
+@@ -43 +50 @@
+-use once_cell::sync::{Lazy, OnceCell};
++use once_cell::sync::Lazy;
+@@ -322,2 +329,13 @@
+-/// Per-VM (per block) decision whether the framework is the pinned one.
+-#[derive(Default)]
++static PINNED_NAMES: Lazy<Vec<Identifier>> = Lazy::new(|| {
++    PINNED_MODULES
++        .iter()
++        .map(|(name, _)| Identifier::new(*name).expect("identifier"))
++        .collect()
++});
++
++static PINNED_DIGESTS: Lazy<Vec<&'static str>> =
++    Lazy::new(|| PINNED_MODULES.iter().map(|(_, digest)| *digest).collect());
++
++/// Decides on every use whether the modules visible to the current
++/// transaction are the pinned framework. The decision itself is never cached;
++/// see `pin_memo.rs`.
+@@ -325 +343,9 @@
+-    pinned: OnceCell<bool>,
++    pin: PinMemo<Bytes>,
++}
++
++impl Default for NativeValidation {
++    fn default() -> Self {
++        Self {
++            pin: PinMemo::new(PINNED_MODULES.len()),
++        }
++    }
+@@ -329,3 +355,2 @@
+-    /// Reads every pinned module through module storage (so the reads are
+-    /// module reads like the ones the interpreter would make) and compares
+-    /// byte hashes. Evaluated once per VM instance.
++    /// Reads every pinned module through module storage, as the interpreter
++    /// would, so each use is a module read of the current view.
+@@ -333,11 +358,18 @@
+-        *self.pinned.get_or_init(|| {
+-            PINNED_MODULES.iter().all(|(name, expected)| {
+-                let Ok(name) = Identifier::new(*name) else {
+-                    return false;
+-                };
+-                match module_storage.unmetered_get_module_bytes(&CORE_CODE_ADDRESS, &name) {
+-                    Ok(Some(bytes)) => HashValue::sha3_256_of(&bytes).to_hex() == *expected,
+-                    _ => false,
+-                }
+-            })
+-        })
++        self.pin.decide(
++            &PINNED_DIGESTS,
++            |index| match module_storage
++                .unmetered_get_module_bytes(&CORE_CODE_ADDRESS, &PINNED_NAMES[index])
++            {
++                Ok(Some(bytes)) => Lookup::Bytes(bytes),
++                Ok(None) => Lookup::Missing,
++                Err(_) => Lookup::Failed,
++            },
++            |bytes| HashValue::sha3_256_of(bytes).to_hex(),
++            |step| {
++                diagnostics::count(match step {
++                    Step::Remembered => diagnostics::Counter::PinIdentityHit,
++                    Step::Hashed => diagnostics::Counter::PinHashed,
++                    Step::Unreadable => diagnostics::Counter::PinUnreadable,
++                })
++            },
++        )
+@@ -378,2 +410,5 @@
+-        self.framework_is_pinned(module_storage)
+-            .then_some((sender, payer, sequence_number))
++        if !self.framework_is_pinned(module_storage) {
++            diagnostics::count(diagnostics::Counter::PinRejected);
++            return None;
++        }
++        Some((sender, payer, sequence_number))
+@@ -393,11 +428,24 @@
+-        NATIVE_PROLOGUE
+-            && self
+-                .try_prologue(
+-                    resolver,
+-                    module_storage,
+-                    serialized_signers,
+-                    txn_data,
+-                    features,
+-                    is_simulation,
+-                )
+-                .unwrap_or(false)
++        if !NATIVE_PROLOGUE {
++            return false;
++        }
++        match self.try_prologue(
++            resolver,
++            module_storage,
++            serialized_signers,
++            txn_data,
++            features,
++            is_simulation,
++        ) {
++            Some(true) => {
++                diagnostics::count(diagnostics::Counter::PrologueNative);
++                true
++            },
++            Some(false) => {
++                diagnostics::count(diagnostics::Counter::PrologueRejected);
++                false
++            },
++            None => {
++                diagnostics::count(diagnostics::Counter::PrologueUnsupported);
++                false
++            },
++        }
+@@ -486,0 +535,29 @@
++        &self,
++        session: &mut SessionExt<R>,
++        module_storage: &impl ModuleStorage,
++        serialized_signers: &SerializedSigners,
++        gas_remaining: Gas,
++        fee_statement: FeeStatement,
++        txn_data: &TransactionMetadata,
++        features: &Features,
++        is_simulation: bool,
++    ) -> bool {
++        let recorded = self.record_epilogue(
++            session,
++            module_storage,
++            serialized_signers,
++            gas_remaining,
++            fee_statement,
++            txn_data,
++            features,
++            is_simulation,
++        );
++        diagnostics::count(if recorded {
++            diagnostics::Counter::EpilogueNative
++        } else {
++            diagnostics::Counter::EpilogueUnsupported
++        });
++        recorded
++    }
++
++    fn record_epilogue<R: AptosMoveResolver>(
+@@ -606,0 +684,68 @@
++
++/// Host-only counters of which path each call took. They never influence a
++/// decision and are compiled out of zkVM builds.
++pub mod diagnostics {
++    #[cfg(not(target_os = "zkvm"))]
++    use std::sync::atomic::{AtomicU64, Ordering};
++
++    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++    pub struct Counters {
++        pub prologue_native: u64,
++        pub prologue_rejected: u64,
++        pub prologue_unsupported: u64,
++        pub epilogue_native: u64,
++        pub epilogue_unsupported: u64,
++        pub pin_identity_hit: u64,
++        pub pin_hashed: u64,
++        pub pin_unreadable: u64,
++        pub pin_rejected: u64,
++    }
++
++    #[allow(dead_code)]
++    #[derive(Clone, Copy)]
++    pub(crate) enum Counter {
++        PrologueNative,
++        PrologueRejected,
++        PrologueUnsupported,
++        EpilogueNative,
++        EpilogueUnsupported,
++        PinIdentityHit,
++        PinHashed,
++        PinUnreadable,
++        PinRejected,
++    }
++
++    #[cfg(not(target_os = "zkvm"))]
++    static COUNTS: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
++
++    #[inline(always)]
++    pub(crate) fn count(counter: Counter) {
++        #[cfg(not(target_os = "zkvm"))]
++        COUNTS[counter as usize].fetch_add(1, Ordering::Relaxed);
++        #[cfg(target_os = "zkvm")]
++        let _ = counter;
++    }
++
++    #[cfg(not(target_os = "zkvm"))]
++    pub fn counters() -> Counters {
++        let get = |counter: Counter| COUNTS[counter as usize].load(Ordering::Relaxed);
++        Counters {
++            prologue_native: get(Counter::PrologueNative),
++            prologue_rejected: get(Counter::PrologueRejected),
++            prologue_unsupported: get(Counter::PrologueUnsupported),
++            epilogue_native: get(Counter::EpilogueNative),
++            epilogue_unsupported: get(Counter::EpilogueUnsupported),
++            pin_identity_hit: get(Counter::PinIdentityHit),
++            pin_hashed: get(Counter::PinHashed),
++            pin_unreadable: get(Counter::PinUnreadable),
++            pin_rejected: get(Counter::PinRejected),
++        }
++    }
++
++    #[cfg(not(target_os = "zkvm"))]
++    pub fn reset() {
++        for counter in &COUNTS {
++            counter.store(0, Ordering::Relaxed);
++        }
++    }
++}
