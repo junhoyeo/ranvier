@@ -12,6 +12,7 @@ summaries here.
 | [Root README](../README.md) | Project summary, the legacy subnet model, and how to run the native payment check. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Historical December 6 component and transaction-lifecycle map, PR states and glossary. |
 | [STATUS.md](STATUS.md) | Later private-chain settlement records, followed by the December 6 measurements and draft status. |
+| [Proposed DeFi audit scope](audit/DEFI-REVIEW-BASELINE.md) | Pinned application, execution and settlement inputs for owner review; not a commissioned audit. |
 
 ## Architecture and design
 
