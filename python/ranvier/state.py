@@ -121,6 +121,8 @@ def state_from_json(blob: bytes | str) -> dict[str, Any]:
 def _normalize_state(state: Mapping[str, Any]) -> dict[str, Any]:
     """Sort and validate a state mapping so that its digest is stable."""
 
+    if not isinstance(state, Mapping):
+        raise ValidationError("state: expected an object")
     normalized: dict[str, Any] = {}
     for section in ("accounts", "capabilities", "objects", "sequences"):
         entries = state.get(section, {})
