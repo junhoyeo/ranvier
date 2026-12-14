@@ -8,6 +8,19 @@ The tick interface uses exact mathematical Q64.64 floor semantics rather than Fl
 
 FlowX declares MIT in its package metadata but does not include a license file. The port includes third-party notices; the grant and source provenance need legal review.
 
+## Full-math unit tests
+
+The `tests/` directory contains the 20 Cetus integer-mate tests for each of
+`full_math_u64` and `full_math_u128`. They call the local `flowx_clmm` modules.
+All 40 test declarations, including assertions and `expected_failure` attributes,
+match the pinned source in [LICENSE-THIRD-PARTY](LICENSE-THIRD-PARTY). The
+historical 393-test result predates these files. From the repository root, run
+these tests with the pinned Aptos CLI 7.11.1 and framework dependencies:
+
+```sh
+aptos move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-latest-git-deps --filter full_math_
+```
+
 ## Proof-cost considerations
 
 A future swap can read the pool, bitmap words, crossed tick records, asset stores and oracle state. Witness size and execution cost therefore depend on the number of ticks crossed, not just the number of transactions. Measure gas, witness rows and bytes, and guest cost on a local profile before setting admission policy. Existing payment-specific settlement effects and event allowlists do not establish correctness of swaps or liquidity operations. No proof or settlement support is implemented by this package.
