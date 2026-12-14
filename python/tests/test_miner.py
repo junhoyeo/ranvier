@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import urllib.request
 from email.message import Message
 from io import BytesIO
 
@@ -24,7 +25,9 @@ from ranvier import (
     ValidationError,
     attestation_message,
 )
+import ranvier.miner as miner_module
 from ranvier.miner import HEADER_HOTKEY, HEADER_SCHEME, HotkeySigner, _read_response
+from ranvier.models import canonical_json
 
 
 def build_miner(archive: ContentAddressedArchive, hotkey: HotkeySigner) -> tuple[Miner, object]:
@@ -200,3 +203,54 @@ def test_signed_http_round_trip(archive, hotkey) -> None:
         signed = client.execute_batch(manifest)
     assert signed.verify()
     assert signed.input_digest == manifest.digest
+
+
+def test_oversized_request_is_refused_before_signing_or_transport(archive, hotkey, monkeypatch) -> None:
+    _, manifest = build_miner(archive, hotkey)
+    body = canonical_json({"manifest": manifest.to_dict(), "state": None})
+    monkeypatch.setattr(miner_module, "MAX_HTTP_BODY_BYTES", len(body) - 1)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("an oversized request must not reach the signer or transport")
+
+    monkeypatch.setattr(miner_module, "signed_request_headers", forbidden)
+    monkeypatch.setattr(urllib.request, "urlopen", forbidden)
+    client = SignedHttpClient("http://127.0.0.1", caller=hotkey, expected_hotkey=hotkey.public_key_hex(),
+                              expected_scheme=hotkey.scheme)
+    with pytest.raises(ValidationError, match="request exceeds"):
+        client.execute_batch(manifest)
+
+
+def test_exact_fit_request_reaches_the_loopback_miner(archive, hotkey, monkeypatch) -> None:
+    miner, manifest = build_miner(archive, hotkey)
+    body = canonical_json({"manifest": manifest.to_dict(), "state": None})
+    # Constrain the request checks in both peers; response reads have their own test above.
+    monkeypatch.setattr(miner_module, "MAX_HTTP_BODY_BYTES", len(body))
+    caller = Ed25519Hotkey.from_seed_hex("22" * 32)
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        client = SignedHttpClient(server.url, caller=caller, expected_hotkey=hotkey.public_key_hex(),
+                                  expected_scheme=hotkey.scheme)
+        signed = client.execute_batch(manifest)
+    assert signed.verify() and signed.input_digest == manifest.digest
+
+
+def test_valid_json_spacing_is_authenticated_as_received(archive, hotkey) -> None:
+    miner, manifest = build_miner(archive, hotkey)
+    caller = Ed25519Hotkey.from_seed_hex("22" * 32)
+    body = json.dumps({"state": None, "manifest": manifest.to_dict()}, indent=2).encode("utf-8")
+    headers = {"Content-Type": "application/json",
+               **miner_module.signed_request_headers(body, caller, hotkey.public_key_hex(), hotkey.scheme)}
+    with SignedHttpServer(miner, authorized_callers={caller.public_key_hex(): caller.scheme}) as server:
+        request = urllib.request.Request(server.url + miner_module.EXECUTE_PATH, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(request, timeout=miner_module.HTTP_READ_TIMEOUT_S) as reply:
+            signed = SignedReceipt.from_dict(_read_response(reply)["signed_receipt"])
+    assert signed.verify() and signed.input_digest == manifest.digest
+
+
+@pytest.mark.parametrize("body", [
+    b'{"label":"ok","label":"ok"}', '{"status":"ok"}'.encode("utf-16"),
+    b'{"count":1.0}', b'[]',
+])
+def test_http_response_requires_a_reference_json_object(body) -> None:
+    with pytest.raises(ValidationError, match="transport"):
+        _read_response(BytesIO(body))

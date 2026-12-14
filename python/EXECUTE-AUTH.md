@@ -2,6 +2,21 @@
 
 `GET /health` is public. `POST /v1/execute` always requires authentication. Configure `SignedHttpServer(..., authorized_callers={public_key_hex: scheme})` on the miner. An empty mapping authorizes nobody. The caller supplies `SignedHttpClient(..., caller=signer, expected_hotkey=miner_public_key_hex, expected_scheme=miner_scheme)`. Both key bindings come from trusted configuration, not from `/health`. This manual allowlist does not verify a metagraph registration, stake, or validator permit.
 
+## Reference HTTP body
+
+The Python client encodes the request once. It rejects a body over 8 MiB
+(8,388,608 bytes) before signing or sending it. Equality is allowed. The
+server enforces the same existing request limit on `Content-Length`, then
+authenticates the **received bytes before decoding** the execute request.
+An authenticated JSON object can use whitespace, different key order or
+valid escapes; duplicate decoded member names and other values outside the
+reference JSON profile are rejected. This order does not change nonce
+consumption or the signature preimage.
+
+The client also limits response reads to 8 MiB and requires a reference
+JSON object. This does not impose a new server output limit, a cap on
+preparing an in-memory request, or a frame policy on the stdio worker.
+
 ## Signing bytes
 
 Sign the concatenation of the ASCII string `ranvier/v1/execute-request`, one NUL byte, and the Ranvier canonical JSON encoding of this object (no newline):
