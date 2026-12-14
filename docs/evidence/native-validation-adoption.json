@@ -214,7 +214,46 @@
    },
    "result": "counters and public bytes equal the integration tables in NATIVE-PROLOGUE-EPILOGUE.md and public_sha256 in native-prologue-epilogue.json"
   },
-  "limits": "Executor counters, one build per variant, bit-reproducibility not checked, no proof. The guest cannot show which path ran."
+  "limits": "Executor counters, one build per variant, bit-reproducibility not checked, no proof. The guest cannot show which path ran.",
+  "integration_rerun": {
+   "source_commit": "97a5b0f62f0ba6787b517489684e86a9d1aacbe1",
+   "scope": "Independent clean source-stage rebuild of the research exact-pin variant; execute-only on the same four retained payment fixtures. No proof or deployment.",
+   "vm_tree_sha256": "ad20108d4a1eebf8f7f0431e7ea5e5cc2a8d4b55747bbda484e71e1cb370e3a4",
+   "old_elf_sha256": "ab1b8828e110829823207d9a597759b9bcccae97398900ccf75698224a6a3834",
+   "rebuilt_elf_sha256": "613232ce79df18032ef14920a38cb5357852f93f198b3facba3e3e955167acd8",
+   "rebuilt_elf_bytes": 25888296,
+   "identical_elf": false,
+   "runner_sha256": "263ff2848393635737bf62b27895ad12286786c62e580899d1db557379fb95eb",
+   "rows": {
+    "1": {
+     "cycles": 31955100,
+     "estimated_pgu": 39150190,
+     "public_sha256": "f46a6375770964a99fc3c55505de32e3db6c71e7ff284a46073005f6309e5afb",
+     "exit": 0
+    },
+    "10": {
+     "cycles": 72155439,
+     "estimated_pgu": 77771170,
+     "public_sha256": "d36e62a3c191f496d82fd5517d169cbec3aa931c9c1682c06fe00bfd7e155514",
+     "exit": 0
+    },
+    "100": {
+     "cycles": 439172865,
+     "estimated_pgu": 429918853,
+     "public_sha256": "76d4027b348f88b351a4099165a5e8beae751420f6174331984f0845a4dc7950",
+     "exit": 0
+    },
+    "w1": {
+     "cycles": 36935173,
+     "estimated_pgu": 44046218,
+     "public_sha256": "301244063cc9a678c6496d4364c159508b7153c3ef9809b984d974cbacfbe680",
+     "exit": 0
+    }
+   },
+   "all_public_bytes_match_reference": true,
+   "counters_match_recorded_exact_pin": false,
+   "interpretation": "The committed compact patch reconstructed the same checked exact-pin VM source tree. The build contexts differed and the ELF/counter differences have not been attributed. No qualified artifact or key was changed."
+  }
  },
  "host_tests": {
   "profile": "debug test profile; one stage crate, only the aptos-vm path changed per build; canonical graph built from the checkout with --locked",

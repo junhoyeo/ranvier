@@ -337,8 +337,20 @@ pin 23.53% and 22.22%. The exact pin costs 9,264,248 cycles (2.15%) more than th
 there, about 93,000 cycles per payment. These are executor counters, not proof generation.
 Each ELF was built once; bit-reproducibility of these builds was not checked.
 
+A later clean source stage at `97a5b0f6` reproduced the exact-pin VM tree
+(`ad20108d4a1e…`) but built a different research ELF (SHA-256
+`613232ce79df18032ef14920a38cb5357852f93f198b3facba3e3e955167acd8`). All four 256-byte public outputs matched their
+historical references. For 100 payments the rebuild measured 439,172,865 cycles
+and 429,918,853 estimated PGU, compared with 439,250,397 and 430,104,271 above.
+The difference has not been attributed. Do not use matching public bytes as a
+claim of bit-identical builds or identical cost. No program key was changed.
+
 The retained historical ELFs `3d013659…` and `46f9ce9b…` were rerun with the same runner. Their
 counters and public bytes equal the older tables above and the older evidence JSON.
+
+The helper remembers the result of a digest comparison for one immutable byte
+allocation at a fixed module index. Its only VM caller supplies the same static
+digest list on every call. It is not a cache for callers that change pin policies.
 
 The committed delta uses zero-context hunks against the digest-checked input VM tree.
 The recorded build used a context-bearing patch (SHA-256 `aa12d8aba05153f67bbb8746aceb6fd64842bfbf522cec256d413fbead87dd08`)
