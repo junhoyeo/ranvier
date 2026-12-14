@@ -60,9 +60,11 @@ balance alone. The v2 codec and historical R=0 behavior remain unchanged.
 The earlier frozen primary-holder candidate could receive transfers through a
 public path that bypassed the freeze check. The [secondary fee-holder design](v3-secondary-fee-holding.md) describes the
 replacement used by the integration profile; the design itself is not a
-qualification result. The final profile
-still needs independent review of its capabilities and transfer paths, signed
-execution coverage, and a newly pinned spec.
+qualification result. The [current profile](../../proofs/general-move-v3/profile)
+has [local signed execution coverage](../../tools/v3-integration-native/tests/v3_storage_refund_native.rs).
+Its capabilities and transfer paths, and their behavior under the intended
+production activation and verifier, still need independent qualification. See
+the [snapshot and reader map](../evidence/v3-escrow-genesis-diagnostic-history.md#current-secondary-holder-candidate-316).
 `input_count` counts canonical VM transaction inputs, including system inputs;
 `kept_count` counts Keep outputs that advance the version. A separately proven
 forced Discard is not a member of that VM input/output vector, but is included

@@ -25,9 +25,36 @@ Manifest SHA-256: #280 `b6a2654baba85d7a5498504d38ac99c7163f8047cc2a689bd207a9a1
 and fee/validation module files matched their recorded digests. No raw state,
 test-actor material, binary, or workstation path is included here.
 
-#280 is historical for the current secondary-holder design. #285 still
-requires reconciliation against the final reviewed #276 framework; some
-inherited frozen tests refer to old primary-holder pins, and the #285 base
-has since changed. Rebuild and independently verify matching fixtures rather
-than substituting a root or reusing historical pins. These diagnostics do not
-qualify funding, admission, settlement, or a proof.
+## Current secondary-holder candidate (#316)
+
+Neither historical snapshot is an input to the current integration genesis. The
+current [source recipe](../../move-profiles/taocoin-v3-integration/README.md)
+produces root `cbc24b90…74e9`, parent SHA3-256 `0e668f8b…8d95`, and bundle
+SHA3-256 `8ff30160…b6eb`. The committed profile SHA3-256 is `d924ba56…82f8`.
+Its secondary-holder patch contains the installed logic; the four additional
+holder tests on the final #276 branch run in the [isolated Move suite](../../tools/v3-integration-move-tests),
+not as source embedded in genesis.
+
+The initialization design refers to the archived #285 secondary artifact as
+“#276 parent-a”; this is the same snapshot, not a second candidate.
+The #285 secondary holder and the current secondary holder have the same
+seed-derived address. That address does not identify either snapshot. In
+particular, the historical #285 parent is already bound to its retired instance;
+the current zero-genesis parent is unbound and has different package metadata.
+The [state auditor](../../tools/v3-integration-native/src/bin/audit-genesis.rs)
+accepts the current parent against the committed profile and rejects the #285
+parent for a root mismatch. This comparison does not extend the secondary
+holder's identity or observations to #280's primary holder.
+
+| Reader or test | Which snapshot it uses |
+| --- | --- |
+| [Genesis builder and auditor](../../tools/v3-integration-native/README.md) and [standalone module audit](../../tools/genesis-module-audit/README.md) | Current `cbc24b90…` recipe and profile. #332 reproduced its parent, bundle, genesis changes and manifest byte-for-byte. The module audit is not an authority certificate. |
+| [Signed storage-refund test](../../tools/v3-integration-native/tests/v3_storage_refund_native.rs), [minimum-gas test](../../tools/v3-integration-native/tests/v3_min_gas.rs), [registered-recipient test](../../tools/v3-integration-native/tests/v3_exit_recipient_native.rs) | Supplied local parent and committed current profile. The [native workflow](../../.github/workflows/verify.yml) supplies a freshly generated parent. A configured workflow is not a hosted test result. |
+| [Earlier chain-184 builder](../../crates/ranvier-aptos-executor/examples/chain184_v3_genesis_candidate.rs), [JMT export](../../crates/ranvier-aptos-executor/examples/v3_genesis_jmt_export.rs) and [retained JMT fixtures](../../contracts/aptos-jmt/fixture) | Retained #222 primary-holder root `a57b8a04…`, not the `cbc24b90…` candidate and not the #285 parent. The word “candidate” in an older filename is not a pin. |
+
+The [integration ledger](issues-283-296-integration.md#immutable-candidate-qualification)
+records local signed transitions and the separate, isolated private-chain run
+with real SP1 proofs. No new proof was made for this comparison.
+None establishes global capability closure, production authority or behavior
+under a production activation and verifier. Those remain open in #316. No old
+root, proof or artifact has been reassigned to the current recipe.
