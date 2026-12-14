@@ -5,12 +5,13 @@
 //! score in micro units, and the final state root. The full bodies stay in the
 //! archive, so any third party can fetch them by digest and reproduce the work.
 //!
-//! The bytes that reach the chain are the commitment payload only, and they match
-//! the Python reference encoder byte for byte.
+//! The compact commitment payload matches the Python reference encoder byte for
+//! byte. Decoding or archiving a checkpoint does not attest its contents or
+//! establish chain inclusion, eligibility, or a permissible weight row.
 
 use crate::error::{Error, Result};
 use ranvier_core::json::Json;
-use ranvier_core::models::{digest_of, ZERO_DIGEST};
+use ranvier_core::models::{check_digest, digest_of, require_fields, require_safe, ZERO_DIGEST};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,17 +52,28 @@ impl CheckpointEntry {
     }
 
     pub fn from_json(value: &Json) -> Result<Self> {
-        let object = value
-            .as_object()
-            .ok_or_else(|| Error::validation("checkpoint_entry: expected an object"))?;
+        let object = require_fields(
+            value,
+            "checkpoint_entry",
+            &[
+                "manifest_digest",
+                "result_digest",
+                "miner_hotkey",
+                "validator_hotkey",
+                "score_micro",
+                "final_state_root",
+            ],
+        )?;
         let text = |key: &str| -> Result<String> {
             object
                 .get(key)
                 .and_then(Json::as_str)
                 .map(|value| value.to_string())
-                .ok_or_else(|| Error::validation(format!("checkpoint_entry.{}: expected a string", key)))
+                .ok_or_else(|| {
+                    Error::validation(format!("checkpoint_entry.{}: expected a string", key))
+                })
         };
-        Ok(Self {
+        let entry = Self {
             manifest_digest: text("manifest_digest")?,
             result_digest: text("result_digest")?,
             miner_hotkey: text("miner_hotkey")?,
@@ -69,9 +81,28 @@ impl CheckpointEntry {
             score_micro: object
                 .get("score_micro")
                 .and_then(Json::as_i64)
-                .ok_or_else(|| Error::validation("checkpoint_entry.score_micro: expected an integer"))?,
+                .ok_or_else(|| {
+                    Error::validation("checkpoint_entry.score_micro: expected an integer")
+                })?,
             final_state_root: text("final_state_root")?,
-        })
+        };
+        entry.validate()?;
+        Ok(entry)
+    }
+
+    /// Digests are 64 lowercase hex characters, hotkeys are nonempty labels and the
+    /// score is a nonnegative safe integer. No other relationship is imposed here.
+    pub fn validate(&self) -> Result<()> {
+        check_digest(&self.manifest_digest, "checkpoint_entry.manifest_digest")?;
+        check_digest(&self.result_digest, "checkpoint_entry.result_digest")?;
+        check_digest(&self.final_state_root, "checkpoint_entry.final_state_root")?;
+        if self.miner_hotkey.is_empty() || self.validator_hotkey.is_empty() {
+            return Err(Error::validation(
+                "checkpoint_entry: hotkeys must be nonempty",
+            ));
+        }
+        require_safe(self.score_micro, "checkpoint_entry.score_micro", 0)?;
+        Ok(())
     }
 }
 
@@ -124,9 +155,20 @@ impl CheckpointManifest {
     }
 
     pub fn from_json(value: &Json) -> Result<Self> {
-        let object = value
-            .as_object()
-            .ok_or_else(|| Error::validation("checkpoint: expected an object"))?;
+        let object = require_fields(
+            value,
+            "checkpoint",
+            &[
+                "version",
+                "netuid",
+                "epoch",
+                "height",
+                "parent_checkpoint",
+                "state_root",
+                "entries",
+                "total_transactions",
+            ],
+        )?;
         let text = |key: &str| -> Result<String> {
             object
                 .get(key)
@@ -135,10 +177,9 @@ impl CheckpointManifest {
                 .ok_or_else(|| Error::validation(format!("checkpoint.{}: expected a string", key)))
         };
         let int = |key: &str| -> Result<i64> {
-            object
-                .get(key)
-                .and_then(Json::as_i64)
-                .ok_or_else(|| Error::validation(format!("checkpoint.{}: expected an integer", key)))
+            object.get(key).and_then(Json::as_i64).ok_or_else(|| {
+                Error::validation(format!("checkpoint.{}: expected an integer", key))
+            })
         };
         let entries = object
             .get("entries")
@@ -157,36 +198,26 @@ impl CheckpointManifest {
             entries,
             total_transactions: int("total_transactions")?,
         };
-        checkpoint.validate()?;
+        checkpoint.validate_fields()?;
         Ok(checkpoint)
     }
 
+    /// Generic schema rules for typed callers. `version` is a positive safe integer
+    /// (not pinned to 1); epoch, height, netuid and total_transactions are
+    /// nonnegative safe integers. Counts, roots and ordering are consumer policy.
     pub fn validate(&self) -> Result<()> {
-        if self.version < 1 {
-            return Err(Error::validation("checkpoint.version: expected a positive version"));
-        }
-        if self.netuid < 0 || self.epoch < 0 || self.height < 0 {
-            return Err(Error::validation(
-                "checkpoint: netuid, epoch, and height must not be negative",
-            ));
-        }
-        if self.parent_checkpoint.len() != 64 || self.state_root.len() != 64 {
-            return Err(Error::validation(
-                "checkpoint: parent_checkpoint and state_root must be 64 hex characters",
-            ));
-        }
-        if self.total_transactions < 0 {
-            return Err(Error::validation(
-                "checkpoint.total_transactions: expected a non negative count",
-            ));
-        }
-        for entry in &self.entries {
-            if entry.manifest_digest.len() != 64 || entry.result_digest.len() != 64 {
-                return Err(Error::validation(
-                    "checkpoint entry: digests must be 64 hex characters",
-                ));
-            }
-        }
+        self.validate_fields()?;
+        self.entries.iter().try_for_each(CheckpointEntry::validate)
+    }
+
+    fn validate_fields(&self) -> Result<()> {
+        require_safe(self.version, "checkpoint.version", 1)?;
+        require_safe(self.netuid, "checkpoint.netuid", 0)?;
+        require_safe(self.epoch, "checkpoint.epoch", 0)?;
+        require_safe(self.height, "checkpoint.height", 0)?;
+        require_safe(self.total_transactions, "checkpoint.total_transactions", 0)?;
+        check_digest(&self.parent_checkpoint, "checkpoint.parent_checkpoint")?;
+        check_digest(&self.state_root, "checkpoint.state_root")?;
         Ok(())
     }
 
@@ -260,5 +291,28 @@ mod tests {
         let mut checkpoint = sample();
         checkpoint.state_root = "not-a-digest".to_string();
         assert!(checkpoint.validate().is_err());
+    }
+
+    #[test]
+    fn typed_numbers_cannot_exceed_the_wire_bound() {
+        let mut checkpoint = sample();
+        checkpoint.height = ranvier_core::json::MAX_SAFE_INTEGER + 1;
+        assert!(checkpoint.validate().is_err());
+        checkpoint.height = 5;
+        checkpoint.entries[0].score_micro = ranvier_core::json::MAX_SAFE_INTEGER + 1;
+        assert!(checkpoint.validate().is_err());
+    }
+
+    #[test]
+    fn archive_refuses_an_invalid_checkpoint_before_storing_it() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let archive = crate::archive::Archive::open(directory.path()).unwrap();
+        let mut bad = sample();
+        bad.entries[0].score_micro = -1;
+        assert!(archive.put_checkpoint(&bad).is_err());
+        assert!(!archive.has(&bad.digest()));
+        assert!(archive.list_digests("checkpoint").unwrap().is_empty());
+        let digest = archive.put_checkpoint(&sample()).unwrap();
+        assert_eq!(archive.get_checkpoint(&digest).unwrap(), sample());
     }
 }

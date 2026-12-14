@@ -47,7 +47,8 @@ fn require_digest(value: &Json, name: &str) -> ModelResult<String> {
     Ok(text.to_owned())
 }
 
-fn check_digest(text: &str, name: &str) -> ModelResult<()> {
+/// Check the text form of a reference digest, not the contents it names.
+pub fn check_digest(text: &str, name: &str) -> ModelResult<()> {
     if text.len() != HEX_DIGEST_LENGTH
         || !text
             .chars()
@@ -92,7 +93,8 @@ fn field<'a>(object: &'a BTreeMap<String, Json>, key: &str) -> ModelResult<&'a J
         .ok_or_else(|| ModelError::new(format!("missing field '{}'", key)))
 }
 
-fn require_fields<'a>(
+/// Require an object with no unknown fields. Callers read each required field separately.
+pub fn require_fields<'a>(
     value: &'a Json,
     name: &str,
     allowed: &[&str],
@@ -119,8 +121,10 @@ fn require_bounded_int(value: &Json, name: &str, minimum: i64) -> ModelResult<i6
     Ok(number)
 }
 
-fn require_safe(value: i64, name: &str, minimum: i64) -> ModelResult<()> {
-    if (minimum..=crate::json::MAX_SAFE_INTEGER).contains(&value) {
+/// Check the canonical integer range and the field's (possibly stricter) lower bound.
+pub fn require_safe(value: i64, name: &str, minimum: i64) -> ModelResult<()> {
+    let max = crate::json::MAX_SAFE_INTEGER;
+    if (minimum.max(-max)..=max).contains(&value) {
         Ok(())
     } else {
         Err(ModelError::new(format!("{}: integer out of range", name)))

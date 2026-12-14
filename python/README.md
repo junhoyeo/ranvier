@@ -34,6 +34,13 @@ safe range (`-(2^53-1)` through `2^53-1`), and strings must contain valid
 Unicode scalars. Whitespace, key order and valid escape spellings may vary;
 `canonical_json` still determines the bytes used for a commitment.
 
+A reference checkpoint has an array of entries. Its digest fields are
+64 lowercase hexadecimal characters and its hotkeys are nonempty UTF-8
+labels. Version is a positive safe integer; the other integer fields are
+nonnegative safe integers. These structural checks do not establish that
+scores are eligible, a signer controls an account, or a chain accepted the
+compact commitment. The operator tool applies its own narrower checks.
+
 The Python snapshot text reader, typed archive reads, reference-worker replies
 and [signed reference HTTP bodies](EXECUTE-AUTH.md#reference-http-body) use
 this profile. The HTTP server verifies the received bytes before it parses
