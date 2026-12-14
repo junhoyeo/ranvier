@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,8 @@ import subprocess
 import pytest
 
 from helpers import base_state, chain, compile_batch, transfer
+from ranvier.models import MAX_SAFE_INTEGER, ValidationError
+from ranvier.state import ABORT_CODE, state_root
 from ranvier.worker import InProcessWorker, SubprocessWorker, WorkerError, WorkerTimeout, worker_from_env
 
 
@@ -54,6 +57,60 @@ def test_rust_reference_worker_matches_python_reference(archive, worker_binary, 
         assert (health["backend"], health["backend_version"]) == (observed.worker_name, observed.worker_version)
     assert observed.digest == expected.digest
     assert observed.final_state_root == expected.final_state_root
+
+
+@pytest.mark.parametrize("section, entry", [
+    ("accounts", {}),
+    ("accounts", {"balance": True}),
+    ("accounts", {"balance": -1}),
+    ("sequences", "0"),
+    ("sequences", -1),
+    ("capabilities", []),
+    ("capabilities", {"revoked": 0}),
+    ("capabilities", {"agent": 7}),
+    ("capabilities", {"expires_at": "10"}),
+    ("capabilities", {"budget_spent": -1}),
+    ("capabilities", {"allowed_recipients": "alice"}),
+    ("capabilities", {"allowed_recipients": [False]}),
+    ("capabilities", {"nonces": [True]}),
+])
+def test_reference_engines_validate_unused_snapshot_entries(archive, worker_binary, section, entry) -> None:
+    manifest, state = manifest_and_state(archive)
+    state[section]["unused"] = entry
+    manifest = replace(manifest, parent_state_root=state_root(state))
+    with pytest.raises(ValidationError, match=section):
+        InProcessWorker().execute(manifest, state)
+    with SubprocessWorker(worker_binary) as worker, pytest.raises(WorkerError, match=section):
+        worker.execute(manifest, state)
+
+
+def test_reference_engines_keep_extensions_and_optional_capability_fields(archive, worker_binary) -> None:
+    manifest, state = manifest_and_state(archive)
+    state["accounts"]["unused"] = {"balance": MAX_SAFE_INTEGER, "label": ["legacy", None]}
+    state["sequences"]["unused"] = MAX_SAFE_INTEGER
+    state["capabilities"]["partial"] = {"owner": {"label": "opaque"}, "extension": False}
+    state["objects"]["note"] = ["free-form data", {"value": "text"}]
+    manifest = replace(manifest, parent_state_root=state_root(state))
+    expected = InProcessWorker().execute(manifest, state)
+    with SubprocessWorker(worker_binary) as worker:
+        observed = worker.execute(manifest, state)
+    assert observed.digest == expected.digest
+    assert observed.parent_state_root == state_root(state)
+
+
+@pytest.mark.parametrize("entry", [None, {}, "plain data", {"value": "1"}, {"value": True}])
+def test_hot_update_needs_an_integer_counter_in_both_engines(archive, worker_binary, entry) -> None:
+    state = base_state()
+    state["objects"]["note"] = entry
+    manifest = compile_batch(chain(archive, state), [{
+        "sender": "alice", "sequence_number": 0, "payload": {"kind": "hot_update", "object": "note", "delta": 1},
+    }])
+    expected = InProcessWorker().execute(manifest, state)
+    with SubprocessWorker(worker_binary) as worker:
+        observed = worker.execute(manifest, state)
+    assert observed.digest == expected.digest
+    assert observed.transactions[0].abort_code == ABORT_CODE["UNKNOWN_ACCOUNT"]
+    assert observed.final_state_root == manifest.parent_state_root
 
 
 def test_subprocess_propagates_error_and_can_serve_next_request(archive, worker_binary) -> None:

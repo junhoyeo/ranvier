@@ -143,6 +143,43 @@ def _normalize_value(value: Any) -> Any:
     return value
 
 
+def _unsigned_safe_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_SAFE_INTEGER
+
+
+def _valid_capability_field(name: str, value: Any) -> bool:
+    if name in ("agent", "vault"):
+        return isinstance(value, str)
+    if name == "revoked":
+        return isinstance(value, bool)
+    if name in ("budget_total", "budget_spent", "expires_at", "nonce_min", "nonce_max"):
+        return _unsigned_safe_integer(value)
+    if name == "nonces":
+        return isinstance(value, list) and all(_unsigned_safe_integer(n) for n in value)
+    if name == "allowed_recipients":
+        return isinstance(value, list) and all(isinstance(item, str) for item in value)
+    return True  # Extension fields are opaque.
+
+
+def _check_snapshot(state: Mapping[str, Any]) -> None:
+    """Validate normalized state once at execution admission, without changing the hash preimage."""
+    for section, entries in state.items():
+        for key, entry in entries.items():
+            if "/" in key:
+                raise ValidationError("state: entry identifiers cannot contain the write path separator '/'")
+            if section == "accounts":
+                if not isinstance(entry, Mapping) or not _unsigned_safe_integer(entry.get("balance")):
+                    raise ValidationError(f"state.accounts.{key}: expected a nonnegative safe integer balance")
+            elif section == "sequences" and not _unsigned_safe_integer(entry):
+                raise ValidationError(f"state.sequences.{key}: expected a nonnegative safe integer")
+            elif section == "capabilities":
+                if not isinstance(entry, Mapping):
+                    raise ValidationError(f"state.capabilities.{key}: expected an object")
+                for name, value in entry.items():
+                    if not _valid_capability_field(name, value):
+                        raise ValidationError(f"state.capabilities.{key}.{name}: unsupported type or range")
+
+
 def state_root(state: Mapping[str, Any]) -> str:
     return sha256_hex(state_to_json(state))
 
@@ -320,8 +357,7 @@ class ReferenceExecutor:
                 "cannot claim"
             )
         normalized = _normalize_state(state)
-        if any("/" in key for section in normalized.values() for key in section):
-            raise ValidationError("state: entry identifiers cannot contain the write path separator '/'")
+        _check_snapshot(normalized)
         if state_root(normalized) != manifest.parent_state_root:
             raise ValidationError(
                 "state: the provided snapshot does not hash to the parent state root of the manifest"
@@ -764,9 +800,10 @@ class ReferenceExecutor:
 
         reads.add(object_key(object_id))
         entry = state.get("objects", {}).get(object_id)
-        if entry is None:
+        # Arbitrary objects can be read; only an integer counter can be updated.
+        current = entry.get("value") if isinstance(entry, Mapping) else None
+        if not isinstance(current, int) or isinstance(current, bool):
             return (self._abort(transaction, ABORT_CODE["UNKNOWN_ACCOUNT"], _gas(0, 0, 1), state, sender), reads)
-        current = int(entry.get("value", 0))
         updated = current + delta
         if updated < 0:
             return (self._abort(transaction, ABORT_CODE["OBJECT_UNDERFLOW"], _gas(0, 0, 1), state, sender), reads)
