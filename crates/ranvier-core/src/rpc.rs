@@ -97,6 +97,8 @@ impl Worker {
                     ("worker", Json::Str("ranvier-worker".to_string())),
                     ("version", Json::Str(self.worker_version.clone())),
                     ("protocol", Json::Int(PROTOCOL_VERSION)),
+                    ("backend", Json::Str(self.executor.name.clone())),
+                    ("backend_version", Json::Str(self.executor.version.clone())),
                 ]),
             )),
             "execute" => Some(self.handle_execute(request)),
@@ -179,10 +181,15 @@ mod tests {
     }
 
     #[test]
-    fn ping_reports_protocol_version() {
+    fn ping_distinguishes_worker_version_from_configured_backend_version() {
         let request = parse_request(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).unwrap();
-        let response = worker().handle(&request).unwrap();
-        assert_eq!(response.get("result").unwrap().get("protocol").unwrap().as_i64(), Some(1));
+        let mut worker = Worker::new(ReferenceExecutor::new("custom-reference", "test-vm-revision"));
+        let response = worker.handle(&request).unwrap();
+        let result = response.get("result").unwrap();
+        assert_eq!(result.get("protocol").and_then(Json::as_i64), Some(PROTOCOL_VERSION));
+        assert_eq!(result.get("version").and_then(Json::as_str), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(result.get("backend").and_then(Json::as_str), Some("custom-reference"));
+        assert_eq!(result.get("backend_version").and_then(Json::as_str), Some("test-vm-revision"));
     }
 
     #[test]

@@ -24,6 +24,13 @@ SQLite ledger and the native HTTP service. A build without the feature rejects
 a native request; it does not substitute reference results. The network roles
 of `ranvier-node` speak the reference protocol in both builds.
 
+The existing Rust miner and coordinator `GET /health` responses report the
+serving crate's package `version` and the configured executor's `backend` name
+and `backend_version`. The [reference worker](../ranvier-worker/README.md)
+reports the same distinction on `ping`. These are informational descriptors,
+not signed build attestations or L1 confirmations. They do not change the
+native HTTP service, signed receipts or their encodings.
+
 ## Build and test
 
 Default build, from the repository root, as in the root README:
