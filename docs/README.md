@@ -10,8 +10,8 @@ summaries here.
 | Document | What it is |
 | --- | --- |
 | [Root README](../README.md) | Project summary, the legacy subnet model, and how to run the native payment check. |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | End-to-end map: components, transaction lifecycle, what is on `main` versus in open PRs, glossary. |
-| [STATUS.md](STATUS.md) | Current measurements, draft work, and open settlement items. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Historical December 6 component and transaction-lifecycle map, PR states and glossary. |
+| [STATUS.md](STATUS.md) | Later private-chain settlement records, followed by the December 6 measurements and draft status. |
 
 ## Architecture and design
 
