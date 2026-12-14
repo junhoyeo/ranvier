@@ -2,9 +2,9 @@
 
 This is a local testing experiment, not a production lending deployment.
 
-The upstream source and test files in `aave-config`, `aave-math`, `aave-acl`,
-`aave-oracle`, `aave-pool`, and `aave-mock-underlyings` are copied without
-changes from `aave/aptos-aave-v3` commit
+The 39 upstream source files and 64 upstream test files from `aave-config`,
+`aave-math`, `aave-acl`, `aave-oracle`, `aave-pool`, and `aave-mock-underlyings`
+are copied without changes from `aave/aptos-aave-v3` commit
 `919362ba93c6291b25a31282b25d3def6e6357b9`, under the accompanying Apache-2.0
 LICENSE. Upstream has no NOTICE file at that revision. Its root package metadata
 claims MIT despite the Apache-2.0 LICENSE; legal review must resolve this before
@@ -25,6 +25,36 @@ any production use. Unlicensed feed packages are not included.
   test to add a partial repay, collateral withdrawal, and authorized feed update.
 - The pool still uses the upstream APT fee path. It has not been adapted to
   the TaoCoin local-test profile and is not yet suitable for deployment there.
+
+## Check the vendor diff (no build)
+
+The [manifest patch](MANIFEST-ADAPTATIONS.diff) records all six `Move.toml`
+changes. Paths in the patch use the local package names: upstream `aave-core`
+is the local `aave-pool`, and the other five packages come from its named
+subdirectories. Address tables are unchanged. All six framework revisions
+changed from `mainnet` to the pinned commit. The pool uses sibling paths for
+four dependencies and one dev-dependency, and the oracle points to the local
+feed. The extra lifecycle test and the separate `local-feeds` package are
+first-party additions, not upstream test results.
+
+From the repository root, compare a committed Ranvier revision with a local
+Git repository containing the pinned upstream commit, trees and six manifest
+blobs. A bare repository works. The checker does not fetch or compile:
+
+```sh
+python3 tools/check_aave_vendor.py --upstream /path/to/aptos-aave-v3
+```
+
+The check compares file modes, types and blob IDs for the selected sources,
+upstream tests and LICENSE. It rejects missing or unexpected paths and checks
+the patch against the actual manifest bytes. `--candidate REV` selects a
+commit instead of `HEAD`; uncommitted edits are not read. To review a proposed
+manifest update, use `--emit-manifest-diff` with the same inputs. Regenerating
+a patch is not approval for the change. CI fetches the
+pinned public Git metadata and six manifests before its offline Aave step. It
+neither imports nor executes the excluded upstream feed packages. A match does
+not establish licensing clearance, Move compilation, price validity or a
+signed coordinator lifecycle.
 
 ## Verify
 

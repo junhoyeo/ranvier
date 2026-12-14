@@ -100,6 +100,15 @@ jobs:
       - name: Fetch native toolchain and pinned dependencies
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          aave_upstream="$RUNNER_TEMP/aave-upstream.git"
+          aave_rev=919362ba93c6291b25a31282b25d3def6e6357b9
+          git init --bare --quiet --template= "$aave_upstream"
+          git -C "$aave_upstream" remote add origin https://github.com/aave/aptos-aave-v3.git
+          git -C "$aave_upstream" -c protocol.version=2 fetch --depth=1 --filter=blob:none --no-tags --no-recurse-submodules origin "$aave_rev"
+          # The offline vendor diff needs trees and these manifests, not upstream Move source blobs.
+          for pkg in aave-core aave-core/aave-config aave-core/aave-math aave-core/aave-acl aave-core/aave-oracle aave-core/aave-mock-underlyings; do
+            git -C "$aave_upstream" cat-file blob "$aave_rev:$pkg/Move.toml" > /dev/null
+          done
           sudo apt-get update -q
           sudo apt-get install --no-install-recommends -y protobuf-compiler cmake pkg-config libssl-dev libclang-dev
           archive="$RUNNER_TEMP/aptos.zip"
@@ -210,6 +219,7 @@ jobs:
         shell: bash .github/ci/loopback-only {0}
         run: |
           aptos="$RUNNER_TEMP/aptos-bin/aptos"
+          python3 tools/check_aave_vendor.py --upstream "$RUNNER_TEMP/aave-upstream.git"
           "$aptos" move test --package-dir move-vendor/aave/aave-config --skip-fetch-latest-git-deps --named-addresses aave_config=0x42
           "$aptos" move compile --package-dir move-vendor/aave/aave-config --skip-fetch-latest-git-deps --save-metadata --named-addresses aave_config=0x42
           "$aptos" move test --package-dir move-vendor/aave/aave-math --skip-fetch-latest-git-deps --named-addresses aave_config=0x42,aave_math=0x43
