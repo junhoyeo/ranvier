@@ -95,7 +95,11 @@ impl Archive {
     }
 
     pub fn path_for(&self, digest: &str) -> Result<PathBuf> {
-        if digest.len() != 64 || !digest.chars().all(|character| character.is_ascii_hexdigit()) {
+        if digest.len() != 64
+            || !digest
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+        {
             return Err(Error::validation(format!(
                 "digest: expected 64 hex characters, received {}",
                 digest
@@ -113,7 +117,10 @@ impl Archive {
         if KINDS.contains(&kind) {
             Ok(())
         } else {
-            Err(Error::validation(format!("kind: unknown artifact kind {}", kind)))
+            Err(Error::validation(format!(
+                "kind: unknown artifact kind {}",
+                kind
+            )))
         }
     }
 
@@ -203,12 +210,7 @@ impl Archive {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or(0);
-        directory.join(format!(
-            ".tmp-{}-{}-{}",
-            std::process::id(),
-            nanos,
-            counter
-        ))
+        directory.join(format!(".tmp-{}-{}-{}", std::process::id(), nanos, counter))
     }
 
     fn sync_directory(&self, directory: &Path) -> Result<()> {
@@ -232,7 +234,10 @@ impl Archive {
     /// head, the idempotency records, and the Subtensor journal.
     pub fn write_json_atomic(&self, path: &Path, value: &Json) -> Result<()> {
         let parent = path.parent().ok_or_else(|| {
-            Error::io(format!("archive: {} has no parent directory", path.display()))
+            Error::io(format!(
+                "archive: {} has no parent directory",
+                path.display()
+            ))
         })?;
         fs::create_dir_all(parent)?;
         let body = value.encode();
@@ -261,8 +266,13 @@ impl Archive {
     pub fn read_json(&self, path: &Path) -> Result<Option<Json>> {
         match fs::read(path) {
             Ok(bytes) => {
-                let text = String::from_utf8(bytes)
-                    .map_err(|error| Error::integrity(format!("archive: {} is not utf8: {}", path.display(), error)))?;
+                let text = String::from_utf8(bytes).map_err(|error| {
+                    Error::integrity(format!(
+                        "archive: {} is not utf8: {}",
+                        path.display(),
+                        error
+                    ))
+                })?;
                 Ok(Some(json::parse(&text)?))
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -422,7 +432,10 @@ impl Archive {
 
     pub fn put_seed(&self, seed: &str) -> Result<String> {
         let mut map = std::collections::BTreeMap::new();
-        map.insert("kind".to_string(), Json::Str("ranvier/batch-seed/v1".to_string()));
+        map.insert(
+            "kind".to_string(),
+            Json::Str("ranvier/batch-seed/v1".to_string()),
+        );
         map.insert("seed".to_string(), Json::Str(seed.to_string()));
         self.put_object("object", &Json::Object(map))
     }

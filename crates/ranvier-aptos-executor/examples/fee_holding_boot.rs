@@ -95,7 +95,7 @@ fn main() -> Result<()> {
         .get_resource::<aptos_types::account_config::AccountResource>(holding)?
         .ok_or_else(|| anyhow::anyhow!("missing holding account"))?;
     anyhow::ensure!(
-        holding_account.authentication_key() == &[0u8; 32],
+        holding_account.authentication_key() == [0u8; 32],
         "holding auth key not zero"
     );
     anyhow::ensure!(

@@ -562,7 +562,7 @@ fn check(expect: Expect, outputs: &[TransactionOutput]) -> Option<String> {
             )),
         },
         Expect::KeptThenDiscarded => {
-            if outputs.first().map_or(true, discarded) {
+            if outputs.first().is_none_or(discarded) {
                 Some(format!(
                     "first transaction not kept: {:?}",
                     outputs.first().map(|o| o.status())

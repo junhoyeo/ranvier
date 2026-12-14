@@ -130,7 +130,7 @@ impl std::io::Write for BoundedWriter {
             let target = needed.next_power_of_two().min(self.limit);
             self.bytes
                 .try_reserve_exact(target - self.bytes.len())
-                .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
+                .map_err(std::io::Error::other)?;
         }
         self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())

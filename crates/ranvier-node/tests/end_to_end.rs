@@ -8,6 +8,8 @@
 //!    scores it, and builds a checkpoint.
 //! 4. The checkpoint is stored in the content-addressed archive and read back.
 
+use ranvier_core::executor::Mode;
+use ranvier_core::models::ZERO_DIGEST;
 use ranvier_node::archive::Archive;
 use ranvier_node::checkpoint::CheckpointManifest;
 use ranvier_node::coordinator::{Coordinator, CoordinatorConfig};
@@ -19,8 +21,6 @@ use ranvier_node::validator::{
     CheckpointPublisher, Validator, DEFAULT_DEADLINE_MS, DEFAULT_TAU_MS,
 };
 use ranvier_node::workload::{WorkloadGenerator, PROFILES};
-use ranvier_core::executor::Mode;
-use ranvier_core::models::ZERO_DIGEST;
 use std::sync::Arc;
 
 struct Network {
@@ -100,27 +100,33 @@ async fn the_full_pipeline_archives_a_checkpoint_without_an_extrinsic() {
             Some(&workload.state),
         )
         .unwrap();
-    assert!(score.outcome.accepted, "mismatches: {:?}", score.outcome.mismatches);
+    assert!(
+        score.outcome.accepted,
+        "mismatches: {:?}",
+        score.outcome.mismatches
+    );
     assert_eq!(score.correctness, 1);
     assert_eq!(score.deadline_compliance, 1);
     assert!(score.utility > 0.0);
 
     let publisher = CheckpointPublisher::new(network.archive.clone(), 1, "validator:e2e");
     let checkpoint = publisher
-        .persist(
-            std::slice::from_ref(&score),
-            0,
-            1,
-            ZERO_DIGEST,
-        )
+        .persist(std::slice::from_ref(&score), 0, 1, ZERO_DIGEST)
         .unwrap();
     assert_eq!(checkpoint.entries.len(), 1);
     assert_eq!(checkpoint.total_transactions, 6);
     assert!(network.archive.has(&checkpoint.digest()));
 
-    let stored = network.archive.get_checkpoint(&checkpoint.digest()).unwrap();
+    let stored = network
+        .archive
+        .get_checkpoint(&checkpoint.digest())
+        .unwrap();
     assert_eq!(stored.to_json(), checkpoint.to_json());
-    assert!(network.archive.read_extrinsic(&checkpoint.digest()).unwrap().is_none());
+    assert!(network
+        .archive
+        .read_extrinsic(&checkpoint.digest())
+        .unwrap()
+        .is_none());
     network.server.shutdown().await;
 }
 
@@ -207,11 +213,9 @@ async fn a_receipt_that_lies_about_status_is_rejected() {
         result.abort_code = None;
     }
     signed.output_digest = signed.receipt.digest();
-    let message = ranvier_node::keys::attestation_message(
-        &signed.input_digest,
-        &signed.output_digest,
-    )
-    .unwrap();
+    let message =
+        ranvier_node::keys::attestation_message(&signed.input_digest, &signed.output_digest)
+            .unwrap();
     signed.signature = network.hotkey.sign_hex(&message);
 
     let validator = Validator::new(
@@ -225,7 +229,10 @@ async fn a_receipt_that_lies_about_status_is_rejected() {
         .verify(&signed, &manifest, Some(&workload.state))
         .unwrap();
     assert!(!outcome.accepted);
-    assert!(outcome.mismatches.iter().any(|item| item.contains("status")));
+    assert!(outcome
+        .mismatches
+        .iter()
+        .any(|item| item.contains("status")));
     let score = validator
         .score(
             outcome,
@@ -323,8 +330,11 @@ async fn the_coordinator_commits_the_head_after_a_network_round() {
     assert_eq!(
         ranvier_core::state::balance(&committed, "acct:06"),
         ranvier_core::state::balance(
-            &ranvier_core::state::apply_result_writes(&workload.state, &signed.receipt.transactions)
-                .unwrap(),
+            &ranvier_core::state::apply_result_writes(
+                &workload.state,
+                &signed.receipt.transactions
+            )
+            .unwrap(),
             "acct:06"
         ),
         "the committed recipient balance matches applying the receipt writes"
@@ -335,7 +345,9 @@ async fn the_coordinator_commits_the_head_after_a_network_round() {
 #[tokio::test]
 async fn an_archive_integrity_sweep_covers_every_artifact() {
     let network = network().await;
-    let workload = WorkloadGenerator::new(92).build("hot_object_updates", 3).unwrap();
+    let workload = WorkloadGenerator::new(92)
+        .build("hot_object_updates", 3)
+        .unwrap();
     network.coordinator.initialize(&workload.state).unwrap();
     let manifest = network
         .coordinator
@@ -353,7 +365,11 @@ async fn an_archive_integrity_sweep_covers_every_artifact() {
         .submit(&manifest, Mode::SequentialOnly)
         .unwrap();
     let verified = network.archive.verify().unwrap();
-    assert!(verified >= 4, "manifests, states, and receipts: {}", verified);
+    assert!(
+        verified >= 4,
+        "manifests, states, and receipts: {}",
+        verified
+    );
     network.server.shutdown().await;
 }
 
@@ -362,9 +378,7 @@ async fn a_checkpoint_without_entries_still_round_trips() {
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
     let publisher = CheckpointPublisher::new(archive.clone(), 1, "validator:e2e");
-    let checkpoint = publisher
-        .persist(&[], 0, 1, ZERO_DIGEST)
-        .unwrap();
+    let checkpoint = publisher.persist(&[], 0, 1, ZERO_DIGEST).unwrap();
     assert_eq!(checkpoint.entries.len(), 0);
     let restored = CheckpointManifest::from_json(&checkpoint.to_json()).unwrap();
     assert_eq!(restored.digest(), checkpoint.digest());
@@ -425,11 +439,14 @@ async fn a_receipt_for_another_manifest_is_refused_by_the_client() {
     );
     let other = miner.execute_batch(&second, &workload.state).unwrap();
     // The client only accepts a receipt whose input digest is the manifest it sent.
-    let message = ranvier_node::keys::attestation_message(&first.digest(), &other.output_digest).unwrap();
+    let message =
+        ranvier_node::keys::attestation_message(&first.digest(), &other.output_digest).unwrap();
     let mut forged: SignedReceipt = other.clone();
     forged.input_digest = first.digest();
     forged.signature = network.hotkey.sign_hex(&message);
-    assert!(!forged.verify(Some(&first.digest())) || forged.receipt.manifest_digest != first.digest());
+    assert!(
+        !forged.verify(Some(&first.digest())) || forged.receipt.manifest_digest != first.digest()
+    );
     network.server.shutdown().await;
 }
 

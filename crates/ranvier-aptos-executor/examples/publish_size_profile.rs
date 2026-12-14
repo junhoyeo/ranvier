@@ -7,6 +7,8 @@ use move_core_types::{account_address::AccountAddress, identifier::Identifier};
 use ranvier_aptos_executor::{AptosExecutor, ExecutionSettings};
 use ranvier_core::Mode;
 use std::{fs, path::PathBuf};
+/// One staged chunk: bytes payload, its module indices, and the module bytecode.
+type StageChunk = (Vec<u8>, Vec<u16>, Vec<Vec<u8>>);
 
 /// Publish the Aave dependency graph in one local state using the pinned staging module.
 fn profile_aave() -> Result<()> {
@@ -71,7 +73,7 @@ fn profile_aave() -> Result<()> {
         state.store_and_fund_account(owner.clone(), 1_000_000_000, 0)?;
         // A stage call appends both metadata and indexed module bytecode.
         // Keep payloads below the ordinary transaction size limit, including framing.
-        let mut chunks: Vec<(Vec<u8>, Vec<u16>, Vec<Vec<u8>>)> = metadata
+        let mut chunks: Vec<StageChunk> = metadata
             .chunks(30_000)
             .map(|part| (part.to_vec(), vec![], vec![]))
             .collect();

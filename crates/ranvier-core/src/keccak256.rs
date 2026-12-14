@@ -46,7 +46,7 @@ const RC: [u64; ROUNDS] = [
 const RATE: usize = 136;
 
 fn keccak_f1600(state: &mut [u64; 25]) {
-    for round in 0..ROUNDS {
+    for &rc in RC.iter().take(ROUNDS) {
         // Theta.
         let mut c = [0u64; 5];
         for (i, lane) in c.iter_mut().enumerate() {
@@ -81,7 +81,7 @@ fn keccak_f1600(state: &mut [u64; 25]) {
         }
 
         // Iota.
-        state[0] ^= RC[round];
+        state[0] ^= rc;
     }
 }
 

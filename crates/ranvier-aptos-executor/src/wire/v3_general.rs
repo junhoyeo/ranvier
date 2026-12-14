@@ -27,9 +27,7 @@ use aptos_types::{
     write_set::TransactionWrite,
 };
 use move_core_types::{
-    account_address::AccountAddress,
-    language_storage::ModuleId,
-    vm_status::StatusCode,
+    account_address::AccountAddress, language_storage::ModuleId, vm_status::StatusCode,
 };
 use ranvier_core::{
     tao_deposits::{DepositPrefix, TaoDeposit},
@@ -100,14 +98,25 @@ impl TrustedProfile {
             .map_err(|e| anyhow::anyhow!("cost policy: {e:?}"))?;
         let da = &data.spec.data_availability;
         let cost = &data.spec.proving_work;
-        ensure!(parameter(&da.forced_window_blocks, "forced window")? == v3_forced::DEADLINE_BLOCKS,
-            "unsupported forced deadline");
-        ensure!(parameter(&da.max_forced_tx_bytes, "DA forced byte cap")?
-            == parameter(&cost.max_forced_tx_bytes, "forced byte cap")?, "inconsistent forced byte caps");
-        let auth = cost.authenticators.iter().find(|entry| entry.kind == AuthKind::SingleEd25519)
+        ensure!(
+            parameter(&da.forced_window_blocks, "forced window")? == v3_forced::DEADLINE_BLOCKS,
+            "unsupported forced deadline"
+        );
+        ensure!(
+            parameter(&da.max_forced_tx_bytes, "DA forced byte cap")?
+                == parameter(&cost.max_forced_tx_bytes, "forced byte cap")?,
+            "inconsistent forced byte caps"
+        );
+        let auth = cost
+            .authenticators
+            .iter()
+            .find(|entry| entry.kind == AuthKind::SingleEd25519)
             .context("missing forced authenticator")?;
         let execution_work = parameter(&cost.execution_gas, "execution coefficient")?
-            .checked_mul(parameter(&cost.max_forced_execution_gas, "forced execution cap")?)
+            .checked_mul(parameter(
+                &cost.max_forced_execution_gas,
+                "forced execution cap",
+            )?)
             .context("forced execution cost overflow")?;
         let io_work = parameter(&cost.io_gas, "I/O coefficient")?
             .checked_mul(parameter(&cost.max_forced_io_gas, "forced I/O cap")?)
@@ -117,9 +126,12 @@ impl TrustedProfile {
             .and_then(|v| v.checked_add(io_work))
             .context("forced cost overflow")?
             .max(parameter(&cost.discard, "forced discard cost")?);
-        ensure!(parameter(&da.forced_work_per_tx, "queue transaction work")? >= worst_forced
-            && parameter(&da.forced_work_per_byte, "queue byte work")? >= parameter(&cost.signed_byte, "signed byte work")?,
-            "queue under-reserves forced transaction work");
+        ensure!(
+            parameter(&da.forced_work_per_tx, "queue transaction work")? >= worst_forced
+                && parameter(&da.forced_work_per_byte, "queue byte work")?
+                    >= parameter(&cost.signed_byte, "signed byte work")?,
+            "queue under-reserves forced transaction work"
+        );
         let config = data.spec.v3_verifier_config()?;
         ensure!(
             config.max_function_definitions == Some(2048) && !config.verify_nothing(),
@@ -133,9 +145,16 @@ impl TrustedProfile {
             data.framework_modules.windows(2).all(|p| p[0].id < p[1].id),
             "noncanonical module inventory"
         );
-        ensure!(data.framework_modules.iter().all(|pin| {
-            pin.id.address().is_special() || data.spec.reserved_addresses.contains(&pin.id.address().into_bytes())
-        }), "genesis module publisher must be reserved");
+        ensure!(
+            data.framework_modules.iter().all(|pin| {
+                pin.id.address().is_special()
+                    || data
+                        .spec
+                        .reserved_addresses
+                        .contains(&pin.id.address().into_bytes())
+            }),
+            "genesis module publisher must be reserved"
+        );
         for required in [
             "0x1::tao_deposit",
             "0x1::tao_withdraw",
@@ -492,14 +511,15 @@ pub fn execute_on_state<S: TStateView<Key = StateKey> + Sync>(
                 // A failed session never reaches `finish` or state application.
                 // Only deterministic Move execution failures may consume the
                 // same exact record as a native refund obligation.
-                let (output, refunded) = match dispatch_system(&state, profile, "consume", args.clone()) {
-                    Ok(output) => (output, false),
-                    Err(error) if is_refundable_deposit_failure(&error) => (
-                        dispatch_system(&state, profile, "consume_refund", args)?,
-                        true,
-                    ),
-                    Err(error) => return Err(error),
-                };
+                let (output, refunded) =
+                    match dispatch_system(&state, profile, "consume", args.clone()) {
+                        Ok(output) => (output, false),
+                        Err(error) if is_refundable_deposit_failure(&error) => (
+                            dispatch_system(&state, profile, "consume_refund", args)?,
+                            true,
+                        ),
+                        Err(error) => return Err(error),
+                    };
                 ensure!(
                     v3_fees::metadata_principal(&state, &output)? == (0, 0),
                     "system issuance changed refundable principal"
@@ -660,14 +680,22 @@ fn check_profile_state(
         .get_state_value(&StateKey::on_chain_config::<GasScheduleV2>()?)?
         .context("missing gas schedule")?;
     let schedule: GasScheduleV2 = bcs::from_bytes(gas.bytes())?;
-    ensure!(bcs::to_bytes(&schedule)? == gas.bytes().as_ref(), "noncanonical gas schedule");
+    ensure!(
+        bcs::to_bytes(&schedule)? == gas.bytes().as_ref(),
+        "noncanonical gas schedule"
+    );
     use aptos_gas_schedule::{AptosGasParameters, FromOnChainGasSchedule};
     let gas_parameters = AptosGasParameters::from_on_chain_gas_schedule(
-        &schedule.clone().into_btree_map(), schedule.feature_version,
-    ).map_err(|e| anyhow::anyhow!("invalid gas schedule: {e}"))?;
+        &schedule.clone().into_btree_map(),
+        schedule.feature_version,
+    )
+    .map_err(|e| anyhow::anyhow!("invalid gas schedule: {e}"))?;
     let minimum: u64 = gas_parameters.vm.txn.min_price_per_gas_unit.into();
-    ensure!(minimum >= 1 && parameter(&spec.minimum_user_gas_unit_price, "minimum gas price")? == minimum,
-        "profile gas minimum mismatch");
+    ensure!(
+        minimum >= 1
+            && parameter(&spec.minimum_user_gas_unit_price, "minimum gas price")? == minimum,
+        "profile gas minimum mismatch"
+    );
     ensure!(
         *HashValue::sha3_256_of(gas.bytes()).as_ref()
             == parameter(&spec.gas_schedule_hash, "gas hash")?,
@@ -749,10 +777,14 @@ fn execute_user<S: TStateView<Key = StateKey> + Sync>(
     // budget upper-bounds both externally rounded execution and I/O charges.
     // Oversized gas budgets are authenticated policy discards, so a valid
     // signature cannot pin an unexecutable item at the head of the FIFO.
-    if forced && txn.max_gas_amount() > parameter(&policy.max_forced_execution_gas, "forced execution gas")?
-        .min(parameter(&policy.max_forced_io_gas, "forced I/O gas")?)
+    if forced
+        && txn.max_gas_amount()
+            > parameter(&policy.max_forced_execution_gas, "forced execution gas")?
+                .min(parameter(&policy.max_forced_io_gas, "forced I/O gas")?)
     {
-        costs.push(CostItem::ForcedDiscard { signed_bytes: raw.len() as u64 });
+        costs.push(CostItem::ForcedDiscard {
+            signed_bytes: raw.len() as u64,
+        });
         return Ok(());
     }
     let before = v3_accounting::read(state)?;
@@ -763,7 +795,10 @@ fn execute_user<S: TStateView<Key = StateKey> + Sync>(
         use move_core_types::vm_status::StatusType;
         ensure!(
             forced
-                && matches!(status.status_type(), StatusType::Validation | StatusType::Verification)
+                && matches!(
+                    status.status_type(),
+                    StatusType::Validation | StatusType::Verification
+                )
                 && output.write_set().write_op_iter().next().is_none()
                 && output.events().is_empty(),
             "ordinary discard or discard effects: {status:?}"
@@ -908,7 +943,9 @@ impl std::error::Error for SystemFailure {}
 
 fn is_refundable_deposit_failure(error: &anyhow::Error) -> bool {
     matches!(
-        error.downcast_ref::<SystemFailure>().map(|failure| failure.status),
+        error
+            .downcast_ref::<SystemFailure>()
+            .map(|failure| failure.status),
         Some(StatusCode::ABORTED | StatusCode::ARITHMETIC_ERROR)
     )
 }
@@ -955,9 +992,11 @@ fn dispatch_system(
             &mut TraversalContext::new(&TraversalStorage::new()),
             &modules,
         )
-        .map_err(|error| anyhow::Error::new(SystemFailure {
-            status: error.major_status(),
-        }))?;
+        .map_err(|error| {
+            anyhow::Error::new(SystemFailure {
+                status: error.major_status(),
+            })
+        })?;
     ensure!(
         result.return_values.is_empty() && result.mutable_reference_outputs.is_empty(),
         "unexpected system returns"
@@ -992,7 +1031,9 @@ mod tests {
 
     #[test]
     fn deposit_refund_is_limited_to_direct_vm_execution_failures() {
-        assert!(is_refundable_deposit_failure(&system_failure(StatusCode::ABORTED)));
+        assert!(is_refundable_deposit_failure(&system_failure(
+            StatusCode::ABORTED
+        )));
         assert!(is_refundable_deposit_failure(&system_failure(
             StatusCode::ARITHMETIC_ERROR
         )));

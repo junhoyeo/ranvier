@@ -9,10 +9,12 @@ use ranvier_core::tao_statement::TaoBoundary;
 
 #[test]
 fn physical_balances_bind_cumulative_boundary_counters() {
-    let mut boundary = TaoBoundary::default();
-    boundary.fee_account_transferred = 100;
-    boundary.escrow_deposited = 70;
-    boundary.escrow_refunded = 20;
+    let mut boundary = TaoBoundary {
+        fee_account_transferred: 100,
+        escrow_deposited: 70,
+        escrow_refunded: 20,
+        ..TaoBoundary::default()
+    };
     let observed = Accounting {
         consumed: Consumed {
             binding: BindingState::Bound {

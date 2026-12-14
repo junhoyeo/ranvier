@@ -198,8 +198,7 @@ fn main() -> Result<()> {
     let meta: TypeTag = "0x1::fungible_asset::Metadata".parse()?;
     let supply = |p: &Parent| -> Result<u128> {
         let v = view(p, "coin", "supply", vec![tao.clone()], vec![])?;
-        Ok(bcs::from_bytes::<Option<u128>>(&v[0])?
-            .ok_or_else(|| anyhow::anyhow!("missing supply"))?)
+        bcs::from_bytes::<Option<u128>>(&v[0])?.ok_or_else(|| anyhow::anyhow!("missing supply"))
     };
     let balance = |p: &Parent, a: AccountAddress| -> Result<u64> {
         let v = view(

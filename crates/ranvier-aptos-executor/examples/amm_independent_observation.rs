@@ -54,6 +54,8 @@ use std::{
     io::Write,
     path::Path,
 };
+/// One named mutation of raw module bytes for the control harness.
+type ByteEdit = (&'static str, fn(&mut Vec<u8>));
 
 const USAGE: &str = "usage: amm_independent_observation <export-dir> <new-observation-file> \
 [--unpinned] [--candidate <observation-file>]\n       amm_independent_observation controls \
@@ -202,7 +204,7 @@ struct Pin {
 }
 fn pins_of(export: &Export) -> Vec<Pin> {
     let pin = |(name, bytes): (&&'static str, &Vec<u8>)| Pin {
-        name: *name,
+        name,
         len: bytes.len(),
         sha3: sha3_hex(bytes),
     };
@@ -1677,7 +1679,7 @@ fn controls(dir: &Path, stale: Option<&Path>) -> Result<()> {
 
     let dir = std::env::temp_dir().join(format!("amm-observation-controls-{}", std::process::id()));
     fs::create_dir(&dir)?;
-    let edits: [(&str, fn(&mut Vec<u8>)); 3] = [
+    let edits: [ByteEdit; 3] = [
         ("truncated", |b| {
             b.pop();
         }),

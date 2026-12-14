@@ -25,7 +25,11 @@ use move_vm_runtime::{AssumedVerifiedParentModules, VerifierIdentity};
 use std::sync::Arc;
 
 #[derive(Clone)]
+#[allow(clippy::large_enum_variant)] // assumed-parent payload is config-sized; boxing would
+                                     // change allocation behavior on the consensus path for a lint preference
 enum ParentExecution {
+    // The assumed-parent payload is config-sized and cloned with the executor on the
+    // consensus path; boxing it would change allocation behavior for a lint preference.
     Cold,
     #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
     Assumed(AssumedVerifiedParentModules),
@@ -344,7 +348,7 @@ impl AptosExecutor {
         config.local.concurrency_level = workers;
         let manager = match assumption {
             ParentExecution::Cold => {
-                let manager = if let Some(config) = &self.draft_v3_verifier {
+                if let Some(config) = &self.draft_v3_verifier {
                     if self.v3_storage_escrow {
                         AptosModuleCacheManager::new_with_v3_escrow_verifier(config.clone())
                     } else {
@@ -352,8 +356,7 @@ impl AptosExecutor {
                     }
                 } else {
                     AptosModuleCacheManager::new()
-                };
-                manager
+                }
             }
             #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
             ParentExecution::Assumed(qualification) => {

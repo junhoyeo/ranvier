@@ -224,7 +224,11 @@ mod tests {
 
     #[test]
     fn unknown_sections_are_rejected() {
-        assert!(apply_writes(&empty_state(), &[StateWrite::put("balances/x", Json::Int(1))]).is_err());
+        assert!(apply_writes(
+            &empty_state(),
+            &[StateWrite::put("balances/x", Json::Int(1))]
+        )
+        .is_err());
     }
 
     #[test]
@@ -246,8 +250,14 @@ mod tests {
     #[test]
     fn key_conflicts_are_hierarchical() {
         assert!(keys_conflict("accounts/a/balance", "accounts/a/balance"));
-        assert!(keys_conflict("capabilities/cap:1", "capabilities/cap:1/nonces/0"));
-        assert!(keys_conflict("capabilities/cap:1/nonces/0", "capabilities/cap:1"));
+        assert!(keys_conflict(
+            "capabilities/cap:1",
+            "capabilities/cap:1/nonces/0"
+        ));
+        assert!(keys_conflict(
+            "capabilities/cap:1/nonces/0",
+            "capabilities/cap:1"
+        ));
         assert!(keys_conflict("objects/obj:1", "objects/obj:1/value"));
         // A shared prefix that is not a whole segment is a different key.
         assert!(!keys_conflict("accounts/alice", "accounts/alice2"));

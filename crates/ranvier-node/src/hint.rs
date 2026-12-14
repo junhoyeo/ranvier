@@ -239,9 +239,7 @@ impl ExecutionHint {
             Json::Array(
                 self.waves
                     .iter()
-                    .map(|wave| {
-                        Json::Array(wave.iter().map(|index| Json::Int(*index)).collect())
-                    })
+                    .map(|wave| Json::Array(wave.iter().map(|index| Json::Int(*index)).collect()))
                     .collect(),
             ),
         );
@@ -280,9 +278,9 @@ impl ExecutionHint {
                     .ok_or_else(|| Error::validation("hint.waves: expected arrays of indices"))?
                     .iter()
                     .map(|index| {
-                        index
-                            .as_i64()
-                            .ok_or_else(|| Error::validation("hint.waves: expected integer indices"))
+                        index.as_i64().ok_or_else(|| {
+                            Error::validation("hint.waves: expected integer indices")
+                        })
                     })
                     .collect::<Result<Vec<i64>>>()
             })
@@ -296,12 +294,14 @@ impl ExecutionHint {
                 .map(|entry| {
                     entry
                         .as_array()
-                        .ok_or_else(|| Error::validation(format!("hint.{}: expected arrays", name)))?
+                        .ok_or_else(|| {
+                            Error::validation(format!("hint.{}: expected arrays", name))
+                        })?
                         .iter()
                         .map(|key| {
-                            key.as_str()
-                                .map(|item| item.to_string())
-                                .ok_or_else(|| Error::validation(format!("hint.{}: expected strings", name)))
+                            key.as_str().map(|item| item.to_string()).ok_or_else(|| {
+                                Error::validation(format!("hint.{}: expected strings", name))
+                            })
                         })
                         .collect::<Result<Vec<String>>>()
                 })
@@ -331,8 +331,11 @@ pub fn disjoint_keys(
     right_writes: &[String],
 ) -> bool {
     let overlaps = |left: &[String], right: &[String]| {
-        left.iter()
-            .any(|key| right.iter().any(|candidate| state::keys_conflict(key, candidate)))
+        left.iter().any(|key| {
+            right
+                .iter()
+                .any(|candidate| state::keys_conflict(key, candidate))
+        })
     };
     !(overlaps(left_reads, right_writes)
         || overlaps(right_reads, left_writes)
@@ -358,7 +361,10 @@ impl<'a, T: Ord + Copy> AccessIndex<'a, T> {
         let update = |old: &mut T| *old = (*old).max(value);
         self.exact.entry(key).and_modify(update).or_insert(value);
         for ancestor in ancestors(key) {
-            self.descendants.entry(ancestor).and_modify(update).or_insert(value);
+            self.descendants
+                .entry(ancestor)
+                .and_modify(update)
+                .or_insert(value);
         }
     }
 
@@ -391,7 +397,9 @@ pub fn build_waves(traces: &[TransactionTrace]) -> Vec<Vec<i64>> {
             dependency = dependency.max(writers.conflict(key));
         }
         for key in &trace.writes {
-            dependency = dependency.max(writers.conflict(key)).max(readers.conflict(key));
+            dependency = dependency
+                .max(writers.conflict(key))
+                .max(readers.conflict(key));
         }
         let level = dependency.map_or(0usize, |previous| previous + 1);
         levels.push(level);
@@ -402,7 +410,12 @@ pub fn build_waves(traces: &[TransactionTrace]) -> Vec<Vec<i64>> {
             writers.register(key, level);
         }
     }
-    let wave_count = levels.iter().copied().max().map(|value| value + 1).unwrap_or(0);
+    let wave_count = levels
+        .iter()
+        .copied()
+        .max()
+        .map(|value| value + 1)
+        .unwrap_or(0);
     let mut waves: Vec<Vec<i64>> = vec![Vec::new(); wave_count];
     for (position, level) in levels.iter().enumerate() {
         waves[*level].push(traces[position].index);
@@ -614,14 +627,8 @@ mod tests {
     #[test]
     fn a_hint_for_another_receipt_is_rejected() {
         let state = state_fixture();
-        let first = traced(
-            &state,
-            vec![transaction(0, "alice", 0, transfer("bob", 1))],
-        );
-        let second = traced(
-            &state,
-            vec![transaction(0, "alice", 0, transfer("bob", 2))],
-        );
+        let first = traced(&state, vec![transaction(0, "alice", 0, transfer("bob", 1))]);
+        let second = traced(&state, vec![transaction(0, "alice", 0, transfer("bob", 2))]);
         let hint = ExecutionHint::from_trace(&first);
         assert!(hint.validate(&second.outcome.receipt).is_err());
         assert!(hint.validate(&first.outcome.receipt).is_ok());
@@ -744,16 +751,32 @@ mod tests {
 
     #[test]
     fn indexed_lookup_matches_hierarchical_conflicts() {
-        let accesses = [("accounts/bob", 1), ("accounts/bob/balance", 4),
-                        ("accounts/bobcat", 8), ("objects/x", 3), ("accounts/bob", 2)];
+        let accesses = [
+            ("accounts/bob", 1),
+            ("accounts/bob/balance", 4),
+            ("accounts/bobcat", 8),
+            ("objects/x", 3),
+            ("accounts/bob", 2),
+        ];
         let mut index = AccessIndex::default();
         for (key, value) in accesses {
             index.register(key, value);
         }
-        for query in ["accounts", "accounts/bob", "accounts/bob/name", "accounts/bob/balance",
-                      "accounts/bobcat", "accounts/bobby", "objects/x/data", "sequences"] {
-            let expected = accesses.iter().filter(|(key, _)| state::keys_conflict(key, query))
-                .map(|(_, value)| *value).max();
+        for query in [
+            "accounts",
+            "accounts/bob",
+            "accounts/bob/name",
+            "accounts/bob/balance",
+            "accounts/bobcat",
+            "accounts/bobby",
+            "objects/x/data",
+            "sequences",
+        ] {
+            let expected = accesses
+                .iter()
+                .filter(|(key, _)| state::keys_conflict(key, query))
+                .map(|(_, value)| *value)
+                .max();
             assert_eq!(index.conflict(query), expected, "{query}");
         }
     }
@@ -763,10 +786,25 @@ mod tests {
         let k = vec!["k".to_string()];
         let x = vec!["x".to_string()];
         let y = vec!["y".to_string()];
-        assert!(disjoint_keys(&x, &x, &y, &y), "different keys never conflict");
-        assert!(disjoint_keys(&k, &[], &k, &[]), "two reads of one key are fine");
-        assert!(!disjoint_keys(&k, &[], &[], &k), "a read against a write conflicts");
-        assert!(!disjoint_keys(&[], &k, &k, &[]), "a write against a read conflicts");
-        assert!(!disjoint_keys(&[], &k, &[], &k), "two writes of one key conflict");
+        assert!(
+            disjoint_keys(&x, &x, &y, &y),
+            "different keys never conflict"
+        );
+        assert!(
+            disjoint_keys(&k, &[], &k, &[]),
+            "two reads of one key are fine"
+        );
+        assert!(
+            !disjoint_keys(&k, &[], &[], &k),
+            "a read against a write conflicts"
+        );
+        assert!(
+            !disjoint_keys(&[], &k, &k, &[]),
+            "a write against a read conflicts"
+        );
+        assert!(
+            !disjoint_keys(&[], &k, &[], &k),
+            "two writes of one key conflict"
+        );
     }
 }

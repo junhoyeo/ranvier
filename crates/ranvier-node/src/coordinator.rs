@@ -24,7 +24,7 @@
 
 use crate::archive::Archive;
 use crate::error::{Error, Result};
-use crate::execution::{SharedBackend, reference_backend};
+use crate::execution::{reference_backend, SharedBackend};
 use crate::keys::Hotkey;
 use ranvier_core::executor::Mode;
 use ranvier_core::json::Json;
@@ -94,9 +94,9 @@ impl TransactionSpec {
     /// must agree with the position when a caller supplies it, because silently
     /// renumbering would break the link between caller intent and committed order.
     pub fn from_json(value: &Json, position: usize) -> Result<Self> {
-        let object = value
-            .as_object()
-            .ok_or_else(|| Error::validation(format!("transactions[{}]: expected an object", position)))?;
+        let object = value.as_object().ok_or_else(|| {
+            Error::validation(format!("transactions[{}]: expected an object", position))
+        })?;
         if let Some(index) = object.get("index").and_then(Json::as_i64) {
             if index != position as i64 {
                 return Err(Error::validation(format!(
@@ -105,10 +105,12 @@ impl TransactionSpec {
                 )));
             }
         }
-        let sender = object
-            .get("sender")
-            .and_then(Json::as_str)
-            .ok_or_else(|| Error::validation(format!("transactions[{}].sender: expected a string", position)))?;
+        let sender = object.get("sender").and_then(Json::as_str).ok_or_else(|| {
+            Error::validation(format!(
+                "transactions[{}].sender: expected a string",
+                position
+            ))
+        })?;
         let sequence_number = object
             .get("sequence_number")
             .and_then(Json::as_i64)
@@ -118,10 +120,9 @@ impl TransactionSpec {
                     position
                 ))
             })?;
-        let payload = object
-            .get("payload")
-            .cloned()
-            .ok_or_else(|| Error::validation(format!("transactions[{}].payload: missing", position)))?;
+        let payload = object.get("payload").cloned().ok_or_else(|| {
+            Error::validation(format!("transactions[{}].payload: missing", position))
+        })?;
         if payload.as_object().is_none() {
             return Err(Error::validation(format!(
                 "transactions[{}].payload: expected an object",
@@ -325,7 +326,9 @@ impl Coordinator {
 
     fn lock_writer(&self) -> Result<File> {
         let file = OpenOptions::new()
-            .read(true).append(true).create(true)
+            .read(true)
+            .append(true)
+            .create(true)
             .open(self.archive.root().join("coordinator.lock"))?;
         file.lock()?;
         Ok(file)
@@ -371,9 +374,7 @@ impl Coordinator {
             network_domain: self.config.network_domain.clone(),
             epoch: self.config.epoch,
             round,
-            parent_state_root: parent_state_root
-                .unwrap_or(&head.state_root)
-                .to_string(),
+            parent_state_root: parent_state_root.unwrap_or(&head.state_root).to_string(),
             gas_parameters: self.config.gas_parameters.clone(),
             vm: self.config.vm.clone(),
             policy_module: self.config.policy.clone(),
@@ -403,7 +404,9 @@ impl Coordinator {
 
     pub fn submit(&self, manifest: &InputManifest, mode: Mode) -> Result<Submission> {
         let _guard = self.lock_writer()?;
-        let raw_head = self.archive.read_head()?
+        let raw_head = self
+            .archive
+            .read_head()?
             .ok_or_else(|| Error::coordinator("coordinator: genesis is not initialized"))?;
         let head = Head::from_json(&raw_head)?;
         self.recover_request_index(&raw_head, &head, manifest)?;
@@ -480,10 +483,7 @@ impl Coordinator {
 
         let mut record = BTreeMap::new();
         record.insert("key".to_string(), Json::Str(key.key.clone()));
-        record.insert(
-            "manifest_digest".to_string(),
-            Json::Str(manifest.digest()),
-        );
+        record.insert("manifest_digest".to_string(), Json::Str(manifest.digest()));
         record.insert(
             "receipt_digest".to_string(),
             Json::Str(receipt_digest.clone()),
@@ -492,13 +492,12 @@ impl Coordinator {
             "resulting_state_root".to_string(),
             Json::Str(outcome.receipt.final_state_root.clone()),
         );
-        record.insert(
-            "height_after".to_string(),
-            Json::Int(new_head.height),
-        );
+        record.insert("height_after".to_string(), Json::Int(new_head.height));
         let record = Json::Object(record);
         let mut raw = new_head.to_json();
-        raw.as_object_mut().unwrap().insert("request".into(), record.clone());
+        raw.as_object_mut()
+            .unwrap()
+            .insert("request".into(), record.clone());
         self.archive.write_head(&raw)?;
         self.archive.put_idempotency(&key.key, &record)?;
 
@@ -520,14 +519,17 @@ impl Coordinator {
             if path.extension().and_then(|v| v.to_str()) != Some("json") {
                 continue;
             }
-            let Some(key) = path.file_stem().and_then(|v| v.to_str()) else { continue };
+            let Some(key) = path.file_stem().and_then(|v| v.to_str()) else {
+                continue;
+            };
             if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
                 continue;
             }
             if let Some(record) = self.archive.get_idempotency(key)? {
                 if record.get("key").and_then(Json::as_str) == Some(key)
                     && record.get("manifest_digest").and_then(Json::as_str) == Some(manifest_digest)
-                    && record.get("receipt_digest").and_then(Json::as_str) == Some(head.receipt_digest.as_str())
+                    && record.get("receipt_digest").and_then(Json::as_str)
+                        == Some(head.receipt_digest.as_str())
                 {
                     return Ok(true);
                 }
@@ -536,18 +538,30 @@ impl Coordinator {
         Ok(false)
     }
 
-    fn recover_request_index(&self, raw: &Json, head: &Head, incoming: &InputManifest) -> Result<()> {
+    fn recover_request_index(
+        &self,
+        raw: &Json,
+        head: &Head,
+        incoming: &InputManifest,
+    ) -> Result<()> {
         if head.height == 0 {
             return Ok(());
         }
         let receipt = self.archive.get_receipt(&head.receipt_digest)?;
         let key = if let Some(request) = raw.get("request") {
-            if request.get("manifest_digest").and_then(Json::as_str) != Some(receipt.manifest_digest.as_str()) {
-                return Err(Error::integrity("head: request manifest differs from committed receipt"));
+            if request.get("manifest_digest").and_then(Json::as_str)
+                != Some(receipt.manifest_digest.as_str())
+            {
+                return Err(Error::integrity(
+                    "head: request manifest differs from committed receipt",
+                ));
             }
-            request.get("key").and_then(Json::as_str)
+            request
+                .get("key")
+                .and_then(Json::as_str)
                 .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-                .ok_or_else(|| Error::integrity("head: invalid request key"))?.to_owned()
+                .ok_or_else(|| Error::integrity("head: invalid request key"))?
+                .to_owned()
         } else if incoming.digest() == receipt.manifest_digest {
             IdempotencyKey::from_manifest(incoming).key
         } else if self.archive.has(&receipt.manifest_digest) {
@@ -555,14 +569,22 @@ impl Coordinator {
         } else if self.has_legacy_request(head, &receipt.manifest_digest)? {
             return Ok(());
         } else {
-            return Err(Error::integrity("retry the last committed manifest to repair its request entry"));
+            return Err(Error::integrity(
+                "retry the last committed manifest to repair its request entry",
+            ));
         };
         if self.archive.get_idempotency(&key)?.is_none() {
             let record = Json::Object(BTreeMap::from([
                 ("key".into(), Json::Str(key.clone())),
                 ("manifest_digest".into(), Json::Str(receipt.manifest_digest)),
-                ("receipt_digest".into(), Json::Str(head.receipt_digest.clone())),
-                ("resulting_state_root".into(), Json::Str(head.state_root.clone())),
+                (
+                    "receipt_digest".into(),
+                    Json::Str(head.receipt_digest.clone()),
+                ),
+                (
+                    "resulting_state_root".into(),
+                    Json::Str(head.state_root.clone()),
+                ),
                 ("height_after".into(), Json::Int(head.height)),
                 ("recovered".into(), Json::Bool(true)),
             ]));
@@ -622,14 +644,8 @@ impl Coordinator {
             Json::Str(self.config.network_domain.clone()),
         );
         map.insert("epoch".to_string(), Json::Int(self.config.epoch));
-        map.insert(
-            "hotkey".to_string(),
-            Json::Str(hotkey.public_key_hex()),
-        );
-        map.insert(
-            "ss58".to_string(),
-            Json::Str(hotkey.ss58_address()),
-        );
+        map.insert("hotkey".to_string(), Json::Str(hotkey.public_key_hex()));
+        map.insert("ss58".to_string(), Json::Str(hotkey.ss58_address()));
         map.insert(
             "scheme".to_string(),
             Json::Str(hotkey.scheme_name().to_string()),
@@ -694,7 +710,14 @@ mod tests {
     fn submission_advances_the_head_and_writes_the_idempotency_record() {
         let (_directory, archive, coordinator) = setup();
         let manifest = coordinator
-            .compile_manifest(&[transfer(100)], 1, &"ab".repeat(32), 1_800_000_000, 0, None)
+            .compile_manifest(
+                &[transfer(100)],
+                1,
+                &"ab".repeat(32),
+                1_800_000_000,
+                0,
+                None,
+            )
             .unwrap();
         let submission = coordinator.submit(&manifest, Mode::SequentialOnly).unwrap();
         assert!(!submission.replayed);
@@ -758,7 +781,9 @@ mod tests {
                 Some(ZERO_DIGEST),
             )
             .unwrap();
-        let error = coordinator.submit(&second, Mode::SequentialOnly).unwrap_err();
+        let error = coordinator
+            .submit(&second, Mode::SequentialOnly)
+            .unwrap_err();
         assert_eq!(error.kind, crate::error::ErrorKind::Stale);
     }
 
@@ -823,12 +848,18 @@ mod tests {
     #[test]
     fn legacy_direct_submission_does_not_block_the_next_commit() {
         let (_dir, archive, coordinator) = setup();
-        let first = coordinator.compile_manifest(&[transfer(10)], 1, &"ab".repeat(32), 100, 0, None).unwrap();
+        let first = coordinator
+            .compile_manifest(&[transfer(10)], 1, &"ab".repeat(32), 100, 0, None)
+            .unwrap();
         let accepted = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
-        archive.write_head(&coordinator.head().unwrap().to_json()).unwrap();
+        archive
+            .write_head(&coordinator.head().unwrap().to_json())
+            .unwrap();
         std::fs::remove_file(archive.path_for(&first.digest()).unwrap()).unwrap();
 
-        let next = coordinator.compile_manifest(&[transfer(5)], 2, &"bc".repeat(32), 101, 1, None).unwrap();
+        let next = coordinator
+            .compile_manifest(&[transfer(5)], 2, &"bc".repeat(32), 101, 1, None)
+            .unwrap();
         coordinator.submit(&next, Mode::SequentialOnly).unwrap();
         let replay = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
         assert!(replay.replayed && replay.committed);
@@ -839,7 +870,9 @@ mod tests {
     #[test]
     fn unchanged_state_retry_does_not_commit_a_second_height() {
         let (_directory, archive, coordinator) = setup();
-        let batch = coordinator.compile_manifest(&[transfer(10_000)], 1, &"ab".repeat(32), 100, 0, None).unwrap();
+        let batch = coordinator
+            .compile_manifest(&[transfer(10_000)], 1, &"ab".repeat(32), 100, 0, None)
+            .unwrap();
         let original = coordinator.submit(&batch, Mode::SequentialOnly).unwrap();
         assert_eq!(original.receipt.final_state_root, batch.parent_state_root);
         std::fs::remove_file(archive.idempotency_path(&original.request_key)).unwrap();
@@ -851,10 +884,14 @@ mod tests {
     #[test]
     fn a_different_next_submission_repairs_the_preceding_commit() {
         let (_directory, archive, coordinator) = setup();
-        let first = coordinator.compile_manifest(&[transfer(10_000)], 1, &"ab".repeat(32), 100, 0, None).unwrap();
+        let first = coordinator
+            .compile_manifest(&[transfer(10_000)], 1, &"ab".repeat(32), 100, 0, None)
+            .unwrap();
         let original = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
         std::fs::remove_file(archive.idempotency_path(&original.request_key)).unwrap();
-        let next = coordinator.compile_manifest(&[transfer(10)], 2, &"bc".repeat(32), 101, 1, None).unwrap();
+        let next = coordinator
+            .compile_manifest(&[transfer(10)], 2, &"bc".repeat(32), 101, 1, None)
+            .unwrap();
         coordinator.submit(&next, Mode::SequentialOnly).unwrap();
         let retry = coordinator.submit(&first, Mode::SequentialOnly).unwrap();
         assert!(retry.replayed && retry.committed);
@@ -873,7 +910,9 @@ mod tests {
         let other = coordinator
             .compile_manifest(&[transfer(2)], 2, &"ab".repeat(32), 101, 0, Some(&parent))
             .unwrap();
-        let error = coordinator.submit(&other, Mode::SequentialOnly).unwrap_err();
+        let error = coordinator
+            .submit(&other, Mode::SequentialOnly)
+            .unwrap_err();
         assert_eq!(error.kind, crate::error::ErrorKind::Stale);
     }
 
@@ -895,7 +934,8 @@ mod tests {
             .into_iter()
             .map(|manifest| {
                 let archive = Arc::new(Archive::open(_directory.path()).unwrap());
-                let writer = Coordinator::with_default_backend(archive, CoordinatorConfig::default());
+                let writer =
+                    Coordinator::with_default_backend(archive, CoordinatorConfig::default());
                 let start = barrier.clone();
                 std::thread::spawn(move || {
                     start.wait();

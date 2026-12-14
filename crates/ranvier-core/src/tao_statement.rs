@@ -239,7 +239,9 @@ impl LocalPublication {
         out.extend(self.cutoff);
         out
     }
-    pub fn id(&self) -> Digest { sha256(&self.bytes()) }
+    pub fn id(&self) -> Digest {
+        sha256(&self.bytes())
+    }
 }
 
 /// Proposed v2 guest output; the v1 codec and its domain stay unchanged.
@@ -358,7 +360,7 @@ pub fn outbox_root(leaves: &[Obligation]) -> Option<Digest> {
         level.push(leaf.digest()?);
     }
     while level.len() > 1 {
-        let mut next = Vec::with_capacity((level.len() + 1) / 2);
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
         let mut i = 0;
         while i + 1 < level.len() {
             next.push(node(&level[i], &level[i + 1]));
@@ -411,7 +413,7 @@ pub fn verify_inclusion(root: &Digest, count: u64, leaf: &Obligation, proof: &In
             used += 1;
         }
         position /= 2;
-        level_len = (level_len + 1) / 2;
+        level_len = level_len.div_ceil(2);
     }
     used == proof.siblings.len() && current == *root
 }
@@ -433,7 +435,7 @@ pub fn inclusion_for(leaves: &[Obligation], index: u64) -> Option<Inclusion> {
         } else if position + 1 < level.len() as u64 {
             siblings.push(level[(position + 1) as usize]);
         }
-        let mut next = Vec::with_capacity((level.len() + 1) / 2);
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
         let mut i = 0;
         while i + 1 < level.len() {
             next.push(node(&level[i], &level[i + 1]));
@@ -559,7 +561,8 @@ impl Admission<'_> {
                 && record.digest == boundary.deposits_digest
                 && record.cumulative_rao == boundary.deposits_cumulative
         };
-        if !check_record(&old_record, &statement.old) || !check_record(&new_record, &statement.new) {
+        if !check_record(&old_record, &statement.old) || !check_record(&new_record, &statement.new)
+        {
             return None;
         }
         let new = &statement.new;
@@ -579,16 +582,15 @@ impl Admission<'_> {
         // Conservation, mirroring `tao_reserves::apply_transition`: the newly
         // consumed rao splits exactly into minted supply and refund obligations,
         // and proven withdrawals leave supply.
-        let consumed = new.deposits_cumulative.checked_sub(old.deposits_cumulative)?;
+        let consumed = new
+            .deposits_cumulative
+            .checked_sub(old.deposits_cumulative)?;
         let refunds = new
             .issued_deposit_refunds
             .checked_sub(old.issued_deposit_refunds)?;
         let withdrawals = new.issued_withdrawals.checked_sub(old.issued_withdrawals)?;
         let minted = consumed.checked_sub(refunds)?;
-        let supply = old
-            .supply
-            .checked_add(minted)?
-            .checked_sub(withdrawals)?;
+        let supply = old.supply.checked_add(minted)?.checked_sub(withdrawals)?;
         if supply != new.supply {
             return None;
         }

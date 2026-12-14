@@ -167,15 +167,42 @@ impl WorkloadGenerator {
         let mut capabilities = BTreeMap::new();
         capabilities.insert(
             "cap:main".to_string(),
-            capability("vault:treasury", "acct:00", "agent:00", 5_000_000_000, 10_000_000_000, 0, 10_000, &["acct:01", "acct:02", "acct:03"]),
+            capability(
+                "vault:treasury",
+                "acct:00",
+                "agent:00",
+                5_000_000_000,
+                10_000_000_000,
+                0,
+                10_000,
+                &["acct:01", "acct:02", "acct:03"],
+            ),
         );
         capabilities.insert(
             "cap:contended".to_string(),
-            capability("vault:treasury", "acct:00", "agent:01", 900_000_000, 10_000_000_000, 0, 10_000, &["acct:01", "acct:02"]),
+            capability(
+                "vault:treasury",
+                "acct:00",
+                "agent:01",
+                900_000_000,
+                10_000_000_000,
+                0,
+                10_000,
+                &["acct:01", "acct:02"],
+            ),
         );
         capabilities.insert(
             "cap:expired".to_string(),
-            capability("vault:treasury", "acct:00", "agent:02", 1_000_000_000, 1_000, 0, 10, &["acct:01"]),
+            capability(
+                "vault:treasury",
+                "acct:00",
+                "agent:02",
+                1_000_000_000,
+                1_000,
+                0,
+                10,
+                &["acct:01"],
+            ),
         );
 
         let mut object_section = BTreeMap::new();
@@ -354,13 +381,25 @@ impl WorkloadGenerator {
         size: usize,
         sequences: &mut BTreeMap<String, i64>,
     ) -> Vec<TransactionSpec> {
-        let patterns = ["not_allowed", "expired", "replay", "over_budget", "wrong_agent"];
+        let patterns = [
+            "not_allowed",
+            "expired",
+            "replay",
+            "over_budget",
+            "wrong_agent",
+        ];
         let mut transactions = Vec::with_capacity(size);
         for index in 0..size {
             let pattern = patterns[index % patterns.len()];
             let (sender, capability, recipient, amount, nonce) = match pattern {
                 "not_allowed" => ("agent:00", "cap:main", "acct:09", 1_000_000, index as i64),
-                "expired" => ("agent:02", "cap:expired", "acct:01", 1_000_000, index as i64),
+                "expired" => (
+                    "agent:02",
+                    "cap:expired",
+                    "acct:01",
+                    1_000_000,
+                    index as i64,
+                ),
                 "replay" => ("agent:00", "cap:main", "acct:01", 1_000_000, 0),
                 "over_budget" => (
                     "agent:01",
@@ -420,7 +459,12 @@ fn capability(
     map.insert("nonce_max".to_string(), Json::Int(nonce_max));
     map.insert(
         "allowed_recipients".to_string(),
-        Json::Array(allowed.iter().map(|value| Json::Str(value.to_string())).collect()),
+        Json::Array(
+            allowed
+                .iter()
+                .map(|value| Json::Str(value.to_string()))
+                .collect(),
+        ),
     );
     map.insert("revoked".to_string(), Json::Bool(false));
     map.insert("nonces".to_string(), Json::Array(Vec::new()));
@@ -430,7 +474,10 @@ fn capability(
 /// The union of every sender a profile can produce, used by the validator loop to
 /// advance sequence numbers between batches.
 pub fn senders(transactions: &[TransactionSpec]) -> BTreeSet<String> {
-    transactions.iter().map(|spec| spec.sender.clone()).collect()
+    transactions
+        .iter()
+        .map(|spec| spec.sender.clone())
+        .collect()
 }
 
 #[cfg(test)]
@@ -439,16 +486,24 @@ mod tests {
 
     #[test]
     fn the_same_seed_produces_the_same_batch() {
-        let first = WorkloadGenerator::new(11).build("independent_transfers", 8).unwrap();
-        let second = WorkloadGenerator::new(11).build("independent_transfers", 8).unwrap();
+        let first = WorkloadGenerator::new(11)
+            .build("independent_transfers", 8)
+            .unwrap();
+        let second = WorkloadGenerator::new(11)
+            .build("independent_transfers", 8)
+            .unwrap();
         assert_eq!(first.parent_state_root, second.parent_state_root);
         assert_eq!(first.transactions, second.transactions);
     }
 
     #[test]
     fn a_different_seed_produces_a_different_batch() {
-        let first = WorkloadGenerator::new(11).build("shared_budget_contention", 8).unwrap();
-        let second = WorkloadGenerator::new(12).build("shared_budget_contention", 8).unwrap();
+        let first = WorkloadGenerator::new(11)
+            .build("shared_budget_contention", 8)
+            .unwrap();
+        let second = WorkloadGenerator::new(12)
+            .build("shared_budget_contention", 8)
+            .unwrap();
         assert_ne!(first.parent_state_root, second.parent_state_root);
         assert_ne!(first.transactions, second.transactions);
     }
@@ -467,11 +522,17 @@ mod tests {
 
     #[test]
     fn sequence_numbers_advance_per_sender() {
-        let workload = WorkloadGenerator::new(5).build("hot_object_updates", 12).unwrap();
+        let workload = WorkloadGenerator::new(5)
+            .build("hot_object_updates", 12)
+            .unwrap();
         let mut expected: BTreeMap<String, i64> = BTreeMap::new();
         for transaction in &workload.transactions {
             let next = expected.entry(transaction.sender.clone()).or_insert(0);
-            assert_eq!(transaction.sequence_number, *next, "sender {}", transaction.sender);
+            assert_eq!(
+                transaction.sequence_number, *next,
+                "sender {}",
+                transaction.sender
+            );
             *next += 1;
         }
     }
@@ -486,18 +547,27 @@ mod tests {
         assert_ne!(first, second);
         assert_ne!(first, third);
         assert_ne!(first, fourth);
-        assert_eq!(first, WorkloadGenerator::rotate_seed("1", 1, &"aa".repeat(32)));
+        assert_eq!(
+            first,
+            WorkloadGenerator::rotate_seed("1", 1, &"aa".repeat(32))
+        );
     }
 
     #[test]
     fn unknown_profiles_are_rejected() {
-        assert!(WorkloadGenerator::new(1).build("random_workload", 4).is_err());
-        assert!(WorkloadGenerator::new(1).build("independent_transfers", 0).is_err());
+        assert!(WorkloadGenerator::new(1)
+            .build("random_workload", 4)
+            .is_err());
+        assert!(WorkloadGenerator::new(1)
+            .build("independent_transfers", 0)
+            .is_err());
     }
 
     #[test]
     fn the_trap_profile_uses_every_violation_pattern() {
-        let workload = WorkloadGenerator::new(2).build("policy_violation_traps", 10).unwrap();
+        let workload = WorkloadGenerator::new(2)
+            .build("policy_violation_traps", 10)
+            .unwrap();
         let statements: BTreeSet<String> = workload
             .transactions
             .iter()

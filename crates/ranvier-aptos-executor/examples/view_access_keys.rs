@@ -39,7 +39,11 @@ fn view<T: serde::de::DeserializeOwned>(
 fn show(state: &WitnessState, label: &str) -> Result<()> {
     let accessed: BTreeSet<StateKey> = state.accessed_keys()?;
     let missing = state.missing_keys()?;
-    println!("--- {label}: accessed={} missing={}", accessed.len(), missing.len());
+    println!(
+        "--- {label}: accessed={} missing={}",
+        accessed.len(),
+        missing.len()
+    );
     for key in &accessed {
         println!("    {:?}", key);
     }
@@ -48,13 +52,19 @@ fn show(state: &WitnessState, label: &str) -> Result<()> {
 
 fn main() -> Result<()> {
     let witness_path = std::env::args().nth(1).expect("witness path");
-    let root = HashValue::from_hex("d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0")?;
+    let root =
+        HashValue::from_hex("d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0")?;
     let bytes = fs::read(witness_path)?;
-    let owner: AccountAddress = "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse()?;
-    let agent: AccountAddress = "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83".parse()?;
-    let payer: AccountAddress = "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6".parse()?;
-    let provider: AccountAddress = "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68".parse()?;
-    let holding: AccountAddress = "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
+    let owner: AccountAddress =
+        "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse()?;
+    let agent: AccountAddress =
+        "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83".parse()?;
+    let payer: AccountAddress =
+        "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6".parse()?;
+    let provider: AccountAddress =
+        "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68".parse()?;
+    let holding: AccountAddress =
+        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
 
     // 1. payment_state
     {
@@ -74,7 +84,10 @@ fn main() -> Result<()> {
         .values
         .map_err(|e| anyhow::anyhow!("payment_state: {e:?}"))?;
         ensure!(values.len() == 6, "payment_state count");
-        println!("payment_state values: {:?}", values.iter().map(|v| v.len()).collect::<Vec<_>>());
+        println!(
+            "payment_state values: {:?}",
+            values.iter().map(|v| v.len()).collect::<Vec<_>>()
+        );
         show(&state, "payment_state")?;
     }
     // 2. coin::supply<TaoCoin>
@@ -159,7 +172,10 @@ fn main() -> Result<()> {
             vec![asset],
             vec![],
         )?;
-        println!("coin::paired_metadata<Alpha> = {:?}", m.map(|a| a.to_hex_literal()));
+        println!(
+            "coin::paired_metadata<Alpha> = {:?}",
+            m.map(|a| a.to_hex_literal())
+        );
         show(&state, "paired_metadata Alpha")?;
     }
     // 8. chain id fetch (for completeness)
@@ -171,4 +187,3 @@ fn main() -> Result<()> {
     }
     Ok(())
 }
-

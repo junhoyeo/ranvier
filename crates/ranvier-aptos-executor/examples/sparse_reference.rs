@@ -13,7 +13,8 @@ use std::fs;
 fn main() -> Result<()> {
     let witness_path = std::env::args().nth(1).expect("witness path");
     let envelope_path = std::env::args().nth(2).expect("envelope path");
-    let root = HashValue::from_hex("d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0")?;
+    let root =
+        HashValue::from_hex("d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0")?;
     let bytes = fs::read(witness_path)?;
     let envelope = fs::read(envelope_path)?;
     let witness = WitnessState::new(root, 7, &bytes)?;
@@ -37,6 +38,10 @@ fn main() -> Result<()> {
     println!("capability_expirations = {:?}", t.capability_expirations);
     println!("final_root = {:x}", t.final_root);
     let public = chain184_sparse_qualification::qualification_bytes(&projection)?;
-    println!("qualification_len = {} sha3 = {:x}", public.len(), HashValue::sha3_256_of(&public));
+    println!(
+        "qualification_len = {} sha3 = {:x}",
+        public.len(),
+        HashValue::sha3_256_of(&public)
+    );
     Ok(())
 }

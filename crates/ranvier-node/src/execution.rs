@@ -15,8 +15,9 @@ use std::time::Instant;
 
 /// An immutable single-transaction runner bound to one backend, batch and wave state.
 /// It is shared among the wave workers, not rebuilt per transaction.
-pub type WaveRunner<'a> =
-    Box<dyn Fn(&Transaction) -> Result<(TransactionResult, TransactionTrace), ExecError> + Sync + 'a>;
+pub type WaveRunner<'a> = Box<
+    dyn Fn(&Transaction) -> Result<(TransactionResult, TransactionTrace), ExecError> + Sync + 'a,
+>;
 
 /// In-process execution with backend-specific inputs and results. The defaults
 /// are the JSON manifest, state and receipt used by the network roles. Replaying
@@ -26,12 +27,7 @@ pub trait ExecutionBackend<Batch = InputManifest, State = Json, Outcome = Execut
 {
     fn name(&self) -> &str;
     fn version(&self) -> &str;
-    fn execute(
-        &self,
-        batch: &Batch,
-        state: &State,
-        mode: Mode,
-    ) -> Result<Outcome, ExecError>;
+    fn execute(&self, batch: &Batch, state: &State, mode: Mode) -> Result<Outcome, ExecError>;
 
     /// Execute and report the keys each transaction read and wrote.
     ///
@@ -54,7 +50,11 @@ pub trait ExecutionBackend<Batch = InputManifest, State = Json, Outcome = Execut
 
     /// Prepare a shared wave once. Backends without snapshot-wide validation may
     /// delegate to standalone execution. Unsupported backends still return an error.
-    fn prepare_wave<'a>(&'a self, batch: &'a Batch, state: &'a State) -> Result<WaveRunner<'a>, ExecError>
+    fn prepare_wave<'a>(
+        &'a self,
+        batch: &'a Batch,
+        state: &'a State,
+    ) -> Result<WaveRunner<'a>, ExecError>
     where
         Batch: Sync,
         State: Sync,
@@ -118,7 +118,11 @@ impl ExecutionBackend for InProcessBackend {
         self.executor.execute_traced(manifest, state, mode)
     }
 
-    fn prepare_wave<'a>(&'a self, batch: &'a InputManifest, state: &'a Json) -> Result<WaveRunner<'a>, ExecError> {
+    fn prepare_wave<'a>(
+        &'a self,
+        batch: &'a InputManifest,
+        state: &'a Json,
+    ) -> Result<WaveRunner<'a>, ExecError> {
         let run = self.executor.prepare_wave(batch, state)?;
         Ok(Box::new(move |tx| Ok(run(tx))))
     }
@@ -191,7 +195,8 @@ pub mod aptos {
         fn check_batch(&self, batch: &AptosBatch) -> Result<(), ExecError> {
             if wire::is_test_tao_batch(&batch.0) != (self.profile == NativeProfile::Ranvier) {
                 return Err(ExecError::new(format!(
-                    "batch does not match requested {} profile", self.name()
+                    "batch does not match requested {} profile",
+                    self.name()
                 )));
             }
             Ok(())
@@ -332,7 +337,9 @@ mod tests {
         let manifest = fixture_manifest(&state, 100);
         let backend = reference_backend();
         assert_eq!(backend.name(), "ranvier-reference");
-        let outcome = backend.execute(&manifest, &state, Mode::SequentialOnly).unwrap();
+        let outcome = backend
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
         assert_eq!(state::balance(&outcome.final_state, "alice"), Some(900));
     }
 
@@ -341,9 +348,14 @@ mod tests {
         let state = fixture_state();
         let manifest = fixture_manifest(&state, 1);
         let backend = reference_backend();
-        let first = execute_timed(backend.as_ref(), &manifest, &state, Mode::SequentialOnly).unwrap();
-        let second = execute_timed(backend.as_ref(), &manifest, &state, Mode::SequentialOnly).unwrap();
-        assert_eq!(first.outcome.receipt.digest(), second.outcome.receipt.digest());
+        let first =
+            execute_timed(backend.as_ref(), &manifest, &state, Mode::SequentialOnly).unwrap();
+        let second =
+            execute_timed(backend.as_ref(), &manifest, &state, Mode::SequentialOnly).unwrap();
+        assert_eq!(
+            first.outcome.receipt.digest(),
+            second.outcome.receipt.digest()
+        );
     }
 
     #[test]
@@ -365,7 +377,10 @@ mod tests {
                 })
             })
             .collect();
-        let digests: Vec<String> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
+        let digests: Vec<String> = handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
         assert!(digests.windows(2).all(|pair| pair[0] == pair[1]));
     }
 }

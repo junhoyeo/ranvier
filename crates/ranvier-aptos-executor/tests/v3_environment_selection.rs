@@ -80,18 +80,18 @@ fn v3_manager_never_falls_back_when_its_profile_lock_is_held() {
         StateKey::on_chain_config::<GasScheduleV2>().unwrap(),
         StateValue::new_legacy(bcs::to_bytes(&gas).unwrap().into()),
     );
-    let state = Parent {
-        values,
-        ..empty_state()
-    };
+    let state = Parent { values };
     let mut verifier = aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
         gas.feature_version,
         &features,
     );
-    verifier.max_function_definitions = Some(2048);
+    verifier.max_function_definitions = Some(2048); // deliberate override below
+    let _ = &mut verifier;
     let manager = AptosModuleCacheManager::new_with_v3_escrow_verifier(verifier);
-    let mut config = BlockExecutorModuleCacheLocalConfig::default();
-    config.prefetch_framework_code = false;
+    let config = BlockExecutorModuleCacheLocalConfig {
+        prefetch_framework_code: false,
+        ..BlockExecutorModuleCacheLocalConfig::default()
+    };
     let guard = manager
         .try_lock(&state, &config, TransactionSliceMetadata::unknown())
         .unwrap();
@@ -139,8 +139,10 @@ fn v3_manager_rejects_enabled_delayed_fields_feature() {
         );
         Parent { values }
     };
-    let mut config = BlockExecutorModuleCacheLocalConfig::default();
-    config.prefetch_framework_code = false;
+    let config = BlockExecutorModuleCacheLocalConfig {
+        prefetch_framework_code: false,
+        ..BlockExecutorModuleCacheLocalConfig::default()
+    };
     let acquire = |features: &Features| {
         // The verifier config is derived from the same features, so only the
         // delayed-field policy can make the v3 manager refuse the state.

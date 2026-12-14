@@ -136,8 +136,12 @@ fn nonrefundable_storage_charge_does_not_inflate_principal() {
     use aptos_transaction_simulation::{Account, InMemoryStateStore};
     use aptos_types::transaction::Script;
     let account = Account::new_from_seed(&mut KeyGen::from_seed([37; 32]));
-    let txn = account.transaction().sequence_number(0).gas_unit_price(2)
-        .script(Script::new(vec![], vec![], vec![])).sign();
+    let txn = account
+        .transaction()
+        .sequence_number(0)
+        .gas_unit_price(2)
+        .script(Script::new(vec![], vec![], vec![]))
+        .sign();
     let state = InMemoryStateStore::new();
     let fees_only = output(vec![event(bcs::to_bytes(&statement()).unwrap())], 10);
     let observed = fees::observe(&state, &txn, &fees_only).unwrap();
@@ -146,7 +150,10 @@ fn nonrefundable_storage_charge_does_not_inflate_principal() {
     assert_eq!(observed.refunded_rao, 0);
 
     let fabricated_refund = FeeStatement::new(10, 3, 4, 20, 1);
-    assert!(fees::observe(&state, &txn, &output(
-        vec![event(bcs::to_bytes(&fabricated_refund).unwrap())], 10,
-    )).is_err());
+    assert!(fees::observe(
+        &state,
+        &txn,
+        &output(vec![event(bcs::to_bytes(&fabricated_refund).unwrap())], 10,)
+    )
+    .is_err());
 }

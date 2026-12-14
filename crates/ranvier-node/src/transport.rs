@@ -84,7 +84,10 @@ fn header_text(headers: &HeaderMap, name: &str) -> Option<String> {
 
 fn error_response(error: &Error) -> Response {
     let mut map = BTreeMap::new();
-    map.insert("error".to_string(), Json::Str(error.kind.as_str().to_string()));
+    map.insert(
+        "error".to_string(),
+        Json::Str(error.kind.as_str().to_string()),
+    );
     map.insert("message".to_string(), Json::Str(error.message.clone()));
     let status = StatusCode::from_u16(error.kind.http_status()).unwrap_or(StatusCode::BAD_REQUEST);
     let mut headers = HeaderMap::new();
@@ -232,12 +235,7 @@ fn signed_response(signed: &SignedReceipt, replayed: bool) -> Response {
             headers.insert(header_name(name), value);
         }
     }
-    (
-        StatusCode::OK,
-        headers,
-        Json::Object(map).encode(),
-    )
-        .into_response()
+    (StatusCode::OK, headers, Json::Object(map).encode()).into_response()
 }
 
 fn health_fields(role: &str, backend: &SharedBackend) -> BTreeMap<String, Json> {
@@ -421,12 +419,12 @@ impl SignedHttpServer {
             .route("/health", get(health_handler))
             .route("/v1/execute", post(execute_handler))
             .with_state(service);
-        let listener = TcpListener::bind(addr)
-            .await
-            .map_err(|error| Error::transport(format!("server: cannot bind {}: {}", addr, error)))?;
-        let addr = listener
-            .local_addr()
-            .map_err(|error| Error::transport(format!("server: cannot read the local address: {}", error)))?;
+        let listener = TcpListener::bind(addr).await.map_err(|error| {
+            Error::transport(format!("server: cannot bind {}: {}", addr, error))
+        })?;
+        let addr = listener.local_addr().map_err(|error| {
+            Error::transport(format!("server: cannot read the local address: {}", error))
+        })?;
         let (sender, receiver) = oneshot::channel::<()>();
         let handle = tokio::spawn(async move {
             let server = axum::serve(listener, app).with_graceful_shutdown(async move {
@@ -512,10 +510,7 @@ async fn coordinator_state(State(service): State<Arc<CoordinatorService>>) -> Re
     }
 }
 
-async fn submit_handler(
-    State(service): State<Arc<CoordinatorService>>,
-    body: Bytes,
-) -> Response {
+async fn submit_handler(State(service): State<Arc<CoordinatorService>>, body: Bytes) -> Response {
     let text = match std::str::from_utf8(&body) {
         Ok(text) => text,
         Err(error) => {
@@ -531,11 +526,7 @@ async fn submit_handler(
     };
     let transactions_value = match value.get("transactions").and_then(Json::as_array) {
         Some(items) => items.clone(),
-        None => {
-            return error_response(&Error::validation(
-                "submit: transactions must be an array",
-            ))
-        }
+        None => return error_response(&Error::validation("submit: transactions must be an array")),
     };
     let transactions = match transactions_value
         .iter()
@@ -607,7 +598,9 @@ pub struct CoordinatorHttpServer {
 impl CoordinatorHttpServer {
     pub async fn start(service: Arc<CoordinatorService>, addr: SocketAddr) -> Result<Self> {
         if !addr.ip().is_loopback() {
-            return Err(Error::validation("coordinator: unsigned submit requires a trusted loopback listener"));
+            return Err(Error::validation(
+                "coordinator: unsigned submit requires a trusted loopback listener",
+            ));
         }
         let app = Router::new()
             .route("/health", get(coordinator_health))
@@ -615,12 +608,12 @@ impl CoordinatorHttpServer {
             .route("/v1/state", get(coordinator_state))
             .route("/v1/submit", post(submit_handler))
             .with_state(service);
-        let listener = TcpListener::bind(addr)
-            .await
-            .map_err(|error| Error::transport(format!("server: cannot bind {}: {}", addr, error)))?;
-        let addr = listener
-            .local_addr()
-            .map_err(|error| Error::transport(format!("server: cannot read the local address: {}", error)))?;
+        let listener = TcpListener::bind(addr).await.map_err(|error| {
+            Error::transport(format!("server: cannot bind {}: {}", addr, error))
+        })?;
+        let addr = listener.local_addr().map_err(|error| {
+            Error::transport(format!("server: cannot read the local address: {}", error))
+        })?;
         let (sender, receiver) = oneshot::channel::<()>();
         let handle = tokio::spawn(async move {
             let server = axum::serve(listener, app).with_graceful_shutdown(async move {
@@ -717,9 +710,9 @@ impl SignedHttpClient {
     }
 
     fn split_url(url: &str) -> Result<(String, u16, String)> {
-        let rest = url
-            .strip_prefix("http://")
-            .ok_or_else(|| Error::transport(format!("client: expected an http url, received {}", url)))?;
+        let rest = url.strip_prefix("http://").ok_or_else(|| {
+            Error::transport(format!("client: expected an http url, received {}", url))
+        })?;
         let (authority, path) = match rest.find('/') {
             Some(position) => (&rest[..position], &rest[position..]),
             None => (rest, "/"),
@@ -743,13 +736,18 @@ impl SignedHttpClient {
         extra: Vec<(String, String)>,
     ) -> Result<(u16, HeaderMap, String)> {
         let (host, port, base_path) = Self::split_url(&self.base)?;
-        let mut stream = tokio::time::timeout(
-            self.timeout,
-            TcpStream::connect((host.as_str(), port)),
-        )
-        .await
-        .map_err(|_| Error::transport(format!("client: connecting to {}:{} timed out", host, port)))?
-        .map_err(|error| Error::transport(format!("client: cannot connect to {}:{}: {}", host, port, error)))?;
+        let mut stream =
+            tokio::time::timeout(self.timeout, TcpStream::connect((host.as_str(), port)))
+                .await
+                .map_err(|_| {
+                    Error::transport(format!("client: connecting to {}:{} timed out", host, port))
+                })?
+                .map_err(|error| {
+                    Error::transport(format!(
+                        "client: cannot connect to {}:{}: {}",
+                        host, port, error
+                    ))
+                })?;
 
         let target = format!("{}{}", base_path.trim_end_matches('/'), path);
         let payload = body.unwrap_or_default();
@@ -970,8 +968,9 @@ fn parse_response(response: &[u8]) -> Result<(u16, HeaderMap, String)> {
             _ => raw.to_vec(),
         }
     };
-    let text = String::from_utf8(body)
-        .map_err(|error| Error::transport(format!("client: the response is not utf8: {}", error)))?;
+    let text = String::from_utf8(body).map_err(|error| {
+        Error::transport(format!("client: the response is not utf8: {}", error))
+    })?;
     Ok((status, headers, text))
 }
 

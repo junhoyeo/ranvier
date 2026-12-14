@@ -128,16 +128,24 @@ impl TransactionTrace {
     /// all conflict, hierarchically: a write to an entry also conflicts with reads
     /// under that entry (`crate::state::keys_conflict`). Two pure reads never do.
     pub fn disjoint(&self, other: &TransactionTrace) -> bool {
-        let conflicts =
-            |left_reads: &[String], left_writes: &[String], right_reads: &[String], right_writes: &[String]| {
-                left_reads.iter().any(|key| {
-                    right_writes.iter().any(|candidate| state::keys_conflict(key, candidate))
-                }) || left_writes.iter().any(|key| {
-                    right_reads.iter().any(|candidate| state::keys_conflict(key, candidate))
-                }) || left_writes.iter().any(|key| {
-                    right_writes.iter().any(|candidate| state::keys_conflict(key, candidate))
-                })
-            };
+        let conflicts = |left_reads: &[String],
+                         left_writes: &[String],
+                         right_reads: &[String],
+                         right_writes: &[String]| {
+            left_reads.iter().any(|key| {
+                right_writes
+                    .iter()
+                    .any(|candidate| state::keys_conflict(key, candidate))
+            }) || left_writes.iter().any(|key| {
+                right_reads
+                    .iter()
+                    .any(|candidate| state::keys_conflict(key, candidate))
+            }) || left_writes.iter().any(|key| {
+                right_writes
+                    .iter()
+                    .any(|candidate| state::keys_conflict(key, candidate))
+            })
+        };
         !conflicts(&self.reads, &self.writes, &other.reads, &other.writes)
     }
 }
@@ -175,7 +183,10 @@ fn int_at(payload: &Json, key: &str) -> Option<i64> {
 }
 
 fn string_at(payload: &Json, key: &str) -> Option<String> {
-    payload.get(key).and_then(Json::as_str).map(|text| text.to_string())
+    payload
+        .get(key)
+        .and_then(Json::as_str)
+        .map(|text| text.to_string())
 }
 
 fn object(pairs: Vec<(&str, Json)>) -> Json {
@@ -228,7 +239,9 @@ impl ReferenceExecutor {
             )));
         }
         if !(0..=MAX_SAFE_INTEGER).contains(&manifest.gas_parameters.max_gas_per_tx) {
-            return Err(ExecError::new("gas.max_gas_per_tx: outside the canonical unsigned range"));
+            return Err(ExecError::new(
+                "gas.max_gas_per_tx: outside the canonical unsigned range",
+            ));
         }
         Ok(())
     }
@@ -309,16 +322,24 @@ impl ReferenceExecutor {
         &'a self,
         manifest: &'a InputManifest,
         state: &'a Json,
-    ) -> Result<impl Fn(&Transaction) -> (TransactionResult, TransactionTrace) + Sync + 'a, ExecError> {
+    ) -> Result<impl Fn(&Transaction) -> (TransactionResult, TransactionTrace) + Sync + 'a, ExecError>
+    {
         self.check_manifest(manifest)?;
         check_snapshot_shape(state)?;
-        let context = Context { manifest, block: &manifest.block_context };
+        let context = Context {
+            manifest,
+            block: &manifest.block_context,
+        };
         Ok(move |transaction: &Transaction| {
             let (result, reads) = self.execute_one(&context, transaction, state);
             let trace = TransactionTrace {
                 index: result.index,
                 reads: reads.into_iter().collect(),
-                writes: result.writes.iter().map(|write| write.key.clone()).collect(),
+                writes: result
+                    .writes
+                    .iter()
+                    .map(|write| write.key.clone())
+                    .collect(),
             };
             (result, trace)
         })
@@ -341,14 +362,19 @@ impl ReferenceExecutor {
             traces.push(TransactionTrace {
                 index: result.index,
                 reads: reads.iter().cloned().collect(),
-                writes: result.writes.iter().map(|write| write.key.clone()).collect(),
+                writes: result
+                    .writes
+                    .iter()
+                    .map(|write| write.key.clone())
+                    .collect(),
             });
             if result.status == STATUS_SUCCESS {
                 working = state::apply_writes(&working, &result.writes)?;
             }
             results.push(result);
         }
-        let outcome = self.build_outcome(manifest, state, working, results, Mode::SequentialOnly)?;
+        let outcome =
+            self.build_outcome(manifest, state, working, results, Mode::SequentialOnly)?;
         Ok(TracedOutcome { outcome, traces })
     }
 
@@ -393,9 +419,9 @@ impl ReferenceExecutor {
             let result = if conflicting.contains(&position) {
                 self.execute_one(&context, transaction, &working).0
             } else {
-                provisional[position]
-                    .clone()
-                    .ok_or_else(|| ExecError::new("optimistic execution lost a provisional result"))?
+                provisional[position].clone().ok_or_else(|| {
+                    ExecError::new("optimistic execution lost a provisional result")
+                })?
             };
             if result.status == STATUS_SUCCESS {
                 working = state::apply_writes(&working, &result.writes)?;
@@ -508,12 +534,23 @@ impl ReferenceExecutor {
         let current_sequence = state::sequence(state, sender);
         reads.insert(state::sequence_key(sender));
         match current_sequence {
-            None => return (discard_result(transaction, abort::SEQUENCE_MISMATCH, 0), reads),
+            None => {
+                return (
+                    discard_result(transaction, abort::SEQUENCE_MISMATCH, 0),
+                    reads,
+                )
+            }
             Some(value) if value != transaction.sequence_number => {
-                return (discard_result(transaction, abort::SEQUENCE_MISMATCH, value), reads)
+                return (
+                    discard_result(transaction, abort::SEQUENCE_MISMATCH, value),
+                    reads,
+                )
             }
             Some(MAX_SAFE_INTEGER) => {
-                return (discard_result(transaction, abort::SEQUENCE_EXHAUSTED, MAX_SAFE_INTEGER), reads)
+                return (
+                    discard_result(transaction, abort::SEQUENCE_EXHAUSTED, MAX_SAFE_INTEGER),
+                    reads,
+                )
             }
             Some(_) => {}
         }
@@ -614,12 +651,12 @@ impl ReferenceExecutor {
 
         let Some(mut writes) = balance_writes(
             state,
-            &[
-                (source.as_str(), -amount),
-                (destination.as_str(), amount),
-            ],
+            &[(source.as_str(), -amount), (destination.as_str(), amount)],
         ) else {
-            return (abort_result(transaction, abort::BALANCE_OVERFLOW, gas(0, 0, 2), current), reads);
+            return (
+                abort_result(transaction, abort::BALANCE_OVERFLOW, gas(0, 0, 2), current),
+                reads,
+            );
         };
         writes.push(StateWrite::put(
             state::sequence_key(sender),
@@ -662,7 +699,10 @@ impl ReferenceExecutor {
         let nonce = int_at(payload, "nonce");
         let amount = int_at(payload, "amount");
         let statement = string_at(payload, "statement").unwrap_or_default();
-        let has_statement = payload.get("statement").map(|value| value.as_str().is_some()).unwrap_or(true);
+        let has_statement = payload
+            .get("statement")
+            .map(|value| value.as_str().is_some())
+            .unwrap_or(true);
 
         let (capability_id, recipient, nonce, amount) =
             match (capability_id, recipient, nonce, amount) {
@@ -752,8 +792,14 @@ impl ReferenceExecutor {
             );
         }
 
-        let nonce_min = capability.get("nonce_min").and_then(Json::as_i64).unwrap_or(0);
-        let nonce_max = capability.get("nonce_max").and_then(Json::as_i64).unwrap_or(0);
+        let nonce_min = capability
+            .get("nonce_min")
+            .and_then(Json::as_i64)
+            .unwrap_or(0);
+        let nonce_max = capability
+            .get("nonce_max")
+            .and_then(Json::as_i64)
+            .unwrap_or(0);
         if nonce < nonce_min || nonce >= nonce_max {
             return (
                 abort_result(
@@ -766,7 +812,11 @@ impl ReferenceExecutor {
             );
         }
 
-        reads.insert(format!("{}/nonces/{}", state::capability_key(&capability_id), nonce));
+        reads.insert(format!(
+            "{}/nonces/{}",
+            state::capability_key(&capability_id),
+            nonce
+        ));
         let used_nonces: Vec<i64> = capability
             .get("nonces")
             .and_then(Json::as_array)
@@ -774,7 +824,12 @@ impl ReferenceExecutor {
             .unwrap_or_default();
         if used_nonces.contains(&nonce) {
             return (
-                abort_result(transaction, abort::VAULT_NONCE_REPLAY, gas(0, 0, 2), current),
+                abort_result(
+                    transaction,
+                    abort::VAULT_NONCE_REPLAY,
+                    gas(0, 0, 2),
+                    current,
+                ),
                 reads,
             );
         }
@@ -895,7 +950,10 @@ impl ReferenceExecutor {
                 (recipient.as_str(), amount),
             ],
         ) else {
-            return (abort_result(transaction, abort::BALANCE_OVERFLOW, gas(0, 0, 2), current), reads);
+            return (
+                abort_result(transaction, abort::BALANCE_OVERFLOW, gas(0, 0, 2), current),
+                reads,
+            );
         };
         writes.push(StateWrite::put(
             state::capability_key(&capability_id),
@@ -966,7 +1024,10 @@ impl ReferenceExecutor {
         let entry = state
             .get("objects")
             .and_then(|objects| objects.get(&object_id));
-        let previous = match entry.and_then(|item| item.get("value")).and_then(Json::as_i64) {
+        let previous = match entry
+            .and_then(|item| item.get("value"))
+            .and_then(Json::as_i64)
+        {
             Some(value) => value,
             None => {
                 return (
@@ -1271,12 +1332,14 @@ mod tests {
         let transactions = payloads
             .into_iter()
             .enumerate()
-            .map(|(position, (sender, sequence_number, payload))| Transaction {
-                index: position as i64,
-                sender: sender.to_string(),
-                sequence_number,
-                payload,
-            })
+            .map(
+                |(position, (sender, sequence_number, payload))| Transaction {
+                    index: position as i64,
+                    sender: sender.to_string(),
+                    sequence_number,
+                    payload,
+                },
+            )
             .collect();
         InputManifest {
             version: 1,
@@ -1352,17 +1415,28 @@ mod tests {
                 ("bob", 0, MAX_SAFE_INTEGER, Some(abort::SEQUENCE_EXHAUSTED)),
             ] {
                 let mut state = state_fixture();
-                state::set_path(&mut state, &["accounts", recipient, "balance"], Json::Int(balance)).unwrap();
+                state::set_path(
+                    &mut state,
+                    &["accounts", recipient, "balance"],
+                    Json::Int(balance),
+                )
+                .unwrap();
                 state::set_path(&mut state, &["sequences", sender], Json::Int(sequence)).unwrap();
                 let payload = if vault {
-                    state::set_path(&mut state, &["capabilities", "cap:1", "allowed_recipients"],
-                        Json::Array(vec![Json::Str(recipient.into())])).unwrap();
+                    state::set_path(
+                        &mut state,
+                        &["capabilities", "cap:1", "allowed_recipients"],
+                        Json::Array(vec![Json::Str(recipient.into())]),
+                    )
+                    .unwrap();
                     vault_payload("cap:1", 0, recipient, 1)
                 } else {
                     transfer_payload(recipient, 1)
                 };
                 let manifest = manifest_for(&state, vec![(sender, sequence, payload)]);
-                let outcome = ReferenceExecutor::default().execute(&manifest, &state, Mode::BothComparison).unwrap();
+                let outcome = ReferenceExecutor::default()
+                    .execute(&manifest, &state, Mode::BothComparison)
+                    .unwrap();
                 let result = &outcome.receipt.transactions[0];
                 assert_eq!(result.abort_code, error);
                 if error.is_some() {
@@ -1371,15 +1445,30 @@ mod tests {
                 } else {
                     assert_eq!(result.status, STATUS_SUCCESS);
                     assert_eq!(result.events.len(), 1);
-                    assert_eq!(state::sequence(&outcome.final_state, sender), Some(sequence + 1));
+                    assert_eq!(
+                        state::sequence(&outcome.final_state, sender),
+                        Some(sequence + 1)
+                    );
                     if source == recipient {
                         assert_eq!(outcome.final_state.get("accounts"), state.get("accounts"));
                     } else {
-                        assert_eq!(state::balance(&outcome.final_state, recipient), Some(MAX_SAFE_INTEGER));
-                        assert_eq!(state::balance(&outcome.final_state, source), state::balance(&state, source).map(|b| b - 1));
+                        assert_eq!(
+                            state::balance(&outcome.final_state, recipient),
+                            Some(MAX_SAFE_INTEGER)
+                        );
+                        assert_eq!(
+                            state::balance(&outcome.final_state, source),
+                            state::balance(&state, source).map(|b| b - 1)
+                        );
                     }
                     if vault {
-                        assert_eq!(state::get_int(&outcome.final_state, &["capabilities", "cap:1", "budget_spent"]), Some(1));
+                        assert_eq!(
+                            state::get_int(
+                                &outcome.final_state,
+                                &["capabilities", "cap:1", "budget_spent"]
+                            ),
+                            Some(1)
+                        );
                     }
                 }
             }
@@ -1390,10 +1479,18 @@ mod tests {
     fn transfer_source_must_be_a_string() {
         let state = state_fixture();
         let mut payload = transfer_payload("bob", 1);
-        payload.as_object_mut().unwrap().insert("from".into(), Json::Null);
+        payload
+            .as_object_mut()
+            .unwrap()
+            .insert("from".into(), Json::Null);
         let manifest = manifest_for(&state, vec![("alice", 0, payload)]);
-        let outcome = ReferenceExecutor::default().execute(&manifest, &state, Mode::BothComparison).unwrap();
-        assert_eq!(outcome.receipt.transactions[0].abort_code, Some(abort::PAYLOAD_MALFORMED));
+        let outcome = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::BothComparison)
+            .unwrap();
+        assert_eq!(
+            outcome.receipt.transactions[0].abort_code,
+            Some(abort::PAYLOAD_MALFORMED)
+        );
         assert_eq!(outcome.final_state, state);
     }
 
@@ -1447,14 +1544,28 @@ mod tests {
     #[test]
     fn snapshot_entry_ids_must_be_single_path_segments() {
         let mut state = state_fixture();
-        state::set_path(&mut state, &["accounts", "group/member", "balance"], Json::Int(0)).unwrap();
+        state::set_path(
+            &mut state,
+            &["accounts", "group/member", "balance"],
+            Json::Int(0),
+        )
+        .unwrap();
         let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
-        let error = ReferenceExecutor::default().execute(&manifest, &state, Mode::SequentialOnly).unwrap_err();
+        let error = ReferenceExecutor::default()
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap_err();
         assert!(error.to_string().contains("entry identifiers"));
-        assert!(ReferenceExecutor::default().execute_single(&manifest, &manifest.transactions[0], &state).is_err());
-        state.as_object_mut().unwrap().insert("accounts".into(), Json::Null);
+        assert!(ReferenceExecutor::default()
+            .execute_single(&manifest, &manifest.transactions[0], &state)
+            .is_err());
+        state
+            .as_object_mut()
+            .unwrap()
+            .insert("accounts".into(), Json::Null);
         let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
-        assert!(ReferenceExecutor::default().execute_traced(&manifest, &state, Mode::SequentialOnly).is_err());
+        assert!(ReferenceExecutor::default()
+            .execute_traced(&manifest, &state, Mode::SequentialOnly)
+            .is_err());
     }
 
     #[test]
@@ -1465,7 +1576,8 @@ mod tests {
         for limit in [cost - 1, cost, cost + 1] {
             manifest.gas_parameters.max_gas_per_tx = limit;
             let outcome = ReferenceExecutor::default()
-                .execute(&manifest, &state, Mode::BothComparison).unwrap();
+                .execute(&manifest, &state, Mode::BothComparison)
+                .unwrap();
             let result = &outcome.receipt.transactions[0];
             assert_eq!(result.gas_used, cost.min(limit));
             assert_eq!(outcome.receipt.total_gas_used, result.gas_used);
@@ -1485,20 +1597,30 @@ mod tests {
     #[test]
     fn capped_vault_payment_leaves_sequence_and_capability_available() {
         let state = state_fixture();
-        let mut manifest = manifest_for(&state, vec![
-            ("agent:00", 0, vault_payload("cap:1", 1, "bob", 1)),
-            ("agent:00", 0, transfer_payload("bob", 1)),
-        ]);
+        let mut manifest = manifest_for(
+            &state,
+            vec![
+                ("agent:00", 0, vault_payload("cap:1", 1, "bob", 1)),
+                ("agent:00", 0, transfer_payload("bob", 1)),
+            ],
+        );
         manifest.gas_parameters.max_gas_per_tx = gas(3, 1, 3);
         let outcome = ReferenceExecutor::default()
-            .execute(&manifest, &state, Mode::BothComparison).unwrap();
+            .execute(&manifest, &state, Mode::BothComparison)
+            .unwrap();
         let results = &outcome.receipt.transactions;
         assert_eq!(results[0].abort_code, Some(abort::OUT_OF_GAS));
         assert!(results[0].writes.is_empty() && results[0].events.is_empty());
         assert_eq!(results[1].status, STATUS_SUCCESS);
         assert_eq!(results[1].sequence_number, 1);
-        assert_eq!(outcome.final_state.get("capabilities"), state.get("capabilities"));
-        assert_eq!(state::balance(&outcome.final_state, "vault:alice"), Some(400));
+        assert_eq!(
+            outcome.final_state.get("capabilities"),
+            state.get("capabilities")
+        );
+        assert_eq!(
+            state::balance(&outcome.final_state, "vault:alice"),
+            Some(400)
+        );
     }
 
     #[test]
@@ -1508,9 +1630,15 @@ mod tests {
         for limit in [-1, MAX_SAFE_INTEGER + 1] {
             manifest.gas_parameters.max_gas_per_tx = limit;
             let executor = ReferenceExecutor::default();
-            assert!(executor.execute(&manifest, &state, Mode::SequentialOnly).is_err());
-            assert!(executor.execute_traced(&manifest, &state, Mode::BothComparison).is_err());
-            assert!(executor.execute_single(&manifest, &manifest.transactions[0], &state).is_err());
+            assert!(executor
+                .execute(&manifest, &state, Mode::SequentialOnly)
+                .is_err());
+            assert!(executor
+                .execute_traced(&manifest, &state, Mode::BothComparison)
+                .is_err());
+            assert!(executor
+                .execute_single(&manifest, &manifest.transactions[0], &state)
+                .is_err());
         }
     }
 
@@ -1521,12 +1649,19 @@ mod tests {
             (0, STATUS_ABORT, abort::OUT_OF_GAS),
             (1, STATUS_DISCARD, abort::SEQUENCE_MISMATCH),
         ] {
-            let mut manifest = manifest_for(&state, vec![("alice", sequence, transfer_payload("bob", 0))]);
+            let mut manifest = manifest_for(
+                &state,
+                vec![("alice", sequence, transfer_payload("bob", 0))],
+            );
             manifest.gas_parameters.max_gas_per_tx = 0;
             let outcome = ReferenceExecutor::default()
-                .execute(&manifest, &state, Mode::BothComparison).unwrap();
+                .execute(&manifest, &state, Mode::BothComparison)
+                .unwrap();
             let result = &outcome.receipt.transactions[0];
-            assert_eq!((result.status.as_str(), result.abort_code, result.gas_used), (status, Some(code), 0));
+            assert_eq!(
+                (result.status.as_str(), result.abort_code, result.gas_used),
+                (status, Some(code), 0)
+            );
             assert_eq!(outcome.final_state, state);
         }
     }
@@ -1559,14 +1694,23 @@ mod tests {
     #[test]
     fn vault_payment_consumes_budget_and_nonce() {
         let state = state_fixture();
-        let manifest = manifest_for(&state, vec![("agent:00", 0, vault_payload("cap:1", 0, "bob", 100))]);
+        let manifest = manifest_for(
+            &state,
+            vec![("agent:00", 0, vault_payload("cap:1", 0, "bob", 100))],
+        );
         let outcome = ReferenceExecutor::default()
             .execute(&manifest, &state, Mode::SequentialOnly)
             .unwrap();
         assert_eq!(state::balance(&outcome.final_state, "bob"), Some(600));
-        assert_eq!(state::balance(&outcome.final_state, "vault:alice"), Some(300));
         assert_eq!(
-            state::get_int(&outcome.final_state, &["capabilities", "cap:1", "budget_spent"]),
+            state::balance(&outcome.final_state, "vault:alice"),
+            Some(300)
+        );
+        assert_eq!(
+            state::get_int(
+                &outcome.final_state,
+                &["capabilities", "cap:1", "budget_spent"]
+            ),
             Some(100)
         );
         assert_eq!(outcome.receipt.transactions[0].gas_used, 130);
@@ -1575,11 +1719,31 @@ mod tests {
     #[test]
     fn vault_policy_violations_abort_with_expected_codes() {
         let cases = vec![
-            ("agent:00", vault_payload("cap:1", 0, "carol", 10), abort::VAULT_RECIPIENT_NOT_ALLOWED),
-            ("agent:00", vault_payload("cap:1", 0, "bob", 301), abort::VAULT_BUDGET_EXCEEDED),
-            ("agent:00", vault_payload("cap:1", 500, "bob", 10), abort::VAULT_NONCE_OUT_OF_RANGE),
-            ("agent:01", vault_payload("cap:1", 0, "bob", 10), abort::VAULT_AGENT_MISMATCH),
-            ("agent:00", vault_payload("missing", 0, "bob", 10), abort::VAULT_UNKNOWN_CAPABILITY),
+            (
+                "agent:00",
+                vault_payload("cap:1", 0, "carol", 10),
+                abort::VAULT_RECIPIENT_NOT_ALLOWED,
+            ),
+            (
+                "agent:00",
+                vault_payload("cap:1", 0, "bob", 301),
+                abort::VAULT_BUDGET_EXCEEDED,
+            ),
+            (
+                "agent:00",
+                vault_payload("cap:1", 500, "bob", 10),
+                abort::VAULT_NONCE_OUT_OF_RANGE,
+            ),
+            (
+                "agent:01",
+                vault_payload("cap:1", 0, "bob", 10),
+                abort::VAULT_AGENT_MISMATCH,
+            ),
+            (
+                "agent:00",
+                vault_payload("missing", 0, "bob", 10),
+                abort::VAULT_UNKNOWN_CAPABILITY,
+            ),
         ];
         for (sender, payload, expected) in cases {
             let state = state_fixture();
@@ -1594,7 +1758,10 @@ mod tests {
     #[test]
     fn expired_capability_is_rejected() {
         let state = state_fixture();
-        let mut manifest = manifest_for(&state, vec![("agent:00", 0, vault_payload("cap:1", 0, "bob", 10))]);
+        let mut manifest = manifest_for(
+            &state,
+            vec![("agent:00", 0, vault_payload("cap:1", 0, "bob", 10))],
+        );
         manifest.block_context.timestamp_secs = 5000;
         let outcome = ReferenceExecutor::default()
             .execute(&manifest, &state, Mode::SequentialOnly)
@@ -1636,8 +1803,12 @@ mod tests {
             ],
         );
         let executor = ReferenceExecutor::default();
-        let sequential = executor.execute(&manifest, &state, Mode::SequentialOnly).unwrap();
-        let parallel = executor.execute(&manifest, &state, Mode::ParallelOnly).unwrap();
+        let sequential = executor
+            .execute(&manifest, &state, Mode::SequentialOnly)
+            .unwrap();
+        let parallel = executor
+            .execute(&manifest, &state, Mode::ParallelOnly)
+            .unwrap();
         assert_eq!(sequential.receipt.digest(), parallel.receipt.digest());
         let statuses: Vec<&str> = sequential
             .receipt
@@ -1646,7 +1817,9 @@ mod tests {
             .map(|item| item.status.as_str())
             .collect();
         assert_eq!(statuses, vec![STATUS_SUCCESS, STATUS_SUCCESS, STATUS_ABORT]);
-        executor.execute(&manifest, &state, Mode::BothComparison).unwrap();
+        executor
+            .execute(&manifest, &state, Mode::BothComparison)
+            .unwrap();
     }
 
     #[test]
@@ -1694,9 +1867,15 @@ mod tests {
             .execute_traced(&manifest, &state, Mode::SequentialOnly)
             .unwrap();
         assert_eq!(traced.traces.len(), 2);
-        assert!(traced.traces[0].reads.contains(&"accounts/alice/balance".to_string()));
-        assert!(traced.traces[0].writes.contains(&"sequences/alice".to_string()));
-        assert!(!traced.traces[0].writes.contains(&"accounts/carol/balance".to_string()));
+        assert!(traced.traces[0]
+            .reads
+            .contains(&"accounts/alice/balance".to_string()));
+        assert!(traced.traces[0]
+            .writes
+            .contains(&"sequences/alice".to_string()));
+        assert!(!traced.traces[0]
+            .writes
+            .contains(&"accounts/carol/balance".to_string()));
         // Both transactions touch the bob balance, so they cannot share a wave.
         assert!(!traced.traces[0].disjoint(&traced.traces[1]));
     }
@@ -1849,8 +2028,7 @@ mod tests {
             .execute(&manifest, &state, Mode::SequentialOnly)
             .unwrap();
         assert_eq!(
-            limited.receipt.transactions,
-            unlimited.receipt.transactions,
+            limited.receipt.transactions, unlimited.receipt.transactions,
             "a limit at exactly the cost does not change a transaction"
         );
         assert_eq!(

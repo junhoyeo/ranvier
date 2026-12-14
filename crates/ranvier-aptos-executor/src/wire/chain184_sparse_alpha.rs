@@ -5,8 +5,6 @@ use super::chain83_alpha::{Fee, PaymentState, Supply, TrustedPins};
 use super::*;
 use crate::authenticated_state::{CumulativeOverlay, WitnessState};
 use anyhow::{bail, Context as _};
-use std::collections::BTreeMap;
-use std::sync::LazyLock;
 use aptos_types::{
     account_address::create_derived_object_address,
     account_config::{AccountResource, ObjectGroupResource},
@@ -23,6 +21,8 @@ use move_core_types::{
     language_storage::{ModuleId, StructTag},
     move_resource::MoveStructType,
 };
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
 pub struct SparseObservation {
     pub parent_root: HashValue,
     pub final_root: HashValue,
@@ -43,10 +43,14 @@ pub struct SparseObservation {
 }
 
 fn check_replay_sequence(parent: Option<u64>, index: usize, replay: ReplayProtector) -> Result<()> {
-    let expected = parent.unwrap_or(0).checked_add(u64::try_from(index)?)
+    let expected = parent
+        .unwrap_or(0)
+        .checked_add(u64::try_from(index)?)
         .context("sender sequence overflow")?;
-    ensure!(matches!(replay, ReplayProtector::SequenceNumber(n) if n == expected),
-        "unsupported replay protector or wrong sender sequence");
+    ensure!(
+        matches!(replay, ReplayProtector::SequenceNumber(n) if n == expected),
+        "unsupported replay protector or wrong sender sequence"
+    );
     Ok(())
 }
 
@@ -158,23 +162,59 @@ const APTOS_FUNGIBLE_ASSET: AccountAddress = AccountAddress::TEN;
 /// SHA-256 digests of the two framework modules whose witness rows were
 /// consumed only by the replaced view functions.
 const MEM_MODULE_SHA3: &str = "2bfb709b92928d7749b65e6f62e2203f51599bb51fdc97340907d9c3a18be2ea";
-const TAO_COIN_MODULE_SHA3: &str = "b6d166f2b40dd8aec1ff22b2cebd42675860c1f25c212577bb32e856fb5af2f8";
+const TAO_COIN_MODULE_SHA3: &str =
+    "b6d166f2b40dd8aec1ff22b2cebd42675860c1f25c212577bb32e856fb5af2f8";
 
 fn tag(source: &str) -> Result<StructTag> {
-    Ok(source.parse()?)
+    source.parse()
 }
 
 fn struct_tags() -> &'static [(&'static str, LazyLock<StructTag>); 9] {
     static TAGS: [(&str, LazyLock<StructTag>); 9] = [
-        ("CoinConversionMap", LazyLock::new(|| "0x1::coin::CoinConversionMap".parse().unwrap())),
-        ("CoinInfo", LazyLock::new(|| "0x1::coin::CoinInfo".parse().unwrap())),
-        ("CoinStore", LazyLock::new(|| "0x1::coin::CoinStore".parse().unwrap())),
-        ("FungibleStore", LazyLock::new(|| "0x1::fungible_asset::FungibleStore".parse().unwrap())),
-        ("DispatchFunctionStore", LazyLock::new(|| "0x1::fungible_asset::DispatchFunctionStore".parse().unwrap())),
-        ("DeriveSupply", LazyLock::new(|| "0x1::fungible_asset::DeriveSupply".parse().unwrap())),
-        ("Supply", LazyLock::new(|| "0x1::fungible_asset::Supply".parse().unwrap())),
-        ("ConcurrentSupply", LazyLock::new(|| "0x1::fungible_asset::ConcurrentSupply".parse().unwrap())),
-        ("ConcurrentFungibleBalance", LazyLock::new(|| "0x1::fungible_asset::ConcurrentFungibleBalance".parse().unwrap())),
+        (
+            "CoinConversionMap",
+            LazyLock::new(|| "0x1::coin::CoinConversionMap".parse().unwrap()),
+        ),
+        (
+            "CoinInfo",
+            LazyLock::new(|| "0x1::coin::CoinInfo".parse().unwrap()),
+        ),
+        (
+            "CoinStore",
+            LazyLock::new(|| "0x1::coin::CoinStore".parse().unwrap()),
+        ),
+        (
+            "FungibleStore",
+            LazyLock::new(|| "0x1::fungible_asset::FungibleStore".parse().unwrap()),
+        ),
+        (
+            "DispatchFunctionStore",
+            LazyLock::new(|| {
+                "0x1::fungible_asset::DispatchFunctionStore"
+                    .parse()
+                    .unwrap()
+            }),
+        ),
+        (
+            "DeriveSupply",
+            LazyLock::new(|| "0x1::fungible_asset::DeriveSupply".parse().unwrap()),
+        ),
+        (
+            "Supply",
+            LazyLock::new(|| "0x1::fungible_asset::Supply".parse().unwrap()),
+        ),
+        (
+            "ConcurrentSupply",
+            LazyLock::new(|| "0x1::fungible_asset::ConcurrentSupply".parse().unwrap()),
+        ),
+        (
+            "ConcurrentFungibleBalance",
+            LazyLock::new(|| {
+                "0x1::fungible_asset::ConcurrentFungibleBalance"
+                    .parse()
+                    .unwrap()
+            }),
+        ),
     ];
     &TAGS
 }
@@ -187,7 +227,11 @@ fn member_tag(name: &str) -> &'static StructTag {
         .1
 }
 
-fn coin_info_tag(coin_address: &AccountAddress, coin_module: &str, coin_name: &str) -> Result<StructTag> {
+fn coin_info_tag(
+    coin_address: &AccountAddress,
+    coin_module: &str,
+    coin_name: &str,
+) -> Result<StructTag> {
     tag(&format!(
         "0x1::coin::CoinInfo<{}::{}::{}>",
         coin_address.to_hex_literal(),
@@ -196,7 +240,11 @@ fn coin_info_tag(coin_address: &AccountAddress, coin_module: &str, coin_name: &s
     ))
 }
 
-fn coin_store_tag(coin_address: &AccountAddress, coin_module: &str, coin_name: &str) -> Result<StructTag> {
+fn coin_store_tag(
+    coin_address: &AccountAddress,
+    coin_module: &str,
+    coin_name: &str,
+) -> Result<StructTag> {
     tag(&format!(
         "0x1::coin::CoinStore<{}::{}::{}>",
         coin_address.to_hex_literal(),
@@ -463,7 +511,9 @@ fn coin_total_supply(
         let fungible = fungible_asset_supply(state, metadata)?;
         if let Some(tracked) = coin {
             let fungible = fungible.context("untracked paired supply")?;
-            return Ok(Some(tracked.checked_add(fungible).context("supply overflow")?));
+            return Ok(Some(
+                tracked.checked_add(fungible).context("supply overflow")?,
+            ));
         }
     }
     Ok(coin)
@@ -482,7 +532,7 @@ fn store_balance(
         let dispatch: Option<DispatchFunctionStoreView> =
             group_member(state, &store.metadata, member_tag("DispatchFunctionStore"))?;
         ensure!(
-            dispatch.map_or(true, |d| d.derived_balance_function.is_none()),
+            dispatch.is_none_or(|d| d.derived_balance_function.is_none()),
             "dispatchable balance unsupported"
         );
     }
@@ -515,7 +565,7 @@ fn primary_store_balance(
     let dispatch: Option<DispatchFunctionStoreView> =
         group_member(state, &store.metadata, member_tag("DispatchFunctionStore"))?;
     ensure!(
-        dispatch.map_or(true, |d| d.derived_balance_function.is_none()),
+        dispatch.is_none_or(|d| d.derived_balance_function.is_none()),
         "dispatchable balance unsupported"
     );
     store_balance(state, &store, &store_address)
@@ -541,7 +591,7 @@ fn coin_balance(
         None => 0,
         Some(metadata) => primary_store_balance(state, account, metadata)?,
     };
-    Ok(legacy.checked_add(fungible).context("balance overflow")?)
+    legacy.checked_add(fungible).context("balance overflow")
 }
 
 /// `fixture_alpha::payment_state(owner, agent, provider)` as direct reads of
@@ -567,11 +617,9 @@ pub(crate) fn payment_state(
     if let Some(vault) = &vault {
         vault_balance = vault.custody;
         receipts = vault.receipts;
-        if let Some(capability) = table_item::<Capability>(
-            state,
-            &TableHandle(vault.capabilities),
-            pins.agent.as_ref(),
-        )? {
+        if let Some(capability) =
+            table_item::<Capability>(state, &TableHandle(vault.capabilities), pins.agent.as_ref())?
+        {
             grant_remaining = capability
                 .total
                 .checked_sub(capability.spent)
@@ -589,13 +637,8 @@ pub(crate) fn payment_state(
             nonce1_used = used(1)?;
         }
     }
-    let provider_balance = coin_balance(
-        state,
-        &pins.provider,
-        &pins.owner,
-        "fixture_alpha",
-        "Alpha",
-    )?;
+    let provider_balance =
+        coin_balance(state, &pins.provider, &pins.owner, "fixture_alpha", "Alpha")?;
     Ok(PaymentState {
         vault: vault_balance,
         grant_remaining,
@@ -632,7 +675,10 @@ pub(crate) fn alpha_supply(
 }
 
 /// `coin::balance<TaoCoin>(address)`.
-pub(crate) fn balance(state: &impl TStateView<Key = StateKey>, address: AccountAddress) -> Result<u64> {
+pub(crate) fn balance(
+    state: &impl TStateView<Key = StateKey>,
+    address: AccountAddress,
+) -> Result<u64> {
     coin_balance(state, &address, &AccountAddress::ONE, "tao_coin", "TaoCoin")
 }
 
@@ -720,8 +766,12 @@ fn execute_inner(
     let account_key = StateKey::resource_typed::<AccountResource>(&pins.agent)?;
     // The pinned profile permits deferred creation of a sender account. The
     // authenticated absence is distinct from a missing witness opening.
-    let parent_sequence = witness.get_state_value(&account_key)?
-        .map(|value| bcs::from_bytes::<AccountResource>(value.bytes()).map(|account| account.sequence_number()))
+    let parent_sequence = witness
+        .get_state_value(&account_key)?
+        .map(|value| {
+            bcs::from_bytes::<AccountResource>(value.bytes())
+                .map(|account| account.sequence_number())
+        })
         .transpose()?;
     let mut checked_txns = Vec::with_capacity(txns.len());
     for (index, tx) in txns.iter().enumerate() {
@@ -740,10 +790,7 @@ fn execute_inner(
                 ..
             } if secondary_signer_addresses.is_empty()
                 && secondary_signers.is_empty()
-                && *fee_payer_address == pins.payer =>
-            {
-                ()
-            }
+                && *fee_payer_address == pins.payer => {}
             _ => bail!("unsupported authenticator"),
         }
         let TransactionPayload::EntryFunction(entry) = tx.payload() else {
@@ -770,7 +817,8 @@ fn execute_inner(
                 "signed order mismatch"
             );
         }
-        checked_txns.push(crate::vm::CheckedForExecution::check(tx.clone()).context("invalid signature")?);
+        checked_txns
+            .push(crate::vm::CheckedForExecution::check(tx.clone()).context("invalid signature")?);
     }
     // The diagnostic assumption is installed on this execution's actual
     // runtime environment after cache readiness. Native non-test callers use
@@ -782,7 +830,10 @@ fn execute_inner(
     let outputs = match assumption {
         #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
         Some(config) => executor.execute_checked_assuming_verified_parent(
-            witness, checked_txns, Mode::SequentialOnly, config,
+            witness,
+            checked_txns,
+            Mode::SequentialOnly,
+            config,
         )?,
         #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
         Some(()) => unreachable!("diagnostic assumption is unavailable on this target"),
@@ -1001,13 +1052,18 @@ fn execute_inner(
         let paid = if index == 0 { requested } else { 0 };
         let before_alpha = &payment_states[index];
         let after_alpha = &payment_states[index + 1];
-        ensure!(before_alpha.vault.checked_sub(paid) == Some(after_alpha.vault)
-            && before_alpha.provider_balance.checked_add(paid) == Some(after_alpha.provider_balance),
-            "per-output Alpha transfer mismatch");
+        ensure!(
+            before_alpha.vault.checked_sub(paid) == Some(after_alpha.vault)
+                && before_alpha.provider_balance.checked_add(paid)
+                    == Some(after_alpha.provider_balance),
+            "per-output Alpha transfer mismatch"
+        );
         // Exact event allowlist above leaves one TAO withdraw and one deposit;
         // both were independently matched to the FeeStatement transfer.
-        ensure!(withdraw.1 == deposit.1 && u128::from(withdraw.1) == transfer,
-            "TAO event conservation mismatch");
+        ensure!(
+            withdraw.1 == deposit.1 && u128::from(withdraw.1) == transfer,
+            "TAO event conservation mismatch"
+        );
         let net_fee = i128::from(fee.gas_used()) * i128::from(tx.gas_unit_price())
             - i128::from(fee.storage_fee_refund());
         let n = payer_balances.len();
@@ -1101,11 +1157,21 @@ mod direct_read_tests {
             parent_version: 7,
             parent_root: HashValue::from_hex(ROOT).unwrap(),
             framework_digest: String::new(),
-            owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse().unwrap(),
-            agent: "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83".parse().unwrap(),
-            payer: "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6".parse().unwrap(),
-            provider: "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68".parse().unwrap(),
-            fee_holding: "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse().unwrap(),
+            owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+                .parse()
+                .unwrap(),
+            agent: "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83"
+                .parse()
+                .unwrap(),
+            payer: "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6"
+                .parse()
+                .unwrap(),
+            provider: "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68"
+                .parse()
+                .unwrap(),
+            fee_holding: "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d"
+                .parse()
+                .unwrap(),
             fixture_module_sha3: HashValue::sha3_256_of(&[]),
             vault_module_sha3: HashValue::sha3_256_of(&[]),
         }
@@ -1180,8 +1246,7 @@ mod direct_read_tests {
         let module = ModuleId::new(AccountAddress::ONE, Identifier::new("coin")?);
         let total: Option<u128> =
             legacy_view(state, module.clone(), "supply", vec![coin.clone()], vec![])?;
-        let coin: Option<u128> =
-            legacy_view(state, module, "coin_supply", vec![coin], vec![])?;
+        let coin: Option<u128> = legacy_view(state, module, "coin_supply", vec![coin], vec![])?;
         let fungible: Option<u128> = legacy_view(
             state,
             ModuleId::new(AccountAddress::ONE, Identifier::new("fungible_asset")?),
@@ -1192,7 +1257,11 @@ mod direct_read_tests {
         if let (Some(t), Some(c), Some(f)) = (total, coin, fungible) {
             ensure!(c.checked_add(f) == Some(t), "supply mismatch");
         }
-        Ok(Supply { total, coin, fungible })
+        Ok(Supply {
+            total,
+            coin,
+            fungible,
+        })
     }
 
     fn legacy_alpha_supply(
@@ -1326,14 +1395,21 @@ mod direct_read_tests {
         use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
         let _guard = SERIALIZE.lock().unwrap_or_else(|e| e.into_inner());
         let mut pins = pins();
-        pins.fixture_module_sha3 = HashValue::from_hex("5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f").unwrap();
-        pins.vault_module_sha3 = HashValue::from_hex("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb").unwrap();
+        pins.fixture_module_sha3 =
+            HashValue::from_hex("5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f")
+                .unwrap();
+        pins.vault_module_sha3 =
+            HashValue::from_hex("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb")
+                .unwrap();
         let signed = signed_fixture();
         let cold_state = pinned_witness();
         let features = Features::fetch_config(&cold_state).expect("features");
         let gas = GasScheduleV2::fetch_config(&cold_state).expect("gas");
         let config = move_vm_runtime::VerifierIdentity::new(
-            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas.feature_version, &features),
+            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
+                gas.feature_version,
+                &features,
+            ),
             aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&features),
         );
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
@@ -1345,27 +1421,49 @@ mod direct_read_tests {
         let _ = GasScheduleV2::fetch_config(&warm_state).expect("gas");
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let _ = move_vm_runtime::take_verified_module_cache_misses();
-        let warm = execute_assuming_verified_parent(&warm_state, &signed, &pins, config).expect("assumed warm execution");
+        let warm = execute_assuming_verified_parent(&warm_state, &signed, &pins, config)
+            .expect("assumed warm execution");
         assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
         assert_eq!(cold.outputs_bcs, warm.outputs_bcs); // gas, writes, events, VM statuses
         assert_eq!(cold.parent_root, warm.parent_root);
         assert_eq!(cold.final_root, warm.final_root);
         assert_eq!(cold.final_version, warm.final_version);
-        assert_eq!(bcs::to_bytes(&cold.fees).unwrap(), bcs::to_bytes(&warm.fees).unwrap());
-        assert_eq!(bcs::to_bytes(&cold.payment_states).unwrap(), bcs::to_bytes(&warm.payment_states).unwrap());
-        assert_eq!(cold_state.accessed_keys().unwrap(), warm_state.accessed_keys().unwrap());
+        assert_eq!(
+            bcs::to_bytes(&cold.fees).unwrap(),
+            bcs::to_bytes(&warm.fees).unwrap()
+        );
+        assert_eq!(
+            bcs::to_bytes(&cold.payment_states).unwrap(),
+            bcs::to_bytes(&warm.payment_states).unwrap()
+        );
+        assert_eq!(
+            cold_state.accessed_keys().unwrap(),
+            warm_state.accessed_keys().unwrap()
+        );
     }
 
     #[test]
     fn tampered_module_row_rejects_before_any_qualification() {
-        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/chain184-payment-pins/witness.bcs")).unwrap();
-        let mut rows: Vec<crate::authenticated_state::WitnessRow> = bcs::from_bytes(&bytes).unwrap();
-        let row = rows.iter_mut().find(|row| matches!(row.key.inner(),
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/chain184-payment-pins/witness.bcs"
+        ))
+        .unwrap();
+        let mut rows: Vec<crate::authenticated_state::WitnessRow> =
+            bcs::from_bytes(&bytes).unwrap();
+        let row = rows
+            .iter_mut()
+            .find(|row| {
+                matches!(row.key.inner(),
             aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path)
-                if path.try_get_module_id().is_some()) && row.value.is_some()).expect("module row");
+                if path.try_get_module_id().is_some())
+                    && row.value.is_some()
+            })
+            .expect("module row");
         let mut changed = row.value.as_ref().unwrap().bytes().to_vec();
         changed[0] ^= 1;
-        row.value = Some(aptos_types::state_store::state_value::StateValue::new_legacy(changed.into()));
+        row.value =
+            Some(aptos_types::state_store::state_value::StateValue::new_legacy(changed.into()));
         let encoded = bcs::to_bytes(&rows).unwrap();
         assert!(WitnessState::new(HashValue::from_hex(ROOT).unwrap(), 7, &encoded).is_err());
     }
@@ -1405,22 +1503,44 @@ mod direct_read_tests {
 
     #[test]
     fn checked_reuse_preserves_signature_rejections_at_the_validation_point() {
-        use aptos_crypto::{ed25519::{Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature}, traits::SigningKey};
-        use aptos_types::transaction::{authenticator::TransactionAuthenticator, RawTransactionWithData, SignedTransaction};
+        use aptos_crypto::{
+            ed25519::{Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature},
+            traits::SigningKey,
+        };
+        use aptos_types::transaction::{
+            authenticator::TransactionAuthenticator, RawTransactionWithData, SignedTransaction,
+        };
 
         fn corrupt_payer(tx: &SignedTransaction) -> SignedTransaction {
             let TransactionAuthenticator::FeePayer {
-                sender, secondary_signer_addresses, secondary_signers,
-                fee_payer_address, fee_payer_signer,
-            } = tx.authenticator() else { panic!("expected sponsored fixture") };
-            let AccountAuthenticator::Ed25519 { public_key, signature } = fee_payer_signer else {
+                sender,
+                secondary_signer_addresses,
+                secondary_signers,
+                fee_payer_address,
+                fee_payer_signer,
+            } = tx.authenticator()
+            else {
+                panic!("expected sponsored fixture")
+            };
+            let AccountAuthenticator::Ed25519 {
+                public_key,
+                signature,
+            } = fee_payer_signer
+            else {
                 panic!("expected ed25519 payer")
             };
-            let mut bytes = signature.to_bytes(); bytes[0] ^= 1;
+            let mut bytes = signature.to_bytes();
+            bytes[0] ^= 1;
             SignedTransaction::new_fee_payer(
-                tx.raw_transaction_ref().clone(), sender, secondary_signer_addresses,
-                secondary_signers, fee_payer_address,
-                AccountAuthenticator::ed25519(public_key, Ed25519Signature::try_from(&bytes[..]).unwrap()),
+                tx.raw_transaction_ref().clone(),
+                sender,
+                secondary_signer_addresses,
+                secondary_signers,
+                fee_payer_address,
+                AccountAuthenticator::ed25519(
+                    public_key,
+                    Ed25519Signature::try_from(&bytes[..]).unwrap(),
+                ),
             )
         }
 
@@ -1436,14 +1556,24 @@ mod direct_read_tests {
         let payer_key = Ed25519PrivateKey::try_from(&[9u8; 32][..]).unwrap();
         let payer_address = pins().payer;
         let raw = tx.raw_transaction_ref().clone();
-        let payer_message = RawTransactionWithData::new_fee_payer(raw.clone(), vec![], payer_address);
+        let payer_message =
+            RawTransactionWithData::new_fee_payer(raw.clone(), vec![], payer_address);
         for sender_address in [AccountAddress::ZERO, payer_address] {
-            let sender_message = RawTransactionWithData::new_fee_payer(raw.clone(), vec![], sender_address);
+            let sender_message =
+                RawTransactionWithData::new_fee_payer(raw.clone(), vec![], sender_address);
             let transaction = SignedTransaction::new_fee_payer(
                 raw.clone(),
-                AccountAuthenticator::ed25519(Ed25519PublicKey::from(&sender_key), sender_key.sign(&sender_message).unwrap()),
-                vec![], vec![], payer_address,
-                AccountAuthenticator::ed25519(Ed25519PublicKey::from(&payer_key), payer_key.sign(&payer_message).unwrap()),
+                AccountAuthenticator::ed25519(
+                    Ed25519PublicKey::from(&sender_key),
+                    sender_key.sign(&sender_message).unwrap(),
+                ),
+                vec![],
+                vec![],
+                payer_address,
+                AccountAuthenticator::ed25519(
+                    Ed25519PublicKey::from(&payer_key),
+                    payer_key.sign(&payer_message).unwrap(),
+                ),
             );
             assert!(transaction.verify_signature().is_ok());
             assert!(crate::vm::CheckedForExecution::check(transaction).is_ok());
@@ -1454,23 +1584,47 @@ mod direct_read_tests {
             secondary_signers,
             fee_payer_address,
             fee_payer_signer,
-        } = tx.authenticator() else { panic!("expected sponsored fixture") };
-        let AccountAuthenticator::Ed25519 { public_key, signature } = sender else {
+        } = tx.authenticator()
+        else {
+            panic!("expected sponsored fixture")
+        };
+        let AccountAuthenticator::Ed25519 {
+            public_key,
+            signature,
+        } = sender
+        else {
             panic!("expected ed25519 sender")
         };
-        let AccountAuthenticator::Ed25519 { public_key: payer_key, .. } = &fee_payer_signer else {
+        let AccountAuthenticator::Ed25519 {
+            public_key: payer_key,
+            ..
+        } = &fee_payer_signer
+        else {
             panic!("expected ed25519 payer")
         };
         let mut bad_bytes = signature.to_bytes();
         bad_bytes[0] ^= 1;
         let bad_signature = Ed25519Signature::try_from(&bad_bytes[..]).unwrap();
-        let make = |raw, key, signature| SignedTransaction::new_fee_payer(
-            raw, AccountAuthenticator::ed25519(key, signature),
-            secondary_signer_addresses.clone(), secondary_signers.clone(),
-            fee_payer_address, fee_payer_signer.clone(),
+        let make = |raw, key, signature| {
+            SignedTransaction::new_fee_payer(
+                raw,
+                AccountAuthenticator::ed25519(key, signature),
+                secondary_signer_addresses.clone(),
+                secondary_signers.clone(),
+                fee_payer_address,
+                fee_payer_signer.clone(),
+            )
+        };
+        let invalid_signature = make(
+            tx.raw_transaction_ref().clone(),
+            public_key.clone(),
+            bad_signature,
         );
-        let invalid_signature = make(tx.raw_transaction_ref().clone(), public_key.clone(), bad_signature);
-        let wrong_signer = make(tx.raw_transaction_ref().clone(), payer_key.clone(), signature.clone());
+        let wrong_signer = make(
+            tx.raw_transaction_ref().clone(),
+            payer_key.clone(),
+            signature.clone(),
+        );
         let mut modified_raw = tx.raw_transaction_ref().clone();
         modified_raw.set_gas_unit_price(tx.gas_unit_price() ^ 1);
         let tampered_message = make(modified_raw, public_key, signature);
@@ -1478,14 +1632,26 @@ mod direct_read_tests {
         let invalid_second = corrupt_payer(&txns[1]);
         let key1 = Ed25519PrivateKey::try_from(&[7u8; 32][..]).unwrap();
         let key2 = Ed25519PrivateKey::try_from(&[9u8; 32][..]).unwrap();
-        let forged_checked = tx.raw_transaction_ref().clone()
-            .sign(&key1, Ed25519PublicKey::from(&key2)).unwrap();
+        let forged_checked = tx
+            .raw_transaction_ref()
+            .clone()
+            .sign(&key1, Ed25519PublicKey::from(&key2))
+            .unwrap();
         assert!(crate::vm::CheckedForExecution::check(forged_checked.into_inner()).is_err());
         let mut pins = pins();
-        pins.fixture_module_sha3 = HashValue::from_hex("5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f").unwrap();
-        pins.vault_module_sha3 = HashValue::from_hex("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb").unwrap();
-        for (index, bad) in [(0, invalid_signature), (0, wrong_signer), (0, tampered_message),
-            (0, invalid_payer), (1, invalid_second)] {
+        pins.fixture_module_sha3 =
+            HashValue::from_hex("5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f")
+                .unwrap();
+        pins.vault_module_sha3 =
+            HashValue::from_hex("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb")
+                .unwrap();
+        for (index, bad) in [
+            (0, invalid_signature),
+            (0, wrong_signer),
+            (0, tampered_message),
+            (0, invalid_payer),
+            (1, invalid_second),
+        ] {
             let expected = bad.verify_signature().unwrap_err();
             let checked = match crate::vm::CheckedForExecution::check(bad.clone()) {
                 Ok(_) => panic!("invalid signature was accepted"),
@@ -1495,8 +1661,12 @@ mod direct_read_tests {
             let mut altered = txns.clone();
             altered[index] = bad;
             let error = execute(&pinned_witness(), &bcs::to_bytes(&altered).unwrap(), &pins)
-                .err().expect("invalid signature must reject");
-            assert_eq!(format!("{error:#}"), format!("invalid signature: {expected:#}"));
+                .err()
+                .expect("invalid signature must reject");
+            assert_eq!(
+                format!("{error:#}"),
+                format!("invalid signature: {expected:#}")
+            );
         }
     }
 

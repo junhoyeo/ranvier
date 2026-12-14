@@ -1,7 +1,6 @@
 //! Publish and exercise the compiled Ranvier package on in-memory test genesis.
 #[path = "support/default_package.rs"]
 mod default_package;
-use default_package::read_package;
 use anyhow::{ensure, Context, Result};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
@@ -10,6 +9,7 @@ use aptos_types::{
     transaction::{EntryFunction, ExecutionStatus, Script, TransactionStatus},
     AptosCoinType, CoinType,
 };
+use default_package::read_package;
 use move_core_types::move_resource::MoveStructType;
 use move_core_types::{
     account_address::AccountAddress,

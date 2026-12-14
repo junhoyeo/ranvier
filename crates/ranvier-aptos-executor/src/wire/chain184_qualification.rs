@@ -145,10 +145,15 @@ fn reject_output_writes(
     for output in outputs {
         super::general_user_output::check_user_output(&guard_state, output, &[])?;
         for (key, _) in output.write_set().write_op_iter() {
-            ensure!(key != feature_key && key != gas_key && key != cursor_key,
-                "config or deposit cursor write unsupported");
+            ensure!(
+                key != feature_key && key != gas_key && key != cursor_key,
+                "config or deposit cursor write unsupported"
+            );
             if let StateKeyInner::AccessPath(path) = key.inner() {
-                ensure!(path.try_get_module_id().is_none(), "module write unsupported");
+                ensure!(
+                    path.try_get_module_id().is_none(),
+                    "module write unsupported"
+                );
             }
         }
         apply_outputs(&mut guard_state.values, std::slice::from_ref(output));
@@ -291,19 +296,36 @@ mod output_guard_tests {
 
     #[test]
     fn transient_clock_write_is_rejected_before_restore() {
-        let mut parent = Parent { tag: PARENT_V1, version: 0, values: Default::default() };
+        let mut parent = Parent {
+            tag: PARENT_V1,
+            version: 0,
+            values: Default::default(),
+        };
         let clock = StateKey::on_chain_config::<CurrentTimeMicroseconds>().unwrap();
-        parent.values.insert(clock.clone(), aptos_types::state_store::state_value::StateValue::new_legacy(vec![0].into()));
+        parent.values.insert(
+            clock.clone(),
+            aptos_types::state_store::state_value::StateValue::new_legacy(vec![0].into()),
+        );
         let feature = StateKey::on_chain_config::<Features>().unwrap();
         let gas = StateKey::on_chain_config::<GasScheduleV2>().unwrap();
         let cursor = StateKey::resource(
-            &AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse().unwrap(),
-        ).unwrap();
-        let write = |value| TransactionOutput::new_success_with_write_set(
-            WriteSetMut::new(vec![(clock.clone(), WriteOp::legacy_modification(vec![value].into()))])
-                .freeze().unwrap(),
+            &AccountAddress::ONE,
+            &"0x1::tao_deposit::Consumed".parse().unwrap(),
+        )
+        .unwrap();
+        let write = |value| {
+            TransactionOutput::new_success_with_write_set(
+                WriteSetMut::new(vec![(
+                    clock.clone(),
+                    WriteOp::legacy_modification(vec![value].into()),
+                )])
+                .freeze()
+                .unwrap(),
+            )
+        };
+        assert!(
+            reject_output_writes(&parent, &[write(1), write(0)], &feature, &gas, &cursor).is_err()
         );
-        assert!(reject_output_writes(&parent, &[write(1), write(0)], &feature, &gas, &cursor).is_err());
         assert!(reject_output_writes(&parent, &[], &feature, &gas, &cursor).is_ok());
     }
 }

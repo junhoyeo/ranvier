@@ -168,7 +168,12 @@ fn invalid_params(id: &Json, detail: &str) -> Json {
 }
 
 fn execution_error(id: &Json, error: &ExecError) -> Json {
-    error_response(id.clone(), ERROR_EXECUTION, "execution failed", &error.message)
+    error_response(
+        id.clone(),
+        ERROR_EXECUTION,
+        "execution failed",
+        &error.message,
+    )
 }
 
 #[cfg(test)]
@@ -275,9 +280,16 @@ mod tests {
             result.get("mode").unwrap().as_str(),
             Some("both_comparison")
         );
-        let receipt = crate::models::ResultReceipt::from_json(result.get("receipt").unwrap()).unwrap();
-        assert_eq!(health.get("backend").and_then(Json::as_str), Some(receipt.worker_name.as_str()));
-        assert_eq!(health.get("backend_version").and_then(Json::as_str), Some(receipt.worker_version.as_str()));
+        let receipt =
+            crate::models::ResultReceipt::from_json(result.get("receipt").unwrap()).unwrap();
+        assert_eq!(
+            health.get("backend").and_then(Json::as_str),
+            Some(receipt.worker_name.as_str())
+        );
+        assert_eq!(
+            health.get("backend_version").and_then(Json::as_str),
+            Some(receipt.worker_version.as_str())
+        );
         assert_eq!(
             result.get("output_digest").unwrap().as_str().unwrap(),
             receipt.digest()

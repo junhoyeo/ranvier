@@ -157,7 +157,9 @@ impl SignedReceipt {
                 .get(key)
                 .and_then(Json::as_str)
                 .map(|value| value.to_string())
-                .ok_or_else(|| Error::validation(format!("signed_receipt.{}: expected a string", key)))
+                .ok_or_else(|| {
+                    Error::validation(format!("signed_receipt.{}: expected a string", key))
+                })
         };
         let receipt = ResultReceipt::from_json(
             value
@@ -171,10 +173,7 @@ impl SignedReceipt {
             scheme: text("scheme")?,
             signature: text("signature")?,
             receipt,
-            latency_ms: value
-                .get("latency_ms")
-                .and_then(Json::as_i64)
-                .unwrap_or(0),
+            latency_ms: value.get("latency_ms").and_then(Json::as_i64).unwrap_or(0),
             worker: text("worker")?,
             execution_mode: text("execution_mode")?,
             execution_micros: value
@@ -205,12 +204,7 @@ pub struct Miner {
 }
 
 impl Miner {
-    pub fn new(
-        archive: Arc<Archive>,
-        backend: SharedBackend,
-        hotkey: Hotkey,
-        mode: Mode,
-    ) -> Self {
+    pub fn new(archive: Arc<Archive>, backend: SharedBackend, hotkey: Hotkey, mode: Mode) -> Self {
         Self {
             archive,
             backend,
@@ -253,7 +247,11 @@ impl Miner {
         &self.backend
     }
 
-    pub fn execute_batch(&self, manifest: &InputManifest, snapshot: &Json) -> Result<SignedReceipt> {
+    pub fn execute_batch(
+        &self,
+        manifest: &InputManifest,
+        snapshot: &Json,
+    ) -> Result<SignedReceipt> {
         let started = std::time::Instant::now();
         let (receipt, hint) = if self.hints {
             let traced = self
@@ -275,8 +273,8 @@ impl Miner {
                 "miner: the backend returned a receipt for a different manifest",
             ));
         }
-        let message = attestation_message(&manifest.digest(), &receipt.digest())
-            .map_err(Error::from)?;
+        let message =
+            attestation_message(&manifest.digest(), &receipt.digest()).map_err(Error::from)?;
         let signature = self.hotkey.sign_hex(&message);
         let worker = format!("{}/{}", self.backend.name(), self.backend.version());
         let mut signed = SignedReceipt::new(
@@ -309,7 +307,9 @@ mod tests {
     use super::*;
     use crate::execution::reference_backend;
     use ranvier_core::json::{self, Json};
-    use ranvier_core::models::{BlockContext, GasParameters, PolicyModuleDescriptor, Transaction, VmDescriptor};
+    use ranvier_core::models::{
+        BlockContext, GasParameters, PolicyModuleDescriptor, Transaction, VmDescriptor,
+    };
     use ranvier_core::state;
     use std::collections::BTreeMap;
 
@@ -404,10 +404,7 @@ mod tests {
         let mut value = signed.to_json();
         if let Some(object) = value.as_object_mut() {
             if let Some(receipt) = object.get_mut("receipt").and_then(Json::as_object_mut) {
-                receipt.insert(
-                    "worker_version".to_string(),
-                    Json::Str("9.9.9".to_string()),
-                );
+                receipt.insert("worker_version".to_string(), Json::Str("9.9.9".to_string()));
             }
         }
         assert!(SignedReceipt::from_json(&value).is_err());
@@ -419,13 +416,19 @@ mod tests {
         let state = state_fixture();
         let first = miner.execute_batch(&manifest(&state), &state).unwrap();
         let mut other_state = state_fixture();
-        if let Some(accounts) = other_state.as_object_mut().and_then(|root| root.get_mut("accounts")).and_then(Json::as_object_mut) {
+        if let Some(accounts) = other_state
+            .as_object_mut()
+            .and_then(|root| root.get_mut("accounts"))
+            .and_then(Json::as_object_mut)
+        {
             accounts.insert(
                 "alice".to_string(),
                 json::parse(r#"{"balance": 500}"#).unwrap(),
             );
         }
-        let second = miner.execute_batch(&manifest(&other_state), &other_state).unwrap();
+        let second = miner
+            .execute_batch(&manifest(&other_state), &other_state)
+            .unwrap();
         let mut swapped = second.clone();
         swapped.signature = first.signature.clone();
         assert!(!swapped.verify(None));
@@ -436,10 +439,7 @@ mod tests {
         let (_directory, miner) = miner();
         let state = state_fixture();
         let signed = miner.execute_batch(&manifest(&state), &state).unwrap();
-        let stored = miner
-            .archive()
-            .get_receipt(&signed.output_digest)
-            .unwrap();
+        let stored = miner.archive().get_receipt(&signed.output_digest).unwrap();
         assert_eq!(stored.digest(), signed.output_digest);
     }
 }

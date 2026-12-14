@@ -161,7 +161,7 @@ fn unauthenticated_sibling_types_and_bad_preimages_reject() -> Result<()> {
         })
         .unwrap();
     let mut siblings: Vec<_> = (1..=row.proof.bottom_depth())
-        .map(|d| row.proof.sibling_at_depth(d).unwrap().clone())
+        .map(|d| *row.proof.sibling_at_depth(d).unwrap())
         .collect();
     let i = siblings
         .iter()

@@ -135,9 +135,15 @@ mod tests {
             max_gas_per_block: 2_000_000,
         };
         let signed = include_bytes!("../fixtures/chain184-batch-warm/transactions.bcs");
-        let wrong_parent = DiagnosticBatchSpecV1 { parent_version: 8, ..spec };
+        let wrong_parent = DiagnosticBatchSpecV1 {
+            parent_version: 8,
+            ..spec
+        };
         assert!(execute_signed_v1(&wrong_parent, &state, signed).is_err());
-        let wrong_chain = DiagnosticBatchSpecV1 { chain_id: 1, ..spec };
+        let wrong_chain = DiagnosticBatchSpecV1 {
+            chain_id: 1,
+            ..spec
+        };
         assert!(execute_signed_v1(&wrong_chain, &state, signed).is_err());
         let mut trailing = signed.to_vec();
         trailing.push(0);

@@ -22,7 +22,15 @@ use move_core_types::{
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
+// Shared by several example binaries; which items each binary uses varies, so
+// per-binary dead-code warnings are expected for the unused members.
+#[allow(dead_code)]
 pub const CHAIN_ID: u8 = 79;
+#[allow(dead_code)]
+pub const SPONSOR_ALLOCATION: u64 = 1_000_000_000;
+#[allow(dead_code)]
+const METADATA: AccountAddress = AccountAddress::TEN;
+#[allow(dead_code)]
 pub fn bundle_sha3() -> Result<String> {
     let pins: std::collections::BTreeMap<String, String> = serde_json::from_str(include_str!(
         "../../../../move-profiles/taocoin-local-test/checksums.json"
@@ -31,9 +39,6 @@ pub fn bundle_sha3() -> Result<String> {
         .cloned()
         .context("missing release bundle pin")
 }
-pub const SPONSOR_ALLOCATION: u64 = 1_000_000_000;
-const METADATA: AccountAddress = AccountAddress::TEN;
-
 #[derive(Serialize, Deserialize)]
 pub struct TaoCoinType;
 impl CoinType for TaoCoinType {
@@ -69,6 +74,7 @@ pub fn actors() -> (Account, Account, Account, Account) {
 }
 
 /// Read native gas holdings, including pre-migration coin and paired FA balances.
+#[allow(dead_code)]
 pub fn balance(state: &InMemoryStateStore, owner: AccountAddress) -> Result<u64> {
     let legacy = state
         .get_resource::<CoinStoreResource<TaoCoinType>>(owner)?
@@ -99,6 +105,7 @@ pub fn balance(state: &InMemoryStateStore, owner: AccountAddress) -> Result<u64>
         .context("native balance overflow")
 }
 
+#[allow(dead_code)]
 pub fn build(bundle_path: &Path) -> Result<InMemoryStateStore> {
     let bytes = fs::read(bundle_path)?;
     ensure!(

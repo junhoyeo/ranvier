@@ -36,11 +36,13 @@ pub mod validator;
 pub mod workload;
 
 pub use checkpoint::{CheckpointEntry, CheckpointManifest};
-pub use coordinator::{Coordinator, CoordinatorConfig, Head, IdempotencyKey, Submission, TransactionSpec};
+pub use coordinator::{
+    Coordinator, CoordinatorConfig, Head, IdempotencyKey, Submission, TransactionSpec,
+};
 pub use error::{Error, ErrorKind, Result};
-pub use execution::{ExecutionBackend, InProcessBackend, SharedBackend, reference_backend};
-pub use keys::{Hotkey, Scheme};
+pub use execution::{reference_backend, ExecutionBackend, InProcessBackend, SharedBackend};
 pub use hint::ExecutionHint;
+pub use keys::{Hotkey, Scheme};
 pub use miner::{Miner, SignedReceipt};
 pub use subtensor::{Call, CallIndices};
 pub use validator::{

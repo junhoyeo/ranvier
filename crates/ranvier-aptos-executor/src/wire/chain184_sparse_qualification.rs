@@ -225,12 +225,16 @@ pub fn derive_on_witness(witness: &WitnessState, signed_bcs: &[u8]) -> Result<Sp
         let gas_config: GasScheduleV2 = bcs::from_bytes(before_gas.bytes())?;
         let verifier_config = move_vm_runtime::VerifierIdentity::new(
             aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
-                gas_config.feature_version, &feature_config,
+                gas_config.feature_version,
+                &feature_config,
             ),
             aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&feature_config),
         );
         chain184_sparse_alpha::execute_assuming_verified_parent(
-            witness, signed_bcs, &pins, verifier_config,
+            witness,
+            signed_bcs,
+            &pins,
+            verifier_config,
         )?
     };
     #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
@@ -325,7 +329,8 @@ pub fn qualification_bytes(projection: &SparseProjection) -> Result<Vec<u8>> {
     let gas = hash("55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc")?;
     let fixture = hash("5b2fb4a7f29f6e1c555d2c2263a588fa2f9fb8253ceff288b8a49412d129149f")?;
     let vault = hash("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb")?;
-    let holding: AccountAddress = "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
+    let holding: AccountAddress =
+        "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse()?;
     let mut h = Sha256::new();
     h.update(DOMAIN);
     h.update(instance.as_ref());

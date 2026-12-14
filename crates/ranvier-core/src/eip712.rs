@@ -134,9 +134,17 @@ pub struct ActionCommon {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
     /// Aave V3 `supply(pool, asset, amount, on_behalf_of)`.
-    Supply { on_behalf_of: [u8; 32], amount: u128, amount_display: String },
+    Supply {
+        on_behalf_of: [u8; 32],
+        amount: u128,
+        amount_display: String,
+    },
     /// Aave V3 `borrow(pool, asset, amount, interest_rate_mode, on_behalf_of)`.
-    Borrow { amount: u128, amount_display: String, interest_rate_mode: u8 },
+    Borrow {
+        amount: u128,
+        amount_display: String,
+        interest_rate_mode: u8,
+    },
     /// Aave V3 `repay(pool, asset, amount, interest_rate_mode, on_behalf_of)`.
     Repay {
         on_behalf_of: [u8; 32],
@@ -145,7 +153,11 @@ pub enum Action {
         interest_rate_mode: u8,
     },
     /// Aave V3 `withdraw(pool, asset, amount, to)`.
-    Withdraw { to: [u8; 32], amount: u128, amount_display: String },
+    Withdraw {
+        to: [u8; 32],
+        amount: u128,
+        amount_display: String,
+    },
     /// Aave V3 `liquidation_call(pool, collateral, debt, user, debt_amount, receive_at)`.
     Liquidate {
         borrower: [u8; 32],
@@ -210,28 +222,50 @@ impl Action {
 
     fn encode_action_fields(&self, encoded: &mut Vec<u8>) {
         match self {
-            Action::Supply { on_behalf_of, amount, amount_display } => {
+            Action::Supply {
+                on_behalf_of,
+                amount,
+                amount_display,
+            } => {
                 encoded.extend_from_slice(on_behalf_of);
                 push_u128(encoded, *amount);
                 push_string(encoded, amount_display);
             }
-            Action::Borrow { amount, amount_display, interest_rate_mode } => {
+            Action::Borrow {
+                amount,
+                amount_display,
+                interest_rate_mode,
+            } => {
                 push_u128(encoded, *amount);
                 push_string(encoded, amount_display);
                 push_u8(encoded, *interest_rate_mode);
             }
-            Action::Repay { on_behalf_of, amount, amount_display, interest_rate_mode } => {
+            Action::Repay {
+                on_behalf_of,
+                amount,
+                amount_display,
+                interest_rate_mode,
+            } => {
                 encoded.extend_from_slice(on_behalf_of);
                 push_u128(encoded, *amount);
                 push_string(encoded, amount_display);
                 push_u8(encoded, *interest_rate_mode);
             }
-            Action::Withdraw { to, amount, amount_display } => {
+            Action::Withdraw {
+                to,
+                amount,
+                amount_display,
+            } => {
                 encoded.extend_from_slice(to);
                 push_u128(encoded, *amount);
                 push_string(encoded, amount_display);
             }
-            Action::Liquidate { borrower, debt_asset, amount, amount_display } => {
+            Action::Liquidate {
+                borrower,
+                debt_asset,
+                amount,
+                amount_display,
+            } => {
                 encoded.extend_from_slice(borrower);
                 encoded.extend_from_slice(debt_asset);
                 push_u128(encoded, *amount);
@@ -315,7 +349,9 @@ impl Action {
             | Action::Repay { amount_display, .. }
             | Action::Withdraw { amount_display, .. }
             | Action::Liquidate { amount_display, .. } => amount_display,
-            Action::AmmSwap { amount_in_display, .. } => amount_in_display,
+            Action::AmmSwap {
+                amount_in_display, ..
+            } => amount_in_display,
         }
     }
 }
@@ -387,8 +423,7 @@ impl Action {
             });
         }
         let max_fee = common.max_gas as u128 * common.gas_price as u128;
-        let expected_fee =
-            format_amount(max_fee, common.gas_decimals, &common.gas_symbol);
+        let expected_fee = format_amount(max_fee, common.gas_decimals, &common.gas_symbol);
         if common.max_fee_display != expected_fee {
             return Err(ActionError::MaxFeeDisplayMismatch {
                 expected: expected_fee,
@@ -468,13 +503,7 @@ mod tests {
     }
 
     fn domain() -> Domain {
-        Domain::for_instance(
-            "Ranvier Supply",
-            "1",
-            1,
-            [0x22; 32],
-            [0x77; 32],
-        )
+        Domain::for_instance("Ranvier Supply", "1", 1, [0x22; 32], [0x77; 32])
     }
 
     #[test]
@@ -501,14 +530,22 @@ mod tests {
     fn each_action_has_its_own_type_hash() {
         let actions = [
             supply(),
-            Action::Borrow { amount: 1, amount_display: "1 tUSDC".into(), interest_rate_mode: 2 },
+            Action::Borrow {
+                amount: 1,
+                amount_display: "1 tUSDC".into(),
+                interest_rate_mode: 2,
+            },
             Action::Repay {
                 on_behalf_of: [0x33; 32],
                 amount: 1,
                 amount_display: "1 tUSDC".into(),
                 interest_rate_mode: 2,
             },
-            Action::Withdraw { to: [0x33; 32], amount: 1, amount_display: "1 tUSDC".into() },
+            Action::Withdraw {
+                to: [0x33; 32],
+                amount: 1,
+                amount_display: "1 tUSDC".into(),
+            },
             Action::Liquidate {
                 borrower: [0x99; 32],
                 debt_asset: [0x44; 32],
@@ -529,7 +566,11 @@ mod tests {
         ];
         let mut seen = std::collections::BTreeSet::new();
         for action in &actions {
-            assert!(seen.insert(hex(&action.type_hash())), "duplicate {}", action.type_name());
+            assert!(
+                seen.insert(hex(&action.type_hash())),
+                "duplicate {}",
+                action.type_name()
+            );
         }
         assert_eq!(seen.len(), 6);
     }
@@ -537,10 +578,8 @@ mod tests {
     #[test]
     fn domain_salt_commits_to_instance_and_authenticator() {
         let base = Domain::for_instance("Ranvier Supply", "1", 1, [0x22; 32], [0x77; 32]);
-        let other_instance =
-            Domain::for_instance("Ranvier Supply", "1", 1, [0x23; 32], [0x77; 32]);
-        let other_module =
-            Domain::for_instance("Ranvier Supply", "1", 1, [0x22; 32], [0x78; 32]);
+        let other_instance = Domain::for_instance("Ranvier Supply", "1", 1, [0x23; 32], [0x77; 32]);
+        let other_module = Domain::for_instance("Ranvier Supply", "1", 1, [0x22; 32], [0x78; 32]);
         assert_ne!(base.salt, other_instance.salt);
         assert_ne!(base.salt, other_module.salt);
         assert_ne!(base.separator(), other_instance.separator());
@@ -555,25 +594,125 @@ mod tests {
         assert_eq!(baseline, action.digest(&domain, &base));
 
         let mutations: Vec<(&str, ActionCommon)> = vec![
-            ("instance", ActionCommon { instance_id: [0x23; 32], ..base.clone() }),
-            ("destination", ActionCommon { destination_chain_id: 185, ..base.clone() }),
-            ("account", ActionCommon { account: [0x34; 32], ..base.clone() }),
-            ("wallet", ActionCommon { wallet: [0x12; 20], ..base.clone() }),
-            ("pool", ActionCommon { pool: [0x7b; 32], ..base.clone() }),
-            ("asset", ActionCommon { asset: [0x45; 32], ..base.clone() }),
-            ("symbol", ActionCommon { asset_symbol: "tUSDCx".into(), ..base.clone() }),
-            ("decimals", ActionCommon { asset_decimals: 8, ..base.clone() }),
-            ("maxGas", ActionCommon { max_gas: 20_001, ..base.clone() }),
-            ("gasPrice", ActionCommon { gas_price: 101, ..base.clone() }),
-            ("gasToken", ActionCommon { gas_token: [0x56; 32], ..base.clone() }),
-            ("gasSymbol", ActionCommon { gas_symbol: "TAOx".into(), ..base.clone() }),
-            ("gasDecimals", ActionCommon { gas_decimals: 8, ..base.clone() }),
-            ("maxFeeDisplay", ActionCommon { max_fee_display: "0.003 TAO".into(), ..base.clone() }),
-            ("expiration", ActionCommon { expiration_ms: 1_800_000_000_001, ..base.clone() }),
-            ("aptosDigest", ActionCommon { aptos_digest: [0x67; 32], ..base.clone() }),
+            (
+                "instance",
+                ActionCommon {
+                    instance_id: [0x23; 32],
+                    ..base.clone()
+                },
+            ),
+            (
+                "destination",
+                ActionCommon {
+                    destination_chain_id: 185,
+                    ..base.clone()
+                },
+            ),
+            (
+                "account",
+                ActionCommon {
+                    account: [0x34; 32],
+                    ..base.clone()
+                },
+            ),
+            (
+                "wallet",
+                ActionCommon {
+                    wallet: [0x12; 20],
+                    ..base.clone()
+                },
+            ),
+            (
+                "pool",
+                ActionCommon {
+                    pool: [0x7b; 32],
+                    ..base.clone()
+                },
+            ),
+            (
+                "asset",
+                ActionCommon {
+                    asset: [0x45; 32],
+                    ..base.clone()
+                },
+            ),
+            (
+                "symbol",
+                ActionCommon {
+                    asset_symbol: "tUSDCx".into(),
+                    ..base.clone()
+                },
+            ),
+            (
+                "decimals",
+                ActionCommon {
+                    asset_decimals: 8,
+                    ..base.clone()
+                },
+            ),
+            (
+                "maxGas",
+                ActionCommon {
+                    max_gas: 20_001,
+                    ..base.clone()
+                },
+            ),
+            (
+                "gasPrice",
+                ActionCommon {
+                    gas_price: 101,
+                    ..base.clone()
+                },
+            ),
+            (
+                "gasToken",
+                ActionCommon {
+                    gas_token: [0x56; 32],
+                    ..base.clone()
+                },
+            ),
+            (
+                "gasSymbol",
+                ActionCommon {
+                    gas_symbol: "TAOx".into(),
+                    ..base.clone()
+                },
+            ),
+            (
+                "gasDecimals",
+                ActionCommon {
+                    gas_decimals: 8,
+                    ..base.clone()
+                },
+            ),
+            (
+                "maxFeeDisplay",
+                ActionCommon {
+                    max_fee_display: "0.003 TAO".into(),
+                    ..base.clone()
+                },
+            ),
+            (
+                "expiration",
+                ActionCommon {
+                    expiration_ms: 1_800_000_000_001,
+                    ..base.clone()
+                },
+            ),
+            (
+                "aptosDigest",
+                ActionCommon {
+                    aptos_digest: [0x67; 32],
+                    ..base.clone()
+                },
+            ),
         ];
         for (name, mutated) in mutations {
-            assert_ne!(baseline, action.digest(&domain, &mutated), "{name} must change");
+            assert_ne!(
+                baseline,
+                action.digest(&domain, &mutated),
+                "{name} must change"
+            );
         }
 
         let altered_action = Action::Supply {
@@ -615,7 +754,10 @@ mod tests {
         assert_eq!(zero.verify(&base, 0), Err(ActionError::ZeroAmount));
         let mut no_digest = base.clone();
         no_digest.aptos_digest = [0u8; 32];
-        assert_eq!(supply().verify(&no_digest, 0), Err(ActionError::ZeroAptosDigest));
+        assert_eq!(
+            supply().verify(&no_digest, 0),
+            Err(ActionError::ZeroAptosDigest)
+        );
     }
 
     #[test]
@@ -630,7 +772,10 @@ mod tests {
             rounded.verify(&base, 0),
             Err(ActionError::AmountDisplayMismatch { .. })
         ));
-        let wrong_fee = ActionCommon { max_fee_display: "0.0021 TAO".into(), ..base.clone() };
+        let wrong_fee = ActionCommon {
+            max_fee_display: "0.0021 TAO".into(),
+            ..base.clone()
+        };
         assert!(matches!(
             supply().verify(&wrong_fee, 0),
             Err(ActionError::MaxFeeDisplayMismatch { .. })
@@ -660,10 +805,13 @@ mod tests {
             exact_in: true,
             recipient: [0x33; 32],
         };
-        assert_eq!(swap.verify(&base, 0), Err(ActionError::OutputDisplayMismatch {
-            expected: "0.000625 tBTC".to_string(),
-            signed: "0.00062501 tBTC".to_string(),
-        }));
+        assert_eq!(
+            swap.verify(&base, 0),
+            Err(ActionError::OutputDisplayMismatch {
+                expected: "0.000625 tBTC".to_string(),
+                signed: "0.00062501 tBTC".to_string(),
+            })
+        );
         let fixed = Action::AmmSwap {
             token_out: [0x88; 32],
             token_out_symbol: "tBTC".into(),

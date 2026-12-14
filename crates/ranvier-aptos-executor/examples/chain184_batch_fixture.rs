@@ -14,7 +14,7 @@ use aptos_types::{
     account_address::create_resource_address,
     account_config::AccountResource,
     chain_id::ChainId,
-    transaction::{EntryFunction, ExecutionStatus, SignedTransaction, TransactionStatus},
+    transaction::{EntryFunction, ExecutionStatus, TransactionStatus},
 };
 use move_core_types::{
     account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
@@ -78,7 +78,7 @@ fn main() -> Result<()> {
     let abort_index: i64 = abort_index.parse().context("bad ABORT_INDEX")?;
     let withdraw: u64 = withdraw_arg.parse().context("bad WITHDRAW")?;
     ensure!(
-        count >= 1 && count <= ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS,
+        (1..=ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS).contains(&count),
         "COUNT out of prototype bounds"
     );
     ensure!(
@@ -104,13 +104,14 @@ fn main() -> Result<()> {
     let state = InMemoryStateStore::new_with_state_values(genesis.values);
     ensure!(
         state.get_chain_id()?.id() == 184
-            && !state
-                .get_features()?
-                .is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+            && !state.get_features()?.is_enabled(
+                aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS
+            ),
         "wrong local chain or features"
     );
     ensure!(
-        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())? == FRAMEWORK_DIGEST,
+        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())?
+            == FRAMEWORK_DIGEST,
         "wrong local framework identity"
     );
     let sender = account(Path::new(sender_key))?;
@@ -129,9 +130,7 @@ fn main() -> Result<()> {
     let holder = create_resource_address(AccountAddress::ONE, b"ranvier fee holding");
     let mut trace = Vec::new();
     // Two system deposits give the sponsor gas and the owner a settled balance.
-    for (index, who, rao) in
-        [(0, &sender, 100_000u64), (1, &sponsor, 1_000_000_000u64)]
-    {
+    for (index, who, rao) in [(0, &sender, 100_000u64), (1, &sponsor, 1_000_000_000u64)] {
         let output = dispatch(
             &state,
             &Deposit {
@@ -157,7 +156,9 @@ fn main() -> Result<()> {
     fs::create_dir_all(package.join("sources"))?;
     ensure!(
         package.join("../aptos-framework").canonicalize()?
-            == Path::new(framework_root).join("aptos-framework").canonicalize()?,
+            == Path::new(framework_root)
+                .join("aptos-framework")
+                .canonicalize()?,
         "package must be adjacent to the materialized aptos-framework directory"
     );
     fs::write(
@@ -179,8 +180,11 @@ fn main() -> Result<()> {
             ..Default::default()
         },
     )?;
-    let alpha: move_core_types::language_storage::TypeTag =
-        format!("{}::fixture_alpha::Alpha", sender.address().to_hex_literal()).parse()?;
+    let alpha: move_core_types::language_storage::TypeTag = format!(
+        "{}::fixture_alpha::Alpha",
+        sender.address().to_hex_literal()
+    )
+    .parse()?;
     let budget = PAYMENT_AMOUNT * (count as u64 + 2);
     let entry = |m: ModuleId,
                  name: &str,
@@ -203,8 +207,7 @@ fn main() -> Result<()> {
         }
     };
     let vault = ModuleId::new(*sender.address(), Identifier::new("payment_vault")?);
-    let mut setup = Vec::new();
-    setup.push(sign(
+    let mut setup = vec![sign(
         &sender,
         0,
         entry(
@@ -217,7 +220,7 @@ fn main() -> Result<()> {
             ],
         )?,
         &sponsor,
-    ));
+    )];
     setup.push(sign(
         &provider,
         0,
@@ -242,10 +245,7 @@ fn main() -> Result<()> {
             vault.clone(),
             "fund_vault",
             vec![alpha.clone()],
-            vec![
-                bcs::to_bytes(sender.address())?,
-                bcs::to_bytes(&budget)?,
-            ],
+            vec![bcs::to_bytes(sender.address())?, bcs::to_bytes(&budget)?],
         )?,
         &sponsor,
     ));
@@ -358,14 +358,18 @@ fn main() -> Result<()> {
                         .iter()
                         .map(|event| format!("{:?}", event.type_tag()))
                         .collect();
-                    statuses.push(serde_json::json!({"index":index,"status":"withdrawal","events":tags}));
+                    statuses.push(
+                        serde_json::json!({"index":index,"status":"withdrawal","events":tags}),
+                    );
                 } else {
                     statuses.push(serde_json::json!({"index":index,"status":"success"}));
                 }
             }
             TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 204, .. }) => {
                 ensure!(expected_abort, "unexpected abort at {index}");
-                statuses.push(serde_json::json!({"index":index,"status":"kept_abort","abort_code":204}));
+                statuses.push(
+                    serde_json::json!({"index":index,"status":"kept_abort","abort_code":204}),
+                );
             }
             other => bail!("unexpected status at {index}: {other:?}"),
         }
@@ -384,7 +388,10 @@ fn main() -> Result<()> {
     fs::create_dir(out)?;
     fs::write(out.join("setup-parent.bcs"), setup_parent)?;
     fs::write(out.join("setup-transactions.bcs"), bcs::to_bytes(&setup)?)?;
-    fs::write(out.join("setup-outputs.bcs"), bcs::to_bytes(&setup_outputs)?)?;
+    fs::write(
+        out.join("setup-outputs.bcs"),
+        bcs::to_bytes(&setup_outputs)?,
+    )?;
     fs::write(out.join("parent.bcs"), encode_parent(version, parent)?)?;
     fs::write(out.join("transactions.bcs"), bcs::to_bytes(&txns)?)?;
     fs::write(out.join("outputs.bcs"), bcs::to_bytes(&outputs)?)?;

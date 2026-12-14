@@ -1,14 +1,17 @@
 //! Local strict-genesis sparse-state deposit reference. No L1 admission or proof.
 use super::deposit_transition::{balance, move_prefix, supply};
+use crate::profile::TaoCoinType;
 use crate::{
     authenticated_state::{OutputOverlay, WitnessRow, WitnessState},
     tao_system_dispatch::{dispatch, Deposit},
 };
 use anyhow::{anyhow, ensure, Context, Result};
 use aptos_crypto::HashValue;
+use aptos_types::{
+    account_config::CoinInfoResource,
+    state_store::{state_key::StateKey, TStateView},
+};
 use move_core_types::account_address::AccountAddress;
-use aptos_types::{account_config::CoinInfoResource, state_store::{state_key::StateKey, TStateView}};
-use crate::profile::TaoCoinType;
 use ranvier_core::tao_deposit_witness::{DepositWitness, SystemDepositPublicValues};
 use ranvier_core::tao_deposits::DepositPrefix;
 
@@ -112,8 +115,11 @@ pub fn execute_chain184_genesis_deposits_sparse(
     input: &[u8],
     witness_bytes: &[u8],
 ) -> Result<SystemDepositPublicValues> {
-    execute_chain184_genesis_at_root(input, witness_bytes,
-        "0x6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26")
+    execute_chain184_genesis_at_root(
+        input,
+        witness_bytes,
+        "0x6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
+    )
 }
 
 /// Separate TEST profile with preconfigured non-TAO setup and legacy genesis
@@ -122,12 +128,17 @@ pub fn execute_chain184_prepared_deposits_sparse(
     input: &[u8],
     witness_bytes: &[u8],
 ) -> Result<SystemDepositPublicValues> {
-    execute_chain184_genesis_at_root(input, witness_bytes,
-        "0xae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7")
+    execute_chain184_genesis_at_root(
+        input,
+        witness_bytes,
+        "0xae5c3b85624286b0b7718cb9a92311f3089f451ea1d4df94f9a7b0bd6b0447e7",
+    )
 }
 
 fn execute_chain184_genesis_at_root(
-    input: &[u8], witness_bytes: &[u8], root: &str,
+    input: &[u8],
+    witness_bytes: &[u8],
+    root: &str,
 ) -> Result<SystemDepositPublicValues> {
     ensure!(
         input.len() <= 329 && witness_bytes.len() <= 8 * 1024 * 1024,
@@ -186,14 +197,36 @@ fn execute_chain184_genesis_at_root(
         )?;
         // The CoinInfo resource is part of the authenticated witness; never
         // infer the permitted table key from the transaction's own writes.
-        let coin_info_key = StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)?;
+        let coin_info_key =
+            StateKey::resource_typed::<CoinInfoResource<TaoCoinType>>(&AccountAddress::ONE)?;
         let coin_info: CoinInfoResource<TaoCoinType> = bcs::from_bytes(
-            state.get_state_value(&coin_info_key)?.context("missing CoinInfo")?.bytes(),
+            state
+                .get_state_value(&coin_info_key)?
+                .context("missing CoinInfo")?
+                .bytes(),
         )?;
-        let tracked = coin_info.supply().as_ref().context("untracked Coin supply")?;
-        let supply_key = tracked.aggregator.as_ref().context("unsupported Coin supply layout")?.state_key();
-        super::chain184_issuance_effects::check_issuance_output(&output, receiver, record.amount_rao, &supply_key)?;
-        super::chain184_issuance_effects::check_issuance_groups(&state, &output, receiver, record.amount_rao, &supply_key)?;
+        let tracked = coin_info
+            .supply()
+            .as_ref()
+            .context("untracked Coin supply")?;
+        let supply_key = tracked
+            .aggregator
+            .as_ref()
+            .context("unsupported Coin supply layout")?
+            .state_key();
+        super::chain184_issuance_effects::check_issuance_output(
+            &output,
+            receiver,
+            record.amount_rao,
+            &supply_key,
+        )?;
+        super::chain184_issuance_effects::check_issuance_groups(
+            &state,
+            &output,
+            receiver,
+            record.amount_rao,
+            &supply_key,
+        )?;
         let (post, next_root) = OutputOverlay::new(&state, &output)?;
         ensure!(
             move_prefix(&post, &instance)? == next && supply(&post)? == next.cumulative_rao,
@@ -229,14 +262,21 @@ mod chain184_issuance_tests {
     use super::*;
     #[test]
     fn retained_sparse_deposits_and_mutated_input() {
-        let input = include_bytes!("../../../../fixtures/chain184-fresh-issuance-sparse/deposit-input.bcs");
-        let witness = include_bytes!("../../../../fixtures/chain184-fresh-issuance-sparse/sparse-openings.bcs");
+        let input =
+            include_bytes!("../../../../fixtures/chain184-fresh-issuance-sparse/deposit-input.bcs");
+        let witness = include_bytes!(
+            "../../../../fixtures/chain184-fresh-issuance-sparse/sparse-openings.bcs"
+        );
         let public = execute_chain184_genesis_deposits_sparse(input, witness).unwrap();
         assert_eq!(public.post_version, 2);
         assert_eq!(public.end.cumulative_rao, 1_000_100_000);
-        assert_eq!(public.post_state_root,
+        assert_eq!(
+            public.post_state_root,
             "0x379e2974eec8598b6686a24d6e10ead75c32ea63971222cfc1eac892daa26d3e"
-                .parse::<AccountAddress>().unwrap().into_bytes());
+                .parse::<AccountAddress>()
+                .unwrap()
+                .into_bytes()
+        );
         let mut changed = input.to_vec();
         let last = changed.len() - 1;
         changed[last] ^= 1;

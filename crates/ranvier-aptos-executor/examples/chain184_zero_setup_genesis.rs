@@ -9,9 +9,8 @@ use aptos_crypto::{
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
     account_address::create_resource_address,
-    account_config::AccountResource,
     chain_id::ChainId,
-    transaction::{EntryFunction, ExecutionStatus, SignedTransaction, TransactionStatus},
+    transaction::{EntryFunction, ExecutionStatus, TransactionStatus},
 };
 use move_core_types::{
     account_address::AccountAddress, identifier::Identifier, language_storage::ModuleId,
@@ -19,10 +18,7 @@ use move_core_types::{
 #[path = "support/tao_genesis.rs"]
 mod tao_genesis;
 use ranvier_aptos_executor::{
-    state_commitment,
-    tao_system_dispatch::{dispatch, Deposit},
-    wire::encode_parent,
-    AptosExecutor, ExecutionSettings, StateSnapshot,
+    state_commitment, wire::encode_parent, AptosExecutor, ExecutionSettings, StateSnapshot,
 };
 use ranvier_core::Mode;
 use serde::{Deserialize, Serialize};
@@ -48,20 +44,6 @@ fn account(path: &Path) -> Result<Account> {
     Ok(Account::with_keypair(private, public))
 }
 
-fn sequence(state: &InMemoryStateStore, who: &Account) -> Result<u64> {
-    if let Some(resource) = state.get_resource::<AccountResource>(*who.address())? {
-        return Ok(resource.sequence_number());
-    }
-    ensure!(
-        state
-            .get_features()?
-            .is_enabled(aptos_types::on_chain_config::FeatureFlag::DEFAULT_ACCOUNT_RESOURCE)
-            && who.auth_key() == who.address().to_vec(),
-        "missing explicit account"
-    );
-    Ok(0)
-}
-
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let [genesis_path, framework_root, package_dir, sender_key, sponsor_key, out_dir, count, abort_index, withdraw_arg] =
@@ -73,9 +55,9 @@ fn main() -> Result<()> {
     };
     let count: usize = count.parse().context("bad COUNT")?;
     let abort_index: i64 = abort_index.parse().context("bad ABORT_INDEX")?;
-    let withdraw: u64 = withdraw_arg.parse().context("bad WITHDRAW")?;
+    let _withdraw: u64 = withdraw_arg.parse().context("bad WITHDRAW")?;
     ensure!(
-        count >= 1 && count <= ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS,
+        (1..=ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS).contains(&count),
         "COUNT out of prototype bounds"
     );
     ensure!(
@@ -84,8 +66,8 @@ fn main() -> Result<()> {
     );
     // One optional direct fee-payer withdrawal appended after the payments:
     // the same 0x1::tao_withdraw::withdraw shape as the retained lineage.
-    let withdraw_amount = 40_000u64;
-    let withdraw_beneficiary = vec![1u8; 32];
+    let _withdraw_amount = 40_000u64;
+    let _withdraw_beneficiary = [1u8; 32];
     let genesis_bytes = fs::read(genesis_path)?;
     ensure!(
         format!("{:x}", HashValue::sha3_256_of(&genesis_bytes)) == GENESIS_SHA3,
@@ -101,13 +83,14 @@ fn main() -> Result<()> {
     let state = InMemoryStateStore::new_with_state_values(genesis.values);
     ensure!(
         state.get_chain_id()?.id() == 184
-            && !state
-                .get_features()?
-                .is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+            && !state.get_features()?.is_enabled(
+                aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS
+            ),
         "wrong local chain or features"
     );
     ensure!(
-        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())? == FRAMEWORK_DIGEST,
+        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())?
+            == FRAMEWORK_DIGEST,
         "wrong local framework identity"
     );
     let sender = account(Path::new(sender_key))?;
@@ -123,7 +106,7 @@ fn main() -> Result<()> {
     // the retained chain184 lineage.
     let (_, _, agent, provider) = tao_genesis::actors();
     let instance: AccountAddress = INSTANCE.parse()?;
-    let holder = create_resource_address(AccountAddress::ONE, b"ranvier fee holding");
+    let _holder = create_resource_address(AccountAddress::ONE, b"ranvier fee holding");
     let mut trace = Vec::new();
     // Zero-price setup is a candidate only: the native VM must accept it.
     // The batch package: payment_vault verbatim plus the large-mint Alpha fixture.
@@ -131,7 +114,9 @@ fn main() -> Result<()> {
     fs::create_dir_all(package.join("sources"))?;
     ensure!(
         package.join("../aptos-framework").canonicalize()?
-            == Path::new(framework_root).join("aptos-framework").canonicalize()?,
+            == Path::new(framework_root)
+                .join("aptos-framework")
+                .canonicalize()?,
         "package must be adjacent to the materialized aptos-framework directory"
     );
     fs::write(
@@ -153,8 +138,11 @@ fn main() -> Result<()> {
             ..Default::default()
         },
     )?;
-    let alpha: move_core_types::language_storage::TypeTag =
-        format!("{}::fixture_alpha::Alpha", sender.address().to_hex_literal()).parse()?;
+    let alpha: move_core_types::language_storage::TypeTag = format!(
+        "{}::fixture_alpha::Alpha",
+        sender.address().to_hex_literal()
+    )
+    .parse()?;
     let budget = PAYMENT_AMOUNT * (count as u64 + 2);
     let entry = |m: ModuleId,
                  name: &str,
@@ -177,8 +165,7 @@ fn main() -> Result<()> {
         }
     };
     let vault = ModuleId::new(*sender.address(), Identifier::new("payment_vault")?);
-    let mut setup = Vec::new();
-    setup.push(sign(
+    let mut setup = vec![sign(
         &sender,
         0,
         entry(
@@ -191,7 +178,7 @@ fn main() -> Result<()> {
             ],
         )?,
         &sponsor,
-    ));
+    )];
     setup.push(sign(
         &provider,
         0,
@@ -216,10 +203,7 @@ fn main() -> Result<()> {
             vault.clone(),
             "fund_vault",
             vec![alpha.clone()],
-            vec![
-                bcs::to_bytes(sender.address())?,
-                bcs::to_bytes(&budget)?,
-            ],
+            vec![bcs::to_bytes(sender.address())?, bcs::to_bytes(&budget)?],
         )?,
         &sponsor,
     ));
@@ -251,7 +235,8 @@ fn main() -> Result<()> {
             && setup_outputs
                 .iter()
                 .all(|o| o.status() == &TransactionStatus::Keep(ExecutionStatus::Success)),
-        "setup did not succeed: {:?}", setup_outputs.iter().map(|o| o.status()).collect::<Vec<_>>()
+        "setup did not succeed: {:?}",
+        setup_outputs.iter().map(|o| o.status()).collect::<Vec<_>>()
     );
     for (index, output) in setup_outputs.iter().enumerate() {
         state.apply_write_set(output.write_set())?;
@@ -259,18 +244,34 @@ fn main() -> Result<()> {
     }
     let final_values = state.to_btree_map();
     let final_root = state_commitment(&final_values)?;
-    ensure!(ranvier_aptos_executor::wire::deposit_transition::supply(&state)? == 0,
-        "setup changed TAO supply");
-    ensure!(ranvier_aptos_executor::wire::deposit_transition::move_prefix(&state, &instance.into_bytes())?
-        == ranvier_core::tao_deposits::DepositPrefix::default(), "setup changed deposit cursor");
+    ensure!(
+        ranvier_aptos_executor::wire::deposit_transition::supply(&state)? == 0,
+        "setup changed TAO supply"
+    );
+    ensure!(
+        ranvier_aptos_executor::wire::deposit_transition::move_prefix(
+            &state,
+            &instance.into_bytes()
+        )? == ranvier_core::tao_deposits::DepositPrefix::default(),
+        "setup changed deposit cursor"
+    );
     let out = Path::new(out_dir);
     fs::create_dir(out)?;
     fs::write(out.join("setup-transactions.bcs"), bcs::to_bytes(&setup)?)?;
-    fs::write(out.join("setup-outputs.bcs"), bcs::to_bytes(&setup_outputs)?)?;
-    fs::write(out.join("setup-poststate-v5.bcs"), encode_parent(5, final_values.clone())?)?;
+    fs::write(
+        out.join("setup-outputs.bcs"),
+        bcs::to_bytes(&setup_outputs)?,
+    )?;
+    fs::write(
+        out.join("setup-poststate-v5.bcs"),
+        encode_parent(5, final_values.clone())?,
+    )?;
     fs::write(out.join("parent.bcs"), encode_parent(0, final_values)?)?;
-    println!("{}", serde_json::json!({"root":format!("{final_root:x}"),
+    println!(
+        "{}",
+        serde_json::json!({"root":format!("{final_root:x}"),
         "setup_transactions":setup.len(), "setup_status":"all_keep_success",
-        "supply":0, "deposit_count":0, "gas_unit_price":0, "trace":trace}));
+        "supply":0, "deposit_count":0, "gas_unit_price":0, "trace":trace})
+    );
     Ok(())
 }

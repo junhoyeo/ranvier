@@ -121,8 +121,14 @@ fn miner_and_validator_agree_and_the_ledger_commits_a_wallet_transfer() -> Resul
 
     // The coordinator's own transition from the same snapshot, then the
     // comparison it makes against the attested result, then the commit.
-    let prepared =
-        ledger.prepare_from_snapshot("wallet-a", &flow.genesis_head, snapshot, &a, Mode::SequentialOnly, 1)?;
+    let prepared = ledger.prepare_from_snapshot(
+        "wallet-a",
+        &flow.genesis_head,
+        snapshot,
+        &a,
+        Mode::SequentialOnly,
+        1,
+    )?;
     let local = prepared.receipt();
     assert!(
         local.head.state_root == miner.final_root
@@ -141,7 +147,10 @@ fn miner_and_validator_agree_and_the_ledger_commits_a_wallet_transfer() -> Resul
     assert!(prepared.receipt().outputs_bcs == file("b.out.bcs")?);
     assert_eq!(ledger.commit(prepared)?.head, flow.b_head);
     // An exact retry of A returns its original receipt after the head moved.
-    assert_eq!(ledger.lookup("wallet-a", &flow.genesis_head, &a)?, Some(receipt));
+    assert_eq!(
+        ledger.lookup("wallet-a", &flow.genesis_head, &a)?,
+        Some(receipt)
+    );
     assert_eq!(
         ledger.lookup_witness("wallet-a", &flow.genesis_head, &a)?,
         WitnessLookup::Unavailable,
@@ -153,7 +162,9 @@ fn miner_and_validator_agree_and_the_ledger_commits_a_wallet_transfer() -> Resul
     )?;
     assert_eq!(witness_tables, 0);
     // Replaying A on the new head is refused before execution and by admission.
-    assert!(ledger.prepare("replay", &flow.b_head, &a, Mode::SequentialOnly, 1).is_err());
+    assert!(ledger
+        .prepare("replay", &flow.b_head, &a, Mode::SequentialOnly, 1)
+        .is_err());
     Ok(())
 }
 
@@ -164,7 +175,10 @@ fn wallet_ledger_refuses_other_profiles_and_bad_signatures() -> Result<()> {
     let a = file("a.bcs")?;
 
     // The wallet parent under a legacy or test-TaoCoin domain is not a ledger.
-    for domain in ["ranvier-local-ledger-v1", "ranvier/test-taocoin/v1/unpinned"] {
+    for domain in [
+        "ranvier-local-ledger-v1",
+        "ranvier/test-taocoin/v1/unpinned",
+    ] {
         let mut anchor = flow.anchor.clone();
         anchor.domain = domain.into();
         assert!(Ledger::initialize(&temp.path().join("other.sqlite"), &anchor, &parent).is_err());
@@ -172,8 +186,14 @@ fn wallet_ledger_refuses_other_profiles_and_bad_signatures() -> Result<()> {
     }
     // Another instance in the anchor domain, and a malformed one.
     let mut other = flow.anchor.clone();
-    let flipped = if other.domain.ends_with('0') { "1" } else { "0" };
-    other.domain.replace_range(other.domain.len() - 1.., flipped);
+    let flipped = if other.domain.ends_with('0') {
+        "1"
+    } else {
+        "0"
+    };
+    other
+        .domain
+        .replace_range(other.domain.len() - 1.., flipped);
     assert!(Ledger::initialize(&temp.path().join("instance.sqlite"), &other, &parent).is_err());
     let mut short = flow.anchor.clone();
     short.domain.truncate(short.domain.len() - 2);
@@ -190,14 +210,26 @@ fn wallet_ledger_refuses_other_profiles_and_bad_signatures() -> Result<()> {
         assert!(execute_for_anchor(&flow.anchor, &parent, &stolen, mode, workers).is_err());
     }
     assert!(ledger
-        .prepare("stolen", &flow.genesis_head, &stolen, Mode::SequentialOnly, 1)
+        .prepare(
+            "stolen",
+            &flow.genesis_head,
+            &stolen,
+            Mode::SequentialOnly,
+            1
+        )
         .is_err());
     // The wallet batch relabeled as either existing profile.
     for tag in [b"RVABAT01", b"RVRBAT01"] {
         let mut relabeled = a.clone();
         relabeled[..8].copy_from_slice(tag);
         assert!(ledger
-            .prepare("relabeled", &flow.genesis_head, &relabeled, Mode::SequentialOnly, 1)
+            .prepare(
+                "relabeled",
+                &flow.genesis_head,
+                &relabeled,
+                Mode::SequentialOnly,
+                1
+            )
             .is_err());
     }
     assert_eq!(ledger.head()?, flow.genesis_head);
@@ -225,12 +257,18 @@ fn serve(role: &str, config: &Path, key: &Path, db: Option<&Path>) -> Result<Ser
     if let Some(db) = db {
         command.arg(db);
     }
-    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?;
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()?;
     let stdout = child.stdout.take().context("no stdout")?;
     let service = Service(child);
     let mut line = String::new();
     BufReader::new(stdout).read_line(&mut line)?;
-    ensure!(line.starts_with("listening "), "{role} did not bind: {line:?}");
+    ensure!(
+        line.starts_with("listening "),
+        "{role} did not bind: {line:?}"
+    );
     Ok(service)
 }
 
@@ -244,7 +282,10 @@ fn coordinator_miner_and_validator_processes_commit_a_wallet_transfer() -> Resul
     let path = |name: &str| -> PathBuf { dir.join(name) };
     fs::write(path("parent.bcs"), &parent)?;
     fs::write(path("anchor.json"), serde_json::to_vec(&flow.anchor)?)?;
-    for (name, head) in [("genesis-head.json", &flow.genesis_head), ("a-head.json", &flow.a_head)] {
+    for (name, head) in [
+        ("genesis-head.json", &flow.genesis_head),
+        ("a-head.json", &flow.a_head),
+    ] {
         fs::write(path(name), serde_json::to_vec(head)?)?;
     }
     for name in ["a.bcs", "b.bcs", "stolen.bcs"] {
@@ -270,10 +311,22 @@ fn coordinator_miner_and_validator_processes_commit_a_wallet_transfer() -> Resul
 
     let init = run(
         admin,
-        &[Path::new("init"), &path("ledger.sqlite"), &path("anchor.json"), &path("parent.bcs")],
+        &[
+            Path::new("init"),
+            &path("ledger.sqlite"),
+            &path("anchor.json"),
+            &path("parent.bcs"),
+        ],
     )?;
-    ensure!(init.status.success(), "init: {}", String::from_utf8_lossy(&init.stderr));
-    assert_eq!(serde_json::from_slice::<Head>(&init.stdout)?, flow.genesis_head);
+    ensure!(
+        init.status.success(),
+        "init: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Head>(&init.stdout)?,
+        flow.genesis_head
+    );
 
     let submit = |label: &str, head: &str, batch: &str| -> Result<Output> {
         run(
@@ -289,7 +342,14 @@ fn coordinator_miner_and_validator_processes_commit_a_wallet_transfer() -> Resul
         )
     };
     let head = || -> Result<Head> {
-        let out = run(admin, &[Path::new("head"), &path("ledger.sqlite"), &path("anchor.json")])?;
+        let out = run(
+            admin,
+            &[
+                Path::new("head"),
+                &path("ledger.sqlite"),
+                &path("anchor.json"),
+            ],
+        )?;
         ensure!(out.status.success(), "head failed");
         Ok(serde_json::from_slice(&out.stdout)?)
     };
@@ -325,14 +385,23 @@ fn coordinator_miner_and_validator_processes_commit_a_wallet_transfer() -> Resul
     assert_eq!(receipt.head, flow.a_head);
     assert!(receipt.outputs_bcs == file("a.out.bcs")?);
     assert_eq!(receipt.batch_digest, wire::batch_digest(&file("a.bcs")?));
-    assert_eq!(receipt.outputs_digest, wire::batch_digest(&receipt.outputs_bcs));
+    assert_eq!(
+        receipt.outputs_digest,
+        wire::batch_digest(&receipt.outputs_bcs)
+    );
     assert_eq!(head()?, flow.a_head);
 
     // The same signed transfer cannot be committed again on the new head.
-    assert!(!submit("wallet-a-again", "a-head.json", "a.bcs")?.status.success());
+    assert!(!submit("wallet-a-again", "a-head.json", "a.bcs")?
+        .status
+        .success());
     // The wallet's next sequence extends the committed head.
     let next = submit("wallet-b", "a-head.json", "b.bcs")?;
-    ensure!(next.status.success(), "submit b: {}", String::from_utf8_lossy(&next.stderr));
+    ensure!(
+        next.status.success(),
+        "submit b: {}",
+        String::from_utf8_lossy(&next.stderr)
+    );
     let next: Receipt = serde_json::from_slice(&next.stdout)?;
     assert_eq!(next.head, flow.b_head);
     assert!(next.outputs_bcs == file("b.out.bcs")?);
@@ -341,6 +410,9 @@ fn coordinator_miner_and_validator_processes_commit_a_wallet_transfer() -> Resul
     // With every service stopped, the ledger on disk holds the committed head.
     assert_eq!(head()?, flow.b_head);
     let ledger = Ledger::open(&path("ledger.sqlite"), &flow.anchor)?;
-    assert_eq!(ledger.lookup("wallet-a", &flow.genesis_head, &file("a.bcs")?)?, Some(receipt));
+    assert_eq!(
+        ledger.lookup("wallet-a", &flow.genesis_head, &file("a.bcs")?)?,
+        Some(receipt)
+    );
     Ok(())
 }

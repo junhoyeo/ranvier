@@ -42,7 +42,9 @@ impl TStateView for View {
         Ok(StateStorageUsage::Untracked)
     }
     fn get_state_slot(&self, key: &StateKey) -> StateViewResult<StateSlot> {
-        Ok(StateSlot::from_db_get(self.0.get(key).cloned().map(|v| (0, v))))
+        Ok(StateSlot::from_db_get(
+            self.0.get(key).cloned().map(|v| (0, v)),
+        ))
     }
 }
 
@@ -130,7 +132,10 @@ fn writes_module(output: &TransactionOutput, id: &ModuleId) -> bool {
 /// Execute `txn` once on the full parent through a recording view and export
 /// a witness for exactly that read set. Returns the witness bytes, its root
 /// and the cold output observed on the full parent.
-fn capture(snapshot: &StateSnapshot, txn: &SignedTransaction) -> (Vec<u8>, aptos_crypto::HashValue, TransactionOutput) {
+fn capture(
+    snapshot: &StateSnapshot,
+    txn: &SignedTransaction,
+) -> (Vec<u8>, aptos_crypto::HashValue, TransactionOutput) {
     let view = View(snapshot.clone());
     let root = state_commitment(snapshot).unwrap();
     let recording = RecordingView::new(&view);
@@ -146,7 +151,7 @@ fn capture(snapshot: &StateSnapshot, txn: &SignedTransaction) -> (Vec<u8>, aptos
         snapshot,
         root,
         recording.accessed_keys().unwrap(),
-        &[output.clone()],
+        std::slice::from_ref(&output),
         LIMITS,
     )
     .unwrap();
@@ -186,12 +191,25 @@ fn published_parent() -> Parent {
             )
             .unwrap()
             .remove(0);
-        assert!(kept_success(&output), "publish {seq}: {:?}", output.status());
+        assert!(
+            kept_success(&output),
+            "publish {seq}: {:?}",
+            output.status()
+        );
         assert!(writes_module(&output, &id), "publish {seq} wrote no module");
         state.apply_write_set(output.write_set()).unwrap();
     }
-    let stored = state.get_state_value(&key).unwrap().expect("module").bytes().to_vec();
-    assert_eq!(stored, module_bytes(&publisher, true), "upgrade did not land");
+    let stored = state
+        .get_state_value(&key)
+        .unwrap()
+        .expect("module")
+        .bytes()
+        .to_vec();
+    assert_eq!(
+        stored,
+        module_bytes(&publisher, true),
+        "upgrade did not land"
+    );
     assert_ne!(stored, module_bytes(&publisher, false));
     Parent {
         state,
@@ -202,7 +220,9 @@ fn published_parent() -> Parent {
 
 #[test]
 fn call_to_cold_published_upgraded_module_matches_assumed_output() {
-    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = crate::VERIFIER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let parent = published_parent();
     let snapshot: StateSnapshot = parent.state.to_btree_map();
     let txn = call(&parent.publisher, 2);
@@ -214,7 +234,10 @@ fn call_to_cold_published_upgraded_module_matches_assumed_output() {
     assert!(kept_success(&direct), "{:?}", direct.status());
     assert!(direct.gas_used() > 0);
     assert!(!writes_module(&direct, &parent.id));
-    assert!(direct.write_set().write_op_iter().next().is_some(), "call wrote nothing");
+    assert!(
+        direct.write_set().write_op_iter().next().is_some(),
+        "call wrote nothing"
+    );
 
     let (bytes, root, recorded) = capture(&snapshot, &txn);
     assert_eq!(recorded, direct, "recording view changed the cold output");
@@ -224,7 +247,10 @@ fn call_to_cold_published_upgraded_module_matches_assumed_output() {
         .execute(&cold_state, vec![txn.clone()], Mode::SequentialOnly)
         .unwrap()
         .remove(0);
-    assert_eq!(cold, direct, "cold sparse output differs from cold full-state output");
+    assert_eq!(
+        cold, direct,
+        "cold sparse output differs from cold full-state output"
+    );
 
     let assumed_state = witness(&bytes, root);
     assert!(
@@ -244,19 +270,27 @@ fn call_to_cold_published_upgraded_module_matches_assumed_output() {
         move_vm_runtime::take_verified_module_cache_misses().is_empty(),
         "assumed mode re-verified an authenticated parent module"
     );
-    assert_eq!(assumed, cold, "complete TransactionOutput differs between cold and assumed");
+    assert_eq!(
+        assumed, cold,
+        "complete TransactionOutput differs between cold and assumed"
+    );
     assert_eq!(
         bcs::to_bytes(&assumed.write_set()).unwrap(),
         bcs::to_bytes(&cold.write_set()).unwrap()
     );
     assert_eq!(assumed.events(), cold.events());
     assert_eq!(assumed.gas_used(), cold.gas_used());
-    assert_eq!(cold_state.accessed_keys().unwrap(), assumed_state.accessed_keys().unwrap());
+    assert_eq!(
+        cold_state.accessed_keys().unwrap(),
+        assumed_state.accessed_keys().unwrap()
+    );
 }
 
 #[test]
 fn publication_attempts_stay_rejected_under_assumed_parent() {
-    let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = crate::VERIFIER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let parent = published_parent();
     let fresh = Account::new();
     parent
@@ -267,7 +301,11 @@ fn publication_attempts_stay_rejected_under_assumed_parent() {
     let fresh_id = ModuleId::new(*fresh.address(), Identifier::new(MODULE).unwrap());
     let cases = [
         // A new module id and a replacement of the already published module.
-        ("new module", publish(&fresh, 0, module_bytes(&fresh, false)), fresh_id),
+        (
+            "new module",
+            publish(&fresh, 0, module_bytes(&fresh, false)),
+            fresh_id,
+        ),
         (
             "upgrade",
             publish(&parent.publisher, 2, module_bytes(&parent.publisher, false)),
@@ -278,22 +316,35 @@ fn publication_attempts_stay_rejected_under_assumed_parent() {
         let (bytes, root, recorded) = capture(&snapshot, &txn);
         // Control: the cold executor keeps this exact publication and writes the module.
         assert!(kept_success(&recorded), "{label}: {:?}", recorded.status());
-        assert!(writes_module(&recorded, &id), "{label}: cold wrote no module");
+        assert!(
+            writes_module(&recorded, &id),
+            "{label}: cold wrote no module"
+        );
         let cold_state = witness(&bytes, root);
         let cold = executor()
             .execute(&cold_state, vec![txn.clone()], Mode::SequentialOnly)
             .unwrap()
             .remove(0);
-        assert_eq!(cold, recorded, "{label}: cold sparse differs from full state");
+        assert_eq!(
+            cold, recorded,
+            "{label}: cold sparse differs from full state"
+        );
 
         let assumed_state = witness(&bytes, root);
         let identity = assumed_state.diagnostic_verifier_identity().unwrap();
         clear_verifier_cache();
         let error = executor()
-            .execute_assuming_verified_parent(&assumed_state, vec![txn], Mode::SequentialOnly, identity)
+            .execute_assuming_verified_parent(
+                &assumed_state,
+                vec![txn],
+                Mode::SequentialOnly,
+                identity,
+            )
             .expect_err(label);
         assert!(
-            error.to_string().contains("module write in assumed-parent range"),
+            error
+                .to_string()
+                .contains("module write in assumed-parent range"),
             "{label}: unexpected rejection: {error}"
         );
     }
