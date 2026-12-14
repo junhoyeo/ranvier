@@ -611,7 +611,7 @@ impl Validator {
             ));
         }
 
-        let total_gas_used = transactions.iter().map(|result| result.gas_used).sum();
+        let total_gas_used = ranvier_core::models::checked_total_gas(&transactions)?;
         let receipt = ResultReceipt {
             manifest_digest: manifest.digest(),
             parent_state_root: state::state_root(snapshot),

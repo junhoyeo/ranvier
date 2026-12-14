@@ -24,6 +24,22 @@ documentation says it carries no verification or admission authority.
 | `tao_deposits`, `tao_reserves`, `tao_deposit_witness` | Ordered deposit prefix bytes, reserve conservation checks, and the chain-83 deposit witness vector. |
 | `alpha_effects` | Bytes for a narrow, fixture-specific Alpha effects commitment. |
 
+## Reference receipt and snapshot inputs
+
+The v1 receipt decoders check the field set and version before treating a
+record as a receipt. Positions, sequences, gas and total gas are nonnegative
+integers within the safe JSON range. Positions must match their order and
+per-transaction gas must add to the declared total without leaving that range.
+A successful result has no abort code; aborts and discards have positive codes.
+A write's optional `deleted` flag is a Boolean; a deletion has no non-null
+value. Events carry an object. These checks do not change the commitments of
+valid receipts, set AptosVM gas, or authenticate a submitted receipt.
+
+Use an object of `accounts`, `capabilities`, `objects` and `sequences` objects
+for a canonical reference snapshot. Unknown sections are not application
+state. Python's snapshot helper can fill omitted sections before hashing;
+this change does not reinterpret old state roots or migrate an archive.
+
 ## Test
 
 Part of the root workspace. From the repository root:

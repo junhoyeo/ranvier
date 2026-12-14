@@ -136,7 +136,7 @@ def _canonicalize(value: Any, path: str = "$") -> Any:
     if isinstance(value, str):
         try:
             value.encode("utf-8")
-        except UnicodeEncodeError as exc:  # pragma: no cover - defensive
+        except UnicodeEncodeError as exc:
             raise CanonicalizationError(f"{path}: string is not valid UTF-8") from exc
         return value
     if isinstance(value, (bytes, bytearray)):
@@ -146,6 +146,8 @@ def _canonicalize(value: Any, path: str = "$") -> Any:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise CanonicalizationError(f"{path}: object keys must be strings")
+            if not key.isascii():
+                _canonicalize(key, f"{path} (object key)")
             encoded[key] = _canonicalize(item, f"{path}.{key}")
         return encoded
     if isinstance(value, (list, tuple)):
@@ -203,6 +205,43 @@ def _require_str(value: Any, name: str, allow_empty: bool = False) -> str:
 def _require_keys(raw: Mapping[str, Any], allowed: Iterable[str], where: str) -> None:
     unknown = sorted(set(raw) - set(allowed))
     _require(not unknown, f"{where}: unknown fields {unknown}")
+
+
+def _require_wire_object(
+    raw: Any, where: str, required: tuple[str, ...], optional: tuple[str, ...] = ()
+) -> Mapping[str, Any]:
+    """Check an external JSON object against its exact field set.
+
+    A non object, a non string field name, an unknown field and a missing required
+    field are all a ValidationError, never a KeyError or a TypeError.
+    """
+
+    _require(isinstance(raw, Mapping), f"{where}: expected an object")
+    _require(all(isinstance(key, str) for key in raw), f"{where}: field names must be strings")
+    _require_keys(raw, (*required, *optional), where)
+    missing = [key for key in required if key not in raw]
+    _require(not missing, f"{where}: missing fields {missing}")
+    return raw
+
+
+def _require_array(value: Any, name: str) -> Any:
+    _require(isinstance(value, (list, tuple)), f"{name}: expected an array")
+    return value
+
+
+def _require_canonical_leaves(value: Any, name: str) -> None:
+    """Reject values that the canonical profile cannot encode.
+
+    Receipt decoders call this on the strings and free form JSON of a receipt (names,
+    write keys and values, event types and data), so that a float, an integer outside
+    the safe range, a string that is not UTF-8 or a non string mapping key fails at the
+    boundary instead of when the digest is computed.
+    """
+
+    try:
+        _canonicalize(value, name)
+    except CanonicalizationError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,6 +483,16 @@ class InputManifest:
 
 @dataclass(frozen=True, slots=True)
 class StateWrite:
+    """One write or one deletion inside a transaction result.
+
+    ``to_dict`` emits ``{"key", "value"}`` for a write (the value may be null) and
+    ``{"key", "deleted": true}`` for a deletion. ``from_dict`` also reads a write whose
+    ``value`` is absent (null) and one whose ``deleted`` is absent (false). A present
+    ``deleted`` must be a JSON boolean: null, numbers, strings, arrays and objects are
+    rejected instead of being coerced. A deletion carries no value, so its ``value``
+    is absent or null.
+    """
+
     key: str
     value: Any = None
     deleted: bool = False
@@ -463,8 +512,9 @@ class StateWrite:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "StateWrite":
-        _require_keys(raw, ("key", "value", "deleted"), "write")
-        return cls(key=raw["key"], value=raw.get("value"), deleted=bool(raw.get("deleted", False)))
+        raw = _require_wire_object(raw, "write", ("key",), ("value", "deleted"))
+        _require_canonical_leaves(raw, "write")
+        return cls(key=raw["key"], value=raw.get("value"), deleted=raw["deleted"] if "deleted" in raw else False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,7 +532,8 @@ class EventRecord:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "EventRecord":
-        _require_keys(raw, ("type", "data"), "event")
+        raw = _require_wire_object(raw, "event", ("type", "data"))
+        _require_canonical_leaves(raw, "event")
         return cls(type=raw["type"], data=raw["data"])
 
 
@@ -491,6 +542,7 @@ STATUS_ABORT = "abort"
 STATUS_DISCARD = "discard"
 VALID_STATUSES = (STATUS_SUCCESS, STATUS_ABORT, STATUS_DISCARD)
 MODES = ("sequential_only", "parallel_only", "both_comparison")
+RECEIPT_VERSION = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -530,10 +582,10 @@ class TransactionResult:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "TransactionResult":
-        _require_keys(
+        raw = _require_wire_object(
             raw,
-            ("index", "status", "abort_code", "gas_used", "sequence_number", "writes", "events"),
             "transaction_result",
+            ("index", "status", "abort_code", "gas_used", "sequence_number", "writes", "events"),
         )
         return cls(
             index=raw["index"],
@@ -541,14 +593,33 @@ class TransactionResult:
             abort_code=raw["abort_code"],
             gas_used=raw["gas_used"],
             sequence_number=raw["sequence_number"],
-            writes=tuple(StateWrite.from_dict(item) for item in raw["writes"]),
-            events=tuple(EventRecord.from_dict(item) for item in raw["events"]),
+            writes=tuple(StateWrite.from_dict(item) for item in _require_array(raw["writes"], "result.writes")),
+            events=tuple(EventRecord.from_dict(item) for item in _require_array(raw["events"], "result.events")),
         )
 
 
 @dataclass(frozen=True, slots=True)
 class ResultReceipt:
-    """Semantic execution output. ``metrics`` is excluded from the commitment."""
+    """Semantic execution output. ``metrics`` is excluded from the commitment.
+
+    Wire contract of the committed v1 form, enforced by ``from_dict``:
+
+    * The object has exactly these required fields: ``version``, ``manifest_digest``,
+      ``parent_state_root``, ``final_state_root``, ``worker_name``, ``worker_version``,
+      ``transactions`` and ``total_gas_used``. ``mode`` and ``metrics`` are not part of
+      it. ``version`` is the JSON integer 1.
+    * Digests are 64 lowercase hex characters. Names are non empty strings.
+    * ``total_gas_used`` and each result's ``index``, ``gas_used`` and ``sequence_number``
+      are integers in ``0..=MAX_SAFE_INTEGER``. Each ``index`` equals its position and the
+      total equals the sum of the result gas.
+    * A result has exactly ``index``, ``status``, ``abort_code``, ``gas_used``,
+      ``sequence_number``, ``writes`` and ``events``. ``success`` carries ``abort_code``
+      null. ``abort`` and ``discard`` carry an integer in ``1..=MAX_SAFE_INTEGER``.
+    * A write has a non empty ``key`` and the optional ``value`` and ``deleted`` described
+      on ``StateWrite``. An event has exactly a non empty ``type`` and an object ``data``.
+    * Text (including object keys) must encode as UTF-8. Write values and event data
+      must be canonical JSON: null, booleans, safe integers, strings, arrays or objects.
+    """
 
     manifest_digest: str
     parent_state_root: str
@@ -588,7 +659,7 @@ class ResultReceipt:
         """
 
         return {
-            "version": 1,
+            "version": RECEIPT_VERSION,
             "manifest_digest": self.manifest_digest,
             "parent_state_root": self.parent_state_root,
             "final_state_root": self.final_state_root,
@@ -610,8 +681,9 @@ class ResultReceipt:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "ResultReceipt":
-        _require_keys(
+        raw = _require_wire_object(
             raw,
+            "receipt",
             (
                 "version",
                 "manifest_digest",
@@ -622,18 +694,25 @@ class ResultReceipt:
                 "transactions",
                 "total_gas_used",
             ),
-            "receipt",
         )
+        _require(
+            type(raw["version"]) is int and raw["version"] == RECEIPT_VERSION,
+            f"receipt.version: expected integer {RECEIPT_VERSION}",
+        )
+        for name in ("worker_name", "worker_version"):
+            _require_canonical_leaves(raw[name], f"receipt.{name}")
         return cls(
             manifest_digest=raw["manifest_digest"],
             parent_state_root=raw["parent_state_root"],
             final_state_root=raw["final_state_root"],
-            mode=raw.get("mode", "sequential_only"),
+            mode="sequential_only",
             worker_name=raw["worker_name"],
             worker_version=raw["worker_version"],
-            transactions=tuple(TransactionResult.from_dict(item) for item in raw["transactions"]),
+            transactions=tuple(
+                TransactionResult.from_dict(item)
+                for item in _require_array(raw["transactions"], "receipt.transactions")
+            ),
             total_gas_used=raw["total_gas_used"],
-            metrics=raw.get("metrics", {}),
         )
 
     @property

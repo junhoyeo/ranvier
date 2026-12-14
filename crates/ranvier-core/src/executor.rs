@@ -234,7 +234,7 @@ impl ReferenceExecutor {
     }
 
     fn check_parent_state(&self, manifest: &InputManifest, state: &Json) -> Result<(), ExecError> {
-        check_entry_ids(state)?;
+        check_snapshot_shape(state)?;
         let root = state::state_root(state);
         if root != manifest.parent_state_root {
             return Err(ExecError::new(format!(
@@ -311,7 +311,7 @@ impl ReferenceExecutor {
         state: &'a Json,
     ) -> Result<impl Fn(&Transaction) -> (TransactionResult, TransactionTrace) + Sync + 'a, ExecError> {
         self.check_manifest(manifest)?;
-        check_entry_ids(state)?;
+        check_snapshot_shape(state)?;
         let context = Context { manifest, block: &manifest.block_context };
         Ok(move |transaction: &Transaction| {
             let (result, reads) = self.execute_one(&context, transaction, state);
@@ -423,7 +423,7 @@ impl ReferenceExecutor {
         results: Vec<TransactionResult>,
         mode: Mode,
     ) -> Result<ExecutionOutcome, ExecError> {
-        let total_gas_used = results.iter().map(|item| item.gas_used).sum();
+        let total_gas_used = crate::models::checked_total_gas(&results)?;
         let receipt = ResultReceipt {
             manifest_digest: manifest.digest(),
             parent_state_root: state::state_root(parent_state),
@@ -1103,12 +1103,25 @@ fn lookup(state: &Json, key: &str) -> Json {
     cursor.clone()
 }
 
-fn check_entry_ids(state: &Json) -> Result<(), ExecError> {
+fn check_snapshot_shape(state: &Json) -> Result<(), ExecError> {
+    let sections = state
+        .as_object()
+        .ok_or_else(|| ExecError::new("state: expected an object"))?;
+    if let Some(name) = sections
+        .keys()
+        .find(|k| !state::SECTIONS.contains(&k.as_str()))
+    {
+        return Err(ExecError::new(format!("state: unknown section {name}")));
+    }
     for section in state::SECTIONS {
-        if let Some(value) = state.get(section) {
-            let entries = value.as_object().ok_or_else(|| ExecError::new(format!("state.{section}: expected an object")))?;
+        if let Some(value) = sections.get(section) {
+            let entries = value
+                .as_object()
+                .ok_or_else(|| ExecError::new(format!("state.{section}: expected an object")))?;
             if entries.keys().any(|key| key.contains('/')) {
-                return Err(ExecError::new("state: entry identifiers cannot contain the write path separator '/'"));
+                return Err(ExecError::new(
+                    "state: entry identifiers cannot contain the write path separator '/'",
+                ));
             }
         }
     }
@@ -1335,6 +1348,27 @@ mod tests {
         let outcome = ReferenceExecutor::default().execute(&manifest, &state, Mode::BothComparison).unwrap();
         assert_eq!(outcome.receipt.transactions[0].abort_code, Some(abort::PAYLOAD_MALFORMED));
         assert_eq!(outcome.final_state, state);
+    }
+
+    #[test]
+    fn reference_snapshots_must_be_objects_with_known_section_names() {
+        let valid = state_fixture();
+        let manifest = manifest_for(&valid, vec![("alice", 0, transfer_payload("bob", 1))]);
+        let mut unknown = valid.clone();
+        unknown
+            .as_object_mut()
+            .unwrap()
+            .insert("unexpected".into(), Json::object());
+        let engine = ReferenceExecutor::default();
+        for (state, expected) in [
+            (unknown, "unknown section"),
+            (Json::Null, "expected an object"),
+        ] {
+            let error = engine
+                .execute(&manifest, &state, Mode::SequentialOnly)
+                .unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 
     #[test]
