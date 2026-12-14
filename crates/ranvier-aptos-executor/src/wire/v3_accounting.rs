@@ -3,8 +3,8 @@
 use anyhow::{ensure, Context, Result};
 use aptos_types::{
     account_config::{
-        CoinInfoResource, FungibleStoreResource, ObjectCoreResource,
-        ObjectGroupResource, TypeInfoResource,
+        CoinInfoResource, FungibleStoreResource, ObjectCoreResource, ObjectGroupResource,
+        TypeInfoResource,
     },
     state_store::{state_key::StateKey, table::TableHandle, TStateView},
 };
@@ -72,12 +72,14 @@ fn group(
 }
 
 fn member<T: DeserializeOwned>(group: &ObjectGroupResource, tag: StructTag) -> Result<T> {
-    Ok(bcs::from_bytes(
-        group
-            .group
-            .get(&tag)
-            .with_context(|| format!("missing accounting group member {}", tag.to_canonical_string()))?,
-    )?)
+    Ok(bcs::from_bytes(group.group.get(&tag).with_context(
+        || {
+            format!(
+                "missing accounting group member {}",
+                tag.to_canonical_string()
+            )
+        },
+    )?)?)
 }
 
 pub fn read(state: &impl TStateView<Key = StateKey>) -> Result<Accounting> {
@@ -174,19 +176,24 @@ pub fn read(state: &impl TStateView<Key = StateKey>) -> Result<Accounting> {
     // supply is inline; accepting the legacy concurrent layout would weaken
     // the same invariant in the genesis/profile builders.
     let inline = metadata.group.get(&"0x1::fungible_asset::Supply".parse()?);
-    let concurrent = metadata.group.get(&"0x1::fungible_asset::ConcurrentSupply".parse()?);
+    let concurrent = metadata
+        .group
+        .get(&"0x1::fungible_asset::ConcurrentSupply".parse()?);
     let fungible = match (inline, concurrent) {
         (Some(bytes), None) => {
             let (current, maximum): (u128, Option<u128>) = bcs::from_bytes(bytes)?;
-            ensure!(maximum.is_none_or(|limit| current <= limit), "fungible supply exceeds maximum");
+            ensure!(
+                maximum.is_none_or(|limit| current <= limit),
+                "fungible supply exceeds maximum"
+            );
             current
         }
         _ => anyhow::bail!("v3 requires only inline fungible supply"),
     };
     ensure!(
         !metadata
-                .group
-                .contains_key(&"0x1::fungible_asset::DeriveSupply".parse()?)
+            .group
+            .contains_key(&"0x1::fungible_asset::DeriveSupply".parse()?)
             && !metadata
                 .group
                 .contains_key(&"0x1::fungible_asset::DispatchFunctionStore".parse()?),

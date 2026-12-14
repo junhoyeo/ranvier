@@ -62,7 +62,7 @@ fn captures_present_absent_and_unread_write_keys() -> Result<()> {
         &view.0,
         root,
         trace.accessed_keys()?,
-        &[output.clone()],
+        std::slice::from_ref(&output),
         limits,
     )?;
     assert!(export(&view.0, root, Default::default(), &[], limits).is_err());
@@ -70,7 +70,7 @@ fn captures_present_absent_and_unread_write_keys() -> Result<()> {
         &view.0,
         root,
         trace.accessed_keys()?,
-        &[output.clone()],
+        std::slice::from_ref(&output),
         CaptureLimits {
             max_rows: 2,
             ..limits
@@ -81,7 +81,7 @@ fn captures_present_absent_and_unread_write_keys() -> Result<()> {
         &view.0,
         root,
         trace.accessed_keys()?,
-        &[output.clone()],
+        std::slice::from_ref(&output),
         CaptureLimits {
             max_bytes: bytes.len() - 1,
             ..limits

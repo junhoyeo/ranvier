@@ -63,7 +63,7 @@ fn row(
     let leaf = proof.leaf();
     Ok(json!({"label": label, "exists": expected.is_some(),
         "physical_key": hex(key.encoded()),
-        "persisted_state_value": expected.map(|v| bcs::to_bytes(v)).transpose()?.map(|v| hex(&v)),
+        "persisted_state_value": expected.map(bcs::to_bytes).transpose()?.map(|v| hex(&v)),
         "proof": {"hasLeaf": leaf.is_some(),
             "leafKey": leaf.as_ref().map(|v| hex(v.key().as_ref())),
             "leafValueHash": leaf.as_ref().map(|v| hex(v.value_hash().as_ref())),

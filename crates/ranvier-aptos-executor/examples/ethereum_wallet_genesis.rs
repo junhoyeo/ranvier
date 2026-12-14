@@ -143,7 +143,10 @@ fn main() -> Result<()> {
         )
         .values
         .map_err(|e| anyhow::anyhow!("gas metadata {function}: {e:?}"))?;
-        ensure!(values == vec![expected], "unexpected gas metadata {function}");
+        ensure!(
+            values == vec![expected],
+            "unexpected gas metadata {function}"
+        );
     }
     ensure!(
         state.get_module(&"0x1::aptos_coin".parse()?)?.is_none(),

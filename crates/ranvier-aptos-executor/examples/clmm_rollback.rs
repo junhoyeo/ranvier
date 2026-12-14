@@ -439,10 +439,10 @@ fn check_exported_swap(
 
 // Capture full resource bytes and every row in both pool tables, not only the
 // pool's table handles. Position resources are independent state keys.
-fn application_rows(
-    state: &InMemoryStateStore,
-    user: AccountAddress,
-) -> Result<(Vec<Vec<u8>>, BTreeMap<StateKey, Vec<u8>>)> {
+/// Read-back view of a user's positions and their resource bytes.
+type PositionsView = (Vec<Vec<u8>>, BTreeMap<StateKey, Vec<u8>>);
+
+fn application_rows(state: &InMemoryStateStore, user: AccountAddress) -> Result<PositionsView> {
     let positions: Vec<AccountAddress> = bcs::from_bytes(&view(state, "positions", vec![])?[0])?;
     let pool_bytes = snapshot(state, user)?.1;
     let pool: PoolState = bcs::from_bytes(&pool_bytes)?;

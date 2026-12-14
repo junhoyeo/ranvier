@@ -1,13 +1,19 @@
-use ranvier_core::sha256::{hex, sha256, Sha256};
+use ranvier_core::sha256::{hex, sha256};
+
+/// One named `Statement` mutation used by the wire-negative controls.
+type StatementMutation = (&'static str, fn(&mut Statement));
 use ranvier_core::tao_statement::{
-    inclusion_for, outbox_root, verify_inclusion, Admission, AcceptedHead, DepositRecord, Kind,
+    inclusion_for, outbox_root, verify_inclusion, AcceptedHead, Admission, DepositRecord, Kind,
     Obligation, Statement, TaoBoundary, EMPTY_OUTBOX_ROOT,
 };
 
 #[test]
 fn proof_system_v61_shared_vector() {
     let expected = include_str!("../../../contracts/tao-proof/test/vectors/proof-system-v61.hex");
-    assert_eq!(format!("0x{}", hex(&ranvier_core::tao_statement::sp1_groth16_v61())), expected.trim());
+    assert_eq!(
+        format!("0x{}", hex(&ranvier_core::tao_statement::sp1_groth16_v61())),
+        expected.trim()
+    );
 }
 
 fn d(n: u8) -> [u8; 32] {
@@ -21,15 +27,21 @@ fn wide(n: u8) -> u128 {
 fn vector(name: &str) -> Vec<u8> {
     let text = match name {
         "leaf" => include_str!("../../../contracts/tao-proof/test/vectors/leaf.hex"),
-        "proof-system" => include_str!("../../../contracts/tao-proof/test/vectors/proof-system.hex"),
+        "proof-system" => {
+            include_str!("../../../contracts/tao-proof/test/vectors/proof-system.hex")
+        }
         "statement" => include_str!("../../../contracts/tao-proof/test/vectors/statement.hex"),
         "zero-statement" => {
             include_str!("../../../contracts/tao-proof/test/vectors/zero-statement.hex")
         }
-        "outbox-empty" => include_str!("../../../contracts/tao-proof/test/vectors/outbox-empty.hex"),
+        "outbox-empty" => {
+            include_str!("../../../contracts/tao-proof/test/vectors/outbox-empty.hex")
+        }
         "outbox-one" => include_str!("../../../contracts/tao-proof/test/vectors/outbox-one.hex"),
         "outbox-two" => include_str!("../../../contracts/tao-proof/test/vectors/outbox-two.hex"),
-        "outbox-three" => include_str!("../../../contracts/tao-proof/test/vectors/outbox-three.hex"),
+        "outbox-three" => {
+            include_str!("../../../contracts/tao-proof/test/vectors/outbox-three.hex")
+        }
         "outbox-five" => include_str!("../../../contracts/tao-proof/test/vectors/outbox-five.hex"),
         "outbox-three-leaf-2" => {
             include_str!("../../../contracts/tao-proof/test/vectors/outbox-three-leaf-2.hex")
@@ -115,7 +127,7 @@ fn fixture_leaf(i: u64) -> Obligation {
         height: 0x0102030405060708,
         index: i,
         intent: d(60 + i as u8),
-        kind: if i % 2 == 0 {
+        kind: if i.is_multiple_of(2) {
             Kind::Withdrawal
         } else {
             Kind::DepositRefund
@@ -128,11 +140,17 @@ fn fixture_leaf(i: u64) -> Obligation {
 #[test]
 fn intent_domains_match_vectors() {
     assert_eq!(
-        hex(&ranvier_core::tao_statement::withdrawal_intent(&d(1), &d(81))),
+        hex(&ranvier_core::tao_statement::withdrawal_intent(
+            &d(1),
+            &d(81)
+        )),
         hex(&vector("intent-withdrawal"))
     );
     assert_eq!(
-        hex(&ranvier_core::tao_statement::deposit_refund_intent(&d(1), 0)),
+        hex(&ranvier_core::tao_statement::deposit_refund_intent(
+            &d(1),
+            0
+        )),
         hex(&vector("intent-deposit-refund"))
     );
     let a = ranvier_core::tao_statement::withdrawal_intent(&d(1), &d(81));
@@ -218,21 +236,39 @@ fn inclusion_proofs_match_vectors_and_fail_closed() {
     let root5 = outbox_root(&five).unwrap();
 
     let leaf2 = fixture_leaf(2);
-    assert_eq!(hex(leaf2.bytes().as_ref().unwrap()), hex(&vector("outbox-three-leaf-2")));
+    assert_eq!(
+        hex(leaf2.bytes().as_ref().unwrap()),
+        hex(&vector("outbox-three-leaf-2"))
+    );
     let proof = inclusion_for(&three, 2).unwrap();
-    assert_eq!(hex(&proof.siblings.concat()), hex(&vector("outbox-three-witness-2")));
+    assert_eq!(
+        hex(&proof.siblings.concat()),
+        hex(&vector("outbox-three-witness-2"))
+    );
     assert!(verify_inclusion(&root3, 3, &leaf2, &proof));
 
     let leaf1 = fixture_leaf(1);
     let proof1 = inclusion_for(&five, 1).unwrap();
-    assert_eq!(hex(leaf1.bytes().as_ref().unwrap()), hex(&vector("outbox-five-leaf-1")));
-    assert_eq!(hex(&proof1.siblings.concat()), hex(&vector("outbox-five-witness-1")));
+    assert_eq!(
+        hex(leaf1.bytes().as_ref().unwrap()),
+        hex(&vector("outbox-five-leaf-1"))
+    );
+    assert_eq!(
+        hex(&proof1.siblings.concat()),
+        hex(&vector("outbox-five-witness-1"))
+    );
     assert!(verify_inclusion(&root5, 5, &leaf1, &proof1));
 
     let leaf4 = fixture_leaf(4);
     let proof4 = inclusion_for(&five, 4).unwrap();
-    assert_eq!(hex(leaf4.bytes().as_ref().unwrap()), hex(&vector("outbox-five-leaf-4")));
-    assert_eq!(hex(&proof4.siblings.concat()), hex(&vector("outbox-five-witness-4")));
+    assert_eq!(
+        hex(leaf4.bytes().as_ref().unwrap()),
+        hex(&vector("outbox-five-leaf-4"))
+    );
+    assert_eq!(
+        hex(&proof4.siblings.concat()),
+        hex(&vector("outbox-five-witness-4"))
+    );
     assert!(verify_inclusion(&root5, 5, &leaf4, &proof4));
 
     // Fail-closed: wrong root, wrong tree size, tampered leaf, wrong index,
@@ -501,27 +537,34 @@ fn admission_accepts_the_continuous_transition() {
 #[test]
 fn admission_rejects_every_single_field_mutation() {
     let fixture = admitted();
-    let mutations: Vec<(&str, fn(&mut Statement))> = vec![
+    let mutations: Vec<StatementMutation> = vec![
         ("instance", |s: &mut Statement| s.instance = d(9)),
         ("vkey", |s: &mut Statement| s.vkey = d(9)),
         ("proof system", |s: &mut Statement| s.proof_system = d(9)),
-        ("execution spec", |s: &mut Statement| s.execution_spec = d(9)),
+        ("execution spec", |s: &mut Statement| {
+            s.execution_spec = d(9)
+        }),
         ("fee policy", |s: &mut Statement| s.fee_policy = d(9)),
         ("mode", |s: &mut Statement| s.mode = 2),
         ("epoch regression", |s: &mut Statement| s.epoch = 1),
         ("height", |s: &mut Statement| s.height = 2),
         ("predecessor", |s: &mut Statement| s.predecessor = d(9)),
         ("old boundary", |s: &mut Statement| s.old.supply = 1),
-        ("pre state root", |s: &mut Statement| s.pre_state_root = d(9)),
+        ("pre state root", |s: &mut Statement| {
+            s.pre_state_root = d(9)
+        }),
         ("pre version", |s: &mut Statement| s.pre_version = 101),
         ("kept above input", |s: &mut Statement| s.kept_count = 5),
-        ("version not kept count", |s: &mut Statement| s.post_version = 103),
+        ("version not kept count", |s: &mut Statement| {
+            s.post_version = 103
+        }),
         ("tao effects", |s: &mut Statement| s.tao_effects = d(9)),
-        ("deposits count decrease", |s: &mut Statement| s.new.deposits_count = 0),
-        (
-            "deposits cumulative decrease",
-            |s: &mut Statement| s.new.deposits_cumulative = 0,
-        ),
+        ("deposits count decrease", |s: &mut Statement| {
+            s.new.deposits_count = 0
+        }),
+        ("deposits cumulative decrease", |s: &mut Statement| {
+            s.new.deposits_cumulative = 0
+        }),
         ("supply mismatch", |s: &mut Statement| s.new.supply = 4),
         ("issued withdrawals decrease", |s: &mut Statement| {
             s.new.issued_withdrawals = 1
@@ -535,7 +578,9 @@ fn admission_rejects_every_single_field_mutation() {
         ("refund exceeds consumed", |s: &mut Statement| {
             s.new.issued_deposit_refunds = 9
         }),
-        ("outbox count zero with root", |s: &mut Statement| s.outbox_count = 0),
+        ("outbox count zero with root", |s: &mut Statement| {
+            s.outbox_count = 0
+        }),
         ("outbox nonzero with zero root", |s: &mut Statement| {
             s.outbox_root = EMPTY_OUTBOX_ROOT
         }),
@@ -565,10 +610,7 @@ fn admission_rejects_missing_or_mismatched_deposit_records() {
             digest: [1; 32],
             ..record
         }),
-        Some(DepositRecord {
-            count: 1,
-            ..record
-        }),
+        Some(DepositRecord { count: 1, ..record }),
     ] {
         let admission = Admission {
             old_deposit_record: bad,
@@ -656,16 +698,51 @@ fn genesis_with_supply_is_modeling_only() {
 
 #[test]
 fn local_publication_v2_vectors() {
-    use ranvier_core::tao_statement::{LocalPublication, publication_public_values};
-    fn word(n: u8) -> [u8; 32] { let mut v = [0; 32]; v[31] = n; v }
-    let mut vault = [0; 20]; vault[19] = 7;
-    let p = LocalPublication { chain_id: word(42), vault, instance: d(3), ordered_inputs: d(4), input_count: 5,
-        predecessor: d(6), epoch: 7, mode: 0, visible_count: 8, height: word(9), timestamp: word(10), cutoff: word(11) };
+    use ranvier_core::tao_statement::{publication_public_values, LocalPublication};
+    fn word(n: u8) -> [u8; 32] {
+        let mut v = [0; 32];
+        v[31] = n;
+        v
+    }
+    let mut vault = [0; 20];
+    vault[19] = 7;
+    let p = LocalPublication {
+        chain_id: word(42),
+        vault,
+        instance: d(3),
+        ordered_inputs: d(4),
+        input_count: 5,
+        predecessor: d(6),
+        epoch: 7,
+        mode: 0,
+        visible_count: 8,
+        height: word(9),
+        timestamp: word(10),
+        cutoff: word(11),
+    };
     let decode = |s: &str| -> Vec<u8> {
         let s = s.trim().strip_prefix("0x").unwrap();
-        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i+2], 16).unwrap()).collect()
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
     };
-    assert_eq!(p.bytes(), decode(include_str!("../../../contracts/tao-proof/test/vectors/local-publication.hex")));
-    assert_eq!(p.id().to_vec(), decode(include_str!("../../../contracts/tao-proof/test/vectors/local-publication-id.hex")));
-    assert_eq!(publication_public_values(&p.id(), &Statement::default()), decode(include_str!("../../../contracts/tao-proof/test/vectors/local-public-values.hex")));
+    assert_eq!(
+        p.bytes(),
+        decode(include_str!(
+            "../../../contracts/tao-proof/test/vectors/local-publication.hex"
+        ))
+    );
+    assert_eq!(
+        p.id().to_vec(),
+        decode(include_str!(
+            "../../../contracts/tao-proof/test/vectors/local-publication-id.hex"
+        ))
+    );
+    assert_eq!(
+        publication_public_values(&p.id(), &Statement::default()),
+        decode(include_str!(
+            "../../../contracts/tao-proof/test/vectors/local-public-values.hex"
+        ))
+    );
 }

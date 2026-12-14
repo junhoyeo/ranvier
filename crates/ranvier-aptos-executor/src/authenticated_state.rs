@@ -59,27 +59,42 @@ impl WitnessState {
     }
     /// Canonical witness shape, after every opening and sidecar was verified.
     pub fn shape(&self) -> (usize, usize) {
-        (self.rows.len(), self.rows.values().map(|row| row.internal_children.len()).sum())
+        (
+            self.rows.len(),
+            self.rows
+                .values()
+                .map(|row| row.internal_children.len())
+                .sum(),
+        )
     }
     /// Module identities and byte hashes from rows authenticated by this
     /// witness. Authentication does not establish prior verifier validity.
-    pub fn authenticated_module_rows(&self) -> Vec<(move_core_types::language_storage::ModuleId, [u8; 32])> {
+    pub fn authenticated_module_rows(
+        &self,
+    ) -> Vec<(move_core_types::language_storage::ModuleId, [u8; 32])> {
         use aptos_types::state_store::state_key::inner::StateKeyInner;
-        self.rows.iter().filter_map(|(key, row)| {
-            let value = row.value.as_ref()?;
-            match key.inner() {
-                StateKeyInner::AccessPath(path) => {
-                    let module_id = path.try_get_module_id()?;
-                    Some((module_id, *HashValue::sha3_256_of(value.bytes()).as_ref()))
+        self.rows
+            .iter()
+            .filter_map(|(key, row)| {
+                let value = row.value.as_ref()?;
+                match key.inner() {
+                    StateKeyInner::AccessPath(path) => {
+                        let module_id = path.try_get_module_id()?;
+                        Some((module_id, *HashValue::sha3_256_of(value.bytes()).as_ref()))
+                    }
+                    _ => None,
                 }
-                _ => None,
-            }
-        }).collect()
+            })
+            .collect()
     }
 
     /// Hashes retained for the fixed payment profile's diagnostic checks.
     pub fn module_row_hashes(&self) -> Result<Vec<HashValue>> {
-        Ok(self.authenticated_module_rows().into_iter().map(|(_, hash)| HashValue::new(hash)).collect())
+        Ok(self
+            .authenticated_module_rows()
+            .into_iter()
+            .map(|(_, hash)| HashValue::new(hash))
+            .collect())
     }
 
     /// Derive the effective verifier/deserializer identity from authenticated
@@ -89,10 +104,15 @@ impl WitnessState {
     #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
     pub fn diagnostic_verifier_identity(&self) -> Result<move_vm_runtime::VerifierIdentity> {
         use aptos_types::on_chain_config::{Features, GasScheduleV2, OnChainConfig};
-        let features = Features::fetch_config(self).ok_or_else(|| anyhow::anyhow!("missing or invalid Features"))?;
-        let gas = GasScheduleV2::fetch_config(self).ok_or_else(|| anyhow::anyhow!("missing or invalid GasScheduleV2"))?;
+        let features = Features::fetch_config(self)
+            .ok_or_else(|| anyhow::anyhow!("missing or invalid Features"))?;
+        let gas = GasScheduleV2::fetch_config(self)
+            .ok_or_else(|| anyhow::anyhow!("missing or invalid GasScheduleV2"))?;
         Ok(move_vm_runtime::VerifierIdentity::new(
-            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(gas.feature_version, &features),
+            aptos_vm_environment::prod_configs::aptos_prod_verifier_config(
+                gas.feature_version,
+                &features,
+            ),
             aptos_vm_environment::prod_configs::aptos_prod_deserializer_config(&features),
         ))
     }

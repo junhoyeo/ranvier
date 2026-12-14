@@ -77,7 +77,7 @@ fn field<'a>(v: &'a AnnotatedMoveStruct, name: &str) -> Result<&'a AnnotatedMove
         .map(|(_, v)| v)
         .context("missing annotated field")
 }
-fn nested<'a>(v: &'a AnnotatedMoveValue) -> Result<&'a AnnotatedMoveStruct> {
+fn nested(v: &AnnotatedMoveValue) -> Result<&AnnotatedMoveStruct> {
     match v {
         AnnotatedMoveValue::Struct(s) => Ok(s),
         _ => bail!("expected struct"),
@@ -632,7 +632,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 fn hex_to_bytes(s: &str) -> Result<Vec<u8>> {
-    ensure!(s.len() % 2 == 0, "invalid hex");
+    ensure!(s.len().is_multiple_of(2), "invalid hex");
     (0..s.len())
         .step_by(2)
         .map(|i| Ok(u8::from_str_radix(&s[i..i + 2], 16)?))

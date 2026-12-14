@@ -95,7 +95,7 @@ fn main() -> Result<()> {
         .get_resource::<aptos_types::account_config::AccountResource>(holding)?
         .ok_or_else(|| anyhow::anyhow!("missing holding account"))?;
     anyhow::ensure!(
-        account.authentication_key() == &[0u8; 32]
+        account.authentication_key() == [0u8; 32]
             && account.signer_capability_offer() == Some(holding)
             && account.rotation_capability_offer().is_none(),
         "unexpected holding account authority"

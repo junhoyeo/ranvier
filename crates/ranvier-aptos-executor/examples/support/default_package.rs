@@ -81,7 +81,11 @@ mod tests {
             deps: vec![],
             extension: None,
         };
-        fs::write(dir.0.join("package-metadata.bcs"), bcs::to_bytes(&metadata).unwrap()).unwrap();
+        fs::write(
+            dir.0.join("package-metadata.bcs"),
+            bcs::to_bytes(&metadata).unwrap(),
+        )
+        .unwrap();
         fs::create_dir(dir.0.join("bytecode_modules")).unwrap();
         for f in files {
             fs::write(dir.0.join(format!("bytecode_modules/{f}.mv")), f.as_bytes()).unwrap();

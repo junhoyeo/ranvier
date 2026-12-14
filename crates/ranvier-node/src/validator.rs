@@ -27,9 +27,7 @@ use crate::error::{Error, Result};
 use crate::execution::SharedBackend;
 use crate::keys::Hotkey;
 use crate::miner::SignedReceipt;
-use crate::subtensor::{
-    chain_commit_hash, normalize_weights,
-};
+use crate::subtensor::{chain_commit_hash, normalize_weights};
 use ranvier_core::executor::{Mode, TransactionTrace};
 use ranvier_core::json::Json;
 use ranvier_core::models::{
@@ -122,14 +120,8 @@ impl ReplaySummary {
         map.insert("mode".to_string(), Json::Str(self.mode.clone()));
         map.insert("workers".to_string(), Json::Int(self.workers));
         map.insert("waves".to_string(), Json::Int(self.waves));
-        map.insert(
-            "max_wave_size".to_string(),
-            Json::Int(self.max_wave_size),
-        );
-        map.insert(
-            "hint_verified".to_string(),
-            Json::Bool(self.hint_verified),
-        );
+        map.insert("max_wave_size".to_string(), Json::Int(self.max_wave_size));
+        map.insert("hint_verified".to_string(), Json::Bool(self.hint_verified));
         Json::Object(map)
     }
 }
@@ -282,10 +274,7 @@ impl WeightsCommit {
     pub fn to_json(&self) -> Json {
         let mut map = BTreeMap::new();
         map.insert("salt".to_string(), Json::Str(hex(&self.salt)));
-        map.insert(
-            "commitment".to_string(),
-            Json::Str(self.commitment.clone()),
-        );
+        map.insert("commitment".to_string(), Json::Str(self.commitment.clone()));
         map.insert("weights".to_string(), weights_json(&self.weights));
         Json::Object(map)
     }
@@ -375,9 +364,8 @@ impl Validator {
             ));
         }
         if signed.receipt.manifest_digest != manifest.digest() {
-            mismatches.push(
-                "receipt manifest digest does not match the batch under review".to_string(),
-            );
+            mismatches
+                .push("receipt manifest digest does not match the batch under review".to_string());
         }
         if !signed.verify(Some(&manifest.digest())) {
             mismatches.push(
@@ -418,27 +406,34 @@ impl Validator {
         let started = Instant::now();
         let (replayed, summary) = match mode {
             ReplayMode::Serial => {
-                let replay = match self
-                    .backend
-                    .execute(manifest, authoritative, Mode::SequentialOnly)
-                {
-                    Ok(outcome) => outcome,
-                    Err(error) => {
-                        mismatches.push(format!("replay failed: {}", error));
-                        return Ok(VerificationOutcome {
-                            accepted: false,
-                            mismatches,
-                            expected_digest: None,
-                            observed_digest: observed,
-                            replay_micros: started.elapsed().as_micros() as u64,
-                            replay: ReplaySummary::default(),
-                        });
-                    }
-                };
+                let replay =
+                    match self
+                        .backend
+                        .execute(manifest, authoritative, Mode::SequentialOnly)
+                    {
+                        Ok(outcome) => outcome,
+                        Err(error) => {
+                            mismatches.push(format!("replay failed: {}", error));
+                            return Ok(VerificationOutcome {
+                                accepted: false,
+                                mismatches,
+                                expected_digest: None,
+                                observed_digest: observed,
+                                replay_micros: started.elapsed().as_micros() as u64,
+                                replay: ReplaySummary::default(),
+                            });
+                        }
+                    };
                 (replay.receipt, ReplaySummary::default())
             }
             ReplayMode::Parallel { workers } => {
-                match self.parallel_replay(manifest, authoritative, signed, workers, &mut mismatches) {
+                match self.parallel_replay(
+                    manifest,
+                    authoritative,
+                    signed,
+                    workers,
+                    &mut mismatches,
+                ) {
                     Ok(result) => result,
                     Err(error) => {
                         mismatches.push(error.message.clone());
@@ -519,7 +514,8 @@ impl Validator {
         // Authoritative observed traces, one per transaction, in manifest order.
         // The schedule check below derives the conflict free schedule from what
         // actually happened during this replay, not from what the miner claimed.
-        let mut observed_traces: Vec<TransactionTrace> = Vec::with_capacity(manifest.transactions.len());
+        let mut observed_traces: Vec<TransactionTrace> =
+            Vec::with_capacity(manifest.transactions.len());
 
         for (position, wave) in hint.waves.iter().enumerate() {
             for index in wave {
@@ -530,12 +526,9 @@ impl Validator {
                     )));
                 }
             }
-            let executed =
-                execute_wave(self.backend.as_ref(), manifest, wave, &working, workers)?;
-            let observed: Vec<TransactionTrace> = executed
-                .iter()
-                .map(|item| item.2.clone())
-                .collect();
+            let executed = execute_wave(self.backend.as_ref(), manifest, wave, &working, workers)?;
+            let observed: Vec<TransactionTrace> =
+                executed.iter().map(|item| item.2.clone()).collect();
             if let Err(error) = hint.check_observed_wave(position, &observed) {
                 mismatches.push(error.message);
                 hint_verified = false;
@@ -828,18 +821,23 @@ fn execute_wave(
     std::thread::scope(|scope| -> Result<()> {
         let mut handles = Vec::new();
         for slice in wave.chunks(chunk) {
-            handles.push(scope.spawn(move || -> Result<Vec<(i64, TransactionResult, TransactionTrace)>> {
-                let mut local = Vec::with_capacity(slice.len());
-                for index in slice {
-                    let transaction = manifest
-                        .transactions
-                        .get(*index as usize)
-                        .ok_or_else(|| Error::validation(format!("hint: index {} is outside the batch", index)))?;
-                    let (result, trace) = run(transaction)?;
-                    local.push((*index, result, trace));
-                }
-                Ok(local)
-            }));
+            handles.push(scope.spawn(
+                move || -> Result<Vec<(i64, TransactionResult, TransactionTrace)>> {
+                    let mut local = Vec::with_capacity(slice.len());
+                    for index in slice {
+                        let transaction =
+                            manifest.transactions.get(*index as usize).ok_or_else(|| {
+                                Error::validation(format!(
+                                    "hint: index {} is outside the batch",
+                                    index
+                                ))
+                            })?;
+                        let (result, trace) = run(transaction)?;
+                        local.push((*index, result, trace));
+                    }
+                    Ok(local)
+                },
+            ));
         }
         for handle in handles {
             let part = handle
@@ -869,7 +867,11 @@ pub fn compare_receipts(expected: &ResultReceipt, observed: &ResultReceipt) -> V
         ));
         return mismatches;
     }
-    for (left, right) in expected.transactions.iter().zip(observed.transactions.iter()) {
+    for (left, right) in expected
+        .transactions
+        .iter()
+        .zip(observed.transactions.iter())
+    {
         mismatches.extend(compare_transactions(left, right));
     }
     if expected.total_gas_used != observed.total_gas_used {
@@ -950,11 +952,7 @@ pub struct CheckpointPublisher {
 }
 
 impl CheckpointPublisher {
-    pub fn new(
-        archive: Arc<Archive>,
-        netuid: u16,
-        validator_hotkey: impl Into<String>,
-    ) -> Self {
+    pub fn new(archive: Arc<Archive>, netuid: u16, validator_hotkey: impl Into<String>) -> Self {
         Self {
             archive,
             netuid,
@@ -996,7 +994,8 @@ impl CheckpointPublisher {
             .find(|entry| entry.final_state_root != ZERO_DIGEST)
             .map(|entry| entry.final_state_root.clone())
             .unwrap_or_else(|| ZERO_DIGEST.to_string());
-        let mut checkpoint = CheckpointManifest::new(self.netuid as i64, epoch, height, parent_checkpoint);
+        let mut checkpoint =
+            CheckpointManifest::new(self.netuid as i64, epoch, height, parent_checkpoint);
         checkpoint.state_root = state_root_value;
         checkpoint.entries = entries;
         checkpoint.total_transactions = total_transactions;
@@ -1007,7 +1006,10 @@ impl CheckpointPublisher {
     /// Persist a local checkpoint. No extrinsic is signed, submitted, or journaled.
     pub fn persist(
         &self,
-        scores: &[BatchScore], epoch: i64, height: i64, parent_checkpoint: &str,
+        scores: &[BatchScore],
+        epoch: i64,
+        height: i64,
+        parent_checkpoint: &str,
     ) -> Result<CheckpointManifest> {
         let checkpoint = self.build(scores, epoch, height, parent_checkpoint)?;
         self.archive.put_checkpoint(&checkpoint)?;
@@ -1039,8 +1041,14 @@ pub fn weight_round(
     for (hotkey, value) in &totals {
         normalized.insert(hotkey.clone(), if max > 0.0 { value / max } else { 0.0 });
     }
-    let commitment = Validator::new(None, crate::execution::reference_backend(), DEFAULT_TAU_MS, DEFAULT_DEADLINE_MS, "validator")
-        .commit_weights(&normalized, None)?;
+    let commitment = Validator::new(
+        None,
+        crate::execution::reference_backend(),
+        DEFAULT_TAU_MS,
+        DEFAULT_DEADLINE_MS,
+        "validator",
+    )
+    .commit_weights(&normalized, None)?;
     let _ = (validator, netuid);
     Ok((normalized, commitment))
 }
@@ -1069,7 +1077,9 @@ mod tests {
             reference_backend(),
             CoordinatorConfig::default(),
         );
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 4).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 4)
+            .unwrap();
         coordinator.initialize(&workload.state).unwrap();
         let hotkey = Hotkey::from_seed(crate::keys::Scheme::Ed25519, [3u8; 32]).unwrap();
         let miner = Miner::new(
@@ -1081,7 +1091,10 @@ mod tests {
         (directory, archive, coordinator, miner)
     }
 
-    fn manifest_for(coordinator: &Coordinator, workload: &crate::workload::Workload) -> InputManifest {
+    fn manifest_for(
+        coordinator: &Coordinator,
+        workload: &crate::workload::Workload,
+    ) -> InputManifest {
         coordinator
             .compile_manifest(
                 &workload.transactions,
@@ -1097,7 +1110,9 @@ mod tests {
     #[test]
     fn a_correct_receipt_is_accepted() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 4).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 4)
+            .unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let signed = miner.execute_batch(&manifest, &workload.state).unwrap();
         let validator = Validator::new(
@@ -1107,22 +1122,30 @@ mod tests {
             DEFAULT_DEADLINE_MS,
             "validator:test",
         );
-        let outcome = validator.verify(&signed, &manifest, Some(&workload.state)).unwrap();
+        let outcome = validator
+            .verify(&signed, &manifest, Some(&workload.state))
+            .unwrap();
         assert!(outcome.accepted, "mismatches: {:?}", outcome.mismatches);
-        assert_eq!(outcome.expected_digest.as_deref(), Some(signed.output_digest.as_str()));
+        assert_eq!(
+            outcome.expected_digest.as_deref(),
+            Some(signed.output_digest.as_str())
+        );
     }
 
     #[test]
     fn a_receipt_with_a_tampered_gas_field_is_rejected() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 4).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 4)
+            .unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let mut signed = miner.execute_batch(&manifest, &workload.state).unwrap();
         signed.receipt.transactions[0].gas_used += 1;
         signed.receipt.total_gas_used += 1;
         signed.output_digest = signed.receipt.digest();
         // Re-sign so only the semantic field differs.
-        let message = crate::keys::attestation_message(&signed.input_digest, &signed.output_digest).unwrap();
+        let message =
+            crate::keys::attestation_message(&signed.input_digest, &signed.output_digest).unwrap();
         signed.signature = miner.hotkey().sign_hex(&message);
         let validator = Validator::new(
             Some(archive),
@@ -1131,7 +1154,9 @@ mod tests {
             DEFAULT_DEADLINE_MS,
             "validator:test",
         );
-        let outcome = validator.verify(&signed, &manifest, Some(&workload.state)).unwrap();
+        let outcome = validator
+            .verify(&signed, &manifest, Some(&workload.state))
+            .unwrap();
         assert!(!outcome.accepted);
         assert!(outcome.mismatches.iter().any(|item| item.contains("gas")));
     }
@@ -1139,7 +1164,9 @@ mod tests {
     #[test]
     fn a_missing_abort_is_rejected() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(5).build("policy_violation_traps", 5).unwrap();
+        let workload = WorkloadGenerator::new(5)
+            .build("policy_violation_traps", 5)
+            .unwrap();
         coordinator.initialize(&workload.state).unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let mut signed = miner.execute_batch(&manifest, &workload.state).unwrap();
@@ -1149,7 +1176,8 @@ mod tests {
             result.abort_code = None;
         }
         signed.output_digest = signed.receipt.digest();
-        let message = crate::keys::attestation_message(&signed.input_digest, &signed.output_digest).unwrap();
+        let message =
+            crate::keys::attestation_message(&signed.input_digest, &signed.output_digest).unwrap();
         signed.signature = miner.hotkey().sign_hex(&message);
         let validator = Validator::new(
             Some(archive),
@@ -1158,15 +1186,22 @@ mod tests {
             DEFAULT_DEADLINE_MS,
             "validator:test",
         );
-        let outcome = validator.verify(&signed, &manifest, Some(&workload.state)).unwrap();
+        let outcome = validator
+            .verify(&signed, &manifest, Some(&workload.state))
+            .unwrap();
         assert!(!outcome.accepted);
-        assert!(outcome.mismatches.iter().any(|item| item.contains("status")));
+        assert!(outcome
+            .mismatches
+            .iter()
+            .any(|item| item.contains("status")));
     }
 
     #[test]
     fn a_forged_signature_is_rejected_before_replay() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 4).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 4)
+            .unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let mut signed = miner.execute_batch(&manifest, &workload.state).unwrap();
         signed.signature = "00".repeat(64);
@@ -1177,9 +1212,14 @@ mod tests {
             DEFAULT_DEADLINE_MS,
             "validator:test",
         );
-        let outcome = validator.verify(&signed, &manifest, Some(&workload.state)).unwrap();
+        let outcome = validator
+            .verify(&signed, &manifest, Some(&workload.state))
+            .unwrap();
         assert!(!outcome.accepted);
-        assert!(outcome.mismatches.iter().any(|item| item.contains("attestation")));
+        assert!(outcome
+            .mismatches
+            .iter()
+            .any(|item| item.contains("attestation")));
     }
 
     #[test]
@@ -1267,7 +1307,9 @@ mod tests {
     #[test]
     fn the_score_uses_the_measured_latency_and_keeps_the_claim_for_audit() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 4).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 4)
+            .unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let signed = miner.execute_batch(&manifest, &workload.state).unwrap();
         let validator = Validator::new(
@@ -1280,7 +1322,13 @@ mod tests {
         let mut claimed = signed.clone();
         claimed.latency_ms = 1;
         let score = validator
-            .evaluate(&claimed, &manifest, "independent_transfers", 500, Some(&workload.state))
+            .evaluate(
+                &claimed,
+                &manifest,
+                "independent_transfers",
+                500,
+                Some(&workload.state),
+            )
             .unwrap();
         assert_eq!(score.latency_ms, 500);
         assert_eq!(score.claimed_latency_ms, 1);
@@ -1290,7 +1338,9 @@ mod tests {
     #[test]
     fn the_checkpoint_contains_only_accepted_batches() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 4).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 4)
+            .unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let signed = miner.execute_batch(&manifest, &workload.state).unwrap();
         let validator = Validator::new(
@@ -1301,7 +1351,13 @@ mod tests {
             "validator:test",
         );
         let accepted = validator
-            .evaluate(&signed, &manifest, "independent_transfers", 120, Some(&workload.state))
+            .evaluate(
+                &signed,
+                &manifest,
+                "independent_transfers",
+                120,
+                Some(&workload.state),
+            )
             .unwrap();
         let mut rejected = accepted.clone();
         rejected.outcome.accepted = false;
@@ -1310,7 +1366,10 @@ mod tests {
             .build(&[accepted.clone(), rejected], 0, 1, ZERO_DIGEST)
             .unwrap();
         assert_eq!(checkpoint.entries.len(), 1);
-        assert_eq!(checkpoint.entries[0].manifest_digest, accepted.manifest_digest);
+        assert_eq!(
+            checkpoint.entries[0].manifest_digest,
+            accepted.manifest_digest
+        );
         assert_eq!(checkpoint.total_transactions, 4);
         assert!(checkpoint.state_root != ZERO_DIGEST);
     }
@@ -1318,7 +1377,9 @@ mod tests {
     #[test]
     fn a_parallel_replay_needs_an_execution_hint() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 4).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 4)
+            .unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let mut signed = miner.execute_batch(&manifest, &workload.state).unwrap();
         signed.hint = None;
@@ -1347,10 +1408,15 @@ mod tests {
     #[test]
     fn a_parallel_replay_reproduces_the_serial_receipt() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 8).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 8)
+            .unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let signed = miner.execute_batch(&manifest, &workload.state).unwrap();
-        assert!(signed.hint.is_some(), "the miner publishes a hint by default");
+        assert!(
+            signed.hint.is_some(),
+            "the miner publishes a hint by default"
+        );
         let validator = Validator::new(
             Some(archive),
             reference_backend(),
@@ -1359,7 +1425,12 @@ mod tests {
             "validator:test",
         );
         let serial = validator
-            .verify_with(&signed, &manifest, Some(&workload.state), ReplayMode::Serial)
+            .verify_with(
+                &signed,
+                &manifest,
+                Some(&workload.state),
+                ReplayMode::Serial,
+            )
             .unwrap();
         let parallel = validator
             .verify_with(
@@ -1410,14 +1481,19 @@ mod tests {
             )
             .unwrap();
         assert!(!outcome.accepted);
-        assert!(outcome.mismatches.iter().any(|item| item.contains("conflict")));
+        assert!(outcome
+            .mismatches
+            .iter()
+            .any(|item| item.contains("conflict")));
         assert!(!outcome.replay.hint_verified);
     }
 
     #[test]
     fn an_unused_sender_keeps_its_sequence() {
         let (_directory, archive, coordinator, miner) = harness();
-        let workload = WorkloadGenerator::new(7).build("independent_transfers", 4).unwrap();
+        let workload = WorkloadGenerator::new(7)
+            .build("independent_transfers", 4)
+            .unwrap();
         let manifest = manifest_for(&coordinator, &workload);
         let signed = miner.execute_batch(&manifest, &workload.state).unwrap();
         let validator = Validator::new(
@@ -1427,7 +1503,9 @@ mod tests {
             DEFAULT_DEADLINE_MS,
             "validator:test",
         );
-        let outcome = validator.verify(&signed, &manifest, Some(&workload.state)).unwrap();
+        let outcome = validator
+            .verify(&signed, &manifest, Some(&workload.state))
+            .unwrap();
         assert!(outcome.accepted);
         let final_state =
             state::apply_result_writes(&workload.state, &signed.receipt.transactions).unwrap();

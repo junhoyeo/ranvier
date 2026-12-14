@@ -27,6 +27,7 @@ use super::chain184_sparse_alpha::{balance, supply};
 use super::*;
 use crate::vm::CheckedForExecution;
 use anyhow::bail;
+use aptos_types::write_set::TransactionWrite;
 use aptos_types::{
     account_address::create_resource_address,
     account_config::AccountResource,
@@ -41,7 +42,6 @@ use aptos_types::{
         ReplayProtector, TransactionPayload,
     },
 };
-use aptos_types::write_set::TransactionWrite;
 use move_core_types::{account_address::AccountAddress, language_storage::ModuleId};
 use std::collections::BTreeMap;
 
@@ -86,7 +86,11 @@ pub struct TransferAction {
 }
 
 pub fn auth_function() -> FunctionInfo {
-    FunctionInfo::new(AccountAddress::ONE, AUTH_MODULE.into(), AUTH_FUNCTION.into())
+    FunctionInfo::new(
+        AccountAddress::ONE,
+        AUTH_MODULE.into(),
+        AUTH_FUNCTION.into(),
+    )
 }
 
 /// BCS `vector<u8>` of the tag followed by the 20 raw wallet bytes.
@@ -178,8 +182,7 @@ fn admit_wallet(tx: &SignedTransaction, pins: &WalletPins) -> Result<Admitted> {
     let action_bytes: Vec<u8> = bcs::from_bytes(&entry.args()[0])?;
     let action: TransferAction = bcs::from_bytes(&action_bytes)?;
     ensure!(
-        bcs::to_bytes(&action)? == action_bytes
-            && bcs::to_bytes(&action_bytes)? == entry.args()[0],
+        bcs::to_bytes(&action)? == action_bytes && bcs::to_bytes(&action_bytes)? == entry.args()[0],
         "noncanonical transfer action"
     );
     // The proof carries the signed action and a 65-byte r||s||v signature.
@@ -259,7 +262,7 @@ fn admit_sponsored(tx: &SignedTransaction) -> Result<Admitted> {
 }
 
 fn ident(name: &str) -> Result<move_core_types::identifier::Identifier> {
-    Ok(move_core_types::identifier::Identifier::new(name)?)
+    move_core_types::identifier::Identifier::new(name)
 }
 
 fn parent_sequence(parent: &Parent, address: &AccountAddress) -> Result<u64> {
@@ -289,7 +292,10 @@ fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
     ];
     for output in outputs {
         for (key, _) in output.write_set().write_op_iter() {
-            ensure!(!fixed.contains(key), "profile, cursor, clock or registry write");
+            ensure!(
+                !fixed.contains(key),
+                "profile, cursor, clock or registry write"
+            );
             if let StateKeyInner::AccessPath(path) = key.inner() {
                 ensure!(path.try_get_module_id().is_none(), "module write");
             }
@@ -373,7 +379,10 @@ fn run(
     let mut admitted = Vec::with_capacity(txns.len());
     let mut checked = Vec::with_capacity(txns.len());
     for (index, tx) in txns.iter().enumerate() {
-        ensure!(tx.chain_id() == chain, "transaction {index}: chain mismatch");
+        ensure!(
+            tx.chain_id() == chain,
+            "transaction {index}: chain mismatch"
+        );
         let entry = match tx.authenticator_ref() {
             TransactionAuthenticator::FeePayer { .. } => admit_sponsored(tx),
             _ => admit_wallet(tx, pins),
@@ -418,8 +427,7 @@ fn run(
     let supply_before = supply(&parent)?;
     let mut effects = Vec::with_capacity(txns.len());
     let mut holding_inflow = 0u128;
-    for (((tx, output), entry), status) in txns.iter().zip(&outputs).zip(&admitted).zip(&statuses)
-    {
+    for (((tx, output), entry), status) in txns.iter().zip(&outputs).zip(&admitted).zip(&statuses) {
         ensure!(!output.has_new_epoch_event(), "epoch change");
         let fee = output
             .try_extract_fee_statement()?
@@ -651,7 +659,10 @@ fn execute_native_inner(
         for (key, op) in output.write_set().write_op_iter() {
             changes.insert(
                 bcs::to_bytes(key)?,
-                op.as_state_value().as_ref().map(bcs::to_bytes).transpose()?,
+                op.as_state_value()
+                    .as_ref()
+                    .map(bcs::to_bytes)
+                    .transpose()?,
             );
         }
     }

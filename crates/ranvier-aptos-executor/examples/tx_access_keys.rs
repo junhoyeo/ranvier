@@ -4,7 +4,7 @@
 use anyhow::{ensure, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
-    state_store::{state_key::StateKey, StateView, TStateView},
+    state_store::state_key::StateKey,
     transaction::{SignedTransaction, TransactionOutput},
 };
 use ranvier_aptos_executor::{authenticated_state::WitnessState, AptosExecutor, ExecutionSettings};
@@ -25,7 +25,8 @@ struct Batch {
 fn main() -> Result<()> {
     let witness_path = std::env::args().nth(1).expect("witness path");
     let envelope_path = std::env::args().nth(2).expect("envelope path");
-    let root = HashValue::from_hex("d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0")?;
+    let root =
+        HashValue::from_hex("d717761674bf55571bc33ac6bf20976512becd91fdb4055eca4da95e7d4714d0")?;
     let bytes = fs::read(witness_path)?;
     let envelope = fs::read(envelope_path)?;
     let state = WitnessState::new(root, 7, &bytes)?;
@@ -47,7 +48,11 @@ fn main() -> Result<()> {
     }
     let accessed: BTreeSet<StateKey> = state.accessed_keys()?;
     let missing = state.missing_keys()?;
-    println!("--- tx execution: accessed={} missing={}", accessed.len(), missing.len());
+    println!(
+        "--- tx execution: accessed={} missing={}",
+        accessed.len(),
+        missing.len()
+    );
     for key in &accessed {
         println!("    {:?}", key);
     }

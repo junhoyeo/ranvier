@@ -147,7 +147,8 @@ impl CompiledExecutionSpecV1 {
     pub fn digest(&self) -> &[u8; 32] {
         &self.digest
     }
-
+    // Exercised by the unit tests below; nothing on the lib path finalizes yet.
+    #[allow(dead_code)]
     pub(crate) fn qualify_for_finalization(self) -> anyhow::Result<QualifiedExecutionSpecV1> {
         self.spec.validate_for_finalization(&self.digest)?;
         Ok(QualifiedExecutionSpecV1(self))
@@ -1518,7 +1519,7 @@ mod tests {
         assert!(crate::vm::AptosExecutor::new_v3_draft(settings(), &spec, &pin).is_ok());
         let manager = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
         let guard = manager
-            .try_lock(&state, &config, metadata.clone())
+            .try_lock(&state, &config, metadata)
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         spec.check_v3_runtime_verifier(guard.environment())?;
         assert_eq!(guard.environment().vm_config().verifier_config, actual);
@@ -1535,13 +1536,13 @@ mod tests {
             .is_err());
         drop(guard);
         let drift = AptosModuleCacheManager::new_with_spec_verifier(altered.v3_verifier_config()?);
-        assert!(drift.try_lock(&state, &config, metadata.clone()).is_err());
+        assert!(drift.try_lock(&state, &config, metadata).is_err());
         let missing = AptosModuleCacheManager::new_with_spec_verifier(spec.v3_verifier_config()?);
         assert!(missing
             .try_lock(
                 &LabState(std::collections::HashMap::new()),
                 &config,
-                metadata.clone()
+                metadata
             )
             .is_err());
         let legacy = AptosModuleCacheManager::new();
@@ -1592,7 +1593,7 @@ mod tests {
             }
             let state = LabState(rows);
             let manager = AptosModuleCacheManager::new_with_spec_verifier(expected.clone());
-            let rejected = manager.try_lock(&state, &config, metadata.clone()).is_err();
+            let rejected = manager.try_lock(&state, &config, metadata).is_err();
             rejected
         };
         assert!(check(None));

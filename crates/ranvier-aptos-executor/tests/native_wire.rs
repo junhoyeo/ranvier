@@ -214,7 +214,7 @@ fn untimed_serial_transition_matches_native_for_success_abort_and_rejection() {
             bcs::from_bytes(&serial.outputs_bcs).unwrap();
         assert!(matches!(outputs[0].status(), TransactionStatus::Keep(_)));
     }
-    let bad = encode_batch(VERSION + 1, f.root, f.chain, &[f.valid.clone()]).unwrap();
+    let bad = encode_batch(VERSION + 1, f.root, f.chain, std::slice::from_ref(&f.valid)).unwrap();
     let serial_error = format!(
         "{:#}",
         execute_serial_transition(&f.parent, &bad).err().unwrap()

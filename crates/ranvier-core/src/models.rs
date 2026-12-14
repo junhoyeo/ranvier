@@ -102,7 +102,8 @@ pub fn require_fields<'a>(
     let object = require_object(value, name)?;
     if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
         return Err(ModelError::new(format!(
-            "{}: unknown field '{}'", name, key
+            "{}: unknown field '{}'",
+            name, key
         )));
     }
     Ok(object)
@@ -263,13 +264,22 @@ impl InputManifest {
         vm.insert("version".to_string(), Json::Str(self.vm.version.clone()));
 
         let mut policy = BTreeMap::new();
-        policy.insert("address".to_string(), Json::Str(self.policy_module.address.clone()));
-        policy.insert("module".to_string(), Json::Str(self.policy_module.module.clone()));
+        policy.insert(
+            "address".to_string(),
+            Json::Str(self.policy_module.address.clone()),
+        );
+        policy.insert(
+            "module".to_string(),
+            Json::Str(self.policy_module.module.clone()),
+        );
         policy.insert("version".to_string(), Json::Int(self.policy_module.version));
 
         let mut block = BTreeMap::new();
         block.insert("height".to_string(), Json::Int(self.block_context.height));
-        block.insert("hash".to_string(), Json::Str(self.block_context.hash.clone()));
+        block.insert(
+            "hash".to_string(),
+            Json::Str(self.block_context.hash.clone()),
+        );
         block.insert(
             "timestamp_secs".to_string(),
             Json::Int(self.block_context.timestamp_secs),
@@ -664,14 +674,22 @@ impl ResultReceipt {
             "final_state_root".to_string(),
             Json::Str(self.final_state_root.clone()),
         );
-        map.insert("worker_name".to_string(), Json::Str(self.worker_name.clone()));
+        map.insert(
+            "worker_name".to_string(),
+            Json::Str(self.worker_name.clone()),
+        );
         map.insert(
             "worker_version".to_string(),
             Json::Str(self.worker_version.clone()),
         );
         map.insert(
             "transactions".to_string(),
-            Json::Array(self.transactions.iter().map(TransactionResult::to_json).collect()),
+            Json::Array(
+                self.transactions
+                    .iter()
+                    .map(TransactionResult::to_json)
+                    .collect(),
+            ),
         );
         map.insert("total_gas_used".to_string(), Json::Int(self.total_gas_used));
         Json::Object(map)
@@ -821,7 +839,7 @@ mod tests {
         manifest.transactions[0].index = 3;
         let error =
             InputManifest::from_json(&crate::json::parse(&manifest.to_json().encode()).unwrap())
-            .unwrap_err();
+                .unwrap_err();
         assert!(error.to_string().contains("positionally"));
     }
 

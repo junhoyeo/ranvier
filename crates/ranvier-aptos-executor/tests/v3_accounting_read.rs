@@ -19,6 +19,8 @@ use move_core_types::{
 };
 pub use ranvier_aptos_executor::profile;
 use std::collections::BTreeMap;
+/// One named mutation applied to an `ObjectGroupResource` in the negative controls.
+type ObjectMutationCase = (&'static str, Box<dyn FnOnce(&mut ObjectGroupResource)>);
 
 type Aggregator = Option<(
     Option<(AccountAddress, AccountAddress, u128)>,
@@ -152,7 +154,11 @@ fn fixture() -> Fixture {
         bcs::to_bytes(&(23u128, Some(u128::MAX))).unwrap(),
     );
     state.put_group(AccountAddress::TEN, &metadata);
-    state.put_resource(AccountAddress::ONE, "0x1::coin::CoinConversionMap", &table());
+    state.put_resource(
+        AccountAddress::ONE,
+        "0x1::coin::CoinConversionMap",
+        &table(),
+    );
     state.put(
         StateKey::table_item(&table(), &bcs::to_bytes(&pair()).unwrap()),
         bcs::to_bytes(&AccountAddress::TEN).unwrap(),
@@ -213,7 +219,10 @@ fn aggregator_backed_coin_supply_is_read_from_its_cell() {
         None,
     )));
     state.put(
-        StateKey::table_item(&TableHandle(AccountAddress::ONE), AccountAddress::TEN.as_ref()),
+        StateKey::table_item(
+            &TableHandle(AccountAddress::ONE),
+            AccountAddress::TEN.as_ref(),
+        ),
         bcs::to_bytes(&17u128).unwrap(),
     );
     assert_eq!(read(&state).unwrap().supply, 40);
@@ -263,7 +272,11 @@ fn wrong_pairing_is_rejected() {
 
     for refs in [
         (None, None, Some(AccountAddress::TEN)),
-        (Some(AccountAddress::TEN), Some(AccountAddress::TEN), Some(AccountAddress::TEN)),
+        (
+            Some(AccountAddress::TEN),
+            Some(AccountAddress::TEN),
+            Some(AccountAddress::TEN),
+        ),
         (Some(AccountAddress::TEN), None, None),
     ] {
         let state = fixture().with_metadata(|g| {
@@ -339,70 +352,101 @@ fn secondary_holder_requires_untransferable_frozen_plain_backed_store() {
     let core_tag = ObjectCoreResource::struct_tag();
     let store_tag = FungibleStoreResource::struct_tag();
 
-    let cases: Vec<(&str, Box<dyn FnOnce(&mut ObjectGroupResource)>)> = vec![
-        ("missing marker", Box::new({
-            let marker = marker.clone();
-            move |g| {
-                g.group.remove(&marker);
-            }
-        })),
-        ("wrong owner", Box::new({
-            let core_tag = core_tag.clone();
-            move |g| {
-                g.group
-                    .insert(core_tag, core(AccountAddress::TEN, false));
-            }
-        })),
-        ("ungated transfer", Box::new({
-            let core_tag = core_tag.clone();
-            move |g| {
-                g.group.insert(core_tag, core(AccountAddress::ONE, true));
-            }
-        })),
-        ("missing object core", Box::new({
-            let core_tag = core_tag.clone();
-            move |g| {
-                g.group.remove(&core_tag);
-            }
-        })),
-        ("unfrozen store", Box::new({
-            let store_tag = store_tag.clone();
-            move |g| {
-                g.group.insert(store_tag, store(9, false));
-            }
-        })),
-        ("wrong metadata", Box::new({
-            let store_tag = store_tag.clone();
-            move |g| {
+    let cases: Vec<ObjectMutationCase> = vec![
+        (
+            "missing marker",
+            Box::new({
+                let marker = marker.clone();
+                move |g| {
+                    g.group.remove(&marker);
+                }
+            }),
+        ),
+        (
+            "wrong owner",
+            Box::new({
+                let core_tag = core_tag.clone();
+                move |g| {
+                    g.group.insert(core_tag, core(AccountAddress::TEN, false));
+                }
+            }),
+        ),
+        (
+            "ungated transfer",
+            Box::new({
+                let core_tag = core_tag.clone();
+                move |g| {
+                    g.group.insert(core_tag, core(AccountAddress::ONE, true));
+                }
+            }),
+        ),
+        (
+            "missing object core",
+            Box::new({
+                let core_tag = core_tag.clone();
+                move |g| {
+                    g.group.remove(&core_tag);
+                }
+            }),
+        ),
+        (
+            "unfrozen store",
+            Box::new({
+                let store_tag = store_tag.clone();
+                move |g| {
+                    g.group.insert(store_tag, store(9, false));
+                }
+            }),
+        ),
+        (
+            "wrong metadata",
+            Box::new({
+                let store_tag = store_tag.clone();
+                move |g| {
+                    g.group.insert(
+                        store_tag,
+                        bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::ONE, 9, true))
+                            .unwrap(),
+                    );
+                }
+            }),
+        ),
+        (
+            "missing store",
+            Box::new({
+                let store_tag = store_tag.clone();
+                move |g| {
+                    g.group.remove(&store_tag);
+                }
+            }),
+        ),
+        (
+            "concurrent balance",
+            Box::new(|g| {
                 g.group.insert(
-                    store_tag,
-                    bcs::to_bytes(&FungibleStoreResource::new(AccountAddress::ONE, 9, true))
-                        .unwrap(),
+                    tag("0x1::fungible_asset::ConcurrentFungibleBalance"),
+                    vec![],
                 );
-            }
-        })),
-        ("missing store", Box::new({
-            let store_tag = store_tag.clone();
-            move |g| {
-                g.group.remove(&store_tag);
-            }
-        })),
-        ("concurrent balance", Box::new(|g| {
-            g.group
-                .insert(tag("0x1::fungible_asset::ConcurrentFungibleBalance"), vec![]);
-        })),
-        ("balance below escrow", Box::new({
-            let store_tag = store_tag.clone();
-            move |g| {
-                g.group.insert(store_tag, store(8, true));
-            }
-        })),
-        ("balance above escrow", Box::new({
-            let store_tag = store_tag.clone();
-            move |g| {
-                g.group.insert(store_tag, store(10, true));
-            }
-        })),
+            }),
+        ),
+        (
+            "balance below escrow",
+            Box::new({
+                let store_tag = store_tag.clone();
+                move |g| {
+                    g.group.insert(store_tag, store(8, true));
+                }
+            }),
+        ),
+        (
+            "balance above escrow",
+            Box::new({
+                let store_tag = store_tag.clone();
+                move |g| {
+                    g.group.insert(store_tag, store(10, true));
+                }
+            }),
+        ),
     ];
     for (name, edit) in cases {
         assert!(read(&fixture().with_holder(edit)).is_err(), "{name}");

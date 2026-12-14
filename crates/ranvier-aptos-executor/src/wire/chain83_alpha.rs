@@ -309,10 +309,7 @@ pub(super) fn execute_for_chain(
                 ..
             } if secondary_signer_addresses.is_empty()
                 && secondary_signers.is_empty()
-                && *fee_payer_address == pins.payer =>
-            {
-                ()
-            }
+                && *fee_payer_address == pins.payer => {}
             _ => bail!("unsupported authenticator"),
         }
         let TransactionPayload::EntryFunction(entry) = tx.payload() else {

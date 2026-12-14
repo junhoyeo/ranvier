@@ -130,8 +130,8 @@ impl Hotkey {
     }
 
     pub fn from_seed_hex(scheme: Scheme, seed_hex: &str) -> KeyResult<Self> {
-        let bytes = hex_decode(seed_hex)
-            .map_err(|error| KeyError::new(format!("seed: {}", error)))?;
+        let bytes =
+            hex_decode(seed_hex).map_err(|error| KeyError::new(format!("seed: {}", error)))?;
         if bytes.len() != 32 {
             return Err(KeyError::new(format!(
                 "seed: expected 32 bytes, received {}",
@@ -291,7 +291,8 @@ pub fn request_message(
         .map_err(|error| KeyError::new(format!("request key: {}", error)))?;
     let input = hex_decode(input_digest)
         .map_err(|error| KeyError::new(format!("input digest: {}", error)))?;
-    let nonce = hex_decode(nonce).map_err(|error| KeyError::new(format!("request nonce: {}", error)))?;
+    let nonce =
+        hex_decode(nonce).map_err(|error| KeyError::new(format!("request nonce: {}", error)))?;
     if receiver.len() != 32 || key.len() != 32 || input.len() != 32 || nonce.len() < 16 {
         return Err(KeyError::new(
             "request attestation: expected a 32 byte receiver, a 32 byte key, a 32 byte input digest, and a nonce of at least 16 bytes".to_string(),
@@ -379,7 +380,10 @@ pub fn base58_decode(input: &str) -> KeyResult<Vec<u8>> {
             carry >>= 8;
         }
     }
-    let leading_ones = input.chars().take_while(|character| *character == '1').count();
+    let leading_ones = input
+        .chars()
+        .take_while(|character| *character == '1')
+        .count();
     let mut out = vec![0u8; leading_ones];
     out.extend(bytes.iter().rev());
     Ok(out)
@@ -512,10 +516,7 @@ mod tests {
         // The all zero account with the generic Substrate prefix, cross checked
         // against a blake2b reference implementation.
         let address = ss58_encode(&[0u8; 32], 42);
-        assert_eq!(
-            address,
-            "5C4hrfjw9DjXZTzV3MwzrrAr9P1MJhSrvWGWqi1eSuyUpnhM"
-        );
+        assert_eq!(address, "5C4hrfjw9DjXZTzV3MwzrrAr9P1MJhSrvWGWqi1eSuyUpnhM");
         assert!(ss58_decode(&address).is_ok());
         assert_eq!(ss58_encode(&SEED, 42), ss58_encode(&SEED, 42));
     }

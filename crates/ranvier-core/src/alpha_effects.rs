@@ -82,6 +82,7 @@ impl PaymentEffect {
 }
 /// Fixed-width, BE preimage in effect order. `instance`, epoch and height are
 /// public transition context; all other fields must be derived by the guest.
+#[allow(clippy::too_many_arguments)] // the preimage is fixed-width by spec; field order is consensus
 pub fn digest(
     instance: &Digest,
     epoch: u64,

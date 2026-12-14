@@ -77,7 +77,7 @@ fn main() -> Result<()> {
     let expiry: u64 = expiry_arg.parse().context("bad EXPIRY_SECS")?;
     ensure!(expiry > 0, "zero expiry");
     ensure!(
-        count >= 1 && count <= ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS,
+        (1..=ranvier_aptos_executor::wire::chain184_batch::MAX_BATCH_TXNS).contains(&count),
         "COUNT out of prototype bounds"
     );
     ensure!(
@@ -103,13 +103,14 @@ fn main() -> Result<()> {
     let state = InMemoryStateStore::new_with_state_values(genesis.values);
     ensure!(
         state.get_chain_id()?.id() == 184
-            && !state
-                .get_features()?
-                .is_enabled(aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+            && !state.get_features()?.is_enabled(
+                aptos_types::on_chain_config::FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS
+            ),
         "wrong local chain or features"
     );
     ensure!(
-        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())? == FRAMEWORK_DIGEST,
+        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())?
+            == FRAMEWORK_DIGEST,
         "wrong local framework identity"
     );
     let sender = account(Path::new(sender_key))?;
@@ -131,41 +132,98 @@ fn main() -> Result<()> {
     let input = fs::read(deposit_path)?;
     let deposits = ranvier_core::tao_deposit_witness::DepositWitness::decode(&input)
         .map_err(|e| anyhow::anyhow!("invalid deposit input: {e:?}"))?;
-    ensure!(deposits.encode() == input && deposits.verifies_fold()
-        && deposits.pre_state_root == *state_commitment(&state.to_btree_map())?.as_ref()
-        && deposits.old == Default::default() && deposits.records.len() == 2,
-        "wrong deposit anchor");
+    ensure!(
+        deposits.encode() == input
+            && deposits.verifies_fold()
+            && deposits.pre_state_root == *state_commitment(&state.to_btree_map())?.as_ref()
+            && deposits.old == Default::default()
+            && deposits.records.len() == 2,
+        "wrong deposit anchor"
+    );
     for (index, record) in deposits.records.iter().enumerate() {
-        let output = dispatch(&state, &Deposit { instance: instance.into_bytes(),
-            receiver: AccountAddress::new(record.move_receiver),
-            refund: AccountAddress::new(record.native_refund_account),
-            index: index as u64, rao: record.amount_rao })?;
-        ensure!(output.status() == &TransactionStatus::Keep(ExecutionStatus::Success), "deposit failed");
+        let output = dispatch(
+            &state,
+            &Deposit {
+                instance: instance.into_bytes(),
+                receiver: AccountAddress::new(record.move_receiver),
+                refund: AccountAddress::new(record.native_refund_account),
+                index: index as u64,
+                rao: record.amount_rao,
+            },
+        )?;
+        ensure!(
+            output.status() == &TransactionStatus::Keep(ExecutionStatus::Success),
+            "deposit failed"
+        );
         state.apply_write_set(output.write_set())?;
-        trace.push(serde_json::json!({"kind":"provisional-system-issuance", "version":index+1,
-            "state_root":format!("{:x}", state_commitment(&state.to_btree_map())?)}));
+        trace.push(
+            serde_json::json!({"kind":"provisional-system-issuance", "version":index+1,
+            "state_root":format!("{:x}", state_commitment(&state.to_btree_map())?)}),
+        );
     }
     let budget = PAYMENT_AMOUNT * (count as u64 + 2);
-    ensure!(count == 1 && abort_index < 0 && withdraw > 0, "only retained prepared-profile batch supported");
-    let entry = |m: ModuleId, name: &str, types: Vec<move_core_types::language_storage::TypeTag>, args|
-        -> Result<EntryFunction> { Ok(EntryFunction::new(m, Identifier::new(name)?, types, args)) };
-    let sign = |sender: &Account, seq, payload, sponsor: &Account| {
-        let builder = sender.transaction().sequence_number(seq).chain_id(ChainId::new(184))
-            .gas_unit_price(100).ttl(expiry).entry_function(payload);
-        if sender.address() == sponsor.address() { builder.sign() }
-        else { builder.fee_payer(sponsor.clone()).sign_fee_payer() }
+    ensure!(
+        count == 1 && abort_index < 0 && withdraw > 0,
+        "only retained prepared-profile batch supported"
+    );
+    let entry = |m: ModuleId,
+                 name: &str,
+                 types: Vec<move_core_types::language_storage::TypeTag>,
+                 args|
+     -> Result<EntryFunction> {
+        Ok(EntryFunction::new(m, Identifier::new(name)?, types, args))
     };
-    let vm = AptosExecutor::new(ExecutionSettings { concurrency_level: 1, ..Default::default() })?;
+    let sign = |sender: &Account, seq, payload, sponsor: &Account| {
+        let builder = sender
+            .transaction()
+            .sequence_number(seq)
+            .chain_id(ChainId::new(184))
+            .gas_unit_price(100)
+            .ttl(expiry)
+            .entry_function(payload);
+        if sender.address() == sponsor.address() {
+            builder.sign()
+        } else {
+            builder.fee_payer(sponsor.clone()).sign_fee_payer()
+        }
+    };
+    let vm = AptosExecutor::new(ExecutionSettings {
+        concurrency_level: 1,
+        ..Default::default()
+    })?;
     let setup_txs: Vec<SignedTransaction> = bcs::from_bytes(&fs::read(setup_tx_path)?)?;
-    let aptos_types::transaction::TransactionPayload::EntryFunction(upgrade) = setup_txs[0].payload() else {
+    let aptos_types::transaction::TransactionPayload::EntryFunction(upgrade) =
+        setup_txs[0].payload()
+    else {
         bail!("setup publish transaction missing")
     };
-    let upgrade = sign(&sender, sequence(&state, &sender)?, upgrade.clone(), &sponsor);
+    let upgrade = sign(
+        &sender,
+        sequence(&state, &sender)?,
+        upgrade.clone(),
+        &sponsor,
+    );
     upgrade.verify_signature()?;
-    let invalid_withdrawal = entry("0x1::tao_withdraw".parse()?, "withdraw",
-        vec![format!("{}::fixture_alpha::Alpha", sender.address().to_hex_literal()).parse()?],
-        vec![bcs::to_bytes(&0u64)?, bcs::to_bytes(&withdraw_amount)?, bcs::to_bytes(&withdraw_beneficiary)?])?;
-    let invalid_withdrawal = sign(&sender, sequence(&state, &sender)?, invalid_withdrawal, &sponsor);
+    let invalid_withdrawal = entry(
+        "0x1::tao_withdraw".parse()?,
+        "withdraw",
+        vec![format!(
+            "{}::fixture_alpha::Alpha",
+            sender.address().to_hex_literal()
+        )
+        .parse()?],
+        vec![
+            bcs::to_bytes(&0u64)?,
+            bcs::to_bytes(&withdraw_amount)?,
+            bcs::to_bytes(&withdraw_beneficiary)?,
+        ],
+    )?;
+    let invalid_withdrawal = sign(
+        &sender,
+        sequence(&state, &sender)?,
+        invalid_withdrawal,
+        &sponsor,
+    );
     invalid_withdrawal.verify_signature()?;
     let parent = state.to_btree_map();
     let root = state_commitment(&parent)?;
@@ -247,14 +305,18 @@ fn main() -> Result<()> {
                         .iter()
                         .map(|event| format!("{:?}", event.type_tag()))
                         .collect();
-                    statuses.push(serde_json::json!({"index":index,"status":"withdrawal","events":tags}));
+                    statuses.push(
+                        serde_json::json!({"index":index,"status":"withdrawal","events":tags}),
+                    );
                 } else {
                     statuses.push(serde_json::json!({"index":index,"status":"success"}));
                 }
             }
             TransactionStatus::Keep(ExecutionStatus::MoveAbort { code: 204, .. }) => {
                 ensure!(expected_abort, "unexpected abort at {index}");
-                statuses.push(serde_json::json!({"index":index,"status":"kept_abort","abort_code":204}));
+                statuses.push(
+                    serde_json::json!({"index":index,"status":"kept_abort","abort_code":204}),
+                );
             }
             other => bail!("unexpected status at {index}: {other:?}"),
         }
@@ -262,7 +324,9 @@ fn main() -> Result<()> {
             .try_extract_fee_statement()?
             .context("missing fee statement")?;
         state.apply_write_set(output.write_set())?;
-        if index == 0 { payment_only_state = Some(state.to_btree_map()); }
+        if index == 0 {
+            payment_only_state = Some(state.to_btree_map());
+        }
         trace.push(serde_json::json!({"kind":"payment","index":index,"version":version+1+index as u64,"gas_used":output.gas_used(),"storage_fee":fee.storage_fee_used(),"state_root":format!("{:x}", state_commitment(&state.to_btree_map())?)}));
     }
     // A failing transaction is recorded with its fee; the batch still reaches
@@ -272,16 +336,36 @@ fn main() -> Result<()> {
     ensure!(final_root != root, "batch changed nothing");
     let out = Path::new(out_dir);
     fs::create_dir(out)?;
-    fs::write(out.join("disallowed-entry.bcs"), bcs::to_bytes(&disallowed)?)?;
-    fs::write(out.join("upgrade-transaction.bcs"), bcs::to_bytes(&upgrade)?)?;
-    fs::write(out.join("type-swapped-withdrawal.bcs"), bcs::to_bytes(&invalid_withdrawal)?)?;
+    fs::write(
+        out.join("disallowed-entry.bcs"),
+        bcs::to_bytes(&disallowed)?,
+    )?;
+    fs::write(
+        out.join("upgrade-transaction.bcs"),
+        bcs::to_bytes(&upgrade)?,
+    )?;
+    fs::write(
+        out.join("type-swapped-withdrawal.bcs"),
+        bcs::to_bytes(&invalid_withdrawal)?,
+    )?;
     fs::write(out.join("parent.bcs"), encode_parent(version, parent)?)?;
     fs::write(out.join("transactions.bcs"), bcs::to_bytes(&txns)?)?;
     fs::write(out.join("outputs.bcs"), bcs::to_bytes(&outputs)?)?;
-    fs::write(out.join("payment-only-transactions.bcs"), bcs::to_bytes(&txns[..1].to_vec())?)?;
-    fs::write(out.join("payment-only-outputs.bcs"), bcs::to_bytes(&outputs[..1].to_vec())?)?;
-    fs::write(out.join("payment-only-poststate.bcs"), encode_parent(version + 1,
-        payment_only_state.context("missing payment-only state")?)?)?;
+    fs::write(
+        out.join("payment-only-transactions.bcs"),
+        bcs::to_bytes(&txns[..1].to_vec())?,
+    )?;
+    fs::write(
+        out.join("payment-only-outputs.bcs"),
+        bcs::to_bytes(&outputs[..1].to_vec())?,
+    )?;
+    fs::write(
+        out.join("payment-only-poststate.bcs"),
+        encode_parent(
+            version + 1,
+            payment_only_state.context("missing payment-only state")?,
+        )?,
+    )?;
     fs::write(
         out.join("poststate.bcs"),
         encode_parent(version + txns.len() as u64, final_state)?,

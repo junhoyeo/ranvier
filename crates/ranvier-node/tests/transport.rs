@@ -5,20 +5,20 @@
 //! in memory shortcut: header binding, idempotent retries, conflict refusal, and
 //! caller authentication.
 
+use ranvier_core::executor::Mode;
+use ranvier_core::json::Json;
 use ranvier_node::archive::Archive;
 use ranvier_node::coordinator::{Coordinator, CoordinatorConfig, TransactionSpec};
 use ranvier_node::error::ErrorKind;
 use ranvier_node::execution::{reference_backend, InProcessBackend};
-use ranvier_node::keys::{Scheme, Hotkey};
-use ranvier_node::miner::Miner;
 use ranvier_node::keys::request_message;
+use ranvier_node::keys::{Hotkey, Scheme};
+use ranvier_node::miner::Miner;
 use ranvier_node::transport::{
-    CoordinatorHttpServer, CoordinatorService, SignedHttpClient, SignedHttpServer, MinerService, HEADER_INPUT, HEADER_REQUEST_KEY,
-    HEADER_REQUEST_TIME,
+    CoordinatorHttpServer, CoordinatorService, MinerService, SignedHttpClient, SignedHttpServer,
+    HEADER_INPUT, HEADER_REQUEST_KEY, HEADER_REQUEST_TIME,
 };
 use ranvier_node::workload::{Workload, WorkloadGenerator};
-use ranvier_core::executor::Mode;
-use ranvier_core::json::Json;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -55,7 +55,9 @@ async fn harness() -> Harness {
     ));
     let service = Arc::new(MinerService::new(miner.clone()));
     let address: SocketAddr = "127.0.0.1:0".parse().unwrap();
-    let server = SignedHttpServer::start(service.clone(), address).await.unwrap();
+    let server = SignedHttpServer::start(service.clone(), address)
+        .await
+        .unwrap();
     Harness {
         _directory: directory,
         archive,
@@ -117,12 +119,22 @@ async fn raw_post(
 async fn coordinator_submit_returns_the_receipt_in_the_committed_head() {
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
-    let coordinator = Arc::new(Coordinator::with_default_backend(archive, CoordinatorConfig::default()));
-    let workload = WorkloadGenerator::new(21).build("independent_transfers", 1).unwrap();
+    let coordinator = Arc::new(Coordinator::with_default_backend(
+        archive,
+        CoordinatorConfig::default(),
+    ));
+    let workload = WorkloadGenerator::new(21)
+        .build("independent_transfers", 1)
+        .unwrap();
     let genesis = coordinator.initialize(&workload.state).unwrap();
     let service = Arc::new(CoordinatorService::new(coordinator.clone()));
-    let server = CoordinatorHttpServer::start(service, "127.0.0.1:0".parse().unwrap()).await.unwrap();
-    let body = format!(r#"{{"height":1,"transactions":[{}]}}"#, workload.transactions[0].to_json().encode());
+    let server = CoordinatorHttpServer::start(service, "127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let body = format!(
+        r#"{{"height":1,"transactions":[{}]}}"#,
+        workload.transactions[0].to_json().encode()
+    );
     let (status, text) = raw_post(server.local_addr(), "/v1/submit", &body, &[]).await;
     assert_eq!(status, 200, "{}", text);
     let response = ranvier_core::json::parse(&text).unwrap();
@@ -131,7 +143,10 @@ async fn coordinator_submit_returns_the_receipt_in_the_committed_head() {
     let head = coordinator.head().unwrap();
     assert_eq!(head.height, genesis.height + 1);
     assert_ne!(head.state_root, genesis.state_root);
-    assert_eq!(submission.get("receipt_digest").and_then(Json::as_str), Some(head.receipt_digest.as_str()));
+    assert_eq!(
+        submission.get("receipt_digest").and_then(Json::as_str),
+        Some(head.receipt_digest.as_str())
+    );
     server.shutdown().await;
 }
 
@@ -175,10 +190,16 @@ async fn coordinator_health_reports_its_configured_executor_before_genesis() {
 async fn unsigned_coordinator_cannot_bind_a_public_listener() {
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
-    let coordinator = Arc::new(Coordinator::with_default_backend(archive, CoordinatorConfig::default()));
+    let coordinator = Arc::new(Coordinator::with_default_backend(
+        archive,
+        CoordinatorConfig::default(),
+    ));
     let service = Arc::new(CoordinatorService::new(coordinator));
     let result = CoordinatorHttpServer::start(service, "0.0.0.0:0".parse().unwrap()).await;
-    assert_eq!(result.err().expect("listener should not start").kind, ErrorKind::Validation);
+    assert_eq!(
+        result.err().expect("listener should not start").kind,
+        ErrorKind::Validation
+    );
 }
 
 #[tokio::test]
@@ -188,9 +209,18 @@ async fn a_signed_execute_round_trip_verifies_and_archives() {
     let client = SignedHttpClient::new(harness.server.url());
     let health = client.health().await.unwrap();
     assert_eq!(health.get("status").and_then(Json::as_str), Some("ok"));
-    assert_eq!(health.get("version").and_then(Json::as_str), Some(env!("CARGO_PKG_VERSION")));
-    assert_eq!(health.get("backend").and_then(Json::as_str), Some(harness.miner.backend().name()));
-    assert_eq!(health.get("backend_version").and_then(Json::as_str), Some(harness.miner.backend().version()));
+    assert_eq!(
+        health.get("version").and_then(Json::as_str),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        health.get("backend").and_then(Json::as_str),
+        Some(harness.miner.backend().name())
+    );
+    assert_eq!(
+        health.get("backend_version").and_then(Json::as_str),
+        Some(harness.miner.backend().version())
+    );
     assert_eq!(
         health.get("hotkey").and_then(Json::as_str),
         Some(harness.miner.hotkey_address().as_str())
@@ -221,7 +251,10 @@ async fn a_tampered_input_header_is_rejected_before_execution() {
         &encoded,
         &[
             (HEADER_INPUT, "00".repeat(32)),
-            (HEADER_REQUEST_KEY, ranvier_node::transport::request_key_hex(&manifest)),
+            (
+                HEADER_REQUEST_KEY,
+                ranvier_node::transport::request_key_hex(&manifest),
+            ),
         ],
     )
     .await;
@@ -295,7 +328,9 @@ async fn an_allowlisted_miner_requires_a_signed_request() {
         reference_backend(),
         CoordinatorConfig::default(),
     );
-    let workload = WorkloadGenerator::new(33).build("hot_object_updates", 3).unwrap();
+    let workload = WorkloadGenerator::new(33)
+        .build("hot_object_updates", 3)
+        .unwrap();
     coordinator.initialize(&workload.state).unwrap();
     let miner_hotkey = Hotkey::from_seed(Scheme::Ed25519, [6u8; 32]).unwrap();
     let miner = Arc::new(Miner::new(
@@ -355,7 +390,9 @@ async fn the_client_rejects_a_response_whose_header_disagrees_with_the_body() {
         reference_backend(),
         CoordinatorConfig::default(),
     );
-    let workload = WorkloadGenerator::new(41).build("read_heavy_queries", 3).unwrap();
+    let workload = WorkloadGenerator::new(41)
+        .build("read_heavy_queries", 3)
+        .unwrap();
     coordinator.initialize(&workload.state).unwrap();
     let manifest = coordinator
         .compile_manifest(
@@ -431,12 +468,10 @@ async fn a_missing_header_is_a_tamper_failure() {
     });
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
-    let coordinator = Coordinator::new(
-        archive,
-        reference_backend(),
-        CoordinatorConfig::default(),
-    );
-    let workload = WorkloadGenerator::new(51).build("read_heavy_queries", 2).unwrap();
+    let coordinator = Coordinator::new(archive, reference_backend(), CoordinatorConfig::default());
+    let workload = WorkloadGenerator::new(51)
+        .build("read_heavy_queries", 2)
+        .unwrap();
     coordinator.initialize(&workload.state).unwrap();
     let manifest = coordinator
         .compile_manifest(
@@ -464,34 +499,24 @@ async fn a_valid_manifest_survives_the_client_side_recomputation() {
     let manifest = harness.manifest();
     let signed = client.execute(&manifest, None).await.unwrap();
     assert_eq!(signed.receipt.manifest_digest, manifest.digest());
-    assert_eq!(
-        signed.receipt.parent_state_root,
-        manifest.parent_state_root
-    );
+    assert_eq!(signed.receipt.parent_state_root, manifest.parent_state_root);
     harness.server.shutdown().await;
 }
 
 #[tokio::test]
 async fn a_transaction_spec_requires_a_payload_kind() {
     let harness = harness().await;
-    let manifest = harness
-        .coordinator
-        .compile_manifest(
-            &[TransactionSpec::new(
-                "alice",
-                0,
-                Json::object(),
-            )],
-            1,
-            &"ab".repeat(32),
-            1,
-            0,
-            Some(&harness.workload.parent_state_root),
-        );
+    let manifest = harness.coordinator.compile_manifest(
+        &[TransactionSpec::new("alice", 0, Json::object())],
+        1,
+        &"ab".repeat(32),
+        1,
+        0,
+        Some(&harness.workload.parent_state_root),
+    );
     assert!(manifest.unwrap_err().to_string().contains("kind"));
     harness.server.shutdown().await;
 }
-
 
 #[tokio::test]
 async fn a_replayed_request_nonce_is_refused() {
@@ -499,8 +524,14 @@ async fn a_replayed_request_nonce_is_refused() {
     let _ = harness;
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
-    let coordinator = Coordinator::new(archive.clone(), reference_backend(), CoordinatorConfig::default());
-    let workload = WorkloadGenerator::new(62).build("independent_transfers", 2).unwrap();
+    let coordinator = Coordinator::new(
+        archive.clone(),
+        reference_backend(),
+        CoordinatorConfig::default(),
+    );
+    let workload = WorkloadGenerator::new(62)
+        .build("independent_transfers", 2)
+        .unwrap();
     coordinator.initialize(&workload.state).unwrap();
     let miner = Arc::new(Miner::new(
         archive.clone(),
@@ -527,9 +558,15 @@ async fn a_replayed_request_nonce_is_refused() {
     let client = SignedHttpClient::new(server.url())
         .with_caller(Arc::new(caller))
         .with_nonce(nonce);
-    let first = client.execute(&manifest, Some(&workload.state)).await.unwrap();
+    let first = client
+        .execute(&manifest, Some(&workload.state))
+        .await
+        .unwrap();
     assert!(first.verify(None));
-    let error = client.execute(&manifest, Some(&workload.state)).await.unwrap_err();
+    let error = client
+        .execute(&manifest, Some(&workload.state))
+        .await
+        .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Key);
     assert!(error.message.contains("nonce"));
     server.shutdown().await;
@@ -539,8 +576,14 @@ async fn a_replayed_request_nonce_is_refused() {
 async fn a_stale_request_timestamp_is_refused() {
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
-    let coordinator = Coordinator::new(archive.clone(), reference_backend(), CoordinatorConfig::default());
-    let workload = WorkloadGenerator::new(63).build("independent_transfers", 2).unwrap();
+    let coordinator = Coordinator::new(
+        archive.clone(),
+        reference_backend(),
+        CoordinatorConfig::default(),
+    );
+    let workload = WorkloadGenerator::new(63)
+        .build("independent_transfers", 2)
+        .unwrap();
     coordinator.initialize(&workload.state).unwrap();
     let miner_hotkey = Hotkey::from_seed(Scheme::Ed25519, [18u8; 32]).unwrap();
     let miner = Arc::new(Miner::new(
@@ -602,8 +645,14 @@ async fn a_stale_request_timestamp_is_refused() {
 async fn a_request_signed_for_another_receiver_is_refused() {
     let directory = tempfile::TempDir::new().unwrap();
     let archive = Arc::new(Archive::open(directory.path()).unwrap());
-    let coordinator = Coordinator::new(archive.clone(), reference_backend(), CoordinatorConfig::default());
-    let workload = WorkloadGenerator::new(64).build("independent_transfers", 2).unwrap();
+    let coordinator = Coordinator::new(
+        archive.clone(),
+        reference_backend(),
+        CoordinatorConfig::default(),
+    );
+    let workload = WorkloadGenerator::new(64)
+        .build("independent_transfers", 2)
+        .unwrap();
     coordinator.initialize(&workload.state).unwrap();
     let miner_hotkey = Hotkey::from_seed(Scheme::Ed25519, [20u8; 32]).unwrap();
     let miner = Arc::new(Miner::new(

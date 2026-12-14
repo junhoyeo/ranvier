@@ -2,6 +2,7 @@
 #[path = "../src/wire/v3_withdrawals.rs"]
 mod withdrawals;
 
+use aptos_types::event::EventKey;
 use aptos_types::{
     contract_event::ContractEvent,
     state_store::{
@@ -12,7 +13,6 @@ use aptos_types::{
         ExecutionStatus, TransactionAuxiliaryData, TransactionOutput, TransactionStatus,
     },
 };
-use aptos_types::event::EventKey;
 use move_core_types::account_address::AccountAddress;
 use std::collections::BTreeMap;
 use withdrawals::WithdrawalOutbox;
@@ -179,11 +179,26 @@ fn noncanonical_or_wrong_form_events_are_rejected_without_effect() {
         ("v1 keyed event", output(vec![v1])),
         ("trailing byte", output(vec![raw_event(trailing)])),
         ("non-minimal ULEB", output(vec![raw_event(non_minimal)])),
-        ("zero amount", output(vec![raw_event(canonical(sender, 7, 0, &[1; 32]))])),
-        ("31-byte beneficiary", output(vec![raw_event(canonical(sender, 7, 4, &[1; 31]))])),
-        ("33-byte beneficiary", output(vec![raw_event(canonical(sender, 7, 4, &[1; 33]))])),
-        ("zero beneficiary", output(vec![raw_event(canonical(sender, 7, 4, &[0; 32]))])),
-        ("truncated", output(vec![raw_event(good[..good.len() - 1].to_vec())])),
+        (
+            "zero amount",
+            output(vec![raw_event(canonical(sender, 7, 0, &[1; 32]))]),
+        ),
+        (
+            "31-byte beneficiary",
+            output(vec![raw_event(canonical(sender, 7, 4, &[1; 31]))]),
+        ),
+        (
+            "33-byte beneficiary",
+            output(vec![raw_event(canonical(sender, 7, 4, &[1; 33]))]),
+        ),
+        (
+            "zero beneficiary",
+            output(vec![raw_event(canonical(sender, 7, 4, &[0; 32]))]),
+        ),
+        (
+            "truncated",
+            output(vec![raw_event(good[..good.len() - 1].to_vec())]),
+        ),
     ] {
         assert!(
             outbox.observe(&before, &after, &actual, 100, 96).is_err(),
@@ -208,7 +223,9 @@ fn duplicate_sender_nonce_is_rejected() {
         event(sender, 7, 4, [1; 32]),
         event(sender, 7, 4, [1; 32]),
     ]);
-    assert!(outbox.observe(&before, &after, &duplicate, 100, 92).is_err());
+    assert!(outbox
+        .observe(&before, &after, &duplicate, 100, 92)
+        .is_err());
     assert!(outbox.leaves().is_empty());
     assert_eq!(outbox.amount(), 0);
 }

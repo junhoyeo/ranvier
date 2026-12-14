@@ -207,7 +207,10 @@ fn witness_storage_ready(c: &Connection) -> Result<bool> {
         [],
         |row| row.get(0),
     )?;
-    ensure!(tables == 0 || tables == 2, "incomplete witness storage schema");
+    ensure!(
+        tables == 0 || tables == 2,
+        "incomplete witness storage schema"
+    );
     Ok(tables == 2)
 }
 
@@ -300,8 +303,7 @@ impl Ledger {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?;
         ensure!(
-            p == build_id(&self.anchor.domain)?
-                && a == bcs::to_bytes(&self.anchor)?,
+            p == build_id(&self.anchor.domain)? && a == bcs::to_bytes(&self.anchor)?,
             "native ledger trust anchor or build mismatch"
         );
         let head: Head = bcs::from_bytes(&h)?;

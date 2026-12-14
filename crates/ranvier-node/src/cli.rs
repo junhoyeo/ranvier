@@ -313,8 +313,12 @@ fn genesis_state(arguments: &Arguments) -> Result<Json> {
 }
 
 fn validate_subtensor_endpoint(arguments: &Arguments) -> Result<()> {
-    if arguments.switch("subtensor-rpc") || arguments.value("subtensor-rpc").unwrap_or("offline") != "offline" {
-        return Err(Error::subtensor("live Subtensor submission is unsupported; only --subtensor-rpc offline is available"));
+    if arguments.switch("subtensor-rpc")
+        || arguments.value("subtensor-rpc").unwrap_or("offline") != "offline"
+    {
+        return Err(Error::subtensor(
+            "live Subtensor submission is unsupported; only --subtensor-rpc offline is available",
+        ));
     }
     Ok(())
 }
@@ -331,7 +335,9 @@ fn native_feature_required(profile: NativeProfile) -> Error {
         NativeProfile::Aptos => "aptos",
         NativeProfile::Ranvier => "ranvier",
     };
-    Error::validation(format!("--backend {name} requires a build with the aptos-backend feature"))
+    Error::validation(format!(
+        "--backend {name} requires a build with the aptos-backend feature"
+    ))
 }
 
 fn execute_command(arguments: Arguments) -> Result<()> {
@@ -384,7 +390,11 @@ pub async fn coordinator_command(arguments: Arguments) -> Result<()> {
         mode: mode(&arguments)?,
         ..CoordinatorConfig::default()
     };
-    let coordinator = Arc::new(Coordinator::new(archive.clone(), reference_backend(), config));
+    let coordinator = Arc::new(Coordinator::new(
+        archive.clone(),
+        reference_backend(),
+        config,
+    ));
     let genesis = genesis_state(&arguments)?;
     let head = coordinator.initialize(&genesis)?;
 
@@ -397,10 +407,7 @@ pub async fn coordinator_command(arguments: Arguments) -> Result<()> {
     map.insert("listen".to_string(), Json::Str(server.url()));
     map.insert("data".to_string(), Json::Str(root.display().to_string()));
     map.insert("head".to_string(), head.to_json());
-    map.insert(
-        "identity".to_string(),
-        coordinator.identity(&hotkey),
-    );
+    map.insert("identity".to_string(), coordinator.identity(&hotkey));
     print_json(&Json::Object(map));
     eprintln!("ranvier-node: coordinator listening on {}", server.url());
 
@@ -435,8 +442,14 @@ pub async fn miner_command(arguments: Arguments) -> Result<()> {
     map.insert("data".to_string(), Json::Str(root.display().to_string()));
     map.insert("hotkey".to_string(), Json::Str(hotkey.public_key_hex()));
     map.insert("ss58".to_string(), Json::Str(hotkey.ss58_address()));
-    map.insert("scheme".to_string(), Json::Str(hotkey.scheme_name().to_string()));
-    map.insert("mode".to_string(), Json::Str(miner.mode().as_str().to_string()));
+    map.insert(
+        "scheme".to_string(),
+        Json::Str(hotkey.scheme_name().to_string()),
+    );
+    map.insert(
+        "mode".to_string(),
+        Json::Str(miner.mode().as_str().to_string()),
+    );
     map.insert("hints".to_string(), Json::Bool(miner.hints_enabled()));
     print_json(&Json::Object(map));
     eprintln!("ranvier-node: miner listening on {}", server.url());
@@ -460,7 +473,10 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
     let profiles = {
         let requested = arguments.list("profiles");
         if requested.is_empty() {
-            PROFILES.iter().map(|profile| profile.to_string()).collect::<Vec<_>>()
+            PROFILES
+                .iter()
+                .map(|profile| profile.to_string())
+                .collect::<Vec<_>>()
         } else {
             requested
         }
@@ -511,9 +527,10 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
                 Some(url) => {
                     let mut client = SignedHttpClient::new(url.clone());
                     if let Some(seed) = arguments.value("caller-seed") {
-                        client = client.with_caller(Arc::new(
-                            Hotkey::from_seed_hex(scheme(&arguments)?, seed)?,
-                        ));
+                        client = client.with_caller(Arc::new(Hotkey::from_seed_hex(
+                            scheme(&arguments)?,
+                            seed,
+                        )?));
                     }
                     client
                         .execute_with_retry(&manifest, Some(&workload.state), 3)
@@ -551,13 +568,9 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
     }
 
     let parent = ZERO_DIGEST.to_string();
-    let publisher = CheckpointPublisher::new(
-        archive.clone(),
-        netuid,
-        validator_hotkey.ss58_address(),
-    );
-    let checkpoint =
-        publisher.persist(&scores, rounds as i64, rounds as i64, &parent)?;
+    let publisher =
+        CheckpointPublisher::new(archive.clone(), netuid, validator_hotkey.ss58_address());
+    let checkpoint = publisher.persist(&scores, rounds as i64, rounds as i64, &parent)?;
 
     let mut map = BTreeMap::new();
     map.insert("role".to_string(), Json::Str("validator".to_string()));
@@ -568,10 +581,7 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
         Json::Int((rounds * profiles.len()) as i64),
     );
     map.insert("scores".to_string(), Json::Array(rounds_report));
-    map.insert(
-        "checkpoint".to_string(),
-        Json::Str(checkpoint.digest()),
-    );
+    map.insert("checkpoint".to_string(), Json::Str(checkpoint.digest()));
     map.insert(
         "checkpoint_entries".to_string(),
         Json::Int(checkpoint.entries.len() as i64),
@@ -580,7 +590,10 @@ pub async fn validator_command(arguments: Arguments) -> Result<()> {
         "commitment".to_string(),
         Json::Str(ranvier_core::sha256::hex(&checkpoint.commitment_bytes())),
     );
-    map.insert("checkpoint_status".to_string(), Json::Str("archived_locally".to_string()));
+    map.insert(
+        "checkpoint_status".to_string(),
+        Json::Str("archived_locally".to_string()),
+    );
     print_json(&Json::Object(map));
     Ok(())
 }
@@ -630,7 +643,10 @@ pub async fn benchmark_command(arguments: Arguments) -> Result<()> {
     let profiles = {
         let requested = arguments.list("profiles");
         if requested.is_empty() {
-            PROFILES.iter().map(|profile| profile.to_string()).collect::<Vec<_>>()
+            PROFILES
+                .iter()
+                .map(|profile| profile.to_string())
+                .collect::<Vec<_>>()
         } else {
             requested
         }
@@ -672,7 +688,10 @@ pub async fn benchmark_command(arguments: Arguments) -> Result<()> {
     let (json_path, markdown_path) = report.write(output)?;
 
     let mut map = BTreeMap::new();
-    map.insert("intervals".to_string(), Json::Object(report.interval_summary()));
+    map.insert(
+        "intervals".to_string(),
+        Json::Object(report.interval_summary()),
+    );
     map.insert(
         "accepted_batches".to_string(),
         Json::Int(report.accepted_batches() as i64),
@@ -716,7 +735,8 @@ pub async fn run(argv: &[String]) -> i32 {
         }
     };
     let strict_options = command == "execute"
-        || (command == "benchmark" && matches!(arguments.value("backend"), Some("aptos" | "ranvier")));
+        || (command == "benchmark"
+            && matches!(arguments.value("backend"), Some("aptos" | "ranvier")));
     if arguments.switch("help") && (argv.len() == 2 || !strict_options) {
         print!("{}", USAGE);
         return 0;
@@ -737,7 +757,10 @@ pub async fn run(argv: &[String]) -> i32 {
         Ok(()) => 0,
         Err(error) => {
             let mut map = BTreeMap::new();
-            map.insert("error".to_string(), Json::Str(error.kind.as_str().to_string()));
+            map.insert(
+                "error".to_string(),
+                Json::Str(error.kind.as_str().to_string()),
+            );
             map.insert("message".to_string(), Json::Str(error.message.clone()));
             eprintln!("ranvier-node: {}", Json::Object(map).encode());
             1
@@ -751,7 +774,12 @@ mod tests {
     use crate::coordinator::TransactionSpec;
 
     fn arguments(raw: &[&str]) -> Arguments {
-        Arguments::parse(&raw.iter().map(|value| value.to_string()).collect::<Vec<_>>()).unwrap()
+        Arguments::parse(
+            &raw.iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -775,7 +803,10 @@ mod tests {
         for args in [&[][..], &["--subtensor-rpc", "offline"]] {
             assert!(validate_subtensor_endpoint(&arguments(args)).is_ok());
         }
-        for args in [&["--subtensor-rpc"][..], &["--subtensor-rpc", "http://127.0.0.1:9944"]] {
+        for args in [
+            &["--subtensor-rpc"][..],
+            &["--subtensor-rpc", "http://127.0.0.1:9944"],
+        ] {
             assert!(validate_subtensor_endpoint(&arguments(args)).is_err());
         }
     }
@@ -800,7 +831,11 @@ mod tests {
     fn a_genesis_state_file_is_parsed() {
         let directory = tempfile::TempDir::new().unwrap();
         let path = directory.path().join("state.json");
-        std::fs::write(&path, "{\"accounts\":{},\"capabilities\":{},\"objects\":{},\"sequences\":{}}").unwrap();
+        std::fs::write(
+            &path,
+            "{\"accounts\":{},\"capabilities\":{},\"objects\":{},\"sequences\":{}}",
+        )
+        .unwrap();
         let parsed = arguments(&["--state", path.to_str().unwrap()]);
         let value = genesis_state(&parsed).unwrap();
         assert!(value.get("accounts").is_some());
@@ -810,7 +845,12 @@ mod tests {
     async fn coordinator_rejects_remote_miner_before_creating_an_archive() {
         let directory = tempfile::TempDir::new().unwrap();
         let root = directory.path().join("archive");
-        let args = arguments(&["--data", root.to_str().unwrap(), "--miner", "http://127.0.0.1:8090"]);
+        let args = arguments(&[
+            "--data",
+            root.to_str().unwrap(),
+            "--miner",
+            "http://127.0.0.1:8090",
+        ]);
         let err = coordinator_command(args).await.unwrap_err();
         assert_eq!(err.kind, crate::error::ErrorKind::Validation);
         assert!(err.message.contains("--miner"));

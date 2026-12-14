@@ -69,7 +69,12 @@ impl BenchmarkConfig {
         let mut map = BTreeMap::new();
         map.insert(
             "profiles".to_string(),
-            Json::Array(self.profiles.iter().map(|item| Json::Str(item.clone())).collect()),
+            Json::Array(
+                self.profiles
+                    .iter()
+                    .map(|item| Json::Str(item.clone()))
+                    .collect(),
+            ),
         );
         map.insert("size".to_string(), Json::Int(self.size as i64));
         map.insert("rounds".to_string(), Json::Int(self.rounds as i64));
@@ -77,7 +82,10 @@ impl BenchmarkConfig {
         map.insert("tau_ms".to_string(), Json::Int(self.tau_ms));
         map.insert("deadline_ms".to_string(), Json::Int(self.deadline_ms));
         map.insert("netuid".to_string(), Json::Int(self.netuid as i64));
-        map.insert("mode".to_string(), Json::Str(self.mode.as_str().to_string()));
+        map.insert(
+            "mode".to_string(),
+            Json::Str(self.mode.as_str().to_string()),
+        );
         map.insert("workers".to_string(), Json::Int(self.workers as i64));
         Json::Object(map)
     }
@@ -143,8 +151,14 @@ impl BatchBenchmark {
             "manifest_digest".to_string(),
             Json::Str(self.manifest_digest.clone()),
         );
-        map.insert("transactions".to_string(), Json::Int(self.transactions as i64));
-        map.insert("miner_micros".to_string(), Json::Int(self.miner_micros as i64));
+        map.insert(
+            "transactions".to_string(),
+            Json::Int(self.transactions as i64),
+        );
+        map.insert(
+            "miner_micros".to_string(),
+            Json::Int(self.miner_micros as i64),
+        );
         map.insert(
             "execution_micros".to_string(),
             Json::Int(self.execution_micros as i64),
@@ -215,7 +229,10 @@ impl BenchmarkReport {
             ),
             (
                 "miner_micros",
-                self.batches.iter().map(|batch| batch.miner_micros).collect(),
+                self.batches
+                    .iter()
+                    .map(|batch| batch.miner_micros)
+                    .collect(),
             ),
             (
                 "serial_replay_micros",
@@ -240,7 +257,10 @@ impl BenchmarkReport {
             ),
             (
                 "baseline_micros",
-                self.batches.iter().map(|batch| batch.baseline_micros).collect(),
+                self.batches
+                    .iter()
+                    .map(|batch| batch.baseline_micros)
+                    .collect(),
             ),
         ]
     }
@@ -276,11 +296,17 @@ impl BenchmarkReport {
             );
             entry.insert(
                 "min_ms".to_string(),
-                Json::Str(format!("{:.3}", sorted.first().copied().unwrap_or(0) as f64 / 1_000.0)),
+                Json::Str(format!(
+                    "{:.3}",
+                    sorted.first().copied().unwrap_or(0) as f64 / 1_000.0
+                )),
             );
             entry.insert(
                 "max_ms".to_string(),
-                Json::Str(format!("{:.3}", sorted.last().copied().unwrap_or(0) as f64 / 1_000.0)),
+                Json::Str(format!(
+                    "{:.3}",
+                    sorted.last().copied().unwrap_or(0) as f64 / 1_000.0
+                )),
             );
             summary.insert(name.to_string(), Json::Object(entry));
         }
@@ -288,11 +314,17 @@ impl BenchmarkReport {
     }
 
     pub fn accepted_batches(&self) -> usize {
-        self.batches.iter().filter(|batch| batch.both_accepted()).count()
+        self.batches
+            .iter()
+            .filter(|batch| batch.both_accepted())
+            .count()
     }
 
     pub fn parallel_confirmed(&self) -> usize {
-        self.batches.iter().filter(|batch| batch.parallel_accepted).count()
+        self.batches
+            .iter()
+            .filter(|batch| batch.parallel_accepted)
+            .count()
     }
 
     pub fn throughput(&self) -> BTreeMap<String, f64> {
@@ -317,7 +349,10 @@ impl BenchmarkReport {
                 transactions as f64 / (micros as f64 / 1_000_000.0)
             }
         };
-        map.insert("node_serial_transactions_per_sec".to_string(), rate(serial_micros));
+        map.insert(
+            "node_serial_transactions_per_sec".to_string(),
+            rate(serial_micros),
+        );
         map.insert(
             "node_parallel_transactions_per_sec".to_string(),
             rate(parallel_micros),
@@ -597,11 +632,8 @@ impl Benchmark {
             &manifest.digest(),
         )?;
 
-        let publisher = CheckpointPublisher::new(
-            archive.clone(),
-            self.config.netuid,
-            "validator:benchmark",
-        );
+        let publisher =
+            CheckpointPublisher::new(archive.clone(), self.config.netuid, "validator:benchmark");
         let checkpoint_started = Instant::now();
         let checkpoint = publisher.persist(
             std::slice::from_ref(&score),
@@ -691,9 +723,12 @@ mod tests {
     #[test]
     fn serial_and_parallel_replay_accept_the_same_batches() {
         let directory = tempfile::TempDir::new().unwrap();
-        let report = Benchmark::new(config(&["shared_budget_contention"], 8, 1), directory.path())
-            .run()
-            .unwrap();
+        let report = Benchmark::new(
+            config(&["shared_budget_contention"], 8, 1),
+            directory.path(),
+        )
+        .run()
+        .unwrap();
         let batch = &report.batches[0];
         assert!(batch.serial_accepted);
         assert!(batch.parallel_accepted);

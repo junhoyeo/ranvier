@@ -107,7 +107,11 @@ fn rust_decodes_the_python_receipt_byte_for_byte() {
 fn rust_rejects_a_tampered_fixture_state() {
     let fixture = json::parse(FIXTURE).expect("fixture must parse");
     let mut state = fixture.get("state").unwrap().clone();
-    if let Some(accounts) = state.get("accounts").and_then(|value| value.as_object()).cloned() {
+    if let Some(accounts) = state
+        .get("accounts")
+        .and_then(|value| value.as_object())
+        .cloned()
+    {
         let mut alice = accounts.get("alice").unwrap().clone();
         if let Some(object) = alice.as_object_mut() {
             object.insert("balance".to_string(), json::Json::Int(1));

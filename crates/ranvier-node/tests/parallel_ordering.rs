@@ -8,8 +8,8 @@
 use ranvier_core::executor::Mode;
 use ranvier_core::json::Json;
 use ranvier_core::models::{
-    BlockContext, GasParameters, InputManifest, PolicyModuleDescriptor, ResultReceipt,
-    Transaction, TransactionResult, VmDescriptor,
+    BlockContext, GasParameters, InputManifest, PolicyModuleDescriptor, ResultReceipt, Transaction,
+    TransactionResult, VmDescriptor,
 };
 use ranvier_core::state::{self, apply_writes};
 use ranvier_node::execution::{reference_backend, SharedBackend};
@@ -93,7 +93,10 @@ fn receipt_for_schedule(
     manifest: &InputManifest,
     state: &Json,
     waves: &[Vec<usize>],
-) -> (ResultReceipt, Vec<Vec<ranvier_core::executor::TransactionTrace>>) {
+) -> (
+    ResultReceipt,
+    Vec<Vec<ranvier_core::executor::TransactionTrace>>,
+) {
     let mut working = state.clone();
     let mut slots: Vec<Option<TransactionResult>> = vec![None; manifest.transactions.len()];
     let mut wave_traces = Vec::new();
@@ -117,9 +120,7 @@ fn receipt_for_schedule(
     let transactions: Vec<TransactionResult> = slots
         .into_iter()
         .enumerate()
-        .map(|(index, slot)| {
-            slot.unwrap_or_else(|| panic!("slot {index} was never executed"))
-        })
+        .map(|(index, slot)| slot.unwrap_or_else(|| panic!("slot {index} was never executed")))
         .collect();
     let total_gas_used = transactions.iter().map(|result| result.gas_used).sum();
     let receipt = ResultReceipt {
@@ -143,7 +144,8 @@ fn sign_receipt(
 ) -> SignedReceipt {
     let hotkey = Hotkey::from_seed(Scheme::Ed25519, [42u8; 32]).unwrap();
     let output_digest = receipt.digest();
-    let signature = hotkey.sign_hex(&attestation_message(&receipt.manifest_digest, &output_digest).unwrap());
+    let signature =
+        hotkey.sign_hex(&attestation_message(&receipt.manifest_digest, &output_digest).unwrap());
     let mut signed = SignedReceipt::new(
         receipt,
         &hotkey,
@@ -180,9 +182,10 @@ fn independent_wave(accounts: usize, width: usize) -> (Json, InputManifest) {
     let names: Vec<_> = (0..accounts).map(|i| format!("account{i}")).collect();
     let entries: Vec<_> = names.iter().map(|name| (name.as_str(), 10)).collect();
     let state = state_with(&entries);
-    let txs = names[..2 * width].chunks_exact(2).map(|pair| {
-        transfer(&pair[0], 0, &pair[1], 1)
-    }).collect();
+    let txs = names[..2 * width]
+        .chunks_exact(2)
+        .map(|pair| transfer(&pair[0], 0, &pair[1], 1))
+        .collect();
     let manifest = manifest_for(&state, txs);
     (state, manifest)
 }
@@ -191,9 +194,15 @@ fn independent_wave(accounts: usize, width: usize) -> (Json, InputManifest) {
 fn prepared_wave_preserves_serial_results_and_traces() {
     let (state, mut manifest) = independent_wave(64, 32);
     manifest.transactions[0].sequence_number = 1; // discard
-    manifest.transactions[1].payload.as_object_mut().unwrap().insert("amount".into(), Json::Int(11)); // abort
+    manifest.transactions[1]
+        .payload
+        .as_object_mut()
+        .unwrap()
+        .insert("amount".into(), Json::Int(11)); // abort
     let backend = reference_backend();
-    let serial = backend.execute_traced(&manifest, &state, Mode::SequentialOnly).unwrap();
+    let serial = backend
+        .execute_traced(&manifest, &state, Mode::SequentialOnly)
+        .unwrap();
     let run = backend.prepare_wave(&manifest, &state).unwrap();
     for (i, tx) in manifest.transactions.iter().enumerate() {
         let (result, trace) = run(tx).unwrap();
@@ -202,11 +211,30 @@ fn prepared_wave_preserves_serial_results_and_traces() {
     }
     let hint = ExecutionHint::from_trace(&serial);
     assert_eq!(hint.waves.len(), 1);
-    let signed = sign_receipt(serial.outcome.receipt.clone(), hint.waves, hint.reads, hint.writes);
+    let signed = sign_receipt(
+        serial.outcome.receipt.clone(),
+        hint.waves,
+        hint.reads,
+        hint.writes,
+    );
     for workers in [1, 4] {
-        let check = validator().verify_with(&signed, &manifest, Some(&state), ReplayMode::Parallel { workers }).unwrap();
-        assert!(check.accepted && check.replay.hint_verified, "{:?}", check.mismatches);
-        assert_eq!(check.expected_digest.as_deref(), Some(serial.outcome.receipt.digest()).as_deref());
+        let check = validator()
+            .verify_with(
+                &signed,
+                &manifest,
+                Some(&state),
+                ReplayMode::Parallel { workers },
+            )
+            .unwrap();
+        assert!(
+            check.accepted && check.replay.hint_verified,
+            "{:?}",
+            check.mismatches
+        );
+        assert_eq!(
+            check.expected_digest.as_deref(),
+            Some(serial.outcome.receipt.digest()).as_deref()
+        );
     }
 }
 
@@ -232,12 +260,20 @@ fn measure_wave_entry_validation() {
                 }
             }
             let micros = start.elapsed().as_micros();
-            if round > 0 { samples[usize::from(prepared)].push(micros); }
+            if round > 0 {
+                samples[usize::from(prepared)].push(micros);
+            }
         }
     }
-    for (path, mut times) in ["standalone per transaction", "once per wave"].into_iter().zip(samples) {
+    for (path, mut times) in ["standalone per transaction", "once per wave"]
+        .into_iter()
+        .zip(samples)
+    {
         times.sort_unstable();
-        eprintln!("{path}: 4096 accounts, 128 transactions; median {} us; samples {times:?}", times[3]);
+        eprintln!(
+            "{path}: 4096 accounts, 128 transactions; median {} us; samples {times:?}",
+            times[3]
+        );
     }
 }
 
@@ -249,16 +285,29 @@ fn an_honest_schedule_is_accepted_and_matches_serial() {
     let state = state_with(&[("alice", 1_000), ("bob", 0), ("carol", 500)]);
     let manifest = manifest_for(
         &state,
-        vec![transfer("alice", 0, "bob", 100), transfer("bob", 0, "carol", 50)],
+        vec![
+            transfer("alice", 0, "bob", 100),
+            transfer("bob", 0, "carol", 50),
+        ],
     );
     let traced = backend
         .execute_traced(&manifest, &state, Mode::SequentialOnly)
         .unwrap();
     let serial = traced.outcome.clone();
     let hint = ExecutionHint::from_trace(&traced);
-    let signed = sign_receipt(serial.receipt.clone(), hint.waves.clone(), hint.reads.clone(), hint.writes.clone());
+    let signed = sign_receipt(
+        serial.receipt.clone(),
+        hint.waves.clone(),
+        hint.reads.clone(),
+        hint.writes.clone(),
+    );
     let outcome = validator()
-        .verify_with(&signed, &manifest, Some(&state), ReplayMode::Parallel { workers: 4 })
+        .verify_with(
+            &signed,
+            &manifest,
+            Some(&state),
+            ReplayMode::Parallel { workers: 4 },
+        )
         .unwrap();
     assert!(outcome.accepted, "mismatches: {:?}", outcome.mismatches);
     assert!(outcome.replay.hint_verified);
@@ -275,14 +324,23 @@ fn a_reordered_schedule_fails_closed_against_observed_traces() {
     let state = state_with(&[("alice", 1_000), ("bob", 0), ("carol", 500)]);
     let manifest = manifest_for(
         &state,
-        vec![transfer("alice", 0, "bob", 100), transfer("bob", 0, "carol", 50)],
+        vec![
+            transfer("alice", 0, "bob", 100),
+            transfer("bob", 0, "carol", 50),
+        ],
     );
     // Hostile schedule: transaction 1 runs before transaction 0. Its payment
     // reads the pre transfer balance and aborts insufficient funds.
     let waves = [vec![1usize], vec![0usize]];
     let (receipt, wave_traces) = receipt_for_schedule(&backend, &manifest, &state, &waves);
-    let reads: Vec<Vec<String>> = vec![wave_traces[1][0].reads.clone(), wave_traces[0][0].reads.clone()];
-    let writes: Vec<Vec<String>> = vec![wave_traces[1][0].writes.clone(), wave_traces[0][0].writes.clone()];
+    let reads: Vec<Vec<String>> = vec![
+        wave_traces[1][0].reads.clone(),
+        wave_traces[0][0].reads.clone(),
+    ];
+    let writes: Vec<Vec<String>> = vec![
+        wave_traces[1][0].writes.clone(),
+        wave_traces[0][0].writes.clone(),
+    ];
     let claimed_waves = vec![vec![1i64], vec![0i64]];
     let signed = sign_receipt(receipt, claimed_waves, reads, writes);
 
@@ -290,7 +348,12 @@ fn a_reordered_schedule_fails_closed_against_observed_traces() {
         .execute(&manifest, &state, Mode::SequentialOnly)
         .unwrap();
     let outcome = validator()
-        .verify_with(&signed, &manifest, Some(&state), ReplayMode::Parallel { workers: 4 })
+        .verify_with(
+            &signed,
+            &manifest,
+            Some(&state),
+            ReplayMode::Parallel { workers: 4 },
+        )
         .unwrap();
     assert!(!outcome.accepted, "mis-ordered schedule must fail closed");
     assert!(!outcome.replay.hint_verified);
@@ -302,7 +365,10 @@ fn a_reordered_schedule_fails_closed_against_observed_traces() {
         "mismatches: {:?}",
         outcome.mismatches
     );
-    assert_eq!(outcome.expected_digest.as_deref(), Some(serial.receipt.digest()).as_deref());
+    assert_eq!(
+        outcome.expected_digest.as_deref(),
+        Some(serial.receipt.digest()).as_deref()
+    );
 }
 
 /// A sequence dependent transaction scheduled ahead of its dependency. Running
@@ -319,30 +385,53 @@ fn a_sequence_dependent_transaction_cannot_be_scheduled_ahead_of_its_dependency(
     let state = state_with(&[("alice", 1_000), ("bob", 0), ("carol", 500)]);
     let manifest = manifest_for(
         &state,
-        vec![transfer("alice", 0, "bob", 100), transfer("alice", 1, "carol", 50)],
+        vec![
+            transfer("alice", 0, "bob", 100),
+            transfer("alice", 1, "carol", 50),
+        ],
     );
 
     // The honest sequential schedule keeps the dependency order.
     let traced = backend
         .execute_traced(&manifest, &state, Mode::SequentialOnly)
         .unwrap();
-    assert_eq!(ranvier_node::hint::build_waves(&traced.traces), vec![vec![0], vec![1]]);
+    assert_eq!(
+        ranvier_node::hint::build_waves(&traced.traces),
+        vec![vec![0], vec![1]]
+    );
 
     // Hostile: transaction 1 first, receipt rebuilt under that order.
     let waves = [vec![1usize], vec![0usize]];
     let (receipt, wave_traces) = receipt_for_schedule(&backend, &manifest, &state, &waves);
-    assert_eq!(receipt.transactions[1].status, "discard", "precondition: the reordered discard");
-    let reads = vec![wave_traces[0][0].reads.clone(), wave_traces[1][0].reads.clone()];
-    let writes = vec![wave_traces[0][0].writes.clone(), wave_traces[1][0].writes.clone()];
+    assert_eq!(
+        receipt.transactions[1].status, "discard",
+        "precondition: the reordered discard"
+    );
+    let reads = vec![
+        wave_traces[0][0].reads.clone(),
+        wave_traces[1][0].reads.clone(),
+    ];
+    let writes = vec![
+        wave_traces[0][0].writes.clone(),
+        wave_traces[1][0].writes.clone(),
+    ];
     let claimed_waves = vec![vec![1i64], vec![0i64]];
     let signed = sign_receipt(receipt, claimed_waves, reads, writes);
 
     let serial = backend
         .execute(&manifest, &state, Mode::SequentialOnly)
         .unwrap();
-    assert_eq!(serial.receipt.transactions[1].status, "success", "precondition: serial succeeds");
+    assert_eq!(
+        serial.receipt.transactions[1].status, "success",
+        "precondition: serial succeeds"
+    );
     let outcome = validator()
-        .verify_with(&signed, &manifest, Some(&state), ReplayMode::Parallel { workers: 4 })
+        .verify_with(
+            &signed,
+            &manifest,
+            Some(&state),
+            ReplayMode::Parallel { workers: 4 },
+        )
         .unwrap();
     assert!(!outcome.accepted, "mis-ordered schedule must fail closed");
     assert!(!outcome.replay.hint_verified);
@@ -354,7 +443,10 @@ fn a_sequence_dependent_transaction_cannot_be_scheduled_ahead_of_its_dependency(
         "mismatches: {:?}",
         outcome.mismatches
     );
-    assert_eq!(outcome.expected_digest.as_deref(), Some(serial.receipt.digest()).as_deref());
+    assert_eq!(
+        outcome.expected_digest.as_deref(),
+        Some(serial.receipt.digest()).as_deref()
+    );
 
     // Golden equivalence: the honest schedule is accepted and reproduces the
     // serial commitment exactly.
@@ -366,7 +458,12 @@ fn a_sequence_dependent_transaction_cannot_be_scheduled_ahead_of_its_dependency(
         honest.writes.clone(),
     );
     let outcome = validator()
-        .verify_with(&honest_signed, &manifest, Some(&state), ReplayMode::Parallel { workers: 4 })
+        .verify_with(
+            &honest_signed,
+            &manifest,
+            Some(&state),
+            ReplayMode::Parallel { workers: 4 },
+        )
         .unwrap();
     assert!(outcome.accepted, "mismatches: {:?}", outcome.mismatches);
     assert!(outcome.replay.hint_verified);

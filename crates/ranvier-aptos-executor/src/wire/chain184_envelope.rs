@@ -53,17 +53,32 @@ pub fn open_payment_sparse(
     expected: HashValue,
 ) -> Result<Vec<u8>> {
     ensure!(envelope.len() == 989, "wrong fixture length");
-    ensure!(HashValue::sha3_256_of(envelope) == expected, "ordered input commitment mismatch");
+    ensure!(
+        HashValue::sha3_256_of(envelope) == expected,
+        "ordered input commitment mismatch"
+    );
     let frame: Batch = bcs::from_bytes(envelope)?;
-    ensure!(frame.tag == TAG && frame.build_identity == EXECUTION_SPEC
-        && frame.chain_id == CHAIN_ID && frame.parent_version == VERSION
-        && frame.parent_root == HashValue::from_hex(SPARSE_PARENT_ROOT)?
-        && frame.parent_version == witness.version() && frame.parent_root == witness.root()
-        && frame.transactions.len() == 2, "wrong sparse envelope context");
-    let txs = frame.transactions.iter().map(|tx| bcs::from_bytes::<SignedTransaction>(tx))
+    ensure!(
+        frame.tag == TAG
+            && frame.build_identity == EXECUTION_SPEC
+            && frame.chain_id == CHAIN_ID
+            && frame.parent_version == VERSION
+            && frame.parent_root == HashValue::from_hex(SPARSE_PARENT_ROOT)?
+            && frame.parent_version == witness.version()
+            && frame.parent_root == witness.root()
+            && frame.transactions.len() == 2,
+        "wrong sparse envelope context"
+    );
+    let txs = frame
+        .transactions
+        .iter()
+        .map(|tx| bcs::from_bytes::<SignedTransaction>(tx))
         .collect::<Result<Vec<_>, _>>()?;
     let signed = bcs::to_bytes(&txs)?;
-    ensure!(encode_payment_sparse(&signed)? == envelope, "unexpected ordered payment");
+    ensure!(
+        encode_payment_sparse(&signed)? == envelope,
+        "unexpected ordered payment"
+    );
     Ok(signed)
 }
 

@@ -45,8 +45,7 @@ fn pins_from(parent: &Parent, txns: &[SignedTransaction]) -> Result<TrustedPins>
         aptos_types::transaction::TransactionPayload::EntryFunction(entry) => entry.clone(),
         other => anyhow::bail!("unsupported payload: {other:?}"),
     };
-    let owner: move_core_types::account_address::AccountAddress =
-        bcs::from_bytes(&args.args()[0])?;
+    let owner: move_core_types::account_address::AccountAddress = bcs::from_bytes(&args.args()[0])?;
     let provider: move_core_types::account_address::AccountAddress =
         bcs::from_bytes(&args.args()[2])?;
     let root = state_commitment(&parent.values)?;
@@ -90,23 +89,26 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
         return;
     };
     let dir = Path::new(&dir);
-    let parent: Parent = bcs::from_bytes(&std::fs::read(dir.join("parent.bcs")).unwrap())
-        .expect("parent BCS");
+    let parent: Parent =
+        bcs::from_bytes(&std::fs::read(dir.join("parent.bcs")).unwrap()).expect("parent BCS");
     assert_eq!(parent.tag, *b"RVAPAR01");
     let txns: Vec<SignedTransaction> =
         bcs::from_bytes(&std::fs::read(dir.join("transactions.bcs")).unwrap())
             .expect("transactions BCS");
     let expected_outputs = std::fs::read(dir.join("outputs.bcs")).unwrap();
-    let poststate: Parent = bcs::from_bytes(&std::fs::read(dir.join("poststate.bcs")).unwrap())
-        .expect("poststate BCS");
+    let poststate: Parent =
+        bcs::from_bytes(&std::fs::read(dir.join("poststate.bcs")).unwrap()).expect("poststate BCS");
     let witness_bytes = std::fs::read(dir.join("witness.bcs")).unwrap();
     let pins = pins_from(&parent, &txns).expect("pins");
     let root = state_commitment(&parent.values).unwrap();
     let witness = WitnessState::new(root, parent.version, &witness_bytes).expect("witness");
     let signed_bcs = bcs::to_bytes(&txns).unwrap();
     let context = chain184_batch::BatchContext {
-        instance: [0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
-            0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb],
+        instance: [
+            0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47,
+            0xb6, 0x7e, 0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a,
+            0xb8, 0x5b, 0x9b, 0xdb,
+        ],
         epoch: 0,
         height: 0,
     };
@@ -114,7 +116,10 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
         .expect("batch replay over sparse witness");
     // One witness, one VM: outputs byte-equal to the full-state reference.
     assert_eq!(observation.outputs_bcs, expected_outputs);
-    assert_eq!(observation.final_root, state_commitment(&poststate.values).unwrap());
+    assert_eq!(
+        observation.final_root,
+        state_commitment(&poststate.values).unwrap()
+    );
     assert_eq!(observation.final_version, poststate.version);
     assert_eq!(observation.statuses.len(), txns.len());
     assert_eq!(observation.fees.len(), txns.len());
@@ -140,12 +145,11 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
                     observation.alpha_effects[index].paid, 0,
                     "abort row must not pay"
                 );
-                assert_eq!(
-                    observation.alpha_effects[index].abort_code, 204
-                );
+                assert_eq!(observation.alpha_effects[index].abort_code, 204);
                 // The abort did not change application state.
                 assert_eq!(
-                    observation.payment_states[index], observation.payment_states[index + 1],
+                    observation.payment_states[index],
+                    observation.payment_states[index + 1],
                     "kept abort changed Alpha state"
                 );
                 assert!(matches!(
@@ -158,7 +162,10 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
             }
         }
     }
-    assert!(!abort_positions.is_empty(), "fixture must contain a kept abort");
+    assert!(
+        !abort_positions.is_empty(),
+        "fixture must contain a kept abort"
+    );
     let last_abort = *abort_positions.last().unwrap();
     assert!(
         last_abort + 1 < txns.len(),
@@ -200,7 +207,8 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
         // The withdrawal did not touch the payment state rows.
         let index = withdrawal.index;
         assert_eq!(
-            observation.payment_states[index], observation.payment_states[index + 1],
+            observation.payment_states[index],
+            observation.payment_states[index + 1],
             "withdrawal changed Alpha state"
         );
     } else {
@@ -254,13 +262,18 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
         .err()
         .expect("two withdrawals must be rejected");
         assert_eq!(error.to_string(), "multiple withdrawals unsupported");
-
     }
 
     // Negative controls: a reordered batch and a tampered signature reject.
     let mut reordered = txns.clone();
     reordered.swap(0, 1);
-    assert!(chain184_batch::execute_batch(&witness, &bcs::to_bytes(&reordered).unwrap(), &pins, &context).is_err());
+    assert!(chain184_batch::execute_batch(
+        &witness,
+        &bcs::to_bytes(&reordered).unwrap(),
+        &pins,
+        &context
+    )
+    .is_err());
     let mut tampered = signed_bcs.clone();
     let last = tampered.len() - 1;
     tampered[last] ^= 1;

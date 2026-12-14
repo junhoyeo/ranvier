@@ -11,8 +11,8 @@
 //! or retry output is a protocol violation and fails the whole batch. All
 //! envelope, witness and observation formats are the existing ones; nothing
 //! here changes pinned public values.
-use super::chain83_alpha::{Fee, PaymentState, Supply, TrustedPins};
 use super::chain184_sparse_alpha::{alpha_metadata, alpha_supply, balance, payment_state, supply};
+use super::chain83_alpha::{Fee, PaymentState, Supply, TrustedPins};
 use super::*;
 use crate::{
     authenticated_state::{CumulativeOverlay, WitnessState},
@@ -106,10 +106,7 @@ pub struct BatchObservation {
     pub withdrawn_rao: u128,
 }
 
-fn parent_sequence_of(
-    witness: &WitnessState,
-    address: &AccountAddress,
-) -> Result<Option<u64>> {
+fn parent_sequence_of(witness: &WitnessState, address: &AccountAddress) -> Result<Option<u64>> {
     let key = StateKey::resource_typed::<AccountResource>(address)?;
     Ok(witness
         .get_state_value(&key)?
@@ -137,10 +134,14 @@ fn is_withdrawal(tx: &SignedTransaction, pins: &TrustedPins) -> Result<bool> {
 }
 
 fn check_replay_sequence(parent: Option<u64>, index: usize, replay: ReplayProtector) -> Result<()> {
-    let expected = parent.unwrap_or(0).checked_add(u64::try_from(index)?)
+    let expected = parent
+        .unwrap_or(0)
+        .checked_add(u64::try_from(index)?)
         .context("sender sequence overflow")?;
-    ensure!(matches!(replay, ReplayProtector::SequenceNumber(n) if n == expected),
-        "unsupported replay protector or wrong sender sequence");
+    ensure!(
+        matches!(replay, ReplayProtector::SequenceNumber(n) if n == expected),
+        "unsupported replay protector or wrong sender sequence"
+    );
     Ok(())
 }
 
@@ -149,13 +150,27 @@ mod replay_sequence_tests {
     use super::*;
     #[test]
     fn every_intermediate_profile_and_module_write_is_rejected() {
-        use aptos_types::{on_chain_config::{Features, GasSchedule, GasScheduleV2}, write_set::{WriteOp, WriteSetMut}};
-        let write = |key| TransactionOutput::new_success_with_write_set(
-            WriteSetMut::new(vec![(key, WriteOp::legacy_modification(vec![1].into()))]).freeze().unwrap(),
+        use aptos_types::{
+            on_chain_config::{Features, GasSchedule, GasScheduleV2},
+            write_set::{WriteOp, WriteSetMut},
+        };
+        let write = |key| {
+            TransactionOutput::new_success_with_write_set(
+                WriteSetMut::new(vec![(key, WriteOp::legacy_modification(vec![1].into()))])
+                    .freeze()
+                    .unwrap(),
+            )
+        };
+        let module = StateKey::module(
+            &AccountAddress::ONE,
+            Identifier::new("example").unwrap().as_ident_str(),
         );
-        let module = StateKey::module(&AccountAddress::ONE, Identifier::new("example").unwrap().as_ident_str());
-        for key in [module, StateKey::on_chain_config::<Features>().unwrap(),
-            StateKey::on_chain_config::<GasSchedule>().unwrap(), StateKey::on_chain_config::<GasScheduleV2>().unwrap()] {
+        for key in [
+            module,
+            StateKey::on_chain_config::<Features>().unwrap(),
+            StateKey::on_chain_config::<GasSchedule>().unwrap(),
+            StateKey::on_chain_config::<GasScheduleV2>().unwrap(),
+        ] {
             let ordinary = StateKey::raw(b"ordinary");
             assert!(reject_profile_writes(&[write(key.clone()), write(ordinary.clone())]).is_err());
             assert!(reject_profile_writes(&[write(ordinary), write(key)]).is_err());
@@ -165,22 +180,48 @@ mod replay_sequence_tests {
 
     #[test]
     fn captured_batch_cold_and_assumed_warm_match() {
-        let _guard = crate::VERIFIER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let root = HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc").unwrap();
+        let _guard = crate::VERIFIER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root =
+            HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc")
+                .unwrap();
         let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
         let signed = include_bytes!("../../fixtures/chain184-batch-warm/transactions.bcs");
         let make_state = || WitnessState::new(root, 7, bytes).unwrap();
         let pins = TrustedPins {
-            parent_version: 7, parent_root: root, framework_digest: String::new(),
-            owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse().unwrap(),
-            agent: "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83".parse().unwrap(),
-            payer: "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6".parse().unwrap(),
-            provider: "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68".parse().unwrap(),
-            fee_holding: "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d".parse().unwrap(),
-            fixture_module_sha3: HashValue::from_hex("636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21").unwrap(),
-            vault_module_sha3: HashValue::from_hex("5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb").unwrap(),
+            parent_version: 7,
+            parent_root: root,
+            framework_digest: String::new(),
+            owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+                .parse()
+                .unwrap(),
+            agent: "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83"
+                .parse()
+                .unwrap(),
+            payer: "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6"
+                .parse()
+                .unwrap(),
+            provider: "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68"
+                .parse()
+                .unwrap(),
+            fee_holding: "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d"
+                .parse()
+                .unwrap(),
+            fixture_module_sha3: HashValue::from_hex(
+                "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21",
+            )
+            .unwrap(),
+            vault_module_sha3: HashValue::from_hex(
+                "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+            )
+            .unwrap(),
         };
-        let context = BatchContext { instance: [0; 32], epoch: 0, height: 1 };
+        let context = BatchContext {
+            instance: [0; 32],
+            epoch: 0,
+            height: 1,
+        };
         move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
         let _ = move_vm_runtime::take_verified_module_cache_misses();
         let cold_state = make_state();
@@ -190,7 +231,9 @@ mod replay_sequence_tests {
         let _ = move_vm_runtime::take_verified_module_cache_misses();
         let warm_state = make_state();
         let identity = warm_state.diagnostic_verifier_identity().unwrap();
-        let warm = execute_batch_assuming_verified_parent(&warm_state, signed, &pins, &context, identity).unwrap();
+        let warm =
+            execute_batch_assuming_verified_parent(&warm_state, signed, &pins, &context, identity)
+                .unwrap();
         assert!(move_vm_runtime::take_verified_module_cache_misses().is_empty());
         assert_eq!(cold.outputs_bcs, warm.outputs_bcs);
         assert_eq!(cold.statuses, warm.statuses);
@@ -394,8 +437,7 @@ fn observe_withdrawal(
     );
     let beneficiary: [u8; 32] = beneficiary.as_slice().try_into()?;
     // The sender's store withdrawal of the requested amount.
-    let amount_withdraw: (AccountAddress, u64) =
-        bcs::from_bytes(output.events()[0].event_data())?;
+    let amount_withdraw: (AccountAddress, u64) = bcs::from_bytes(output.events()[0].event_data())?;
     ensure!(
         amount_withdraw
             == (
@@ -427,7 +469,10 @@ fn observe_withdrawal(
         amount,
         beneficiary,
     };
-    ensure!(obligation.bytes().is_some(), "withdrawal leaf must be redeemable");
+    ensure!(
+        obligation.bytes().is_some(),
+        "withdrawal leaf must be redeemable"
+    );
     *withdrawal = Some(WithdrawalObservation {
         index,
         sender: event.sender,
@@ -467,10 +512,8 @@ fn observe_withdrawal(
     );
     let transfer = u128::from(fee.gas_used()) * u128::from(tx.gas_unit_price());
     let transfer_u64 = u64::try_from(transfer).context("fee transfer overflow")?;
-    let fee_withdraw: (AccountAddress, u64) =
-        bcs::from_bytes(output.events()[2].event_data())?;
-    let fee_deposit: (AccountAddress, u64) =
-        bcs::from_bytes(output.events()[3].event_data())?;
+    let fee_withdraw: (AccountAddress, u64) = bcs::from_bytes(output.events()[2].event_data())?;
+    let fee_deposit: (AccountAddress, u64) = bcs::from_bytes(output.events()[3].event_data())?;
     ensure!(
         fee_withdraw
             == (
@@ -511,8 +554,12 @@ fn observe_withdrawal(
     let alpha_count = alpha_total_supply.len();
     // This private TEST profile deliberately has an untracked Alpha supply.
     // `None` is an explicit expected representation, not a numeric balance.
-    ensure!(alpha_count >= 2 && alpha_total_supply[alpha_count - 2].is_none()
-        && alpha_total_supply[alpha_count - 1].is_none(), "unexpected Alpha supply representation");
+    ensure!(
+        alpha_count >= 2
+            && alpha_total_supply[alpha_count - 2].is_none()
+            && alpha_total_supply[alpha_count - 1].is_none(),
+        "unexpected Alpha supply representation"
+    );
     payer_balances.push(balance(state, pins.payer)?);
     holding_balances.push(balance(state, pins.fee_holding)?);
     let net_fee = i128::from(fee.gas_used()) * i128::from(tx.gas_unit_price())
@@ -537,21 +584,21 @@ fn observe_withdrawal(
 }
 
 fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
-    let feature_key = StateKey::on_chain_config::<
-        aptos_types::on_chain_config::Features,
-    >()?;
+    let feature_key = StateKey::on_chain_config::<aptos_types::on_chain_config::Features>()?;
     let gas_v1_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasSchedule>()?;
     let gas_key = StateKey::on_chain_config::<aptos_types::on_chain_config::GasScheduleV2>()?;
     let clock_key =
         StateKey::on_chain_config::<aptos_types::on_chain_config::CurrentTimeMicroseconds>()?;
-    let cursor_key = StateKey::resource(
-        &AccountAddress::ONE,
-        &"0x1::tao_deposit::Consumed".parse()?,
-    )?;
+    let cursor_key =
+        StateKey::resource(&AccountAddress::ONE, &"0x1::tao_deposit::Consumed".parse()?)?;
     for output in outputs {
         for (key, _) in output.write_set().write_op_iter() {
             ensure!(
-                key != &feature_key && key != &gas_v1_key && key != &gas_key && key != &clock_key && key != &cursor_key,
+                key != &feature_key
+                    && key != &gas_v1_key
+                    && key != &gas_key
+                    && key != &clock_key
+                    && key != &cursor_key,
                 "profile, cursor or clock write"
             );
             if let aptos_types::state_store::state_key::inner::StateKeyInner::AccessPath(path) =
@@ -566,39 +613,84 @@ fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
 
 /// Validate both conversion directions and hook absence on each state boundary.
 /// Returned table keys are then forbidden in each output write set.
-fn checked_conversion_keys(state: &impl TStateView<Key = StateKey>, owner: AccountAddress) -> Result<[StateKey;2]> {
-    use aptos_types::{account_config::{ObjectGroupResource, TypeInfoResource}, state_store::table::TableHandle};
+fn checked_conversion_keys(
+    state: &impl TStateView<Key = StateKey>,
+    owner: AccountAddress,
+) -> Result<[StateKey; 2]> {
+    use aptos_types::{
+        account_config::{ObjectGroupResource, TypeInfoResource},
+        state_store::table::TableHandle,
+    };
     use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
-    let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
-    ensure!(super::chain184_sparse_alpha::paired_metadata(state, &AccountAddress::ONE, "tao_coin", "TaoCoin")?
-        == Some(AccountAddress::TEN), "TAO conversion mapping changed");
-    ensure!(super::chain184_sparse_alpha::paired_metadata(state, &owner, "fixture_alpha", "Alpha")?
-        == Some(alpha), "Alpha conversion mapping changed");
-    let map_key = StateKey::resource(&AccountAddress::ONE, &"0x1::coin::CoinConversionMap".parse()?)?;
-    let map = state.get_state_value(&map_key)?.context("conversion map missing")?;
+    let alpha: AccountAddress =
+        "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
+    ensure!(
+        super::chain184_sparse_alpha::paired_metadata(
+            state,
+            &AccountAddress::ONE,
+            "tao_coin",
+            "TaoCoin"
+        )? == Some(AccountAddress::TEN),
+        "TAO conversion mapping changed"
+    );
+    ensure!(
+        super::chain184_sparse_alpha::paired_metadata(state, &owner, "fixture_alpha", "Alpha")?
+            == Some(alpha),
+        "Alpha conversion mapping changed"
+    );
+    let map_key = StateKey::resource(
+        &AccountAddress::ONE,
+        &"0x1::coin::CoinConversionMap".parse()?,
+    )?;
+    let map = state
+        .get_state_value(&map_key)?
+        .context("conversion map missing")?;
     let handle: TableHandle = bcs::from_bytes(map.bytes())?;
     let infos = [
-        TypeInfoResource { account_address:AccountAddress::ONE, module_name:b"tao_coin".to_vec(), struct_name:b"TaoCoin".to_vec() },
-        TypeInfoResource { account_address:owner, module_name:b"fixture_alpha".to_vec(), struct_name:b"Alpha".to_vec() },
+        TypeInfoResource {
+            account_address: AccountAddress::ONE,
+            module_name: b"tao_coin".to_vec(),
+            struct_name: b"TaoCoin".to_vec(),
+        },
+        TypeInfoResource {
+            account_address: owner,
+            module_name: b"fixture_alpha".to_vec(),
+            struct_name: b"Alpha".to_vec(),
+        },
     ];
     let paired: StructTag = "0x1::coin::PairedCoinType".parse()?;
     let refs: StructTag = "0x1::coin::PairedFungibleAssetRefs".parse()?;
     let core: StructTag = "0x1::object::ObjectCore".parse()?;
     let metadata: StructTag = "0x1::fungible_asset::Metadata".parse()?;
-    let forbidden: Vec<StructTag> = ["0x1::fungible_asset::DispatchFunctionStore",
-        "0x1::fungible_asset::DeriveSupply", "0x1::dispatchable_fungible_asset::TransferRefStore"]
-        .iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
+    let forbidden: Vec<StructTag> = [
+        "0x1::fungible_asset::DispatchFunctionStore",
+        "0x1::fungible_asset::DeriveSupply",
+        "0x1::dispatchable_fungible_asset::TransferRefStore",
+    ]
+    .iter()
+    .map(|s| s.parse())
+    .collect::<Result<_, _>>()?;
     for (address, expected) in [(AccountAddress::TEN, &infos[0]), (alpha, &infos[1])] {
         let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
-        let value = state.get_state_value(&key)?.context("asset metadata group missing")?;
+        let value = state
+            .get_state_value(&key)?
+            .context("asset metadata group missing")?;
         let group: ObjectGroupResource = bcs::from_bytes(value.bytes())?;
-        let actual: TypeInfoResource = bcs::from_bytes(group.group.get(&paired).context("paired type missing")?)?;
-        ensure!(&actual == expected && group.group.contains_key(&refs)
-            && group.group.contains_key(&core) && group.group.contains_key(&metadata)
-            && forbidden.iter().all(|tag| !group.group.contains_key(tag)), "asset pairing or hook state invalid");
+        let actual: TypeInfoResource =
+            bcs::from_bytes(group.group.get(&paired).context("paired type missing")?)?;
+        ensure!(
+            &actual == expected
+                && group.group.contains_key(&refs)
+                && group.group.contains_key(&core)
+                && group.group.contains_key(&metadata)
+                && forbidden.iter().all(|tag| !group.group.contains_key(tag)),
+            "asset pairing or hook state invalid"
+        );
     }
-    Ok([StateKey::table_item(&handle, &bcs::to_bytes(&infos[0])?),
-        StateKey::table_item(&handle, &bcs::to_bytes(&infos[1])?)])
+    Ok([
+        StateKey::table_item(&handle, &bcs::to_bytes(&infos[0])?),
+        StateKey::table_item(&handle, &bcs::to_bytes(&infos[1])?),
+    ])
 }
 
 /// Reject direct authority-resource writes and mutation of the paired FA
@@ -610,76 +702,137 @@ fn reject_tao_authority_writes(
     expected_alpha_increase: u64,
     conversion_keys: &[StateKey],
 ) -> Result<()> {
-    use aptos_types::{account_config::ObjectGroupResource, state_store::state_key::inner::StateKeyInner,
-        write_set::TransactionWrite};
+    use aptos_types::{
+        account_config::ObjectGroupResource, state_store::state_key::inner::StateKeyInner,
+        write_set::TransactionWrite,
+    };
     use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
     let denied: Vec<StructTag> = [
-        "0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
-        "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
+        "0x1::tao_deposit::Mint",
+        "0x1::tao_coin::MintCapStore",
+        "0x1::tao_coin::Delegations",
+        "0x1::stake::AptosCoinCapabilities",
+        "0x1::transaction_fee::AptosCoinCapabilities",
         "0x1::transaction_fee::AptosCoinMintCapability",
         "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
-        "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs",
-        "0x1::coin::CoinConversionMap", "0x1::coin::PairedCoinType",
-    ].iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
-    let metadata_key = StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
-    let alpha_addr: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
+        "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>",
+        "0x1::coin::PairedFungibleAssetRefs",
+        "0x1::coin::CoinConversionMap",
+        "0x1::coin::PairedCoinType",
+    ]
+    .iter()
+    .map(|s| s.parse())
+    .collect::<Result<_, _>>()?;
+    let metadata_key =
+        StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
+    let alpha_addr: AccountAddress =
+        "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
     let alpha_key = StateKey::resource_group(&alpha_addr, &ObjectGroupResource::struct_tag());
     let refs: StructTag = "0x1::coin::PairedFungibleAssetRefs".parse()?;
     let supply: StructTag = "0x1::fungible_asset::ConcurrentSupply".parse()?;
     let core: StructTag = "0x1::object::ObjectCore".parse()?;
     let metadata: StructTag = "0x1::fungible_asset::Metadata".parse()?;
-    let forbidden: Vec<StructTag> = ["0x1::fungible_asset::DispatchFunctionStore",
-        "0x1::fungible_asset::DeriveSupply", "0x1::dispatchable_fungible_asset::TransferRefStore"]
-        .iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
+    let forbidden: Vec<StructTag> = [
+        "0x1::fungible_asset::DispatchFunctionStore",
+        "0x1::fungible_asset::DeriveSupply",
+        "0x1::dispatchable_fungible_asset::TransferRefStore",
+    ]
+    .iter()
+    .map(|s| s.parse())
+    .collect::<Result<_, _>>()?;
     let mut saw_tao_supply = false;
     let mut saw_alpha_supply = false;
     for (key, op) in output.write_set().write_op_iter() {
-        ensure!(!conversion_keys.contains(key), "TAO or Alpha conversion row write");
+        ensure!(
+            !conversion_keys.contains(key),
+            "TAO or Alpha conversion row write"
+        );
         if let StateKeyInner::AccessPath(path) = key.inner() {
             if let Some(tag) = path.get_struct_tag() {
                 ensure!(!denied.contains(&tag), "TAO authority or CoinInfo write");
             }
         }
         if key == &metadata_key || key == &alpha_key {
-            ensure!(op.is_modification(), "asset metadata group creation or deletion");
-            let before = state.get_state_value(key)?.context("missing asset metadata group")?;
-            ensure!(before.metadata().slot_deposit() == op.metadata().slot_deposit()
-                && before.metadata().bytes_deposit() == op.metadata().bytes_deposit(),
-                "asset metadata slot liability changed");
+            ensure!(
+                op.is_modification(),
+                "asset metadata group creation or deletion"
+            );
+            let before = state
+                .get_state_value(key)?
+                .context("missing asset metadata group")?;
+            ensure!(
+                before.metadata().slot_deposit() == op.metadata().slot_deposit()
+                    && before.metadata().bytes_deposit() == op.metadata().bytes_deposit(),
+                "asset metadata slot liability changed"
+            );
             let mut old: ObjectGroupResource = bcs::from_bytes(before.bytes())?;
-            let mut new: ObjectGroupResource = bcs::from_bytes(op.bytes().context("missing asset metadata write")?)?;
+            let mut new: ObjectGroupResource =
+                bcs::from_bytes(op.bytes().context("missing asset metadata write")?)?;
             for tag in [&core, &metadata] {
-                ensure!(old.group.get(tag).is_some() && old.group.get(tag) == new.group.get(tag),
-                    "asset object core or metadata changed");
+                ensure!(
+                    old.group.contains_key(tag) && old.group.get(tag) == new.group.get(tag),
+                    "asset object core or metadata changed"
+                );
             }
             for tag in &forbidden {
-                ensure!(!new.group.contains_key(tag), "unsupported asset dispatch authority");
+                ensure!(
+                    !new.group.contains_key(tag),
+                    "unsupported asset dispatch authority"
+                );
             }
             if key == &metadata_key {
-                ensure!(old.group.get(&refs).is_some() && old.group.get(&refs) == new.group.get(&refs),
-                    "TAO paired authority member changed");
-                let old_bytes = old.group.remove(&supply).context("old TAO supply missing")?;
-                let new_bytes = new.group.remove(&supply).context("new TAO supply missing")?;
-                let (before, old_max): (u128,u128) = bcs::from_bytes(&old_bytes)?;
-                let (after, new_max): (u128,u128) = bcs::from_bytes(&new_bytes)?;
-                ensure!(before.checked_sub(u128::from(expected_burn)) == Some(after)
-                    && old_max == new_max && old == new, "unexpected TAO metadata or supply change");
+                ensure!(
+                    old.group.contains_key(&refs) && old.group.get(&refs) == new.group.get(&refs),
+                    "TAO paired authority member changed"
+                );
+                let old_bytes = old
+                    .group
+                    .remove(&supply)
+                    .context("old TAO supply missing")?;
+                let new_bytes = new
+                    .group
+                    .remove(&supply)
+                    .context("new TAO supply missing")?;
+                let (before, old_max): (u128, u128) = bcs::from_bytes(&old_bytes)?;
+                let (after, new_max): (u128, u128) = bcs::from_bytes(&new_bytes)?;
+                ensure!(
+                    before.checked_sub(u128::from(expected_burn)) == Some(after)
+                        && old_max == new_max
+                        && old == new,
+                    "unexpected TAO metadata or supply change"
+                );
                 saw_tao_supply = true;
             } else {
                 // The fixture transfers coin-backed Alpha into a paired FA
                 // store; its FA component rises by exactly the paid amount.
-                let old_bytes = old.group.remove(&supply).context("old Alpha supply missing")?;
-                let new_bytes = new.group.remove(&supply).context("new Alpha supply missing")?;
-                let (before, old_max): (u128,u128) = bcs::from_bytes(&old_bytes)?;
-                let (after, new_max): (u128,u128) = bcs::from_bytes(&new_bytes)?;
-                ensure!(before.checked_add(u128::from(expected_alpha_increase)) == Some(after)
-                    && old_max == new_max && old == new, "unexpected Alpha metadata or supply change");
+                let old_bytes = old
+                    .group
+                    .remove(&supply)
+                    .context("old Alpha supply missing")?;
+                let new_bytes = new
+                    .group
+                    .remove(&supply)
+                    .context("new Alpha supply missing")?;
+                let (before, old_max): (u128, u128) = bcs::from_bytes(&old_bytes)?;
+                let (after, new_max): (u128, u128) = bcs::from_bytes(&new_bytes)?;
+                ensure!(
+                    before.checked_add(u128::from(expected_alpha_increase)) == Some(after)
+                        && old_max == new_max
+                        && old == new,
+                    "unexpected Alpha metadata or supply change"
+                );
                 saw_alpha_supply = true;
             }
         }
     }
-    ensure!(expected_burn == 0 || saw_tao_supply, "missing TAO burn supply write");
-    ensure!(expected_alpha_increase == 0 || saw_alpha_supply, "missing Alpha conversion supply write");
+    ensure!(
+        expected_burn == 0 || saw_tao_supply,
+        "missing TAO burn supply write"
+    );
+    ensure!(
+        expected_alpha_increase == 0 || saw_alpha_supply,
+        "missing Alpha conversion supply write"
+    );
     Ok(())
 }
 
@@ -755,12 +908,15 @@ fn execute_batch_inner(
     let mut withdrawal_index = None;
     for (index, tx) in txns.iter().enumerate() {
         if is_withdrawal(tx, pins)? {
-            ensure!(withdrawal_index.is_none(), "multiple withdrawals unsupported");
+            ensure!(
+                withdrawal_index.is_none(),
+                "multiple withdrawals unsupported"
+            );
             withdrawal_index = Some(index);
         }
     }
     ensure!(
-        withdrawal_index.map_or(true, |index| index + 1 == txns.len()),
+        withdrawal_index.is_none_or(|index| index + 1 == txns.len()),
         "withdrawal must be the final transaction"
     );
     let mut agent_seen = 0u64;
@@ -775,7 +931,10 @@ fn execute_batch_inner(
         };
         check_replay_sequence(parent, *seen as usize, tx.replay_protector())?;
         *seen += 1;
-        ensure!(tx.chain_id() == chain && tx.sender() == sender, "sender or chain mismatch");
+        ensure!(
+            tx.chain_id() == chain && tx.sender() == sender,
+            "sender or chain mismatch"
+        );
         match tx.authenticator_ref() {
             TransactionAuthenticator::FeePayer {
                 sender: AccountAuthenticator::Ed25519 { .. },
@@ -786,10 +945,7 @@ fn execute_batch_inner(
                 ..
             } if secondary_signer_addresses.is_empty()
                 && secondary_signers.is_empty()
-                && *fee_payer_address == pins.payer =>
-            {
-                ()
-            }
+                && *fee_payer_address == pins.payer => {}
             _ => bail!("unsupported authenticator"),
         }
         let TransactionPayload::EntryFunction(entry) = tx.payload() else {
@@ -824,11 +980,15 @@ fn execute_batch_inner(
             let provider: AccountAddress = bcs::from_bytes(&entry.args()[2])?;
             let amount: u64 = bcs::from_bytes(&entry.args()[3])?;
             ensure!(
-                owner == pins.owner && provider == pins.provider && nonce == index as u64 && amount > 0,
+                owner == pins.owner
+                    && provider == pins.provider
+                    && nonce == index as u64
+                    && amount > 0,
                 "unsupported payment arguments"
             );
             ensure!(
-                txns[0].sequence_number().checked_add(u64::try_from(index)?) == Some(tx.sequence_number()),
+                txns[0].sequence_number().checked_add(u64::try_from(index)?)
+                    == Some(tx.sequence_number()),
                 "signed order mismatch"
             );
         }
@@ -844,7 +1004,10 @@ fn execute_batch_inner(
     let outputs = match assumption {
         #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
         Some(identity) => executor.execute_checked_assuming_verified_parent(
-            witness, checked, Mode::SequentialOnly, identity,
+            witness,
+            checked,
+            Mode::SequentialOnly,
+            identity,
         )?,
         #[cfg(not(any(test, all(target_os = "zkvm", target_arch = "riscv64"))))]
         Some(()) => unreachable!("diagnostic assumption is unavailable on this target"),
@@ -878,15 +1041,30 @@ fn execute_batch_inner(
     for (index, (tx, output)) in txns.iter().zip(&outputs).enumerate() {
         super::general_user_output::check_user_output(&state, output, &[])?;
         let expected_burn = if withdrawal_index == Some(index) {
-            let TransactionPayload::EntryFunction(entry) = tx.payload() else { unreachable!() };
+            let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+                unreachable!()
+            };
             bcs::from_bytes::<u64>(&entry.args()[1])?
-        } else { 0 };
+        } else {
+            0
+        };
         let expected_alpha_increase = if withdrawal_index != Some(index)
-            && matches!(statuses[index], BatchTxStatus::Success) {
-            let TransactionPayload::EntryFunction(entry) = tx.payload() else { unreachable!() };
+            && matches!(statuses[index], BatchTxStatus::Success)
+        {
+            let TransactionPayload::EntryFunction(entry) = tx.payload() else {
+                unreachable!()
+            };
             bcs::from_bytes::<u64>(&entry.args()[3])?
-        } else { 0 };
-        reject_tao_authority_writes(&state, output, expected_burn, expected_alpha_increase, &conversion_keys)?;
+        } else {
+            0
+        };
+        reject_tao_authority_writes(
+            &state,
+            output,
+            expected_burn,
+            expected_alpha_increase,
+            &conversion_keys,
+        )?;
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
         capability_expirations.push(before.expiry);
@@ -911,7 +1089,10 @@ fn execute_batch_inner(
                 &mut holding_balances,
                 &mut withdrawal,
             )?;
-            ensure!(checked_conversion_keys(&state, pins.owner)? == conversion_keys, "conversion keys changed");
+            ensure!(
+                checked_conversion_keys(&state, pins.owner)? == conversion_keys,
+                "conversion keys changed"
+            );
             continue;
         }
         let events: Vec<_> = output
@@ -1041,7 +1222,10 @@ fn execute_batch_inner(
             principal,
         });
         state.apply(output)?;
-        ensure!(checked_conversion_keys(&state, pins.owner)? == conversion_keys, "conversion keys changed");
+        ensure!(
+            checked_conversion_keys(&state, pins.owner)? == conversion_keys,
+            "conversion keys changed"
+        );
         payment_states.push(payment_state(&state, pins)?);
         let after = typed_grant(&state, pins, &payment_states[index + 1])?;
         ensure!(
@@ -1103,9 +1287,12 @@ fn execute_batch_inner(
         let paid = if success { requested } else { 0 };
         let before_alpha = &payment_states[index];
         let after_alpha = &payment_states[index + 1];
-        ensure!(before_alpha.vault.checked_sub(paid) == Some(after_alpha.vault)
-            && before_alpha.provider_balance.checked_add(paid) == Some(after_alpha.provider_balance),
-            "per-output Alpha transfer mismatch");
+        ensure!(
+            before_alpha.vault.checked_sub(paid) == Some(after_alpha.vault)
+                && before_alpha.provider_balance.checked_add(paid)
+                    == Some(after_alpha.provider_balance),
+            "per-output Alpha transfer mismatch"
+        );
         if !success {
             ensure!(
                 before_alpha.vault == after_alpha.vault
@@ -1117,8 +1304,10 @@ fn execute_batch_inner(
         }
         // Exact event allowlist above leaves one TAO withdraw and one deposit;
         // both were independently matched to the FeeStatement transfer.
-        ensure!(withdraw.1 == deposit.1 && u128::from(withdraw.1) == transfer,
-            "TAO event conservation mismatch");
+        ensure!(
+            withdraw.1 == deposit.1 && u128::from(withdraw.1) == transfer,
+            "TAO event conservation mismatch"
+        );
         let net_fee = i128::from(fee.gas_used()) * i128::from(tx.gas_unit_price())
             - i128::from(fee.storage_fee_refund());
         let n = payer_balances.len();
@@ -1171,21 +1360,26 @@ fn execute_batch_inner(
         .context("principal exceeds inflow")?;
     // The fee policy treats storage principal as non-refundable: the whole
     // holding inflow is the fee-account transfer for the range.
-    let holding_before = *holding_balances.first().context("missing holding balance")?;
+    let holding_before = *holding_balances
+        .first()
+        .context("missing holding balance")?;
     let holding_after = *holding_balances.last().context("missing holding balance")?;
     ensure!(
-        u128::from(holding_after.checked_sub(holding_before).context("holding decreased")?)
-            == holding_inflow_rao,
+        u128::from(
+            holding_after
+                .checked_sub(holding_before)
+                .context("holding decreased")?
+        ) == holding_inflow_rao,
         "holding inflow mismatch"
     );
     // The outbox is the ordered obligation leaves this range emitted; the
     // empty outbox keeps the canonical empty root.
     let leaves: Vec<ranvier_core::tao_statement::Obligation> = withdrawal
         .iter()
-        .map(|observation| observation.obligation.clone())
+        .map(|observation| observation.obligation)
         .collect();
-    let outbox_root = ranvier_core::tao_statement::outbox_root(&leaves)
-        .context("obligation leaf invalid")?;
+    let outbox_root =
+        ranvier_core::tao_statement::outbox_root(&leaves).context("obligation leaf invalid")?;
     let outbox_count = leaves.len() as u64;
     let withdrawn_rao = withdrawal
         .as_ref()
@@ -1219,7 +1413,6 @@ fn execute_batch_inner(
 
 #[cfg(test)]
 mod fee_totals_tests {
-    use super::*;
 
     #[test]
     fn batch_totals_are_the_sum_of_per_transaction_fees() {
@@ -1238,77 +1431,186 @@ mod fee_totals_tests {
 mod tao_authority_guard_tests {
     use super::*;
     use aptos_transaction_simulation::InMemoryStateStore;
-    use aptos_types::{account_config::ObjectGroupResource, state_store::state_value::StateValue,
-        write_set::{WriteOp, WriteSet}};
+    use aptos_types::{
+        account_config::ObjectGroupResource,
+        state_store::state_value::StateValue,
+        write_set::{WriteOp, WriteSet},
+    };
     use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
 
     fn output(key: StateKey, op: WriteOp) -> TransactionOutput {
         TransactionOutput::new_success_with_write_set(WriteSet::new(vec![(key, op)]).unwrap())
     }
-    fn tag(s: &str) -> StructTag { s.parse().unwrap() }
+    fn tag(s: &str) -> StructTag {
+        s.parse().unwrap()
+    }
     fn group() -> ObjectGroupResource {
         let mut g = ObjectGroupResource::default();
         g.group.insert(tag("0x1::object::ObjectCore"), vec![1]);
-        g.group.insert(tag("0x1::fungible_asset::Metadata"), vec![2]);
-        g.group.insert(tag("0x1::coin::PairedFungibleAssetRefs"), vec![3]);
-        g.group.insert(tag("0x1::fungible_asset::ConcurrentSupply"), bcs::to_bytes(&(10u128,100u128)).unwrap());
+        g.group
+            .insert(tag("0x1::fungible_asset::Metadata"), vec![2]);
+        g.group
+            .insert(tag("0x1::coin::PairedFungibleAssetRefs"), vec![3]);
+        g.group.insert(
+            tag("0x1::fungible_asset::ConcurrentSupply"),
+            bcs::to_bytes(&(10u128, 100u128)).unwrap(),
+        );
         g
     }
     fn state_and_key(address: AccountAddress) -> (InMemoryStateStore, StateKey) {
         let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
         let mut values = StateSnapshot::new();
-        values.insert(key.clone(), StateValue::new_legacy(bcs::to_bytes(&group()).unwrap().into()));
+        values.insert(
+            key.clone(),
+            StateValue::new_legacy(bcs::to_bytes(&group()).unwrap().into()),
+        );
         (InMemoryStateStore::new_with_state_values(values), key)
     }
-    fn modify(g: &ObjectGroupResource) -> WriteOp { WriteOp::legacy_modification(bcs::to_bytes(g).unwrap().into()) }
+    fn modify(g: &ObjectGroupResource) -> WriteOp {
+        WriteOp::legacy_modification(bcs::to_bytes(g).unwrap().into())
+    }
 
     #[test]
     fn every_authority_resource_rejects_create_modify_delete_at_any_address() {
         let state = InMemoryStateStore::new_with_state_values(StateSnapshot::new());
-        for name in ["0x1::tao_deposit::Mint", "0x1::tao_coin::MintCapStore", "0x1::tao_coin::Delegations",
-            "0x1::stake::AptosCoinCapabilities", "0x1::transaction_fee::AptosCoinCapabilities",
+        for name in [
+            "0x1::tao_deposit::Mint",
+            "0x1::tao_coin::MintCapStore",
+            "0x1::tao_coin::Delegations",
+            "0x1::stake::AptosCoinCapabilities",
+            "0x1::transaction_fee::AptosCoinCapabilities",
             "0x1::transaction_fee::AptosCoinMintCapability",
             "0x1::managed_coin::Capabilities<0x1::tao_coin::TaoCoin>",
-            "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>", "0x1::coin::PairedFungibleAssetRefs",
-            "0x1::coin::CoinConversionMap", "0x1::coin::PairedCoinType"] {
-            let key = StateKey::resource(&AccountAddress::new([9;32]), &tag(name)).unwrap();
-            for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()),
-                WriteOp::legacy_deletion()] {
-                assert!(reject_tao_authority_writes(&state, &output(key.clone(), op), 0, 0, &[]).is_err(), "{name}");
+            "0x1::coin::CoinInfo<0x1::tao_coin::TaoCoin>",
+            "0x1::coin::PairedFungibleAssetRefs",
+            "0x1::coin::CoinConversionMap",
+            "0x1::coin::PairedCoinType",
+        ] {
+            let key = StateKey::resource(&AccountAddress::new([9; 32]), &tag(name)).unwrap();
+            for op in [
+                WriteOp::legacy_creation(vec![1].into()),
+                WriteOp::legacy_modification(vec![1].into()),
+                WriteOp::legacy_deletion(),
+            ] {
+                assert!(
+                    reject_tao_authority_writes(&state, &output(key.clone(), op), 0, 0, &[])
+                        .is_err(),
+                    "{name}"
+                );
             }
         }
     }
 
     #[test]
     fn tao_group_only_exact_burn_supply_change_is_allowed() {
-        let (state,key) = state_and_key(AccountAddress::TEN);
+        let (state, key) = state_and_key(AccountAddress::TEN);
         let supply = tag("0x1::fungible_asset::ConcurrentSupply");
         let mut valid = group();
-        valid.group.insert(supply.clone(), bcs::to_bytes(&(5u128,100u128)).unwrap());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5,0,&[]).is_ok());
-        valid.group.insert(supply.clone(), bcs::to_bytes(&(5u128,101u128)).unwrap());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5,0,&[]).is_err());
-        valid.group.insert(supply, bcs::to_bytes(&(6u128,100u128)).unwrap());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&valid)),5,0,&[]).is_err());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),WriteOp::legacy_deletion()),0,0,&[]).is_err());
-        assert!(reject_tao_authority_writes(&state,&output(key,WriteOp::legacy_creation(vec![1].into())),0,0,&[]).is_err());
+        valid
+            .group
+            .insert(supply.clone(), bcs::to_bytes(&(5u128, 100u128)).unwrap());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &output(key.clone(), modify(&valid)),
+            5,
+            0,
+            &[]
+        )
+        .is_ok());
+        valid
+            .group
+            .insert(supply.clone(), bcs::to_bytes(&(5u128, 101u128)).unwrap());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &output(key.clone(), modify(&valid)),
+            5,
+            0,
+            &[]
+        )
+        .is_err());
+        valid
+            .group
+            .insert(supply, bcs::to_bytes(&(6u128, 100u128)).unwrap());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &output(key.clone(), modify(&valid)),
+            5,
+            0,
+            &[]
+        )
+        .is_err());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &output(key.clone(), WriteOp::legacy_deletion()),
+            0,
+            0,
+            &[]
+        )
+        .is_err());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &output(key, WriteOp::legacy_creation(vec![1].into())),
+            0,
+            0,
+            &[]
+        )
+        .is_err());
     }
 
     #[test]
     fn both_asset_groups_reject_core_metadata_and_dispatch_authority_changes() {
-        let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse().unwrap();
+        let alpha: AccountAddress =
+            "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100"
+                .parse()
+                .unwrap();
         for address in [AccountAddress::TEN, alpha] {
-            let (state,key) = state_and_key(address);
+            let (state, key) = state_and_key(address);
             for name in ["0x1::object::ObjectCore", "0x1::fungible_asset::Metadata"] {
-                let mut changed = group(); changed.group.insert(tag(name), vec![99]);
-                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0,0,&[]).is_err(), "{name} modify");
-                let mut removed = group(); removed.group.remove(&tag(name));
-                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&removed)),0,0,&[]).is_err(), "{name} delete");
+                let mut changed = group();
+                changed.group.insert(tag(name), vec![99]);
+                assert!(
+                    reject_tao_authority_writes(
+                        &state,
+                        &output(key.clone(), modify(&changed)),
+                        0,
+                        0,
+                        &[]
+                    )
+                    .is_err(),
+                    "{name} modify"
+                );
+                let mut removed = group();
+                removed.group.remove(&tag(name));
+                assert!(
+                    reject_tao_authority_writes(
+                        &state,
+                        &output(key.clone(), modify(&removed)),
+                        0,
+                        0,
+                        &[]
+                    )
+                    .is_err(),
+                    "{name} delete"
+                );
             }
-            for name in ["0x1::fungible_asset::DispatchFunctionStore", "0x1::fungible_asset::DeriveSupply",
-                "0x1::dispatchable_fungible_asset::TransferRefStore"] {
-                let mut changed = group(); changed.group.insert(tag(name), vec![99]);
-                assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0,0,&[]).is_err(), "{name} create");
+            for name in [
+                "0x1::fungible_asset::DispatchFunctionStore",
+                "0x1::fungible_asset::DeriveSupply",
+                "0x1::dispatchable_fungible_asset::TransferRefStore",
+            ] {
+                let mut changed = group();
+                changed.group.insert(tag(name), vec![99]);
+                assert!(
+                    reject_tao_authority_writes(
+                        &state,
+                        &output(key.clone(), modify(&changed)),
+                        0,
+                        0,
+                        &[]
+                    )
+                    .is_err(),
+                    "{name} create"
+                );
             }
         }
     }
@@ -1316,57 +1618,117 @@ mod tao_authority_guard_tests {
     #[test]
     fn conversion_mapping_and_preexisting_hook_mutations_reject() {
         use aptos_types::{account_config::TypeInfoResource, state_store::table::TableHandle};
-        let owner = AccountAddress::new([7;32]);
-        let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse().unwrap();
-        let handle = TableHandle(AccountAddress::new([3;32]));
-        let map_key = StateKey::resource(&AccountAddress::ONE, &tag("0x1::coin::CoinConversionMap")).unwrap();
+        let owner = AccountAddress::new([7; 32]);
+        let alpha: AccountAddress =
+            "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100"
+                .parse()
+                .unwrap();
+        let handle = TableHandle(AccountAddress::new([3; 32]));
+        let map_key =
+            StateKey::resource(&AccountAddress::ONE, &tag("0x1::coin::CoinConversionMap")).unwrap();
         let infos = [
-            TypeInfoResource { account_address:AccountAddress::ONE, module_name:b"tao_coin".to_vec(), struct_name:b"TaoCoin".to_vec() },
-            TypeInfoResource { account_address:owner, module_name:b"fixture_alpha".to_vec(), struct_name:b"Alpha".to_vec() },
+            TypeInfoResource {
+                account_address: AccountAddress::ONE,
+                module_name: b"tao_coin".to_vec(),
+                struct_name: b"TaoCoin".to_vec(),
+            },
+            TypeInfoResource {
+                account_address: owner,
+                module_name: b"fixture_alpha".to_vec(),
+                struct_name: b"Alpha".to_vec(),
+            },
         ];
         let mut values = StateSnapshot::new();
-        values.insert(map_key, StateValue::new_legacy(bcs::to_bytes(&handle).unwrap().into()));
+        values.insert(
+            map_key,
+            StateValue::new_legacy(bcs::to_bytes(&handle).unwrap().into()),
+        );
         for (address, info) in [(AccountAddress::TEN, &infos[0]), (alpha, &infos[1])] {
-            let mut g = group(); g.group.insert(tag("0x1::coin::PairedCoinType"), bcs::to_bytes(info).unwrap());
+            let mut g = group();
+            g.group.insert(
+                tag("0x1::coin::PairedCoinType"),
+                bcs::to_bytes(info).unwrap(),
+            );
             let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
-            values.insert(key, StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()));
-            values.insert(StateKey::table_item(&handle, &bcs::to_bytes(info).unwrap()),
-                StateValue::new_legacy(bcs::to_bytes(&address).unwrap().into()));
+            values.insert(
+                key,
+                StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()),
+            );
+            values.insert(
+                StateKey::table_item(&handle, &bcs::to_bytes(info).unwrap()),
+                StateValue::new_legacy(bcs::to_bytes(&address).unwrap().into()),
+            );
         }
-        let check = |values: StateSnapshot| checked_conversion_keys(&InMemoryStateStore::new_with_state_values(values),owner);
+        let check = |values: StateSnapshot| {
+            checked_conversion_keys(&InMemoryStateStore::new_with_state_values(values), owner)
+        };
         let actual_keys = check(values.clone()).unwrap();
-        let expected_keys = [StateKey::table_item(&handle, &bcs::to_bytes(&infos[0]).unwrap()),
-            StateKey::table_item(&handle, &bcs::to_bytes(&infos[1]).unwrap())];
+        let expected_keys = [
+            StateKey::table_item(&handle, &bcs::to_bytes(&infos[0]).unwrap()),
+            StateKey::table_item(&handle, &bcs::to_bytes(&infos[1]).unwrap()),
+        ];
         assert_ne!(expected_keys[0], expected_keys[1]);
         assert_eq!(actual_keys, expected_keys);
         let state = InMemoryStateStore::new_with_state_values(values.clone());
         for key in &actual_keys {
-            for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()), WriteOp::legacy_deletion()] {
-                assert!(reject_tao_authority_writes(&state,&output(key.clone(),op),0,0,&actual_keys).is_err());
+            for op in [
+                WriteOp::legacy_creation(vec![1].into()),
+                WriteOp::legacy_modification(vec![1].into()),
+                WriteOp::legacy_deletion(),
+            ] {
+                assert!(reject_tao_authority_writes(
+                    &state,
+                    &output(key.clone(), op),
+                    0,
+                    0,
+                    &actual_keys
+                )
+                .is_err());
             }
         }
         for info in &infos {
             let mut changed = values.clone();
-            changed.insert(StateKey::table_item(&handle,&bcs::to_bytes(info).unwrap()),
-                StateValue::new_legacy(bcs::to_bytes(&AccountAddress::new([9;32])).unwrap().into()));
+            changed.insert(
+                StateKey::table_item(&handle, &bcs::to_bytes(info).unwrap()),
+                StateValue::new_legacy(
+                    bcs::to_bytes(&AccountAddress::new([9; 32])).unwrap().into(),
+                ),
+            );
             assert!(check(changed).is_err());
         }
-        for address in [AccountAddress::TEN,alpha] {
+        for address in [AccountAddress::TEN, alpha] {
             let key = StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
             // Well-formed but wrong reverse pairing, not malformed bytes.
             let mut changed = values.clone();
-            let mut g: ObjectGroupResource = bcs::from_bytes(changed.get(&key).unwrap().bytes()).unwrap();
-            let wrong = TypeInfoResource { account_address:AccountAddress::new([9;32]),
-                module_name:b"other".to_vec(), struct_name:b"Other".to_vec() };
-            g.group.insert(tag("0x1::coin::PairedCoinType"), bcs::to_bytes(&wrong).unwrap());
-            changed.insert(key.clone(),StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()));
+            let mut g: ObjectGroupResource =
+                bcs::from_bytes(changed.get(&key).unwrap().bytes()).unwrap();
+            let wrong = TypeInfoResource {
+                account_address: AccountAddress::new([9; 32]),
+                module_name: b"other".to_vec(),
+                struct_name: b"Other".to_vec(),
+            };
+            g.group.insert(
+                tag("0x1::coin::PairedCoinType"),
+                bcs::to_bytes(&wrong).unwrap(),
+            );
+            changed.insert(
+                key.clone(),
+                StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()),
+            );
             assert!(check(changed).is_err());
-            for hook in ["0x1::fungible_asset::DispatchFunctionStore", "0x1::fungible_asset::DeriveSupply",
-                "0x1::dispatchable_fungible_asset::TransferRefStore"] {
+            for hook in [
+                "0x1::fungible_asset::DispatchFunctionStore",
+                "0x1::fungible_asset::DeriveSupply",
+                "0x1::dispatchable_fungible_asset::TransferRefStore",
+            ] {
                 let mut changed = values.clone();
-                let mut g: ObjectGroupResource = bcs::from_bytes(changed.get(&key).unwrap().bytes()).unwrap();
+                let mut g: ObjectGroupResource =
+                    bcs::from_bytes(changed.get(&key).unwrap().bytes()).unwrap();
                 g.group.insert(tag(hook), vec![1]);
-                changed.insert(key.clone(),StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()));
+                changed.insert(
+                    key.clone(),
+                    StateValue::new_legacy(bcs::to_bytes(&g).unwrap().into()),
+                );
                 assert!(check(changed).is_err(), "{hook}");
             }
         }
@@ -1375,44 +1737,112 @@ mod tao_authority_guard_tests {
     #[test]
     fn both_conversion_rows_reject_all_write_kinds() {
         use aptos_types::state_store::table::TableHandle;
-        let handle = TableHandle(AccountAddress::new([3;32]));
-        let keys = [StateKey::table_item(&handle, b"tao"), StateKey::table_item(&handle, b"alpha")];
+        let handle = TableHandle(AccountAddress::new([3; 32]));
+        let keys = [
+            StateKey::table_item(&handle, b"tao"),
+            StateKey::table_item(&handle, b"alpha"),
+        ];
         let state = InMemoryStateStore::new_with_state_values(StateSnapshot::new());
         for key in &keys {
-            for op in [WriteOp::legacy_creation(vec![1].into()), WriteOp::legacy_modification(vec![1].into()), WriteOp::legacy_deletion()] {
-                assert!(reject_tao_authority_writes(&state,&output(key.clone(),op),0,0,&keys).is_err());
+            for op in [
+                WriteOp::legacy_creation(vec![1].into()),
+                WriteOp::legacy_modification(vec![1].into()),
+                WriteOp::legacy_deletion(),
+            ] {
+                assert!(
+                    reject_tao_authority_writes(&state, &output(key.clone(), op), 0, 0, &keys)
+                        .is_err()
+                );
             }
         }
     }
 
     #[test]
     fn alpha_group_rejects_non_supply_and_supply_changes() {
-        let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse().unwrap();
-        let (state,key) = state_and_key(alpha);
-        for name in ["0x1::coin::PairedCoinType", "0x1::coin::PairedFungibleAssetRefs", "0x1::fungible_asset::ConcurrentSupply"] {
-            let mut changed = group(); changed.group.insert(tag(name), vec![9]);
-            assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&changed)),0,0,&[]).is_err(), "{name}");
+        let alpha: AccountAddress =
+            "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100"
+                .parse()
+                .unwrap();
+        let (state, key) = state_and_key(alpha);
+        for name in [
+            "0x1::coin::PairedCoinType",
+            "0x1::coin::PairedFungibleAssetRefs",
+            "0x1::fungible_asset::ConcurrentSupply",
+        ] {
+            let mut changed = group();
+            changed.group.insert(tag(name), vec![9]);
+            assert!(
+                reject_tao_authority_writes(
+                    &state,
+                    &output(key.clone(), modify(&changed)),
+                    0,
+                    0,
+                    &[]
+                )
+                .is_err(),
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn alpha_fa_delta_must_equal_payment_and_preserve_maximum() {
-        let alpha: AccountAddress = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse().unwrap();
-        let (state,key) = state_and_key(alpha);
+        let alpha: AccountAddress =
+            "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100"
+                .parse()
+                .unwrap();
+        let (state, key) = state_and_key(alpha);
         let supply = tag("0x1::fungible_asset::ConcurrentSupply");
         let mut after = group();
-        after.group.insert(supply.clone(),bcs::to_bytes(&(15u128,100u128)).unwrap());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&after)),0,5,&[]).is_ok());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&after)),0,4,&[]).is_err());
-        after.group.insert(supply,bcs::to_bytes(&(15u128,101u128)).unwrap());
-        assert!(reject_tao_authority_writes(&state,&output(key.clone(),modify(&after)),0,5,&[]).is_err());
-        assert!(reject_tao_authority_writes(&state,&TransactionOutput::new_empty_success(),0,5,&[]).is_err());
+        after
+            .group
+            .insert(supply.clone(), bcs::to_bytes(&(15u128, 100u128)).unwrap());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &output(key.clone(), modify(&after)),
+            0,
+            5,
+            &[]
+        )
+        .is_ok());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &output(key.clone(), modify(&after)),
+            0,
+            4,
+            &[]
+        )
+        .is_err());
+        after
+            .group
+            .insert(supply, bcs::to_bytes(&(15u128, 101u128)).unwrap());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &output(key.clone(), modify(&after)),
+            0,
+            5,
+            &[]
+        )
+        .is_err());
+        assert!(reject_tao_authority_writes(
+            &state,
+            &TransactionOutput::new_empty_success(),
+            0,
+            5,
+            &[]
+        )
+        .is_err());
     }
 
     #[test]
     fn paired_refs_cannot_change() {
-        let (state,key) = state_and_key(AccountAddress::TEN);
-        let mut changed = group(); changed.group.insert(tag("0x1::coin::PairedFungibleAssetRefs"), vec![9]);
-        assert!(reject_tao_authority_writes(&state,&output(key,modify(&changed)),0,0,&[]).is_err());
+        let (state, key) = state_and_key(AccountAddress::TEN);
+        let mut changed = group();
+        changed
+            .group
+            .insert(tag("0x1::coin::PairedFungibleAssetRefs"), vec![9]);
+        assert!(
+            reject_tao_authority_writes(&state, &output(key, modify(&changed)), 0, 0, &[]).is_err()
+        );
     }
 }

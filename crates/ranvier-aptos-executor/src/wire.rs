@@ -1,16 +1,16 @@
 //! Offline BCS inputs for the node's native executor. No reference JSON or live chain access.
+pub mod chain184_alpha;
+pub mod chain184_envelope;
+pub mod chain184_settlement;
+pub mod chain83_alpha;
 pub mod chain83_local;
 pub mod deposit_transition;
 mod ledger;
 pub mod withdrawal_projection;
-pub mod chain83_alpha;
-pub mod chain184_alpha;
-pub mod chain184_envelope;
-pub mod chain184_settlement;
 // Source-only sparse prototype: not enabled by any qualified guest yet.
+pub mod chain184_qualification;
 pub mod chain184_sparse_alpha;
 pub mod chain184_sparse_qualification;
-pub mod chain184_qualification;
 // Source-only batched settlement prototype: no qualified guest uses it yet.
 pub mod chain184_batch;
 pub mod general_user_output;
@@ -19,16 +19,16 @@ pub mod general_chunk;
 pub mod v3_accounting;
 pub mod v3_fees;
 pub mod v3_forced;
-pub mod v3_withdrawals;
 #[cfg(feature = "v3-escrow-vm")]
 pub mod v3_general;
+pub mod v3_withdrawals;
 // Local Ethereum-wallet experiment: native only, never part of a guest build.
+pub mod chain184_issuance_effects;
+pub mod chain184_unified;
 #[cfg(not(target_os = "zkvm"))]
 pub mod chain184_wallet;
 pub mod chain83_alpha_envelope;
 pub mod sparse_deposit_transition;
-pub mod chain184_issuance_effects;
-pub mod chain184_unified;
 use crate::{
     apply_outputs, state_commitment, AptosExecutor, ExecutionSettings, StateSnapshot, APTOS_PIN,
 };

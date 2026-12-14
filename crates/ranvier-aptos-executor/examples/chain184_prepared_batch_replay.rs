@@ -47,9 +47,8 @@ fn pins_from(parent: &Parent, txns: &[SignedTransaction], root: HashValue) -> Re
     let owner: move_core_types::account_address::AccountAddress = bcs::from_bytes(&args.args()[0])?;
     let provider: move_core_types::account_address::AccountAddress =
         bcs::from_bytes(&args.args()[2])?;
-    let module = |name: &str| -> Result<ModuleId> {
-        Ok(ModuleId::new(owner, Identifier::new(name)?))
-    };
+    let module =
+        |name: &str| -> Result<ModuleId> { Ok(ModuleId::new(owner, Identifier::new(name)?)) };
     let module_hash = |name: &str| -> Result<HashValue> {
         let key = StateKey::module_id(&module(name)?);
         Ok(HashValue::sha3_256_of(
@@ -105,13 +104,21 @@ fn main() -> Result<()> {
     // Local-only statement context for the withdrawal obligation leaves.
     // A qualified guest binds these from contract-checked context instead.
     let context = chain184_batch::BatchContext {
-        instance: [0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47, 0xb6, 0x7e,
-            0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a, 0xb8, 0x5b, 0x9b, 0xdb],
+        instance: [
+            0x88, 0x8a, 0xae, 0x77, 0x82, 0xd1, 0xd3, 0x62, 0x49, 0x50, 0x64, 0xd9, 0xe3, 0x47,
+            0xb6, 0x7e, 0xc1, 0x0d, 0x21, 0xcf, 0xfe, 0x8b, 0x5d, 0xef, 0xa8, 0x96, 0x28, 0x6a,
+            0xb8, 0x5b, 0x9b, 0xdb,
+        ],
         epoch: 7,
         height: 2,
     };
-    ensure!(format!("{:x}", pins.fixture_module_sha3) == "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21"
-        && format!("{:x}", pins.vault_module_sha3) == "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb", "wrong prepared TEST modules");
+    ensure!(
+        format!("{:x}", pins.fixture_module_sha3)
+            == "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21"
+            && format!("{:x}", pins.vault_module_sha3)
+                == "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+        "wrong prepared TEST modules"
+    );
     // Iterative capture: add openings for every recorded missing key, prune
     // unused rows after success, converge to the minimal witness. The seed
     // carries the rows every batch reads first (modules, chain, features, gas
@@ -146,8 +153,11 @@ fn main() -> Result<()> {
         // materialization; the witness has already recorded the missing key
         // by then, so catch the unwind and let the capture loop add openings.
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let cursor = StateKey::resource(&move_core_types::account_address::AccountAddress::ONE,
-                &"0x1::tao_deposit::Consumed".parse().unwrap()).unwrap();
+            let cursor = StateKey::resource(
+                &move_core_types::account_address::AccountAddress::ONE,
+                &"0x1::tao_deposit::Consumed".parse().unwrap(),
+            )
+            .unwrap();
             let _ = view.get_state_value(&cursor);
             chain184_batch::execute_batch(&view, &signed_bcs, &pins, &context)
         }));
@@ -167,26 +177,22 @@ fn main() -> Result<()> {
             continue;
         }
         match attempt {
-            Ok(Ok(_)) => {
-                match view.ensure_no_extra() {
-                    Ok(()) => {
-                        final_bytes = Some(bytes);
-                        break;
-                    }
-                    Err(_) => {
-                        let used = view.accessed_keys()?;
-                        let old = rows.len();
-                        rows.retain(|k, _| used.contains(k));
-                        ensure!(
-                            rows.len() < old && !rows.is_empty(),
-                            "cannot prune unused openings"
-                        );
-                    }
+            Ok(Ok(_)) => match view.ensure_no_extra() {
+                Ok(()) => {
+                    final_bytes = Some(bytes);
+                    break;
                 }
-            }
-            Ok(Err(err)) => {
-                return Err(err.context("batch replay failure without missing key"))
-            }
+                Err(_) => {
+                    let used = view.accessed_keys()?;
+                    let old = rows.len();
+                    rows.retain(|k, _| used.contains(k));
+                    ensure!(
+                        rows.len() < old && !rows.is_empty(),
+                        "cannot prune unused openings"
+                    );
+                }
+            },
+            Ok(Err(err)) => return Err(err.context("batch replay failure without missing key")),
             Err(_) => {
                 bail!("batch replay panicked without a recorded missing key")
             }
@@ -222,13 +228,8 @@ fn main() -> Result<()> {
     if reordered.len() > 1 {
         reordered.swap(0, 1);
         ensure!(
-            chain184_batch::execute_batch(
-                &witness,
-                &bcs::to_bytes(&reordered)?,
-                &pins,
-                &context
-            )
-            .is_err(),
+            chain184_batch::execute_batch(&witness, &bcs::to_bytes(&reordered)?, &pins, &context)
+                .is_err(),
             "reordered batch accepted"
         );
     }
@@ -252,7 +253,10 @@ fn main() -> Result<()> {
         &move_core_types::account_address::AccountAddress::ONE,
         move_core_types::ident_str!("irrelevant_184_batch_control"),
     );
-    ensure!(!rows_vec.iter().any(|r| r.key == extra_key), "extra key exists");
+    ensure!(
+        !rows_vec.iter().any(|r| r.key == extra_key),
+        "extra key exists"
+    );
     let mut extra = rows_vec.clone();
     extra.push(openings::opening(&parent.values, &leaves, root, extra_key)?);
     let extra_view = WitnessState::new(root, parent.version, &bcs::to_bytes(&extra)?)?;
@@ -262,8 +266,12 @@ fn main() -> Result<()> {
         "extra opening not detectable"
     );
     ensure!(
-        WitnessState::new(HashValue::sha3_256_of(b"wrong root"), parent.version, &witness_bytes)
-            .is_err(),
+        WitnessState::new(
+            HashValue::sha3_256_of(b"wrong root"),
+            parent.version,
+            &witness_bytes
+        )
+        .is_err(),
         "wrong root accepted"
     );
     let outputs: Vec<TransactionOutput> = bcs::from_bytes(&observation.outputs_bcs)?;

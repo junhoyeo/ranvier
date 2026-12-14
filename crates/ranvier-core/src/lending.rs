@@ -370,6 +370,7 @@ impl Coordinator {
             .unwrap_or(u128::MAX)
     }
 
+    #[allow(clippy::too_many_arguments)] // receipt preimage is fixed-width by spec
     fn receipt_digest(
         previous_digest: &[u8; 32],
         sequence: u64,
@@ -399,6 +400,7 @@ impl Coordinator {
         sha256(&bytes)
     }
 
+    #[allow(clippy::too_many_arguments)] // one argument per applied lending effect
     fn record(
         &mut self,
         sequence: u64,

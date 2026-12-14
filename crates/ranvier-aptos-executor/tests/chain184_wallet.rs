@@ -13,12 +13,12 @@ use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateS
 use aptos_types::{
     chain_id::ChainId,
     state_store::StateView,
-    write_set::TransactionWrite,
     transaction::{
         authenticator::{AASigningData, AccountAuthenticator},
         EntryFunction, ExecutionStatus, RawTransaction, SignedTransaction, TransactionOutput,
         TransactionStatus,
     },
+    write_set::TransactionWrite,
 };
 use move_core_types::{account_address::AccountAddress, identifier::Identifier};
 use ranvier_aptos_executor::{
@@ -35,6 +35,8 @@ use ranvier_core::Mode;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tiny_keccak::{Hasher, Keccak};
+/// The wallet node flow's world plus the retained named artifact bytes.
+type NodeFlowResult = (World, Vec<(&'static str, Vec<u8>)>);
 
 const GENESIS: &[u8] = include_bytes!("../fixtures/chain184-ethereum-wallet/genesis.bcs");
 const GENESIS_SHA3: &str = "74ad27004067bb5c97fecdd4375355eb2a6be1a30c3ef9c6b3ab703a3490919a";
@@ -103,14 +105,16 @@ impl EthWallet {
     }
 }
 
-fn eip712_transfer_digest(action: &TransferAction, aptos_digest: &[u8], evm_chain: u128) -> [u8; 32] {
+fn eip712_transfer_digest(
+    action: &TransferAction,
+    aptos_digest: &[u8],
+    evm_chain: u128,
+) -> [u8; 32] {
     let mut salt = b"ranvier.eip712.domain.v1".to_vec();
     salt.extend_from_slice(action.instance_id.as_ref());
     salt.extend_from_slice(AccountAddress::ONE.as_ref());
-    let mut domain = keccak(
-        b"EIP712Domain(string name,string version,uint256 chainId,bytes32 salt)",
-    )
-    .to_vec();
+    let mut domain =
+        keccak(b"EIP712Domain(string name,string version,uint256 chainId,bytes32 salt)").to_vec();
     domain.extend_from_slice(&keccak(b"Ranvier Transfer"));
     domain.extend_from_slice(&keccak(b"1"));
     domain.extend_from_slice(&word(evm_chain));
@@ -219,7 +223,11 @@ fn assemble(
     )
 }
 
-fn wallet_transfer(wallet: &EthWallet, action: &TransferAction, sequence: u64) -> SignedTransaction {
+fn wallet_transfer(
+    wallet: &EthWallet,
+    action: &TransferAction,
+    sequence: u64,
+) -> SignedTransaction {
     let raw = raw_transfer(action, sequence, 184);
     let digest = eip712_transfer_digest(action, &aptos_digest(&raw), 1);
     assemble(raw, action, wallet.sign(&digest), &wallet.address())
@@ -313,7 +321,10 @@ fn world() -> Result<World> {
         for (key, op) in output.write_set().write_op_iter() {
             funding.insert(
                 bcs::to_bytes(key)?,
-                op.as_state_value().as_ref().map(bcs::to_bytes).transpose()?,
+                op.as_state_value()
+                    .as_ref()
+                    .map(bcs::to_bytes)
+                    .transpose()?,
             );
         }
     }
@@ -379,7 +390,10 @@ fn rejected(world: &World, tx: SignedTransaction, expected: &str) {
         Ok(_) => panic!("accepted a transaction that must fail with: {expected}"),
         Err(error) => format!("{error:#}"),
     };
-    assert!(error.contains(expected), "expected `{expected}`, got `{error}`");
+    assert!(
+        error.contains(expected),
+        "expected `{expected}`, got `{error}`"
+    );
 }
 
 fn discarded(world: &World, tx: SignedTransaction) -> TransactionStatus {
@@ -396,9 +410,16 @@ fn discarded(world: &World, tx: SignedTransaction) -> TransactionStatus {
 fn rust_signer_reproduces_the_ethers_transfer_vector() -> Result<()> {
     let vector: Value = serde_json::from_str(TRANSFER_VECTOR)?;
     let wallet = EthWallet::test_key(1);
-    let action = action(&wallet, AccountAddress::from_hex_literal("0xb0b")?, 250_000_000);
+    let action = action(
+        &wallet,
+        AccountAddress::from_hex_literal("0xb0b")?,
+        250_000_000,
+    );
     assert_eq!(wallet.address(), unhex(&vector["message"]["wallet"]));
-    assert_eq!(action.account.to_vec(), unhex(&vector["message"]["account"]));
+    assert_eq!(
+        action.account.to_vec(),
+        unhex(&vector["message"]["account"])
+    );
     assert_eq!(bcs::to_bytes(&action)?, unhex(&vector["actionBcs"]));
     let raw = raw_transfer(&action, 0, 184);
     assert_eq!(bcs::to_bytes(&raw)?, unhex(&vector["aptosRawTransaction"]));
@@ -609,14 +630,24 @@ fn wrong_chain_id_is_rejected() -> Result<()> {
     // The whole transaction built and signed for chain 83.
     let raw = raw_transfer(&other, 0, 83);
     let digest = eip712_transfer_digest(&other, &aptos_digest(&raw), 1);
-    let tx = assemble(raw, &other, world.wallet.sign(&digest), &world.wallet.address());
+    let tx = assemble(
+        raw,
+        &other,
+        world.wallet.sign(&digest),
+        &world.wallet.address(),
+    );
     rejected(&world, tx.clone(), "chain mismatch");
     discarded(&world, tx);
     // A signature made under another EVM signing chain id in the domain.
     let good = action(&world.wallet, recipient, 1_000);
     let raw = raw_transfer(&good, 0, 184);
     let digest = eip712_transfer_digest(&good, &aptos_digest(&raw), 5);
-    let tx = assemble(raw, &good, world.wallet.sign(&digest), &world.wallet.address());
+    let tx = assemble(
+        raw,
+        &good,
+        world.wallet.sign(&digest),
+        &world.wallet.address(),
+    );
     rejected(&world, tx.clone(), "non-kept status in batch");
     discarded(&world, tx);
     Ok(())
@@ -683,9 +714,11 @@ fn tampered_amount_is_rejected() -> Result<()> {
     let recipient = AccountAddress::from_hex_literal("0xb0b")?;
     let signed_action = action(&world.wallet, recipient, 1_000);
     let raw = raw_transfer(&signed_action, 0, 184);
-    let signature = world
-        .wallet
-        .sign(&eip712_transfer_digest(&signed_action, &aptos_digest(&raw), 1));
+    let signature = world.wallet.sign(&eip712_transfer_digest(
+        &signed_action,
+        &aptos_digest(&raw),
+        1,
+    ));
     let address = world.wallet.address();
     let larger = action_with(&world.wallet, recipient, 900_000_000, |_| ());
 
@@ -696,12 +729,21 @@ fn tampered_amount_is_rejected() -> Result<()> {
         signature.clone(),
         &address,
     );
-    rejected(&world, tx.clone(), "wallet proof does not match the executed action");
+    rejected(
+        &world,
+        tx.clone(),
+        "wallet proof does not match the executed action",
+    );
     discarded(&world, tx);
 
     // Payload and proof both changed; only the secp256k1 signature is stale.
     // Admission cannot see that, the authenticator can.
-    let tx = assemble(raw_transfer(&larger, 0, 184), &larger, signature.clone(), &address);
+    let tx = assemble(
+        raw_transfer(&larger, 0, 184),
+        &larger,
+        signature.clone(),
+        &address,
+    );
     rejected(&world, tx.clone(), "non-kept status in batch");
     discarded(&world, tx);
 
@@ -799,7 +841,11 @@ fn other_envelopes_and_authenticators_are_not_admitted() -> Result<()> {
         ))
         .fee_payer(world.sponsor.clone())
         .sign_fee_payer();
-    rejected(&world, sponsored_wallet_entry, "unsupported sponsored entry");
+    rejected(
+        &world,
+        sponsored_wallet_entry,
+        "unsupported sponsored entry",
+    );
     Ok(())
 }
 
@@ -859,7 +905,7 @@ const NODE_FLOW: &str = concat!(
     "/fixtures/chain184-ethereum-wallet/node-flow"
 );
 
-fn node_flow() -> Result<(World, Vec<(&'static str, Vec<u8>)>)> {
+fn node_flow() -> Result<NodeFlowResult> {
     let world = world()?;
     let vector: Value = serde_json::from_str(TRANSFER_VECTOR)?;
     let recipient = AccountAddress::from_hex_literal("0xb0b")?;
@@ -904,13 +950,14 @@ fn node_flow() -> Result<(World, Vec<(&'static str, Vec<u8>)>)> {
     // Another key signing a transfer out of the wallet's account.
     let stolen_action = action(&world.wallet, recipient, 900_000_000);
     let raw = raw_transfer(&stolen_action, 0, 184);
-    let signature =
-        EthWallet::test_key(2).sign(&eip712_transfer_digest(&stolen_action, &aptos_digest(&raw), 1));
+    let signature = EthWallet::test_key(2).sign(&eip712_transfer_digest(
+        &stolen_action,
+        &aptos_digest(&raw),
+        1,
+    ));
     let stolen = vec![assemble(raw, &stolen_action, signature, &address)];
 
-    let head = |sequence: u64, version: u64, root: HashValue| {
-        serde_json::json!({"epoch": 0, "sequence": sequence, "version": version, "state_root": format!("{root:x}")})
-    };
+    let head = |sequence: u64, version: u64, root: HashValue| serde_json::json!({"epoch": 0, "sequence": sequence, "version": version, "state_root": format!("{root:x}")});
     let genesis = world.pins.parent_root;
     let flow = serde_json::json!({
         "anchor": {
@@ -935,7 +982,10 @@ fn node_flow() -> Result<(World, Vec<(&'static str, Vec<u8>)>)> {
             chain184_wallet::encode_batch(after_a.final_version, after_a.final_root, &b)?,
         ),
         ("b.out.bcs", after_b.outputs_bcs),
-        ("stolen.bcs", chain184_wallet::encode_batch(3, genesis, &stolen)?),
+        (
+            "stolen.bcs",
+            chain184_wallet::encode_batch(3, genesis, &stolen)?,
+        ),
         ("flow.json", flow_bytes),
     ];
     Ok((world, files))
@@ -954,7 +1004,10 @@ fn node_flow_fixture_is_current_and_the_node_envelope_matches_direct_admission()
                 "{name}"
             );
         } else {
-            assert!(&committed == bytes, "{name} differs from the committed fixture");
+            assert!(
+                &committed == bytes,
+                "{name} differs from the committed fixture"
+            );
         }
     }
     let file = |name: &str| &files.iter().find(|(n, _)| *n == name).unwrap().1;
@@ -964,19 +1017,27 @@ fn node_flow_fixture_is_current_and_the_node_envelope_matches_direct_admission()
         chain184_wallet::ledger_instance(flow["anchor"]["domain"].as_str().unwrap())?,
         Some(instance)
     );
-    assert_eq!(chain184_wallet::ledger_instance("ranvier-local-ledger-v1")?, None);
-    assert!(chain184_wallet::ledger_instance(
-        "ranvier/chain184-ethereum-wallet-experiment/v1/00"
-    )
-    .is_err());
+    assert_eq!(
+        chain184_wallet::ledger_instance("ranvier-local-ledger-v1")?,
+        None
+    );
+    assert!(
+        chain184_wallet::ledger_instance("ranvier/chain184-ethereum-wallet-experiment/v1/00")
+            .is_err()
+    );
 
     // The node envelope is the same admission: a Block-STM miner and a serial
     // validator both reproduce the directly computed outputs and head.
     let rows = chain184_wallet::decode_snapshot(&world.parent, &instance)?;
     assert_eq!(rows.root, flow["genesis_head"]["state_root"]);
     for (mode, workers) in [(Mode::ParallelOnly, 2), (Mode::SequentialOnly, 1)] {
-        let out =
-            chain184_wallet::execute_native(&world.parent, file("a.bcs"), &instance, mode, workers)?;
+        let out = chain184_wallet::execute_native(
+            &world.parent,
+            file("a.bcs"),
+            &instance,
+            mode,
+            workers,
+        )?;
         assert!(&out.outputs_bcs == file("a.out.bcs"));
         assert_eq!(out.final_root, flow["a_head"]["state_root"]);
         assert_eq!(out.parent_root, flow["genesis_head"]["state_root"]);

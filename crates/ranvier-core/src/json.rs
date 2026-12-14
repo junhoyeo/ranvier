@@ -37,7 +37,11 @@ impl JsonError {
 
 impl fmt::Display for JsonError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "json error at byte {}: {}", self.position, self.message)
+        write!(
+            formatter,
+            "json error at byte {}: {}",
+            self.position, self.message
+        )
     }
 }
 
@@ -251,7 +255,10 @@ impl<'a> Parser<'a> {
             self.position = end;
             Ok(())
         } else {
-            Err(JsonError::new(format!("expected {}", literal), self.position))
+            Err(JsonError::new(
+                format!("expected {}", literal),
+                self.position,
+            ))
         }
     }
 
@@ -344,23 +351,33 @@ impl<'a> Parser<'a> {
                             let first = self.parse_hex4()?;
                             let code_point = if (0xD800..0xDC00).contains(&first) {
                                 if self.peek() != Some(b'\\') {
-                                    return Err(JsonError::new("lone high surrogate", self.position));
+                                    return Err(JsonError::new(
+                                        "lone high surrogate",
+                                        self.position,
+                                    ));
                                 }
                                 self.position += 1;
                                 if self.peek() != Some(b'u') {
-                                    return Err(JsonError::new("lone high surrogate", self.position));
+                                    return Err(JsonError::new(
+                                        "lone high surrogate",
+                                        self.position,
+                                    ));
                                 }
                                 self.position += 1;
                                 let second = self.parse_hex4()?;
                                 if !(0xDC00..0xE000).contains(&second) {
-                                    return Err(JsonError::new("invalid surrogate pair", self.position));
+                                    return Err(JsonError::new(
+                                        "invalid surrogate pair",
+                                        self.position,
+                                    ));
                                 }
                                 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00)
                             } else {
                                 first
                             };
-                            let character = char::from_u32(code_point)
-                                .ok_or_else(|| JsonError::new("invalid code point", self.position))?;
+                            let character = char::from_u32(code_point).ok_or_else(|| {
+                                JsonError::new("invalid code point", self.position)
+                            })?;
                             out.push(character);
                         }
                         other => {
@@ -436,10 +453,7 @@ impl<'a> Parser<'a> {
             .parse()
             .map_err(|_| JsonError::new("integer out of range", start))?;
         if !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&value) {
-            return Err(JsonError::new(
-                "integer exceeds the safe JSON range",
-                start,
-            ));
+            return Err(JsonError::new("integer exceeds the safe JSON range", start));
         }
         Ok(Json::Int(value))
     }
@@ -504,7 +518,8 @@ mod tests {
 
     #[test]
     fn strings_are_escaped_like_python() {
-        let value = Json::Str("quote\" slash\\ newline\n tab\t bell\u{0007} snowman\u{2603}".to_string());
+        let value =
+            Json::Str("quote\" slash\\ newline\n tab\t bell\u{0007} snowman\u{2603}".to_string());
         assert_eq!(
             value.encode(),
             "\"quote\\\" slash\\\\ newline\\n tab\\t bell\\u0007 snowman\u{2603}\""

@@ -14,8 +14,7 @@ use ranvier_core::eip712::{Action, ActionCommon, Domain};
 use ranvier_core::keccak256::keccak256;
 
 const SALT: &str = "a75528013bc5930e5b9b7fa712cf935f3784a3b8038e644815e78a370de206fa";
-const DOMAIN_SEPARATOR: &str =
-    "8a4ff11084b1ca7b60ace80f9663351ab4a323f4fe6c3deef5d6333e8ddbf90f";
+const DOMAIN_SEPARATOR: &str = "8a4ff11084b1ca7b60ace80f9663351ab4a323f4fe6c3deef5d6333e8ddbf90f";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -176,7 +175,11 @@ fn a_different_domain_changes_every_digest() {
     for (name, action, _, _) in actions() {
         let digest = action.digest(&base, &common);
         assert_ne!(digest, action.digest(&other_chain, &common), "{name} chain");
-        assert_ne!(digest, action.digest(&other_instance, &common), "{name} instance");
+        assert_ne!(
+            digest,
+            action.digest(&other_instance, &common),
+            "{name} instance"
+        );
         assert_ne!(digest, action.digest(&other_name, &common), "{name} name");
     }
 }
@@ -198,7 +201,10 @@ fn wrong_type_string_does_not_reproduce_a_digest() {
         interest_rate_mode: 2,
     };
     assert_ne!(supply.type_hash(), borrow.type_hash());
-    assert_ne!(supply.digest(&domain, &common), borrow.digest(&domain, &common));
+    assert_ne!(
+        supply.digest(&domain, &common),
+        borrow.digest(&domain, &common)
+    );
 }
 
 #[test]

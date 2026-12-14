@@ -77,7 +77,7 @@ fn real_serial_replay_checks_every_checkpoint_and_record() {
             .script(Script::new(code, vec![], vec![]))
             .sign();
         let parent_root = state_commitment(&state.to_btree_map()).unwrap();
-        let batch = encode_batch(version, parent_root, chain, &[tx.clone()]).unwrap();
+        let batch = encode_batch(version, parent_root, chain, std::slice::from_ref(&tx)).unwrap();
         let outputs = vm.execute(&state, vec![tx], Mode::SequentialOnly).unwrap();
         if version == 1 {
             assert!(matches!(

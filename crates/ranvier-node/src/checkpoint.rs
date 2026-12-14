@@ -235,10 +235,7 @@ impl CheckpointManifest {
         map.insert("digest".to_string(), Json::Str(self.digest()));
         map.insert("height".to_string(), Json::Int(self.height));
         map.insert("state_root".to_string(), Json::Str(self.state_root.clone()));
-        map.insert(
-            "entries".to_string(),
-            Json::Int(self.entries.len() as i64),
-        );
+        map.insert("entries".to_string(), Json::Int(self.entries.len() as i64));
         Json::Object(map)
     }
 

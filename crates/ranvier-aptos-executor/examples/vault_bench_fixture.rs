@@ -1,13 +1,13 @@
 //! Export two signed payment batches against one immutable, in-memory test parent.
 #[path = "support/default_package.rs"]
 mod default_package;
-use default_package::read_package;
 use anyhow::{ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::transaction::{
     EntryFunction, ExecutionStatus, Script, SignedTransaction, TransactionStatus,
 };
+use default_package::read_package;
 use move_core_types::{
     account_address::AccountAddress,
     identifier::Identifier,

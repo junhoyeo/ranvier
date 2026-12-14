@@ -63,7 +63,10 @@ impl CallIndices {
             "commitments_pallet".to_string(),
             Json::Int(self.commitments_pallet as i64),
         );
-        map.insert("set_weights".to_string(), Json::Int(self.set_weights as i64));
+        map.insert(
+            "set_weights".to_string(),
+            Json::Int(self.set_weights as i64),
+        );
         map.insert(
             "commit_weights".to_string(),
             Json::Int(self.commit_weights as i64),
@@ -150,7 +153,10 @@ impl Call {
                     .u64(*version_key)
                     .finish()
             }
-            Call::CommitWeights { netuid, commit_hash } => Encoder::new()
+            Call::CommitWeights {
+                netuid,
+                commit_hash,
+            } => Encoder::new()
                 .u8(indices.subtensor_pallet)
                 .u8(indices.commit_weights)
                 .u16(*netuid)
@@ -234,11 +240,15 @@ pub fn decode_commitment_fields(encoded: &[u8]) -> Result<Vec<u8>> {
     let mut payload = Vec::new();
     for _ in 0..count {
         if decoder.u8()? != 0x88 {
-            return Err(Error::validation("commitment fields: expected offline BigRaw encoding"));
+            return Err(Error::validation(
+                "commitment fields: expected offline BigRaw encoding",
+            ));
         }
         let chunk = decoder.byte_string()?;
         if chunk.is_empty() || chunk.len() > MAX_COMMITMENT_FIELD_BYTES {
-            return Err(Error::validation("commitment fields: invalid offline field length"));
+            return Err(Error::validation(
+                "commitment fields: invalid offline field length",
+            ));
         }
         payload.extend_from_slice(&chunk);
     }
@@ -251,8 +261,11 @@ pub fn decode_commitment_fields(encoded: &[u8]) -> Result<Vec<u8>> {
 /// Assemble the explicit extension tuple for our offline v4 fixture.
 #[cfg(test)]
 fn signed_extra(nonce: u64, tip: u64) -> Vec<u8> {
-    Encoder::new().u8(0) // immortal era
-        .compact(nonce).compact(tip).u8(0) // disabled metadata hash
+    Encoder::new()
+        .u8(0) // immortal era
+        .compact(nonce)
+        .compact(tip)
+        .u8(0) // disabled metadata hash
         .finish()
 }
 
@@ -260,9 +273,15 @@ fn signed_extra(nonce: u64, tip: u64) -> Vec<u8> {
 fn signing_payload(call: &[u8], runtime: &RuntimeVersion, extra: &[u8]) -> Vec<u8> {
     // SignedPayload is (call, extra, additional_signed). An immortal era
     // contributes genesis again as CheckMortality's checkpoint hash.
-    let mut payload = Encoder::new().raw(call).raw(extra)
-        .u32(runtime.spec_version).u32(runtime.transaction_version)
-        .hash(&runtime.genesis_hash).hash(&runtime.genesis_hash).u8(0).finish();
+    let mut payload = Encoder::new()
+        .raw(call)
+        .raw(extra)
+        .u32(runtime.spec_version)
+        .u32(runtime.transaction_version)
+        .hash(&runtime.genesis_hash)
+        .hash(&runtime.genesis_hash)
+        .u8(0)
+        .finish();
     if payload.len() > EXTRINSIC_SIGNING_THRESHOLD {
         payload = blake2_256(&payload).to_vec();
     }
@@ -409,8 +428,9 @@ impl HttpTransport {
         let (host, port) = match authority.rsplit_once(':') {
             Some((host, port)) => (
                 host.to_string(),
-                port.parse::<u16>()
-                    .map_err(|_| Error::subtensor(format!("transport: bad port in {}", self.url)))?,
+                port.parse::<u16>().map_err(|_| {
+                    Error::subtensor(format!("transport: bad port in {}", self.url))
+                })?,
             ),
             None => (authority.to_string(), 80u16),
         };
@@ -420,8 +440,17 @@ impl HttpTransport {
 
 impl RpcTransport for HttpTransport {
     fn request(&self, method: &str, params: Json) -> Result<Json> {
-        if !matches!(method, "chain_getBlockHash" | "chain_getFinalizedHead" | "state_getRuntimeVersion" | "state_getMetadata" | "system_accountNextIndex") {
-            return Err(Error::subtensor("HTTP transport: method not supported for read-only inspection"));
+        if !matches!(
+            method,
+            "chain_getBlockHash"
+                | "chain_getFinalizedHead"
+                | "state_getRuntimeVersion"
+                | "state_getMetadata"
+                | "system_accountNextIndex"
+        ) {
+            return Err(Error::subtensor(
+                "HTTP transport: method not supported for read-only inspection",
+            ));
         }
         let (host, port, path) = self.split()?;
         let mut request = BTreeMap::new();
@@ -434,11 +463,19 @@ impl RpcTransport for HttpTransport {
         let address = format!("{}:{}", host, port);
         let socket = address
             .to_socket_addrs()
-            .map_err(|error| Error::subtensor(format!("transport: cannot resolve {}: {}", address, error)))?
+            .map_err(|error| {
+                Error::subtensor(format!("transport: cannot resolve {}: {}", address, error))
+            })?
             .next()
-            .ok_or_else(|| Error::subtensor(format!("transport: {} resolved to no address", address)))?;
-        let mut stream = TcpStream::connect_timeout(&socket, self.timeout)
-            .map_err(|error| Error::subtensor(format!("transport: cannot connect to {}: {}", address, error)))?;
+            .ok_or_else(|| {
+                Error::subtensor(format!("transport: {} resolved to no address", address))
+            })?;
+        let mut stream = TcpStream::connect_timeout(&socket, self.timeout).map_err(|error| {
+            Error::subtensor(format!(
+                "transport: cannot connect to {}: {}",
+                address, error
+            ))
+        })?;
         stream.set_read_timeout(Some(self.timeout))?;
         stream.set_write_timeout(Some(self.timeout))?;
 
@@ -451,13 +488,15 @@ impl RpcTransport for HttpTransport {
         stream
             .write_all(head.as_bytes())
             .and_then(|_| stream.write_all(body.as_bytes()))
-            .map_err(|error| Error::subtensor(format!("transport: cannot send the request: {}", error)))?;
+            .map_err(|error| {
+                Error::subtensor(format!("transport: cannot send the request: {}", error))
+            })?;
         stream.flush()?;
 
         let mut response = Vec::new();
-        stream
-            .read_to_end(&mut response)
-            .map_err(|error| Error::subtensor(format!("transport: cannot read the response: {}", error)))?;
+        stream.read_to_end(&mut response).map_err(|error| {
+            Error::subtensor(format!("transport: cannot read the response: {}", error))
+        })?;
         let split = response
             .windows(4)
             .position(|window| window == b"\r\n\r\n")
@@ -469,7 +508,9 @@ impl RpcTransport for HttpTransport {
             .split_whitespace()
             .nth(1)
             .and_then(|code| code.parse::<u16>().ok())
-            .ok_or_else(|| Error::subtensor(format!("transport: bad status line {}", status_line)))?;
+            .ok_or_else(|| {
+                Error::subtensor(format!("transport: bad status line {}", status_line))
+            })?;
         let mut content_length: Option<usize> = None;
         let mut chunked = false;
         for line in lines {
@@ -493,8 +534,9 @@ impl RpcTransport for HttpTransport {
                 _ => raw_body.to_vec(),
             }
         };
-        let text = String::from_utf8(body_text)
-            .map_err(|error| Error::subtensor(format!("transport: the response is not utf8: {}", error)))?;
+        let text = String::from_utf8(body_text).map_err(|error| {
+            Error::subtensor(format!("transport: the response is not utf8: {}", error))
+        })?;
         let parsed = json::parse(text.trim())?;
         if status >= 400 {
             return Err(Error::subtensor(format!(
@@ -621,7 +663,10 @@ mod tests {
 
     #[test]
     fn offline_encoding_matches_unsigned_sdk_vectors_at_finalized_block_8573787() {
-        let fixture = json::parse(include_str!("../../../fixtures/testnet-spec497-unsigned-vectors.json")).unwrap();
+        let fixture = json::parse(include_str!(
+            "../../../fixtures/testnet-spec497-unsigned-vectors.json"
+        ))
+        .unwrap();
         let genesis = fixture.get("genesis_hash").unwrap().as_str().unwrap();
         let runtime = RuntimeVersion {
             spec_version: fixture.get("spec").unwrap().as_i64().unwrap() as u32,
@@ -629,34 +674,78 @@ mod tests {
             genesis_hash: hex_decode(&genesis[2..]).unwrap().try_into().unwrap(),
         };
         for (name, call) in [
-            ("commit_weights_zero", Call::CommitWeights { netuid: 0, commit_hash: [0; 32] }),
-            ("commitment_big_raw_abc", Call::SetCommitment { netuid: 0, payload: b"abc".to_vec() }),
+            (
+                "commit_weights_zero",
+                Call::CommitWeights {
+                    netuid: 0,
+                    commit_hash: [0; 32],
+                },
+            ),
+            (
+                "commitment_big_raw_abc",
+                Call::SetCommitment {
+                    netuid: 0,
+                    payload: b"abc".to_vec(),
+                },
+            ),
         ] {
             let vector = fixture.get("vectors").unwrap().get(name).unwrap();
             let bytes = call.encode(&CallIndices::default()).unwrap();
             let extra = signed_extra(0, 0);
-            assert_eq!(hex(&bytes), vector.get("call_hex").unwrap().as_str().unwrap());
-            assert_eq!(hex(&extra), vector.get("explicit_hex").unwrap().as_str().unwrap());
-            assert_eq!(hex(&signing_payload(&bytes, &runtime, &extra)), vector.get("signing_bytes_hex").unwrap().as_str().unwrap());
+            assert_eq!(
+                hex(&bytes),
+                vector.get("call_hex").unwrap().as_str().unwrap()
+            );
+            assert_eq!(
+                hex(&extra),
+                vector.get("explicit_hex").unwrap().as_str().unwrap()
+            );
+            assert_eq!(
+                hex(&signing_payload(&bytes, &runtime, &extra)),
+                vector.get("signing_bytes_hex").unwrap().as_str().unwrap()
+            );
         }
         // Independent RuntimeCodec result at the same block: the 188-byte
         // call fits in 256 bytes, but the 265-byte complete tuple must be hashed.
-        let call = Call::SetCommitment { netuid: 0, payload: vec![b'x'; 180] };
+        let call = Call::SetCommitment {
+            netuid: 0,
+            payload: vec![b'x'; 180],
+        };
         let bytes = call.encode(&CallIndices::default()).unwrap();
-        assert_eq!(hex(&signing_payload(&bytes, &runtime, &signed_extra(3, 1))),
-            "cd7f5fcded838384310cc8d5d058cb338ad7bafd4abced5de7e43234fce7bc8e");
+        assert_eq!(
+            hex(&signing_payload(&bytes, &runtime, &signed_extra(3, 1))),
+            "cd7f5fcded838384310cc8d5d058cb338ad7bafd4abced5de7e43234fce7bc8e"
+        );
     }
 
     #[test]
     fn the_chain_commit_hash_binds_every_field() {
         let account = [1u8; 32];
         let base = chain_commit_hash(&account, 1, &[0, 1], &[100, 200], &[7], 9);
-        assert_eq!(base, chain_commit_hash(&account, 1, &[0, 1], &[100, 200], &[7], 9));
-        assert_ne!(base, chain_commit_hash(&account, 2, &[0, 1], &[100, 200], &[7], 9));
-        assert_ne!(base, chain_commit_hash(&account, 1, &[0, 2], &[100, 200], &[7], 9));
-        assert_ne!(base, chain_commit_hash(&account, 1, &[0, 1], &[101, 200], &[7], 9));
-        assert_ne!(base, chain_commit_hash(&account, 1, &[0, 1], &[100, 200], &[8], 9));
-        assert_ne!(base, chain_commit_hash(&account, 1, &[0, 1], &[100, 200], &[7], 10));
+        assert_eq!(
+            base,
+            chain_commit_hash(&account, 1, &[0, 1], &[100, 200], &[7], 9)
+        );
+        assert_ne!(
+            base,
+            chain_commit_hash(&account, 2, &[0, 1], &[100, 200], &[7], 9)
+        );
+        assert_ne!(
+            base,
+            chain_commit_hash(&account, 1, &[0, 2], &[100, 200], &[7], 9)
+        );
+        assert_ne!(
+            base,
+            chain_commit_hash(&account, 1, &[0, 1], &[101, 200], &[7], 9)
+        );
+        assert_ne!(
+            base,
+            chain_commit_hash(&account, 1, &[0, 1], &[100, 200], &[8], 9)
+        );
+        assert_ne!(
+            base,
+            chain_commit_hash(&account, 1, &[0, 1], &[100, 200], &[7], 10)
+        );
     }
 
     #[test]
@@ -684,16 +773,27 @@ mod tests {
         let error = HttpTransport::new("wss://entrypoint-finney.opentensor.ai:443").unwrap_err();
         assert!(error.message.contains("TLS"));
         let read_only = HttpTransport::new("http://127.0.0.1:0").unwrap();
-        let error = read_only.request("author_submitExtrinsic", Json::Array(vec![])).unwrap_err();
+        let error = read_only
+            .request("author_submitExtrinsic", Json::Array(vec![]))
+            .unwrap_err();
         assert!(error.message.contains("read-only inspection"));
     }
 
     #[test]
     fn call_indices_report_their_provenance() {
         let encoded = CallIndices::default().to_json();
-        assert_eq!(encoded.get("source").and_then(Json::as_str), Some(SOURCE_PIN));
-        assert_eq!(encoded.get("set_commitment").and_then(Json::as_i64), Some(0));
-        assert_eq!(encoded.get("commit_weights").and_then(Json::as_i64), Some(96));
+        assert_eq!(
+            encoded.get("source").and_then(Json::as_str),
+            Some(SOURCE_PIN)
+        );
+        assert_eq!(
+            encoded.get("set_commitment").and_then(Json::as_i64),
+            Some(0)
+        );
+        assert_eq!(
+            encoded.get("commit_weights").and_then(Json::as_i64),
+            Some(96)
+        );
     }
 
     #[test]
