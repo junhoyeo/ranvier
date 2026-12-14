@@ -1118,12 +1118,59 @@ fn check_snapshot_shape(state: &Json) -> Result<(), ExecError> {
             let entries = value
                 .as_object()
                 .ok_or_else(|| ExecError::new(format!("state.{section}: expected an object")))?;
-            if entries.keys().any(|key| key.contains('/')) {
-                return Err(ExecError::new(
-                    "state: entry identifiers cannot contain the write path separator '/'",
+            for (key, entry) in entries {
+                if key.contains('/') {
+                    return Err(ExecError::new(
+                        "state: entry identifiers cannot contain the write path separator '/'",
+                    ));
+                }
+                check_snapshot_entry(section, key, entry)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_snapshot_entry(section: &str, key: &str, entry: &Json) -> Result<(), ExecError> {
+    let bad = |what: &str| ExecError::new(format!("state.{section}.{key}: {what}"));
+    let safe =
+        |value: &Json| matches!(value.as_i64(), Some(n) if (0..=MAX_SAFE_INTEGER).contains(&n));
+    match section {
+        "accounts" => {
+            if !entry.get("balance").is_some_and(safe) {
+                return Err(bad(
+                    "expected an object with a nonnegative safe integer balance",
                 ));
             }
         }
+        "sequences" => {
+            if !safe(entry) {
+                return Err(bad("expected an integer in 0..=2^53-1"));
+            }
+        }
+        "capabilities" => {
+            let fields = entry.as_object().ok_or_else(|| bad("expected an object"))?;
+            for (name, value) in fields {
+                let valid = match name.as_str() {
+                    "agent" | "vault" => value.as_str().is_some(),
+                    "revoked" => value.as_bool().is_some(),
+                    "budget_total" | "budget_spent" | "expires_at" | "nonce_min" | "nonce_max" => {
+                        safe(value)
+                    }
+                    "nonces" => value.as_array().is_some_and(|items| items.iter().all(safe)),
+                    "allowed_recipients" => value
+                        .as_array()
+                        .is_some_and(|items| items.iter().all(|item| item.as_str().is_some())),
+                    _ => true,
+                };
+                if !valid {
+                    return Err(bad(&format!(
+                        "field {name} has an unsupported type or range"
+                    )));
+                }
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -1368,6 +1415,32 @@ mod tests {
                 .execute(&manifest, &state, Mode::SequentialOnly)
                 .unwrap_err();
             assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn traced_and_prepared_execution_validate_typed_state_before_execution() {
+        let engine = ReferenceExecutor::default();
+        for invalid in [Json::Bool(false), Json::Int(MAX_SAFE_INTEGER + 1)] {
+            let mut state = state_fixture();
+            state::set_path(&mut state, &["sequences", "alice"], invalid).unwrap();
+            let manifest = manifest_for(&state, vec![("alice", 0, transfer_payload("bob", 1))]);
+            let traced = engine
+                .execute_traced(&manifest, &state, Mode::SequentialOnly)
+                .unwrap_err();
+            let prepared = engine
+                .prepare_wave(&manifest, &state)
+                .err()
+                .expect("invalid sequence");
+            let single = engine
+                .execute_single(&manifest, &manifest.transactions[0], &state)
+                .unwrap_err();
+            for error in [traced, prepared, single] {
+                assert!(
+                    error.to_string().contains("state.sequences.alice"),
+                    "{error}"
+                );
+            }
         }
     }
 
