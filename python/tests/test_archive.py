@@ -8,7 +8,7 @@ import pytest
 
 from helpers import base_state, compile_batch, chain, transfer
 from ranvier import ContentAddressedArchive, IntegrityError
-from ranvier.models import ValidationError
+from ranvier.models import ValidationError, canonical_json
 from ranvier.state import state_root
 
 
@@ -68,6 +68,22 @@ def test_state_round_trip_uses_content_address(archive: ContentAddressedArchive)
     digest = archive.put_state(state)
     assert digest == state_root(state)
     assert archive.get_state(digest) == state
+
+
+def test_put_state_and_raw_blob_have_distinct_roots(archive: ContentAddressedArchive) -> None:
+    partial = {"accounts": {"reader": {"balance": 7}}, "sequences": {"reader": 3}}
+    original_bytes = canonical_json(partial)
+    original_root = archive.put_bytes(original_bytes)
+
+    complete = {**partial, "capabilities": {}, "objects": {}}
+    portable_root = archive.put_state(partial)
+
+    assert portable_root == state_root(complete)
+    assert portable_root != original_root
+    assert archive.get_state(portable_root) == complete
+    assert archive.get_bytes(portable_root) == canonical_json(complete)
+    assert archive.get_bytes(original_root) == original_bytes
+    assert canonical_json(partial) == original_bytes
 
 
 def test_state_tamper_is_detected(archive: ContentAddressedArchive) -> None:

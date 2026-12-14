@@ -49,6 +49,8 @@ sent and exactly one of `result` and `error`. The Rust worker ignores lines
 containing only JSON whitespace and parses other lines as received. Raw
 archive blobs are still read and hashed exactly as stored. This does not
 change authenticated byte preimages, native execution, or stdio frame or nesting limits.
+For a new manifest, use the [four-section reference snapshot](../crates/ranvier-worker/README.md#portable-v1-parent-snapshots)
+so the Python executor, Rust worker and offline reference CLI commit to the same parent.
 
 `SubprocessWorker.timeout_s` covers the request write, flush and wait for a
 reply under one deadline. Timeout or broken I/O retires the direct child. The
