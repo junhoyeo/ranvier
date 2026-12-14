@@ -22,7 +22,6 @@ Two clients implement the same interface:
 
 from __future__ import annotations
 
-import json
 import os
 import queue
 import subprocess
@@ -31,10 +30,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
 from .models import (
+    CanonicalizationError,
     InputManifest,
     ResultReceipt,
     ValidationError,
     canonical_json,
+    parse_reference_json,
 )
 from .state import ReferenceExecutor, snapshot_state
 
@@ -112,13 +113,13 @@ class SubprocessWorker:
         self.timeout_s = timeout_s
         self.extra_args = list(extra_args)
         self._env = dict(os.environ if env is None else env)
-        self._process: subprocess.Popen[str] | None = None
+        self._process: subprocess.Popen[bytes] | None = None
         self._counter = 0
         self._lock = threading.Lock()
 
     # -- lifecycle ----------------------------------------------------------
 
-    def _start(self) -> subprocess.Popen[str]:
+    def _start(self) -> subprocess.Popen[bytes]:
         if self._process is not None and self._process.poll() is None:
             return self._process
         self._process = subprocess.Popen(
@@ -126,8 +127,6 @@ class SubprocessWorker:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
             env=self._env,
         )
         return self._process
@@ -140,8 +139,8 @@ class SubprocessWorker:
         try:
             if process.poll() is None:
                 if process.stdin:
-                    process.stdin.write(canonical_json({"jsonrpc": "2.0", "method": "shutdown", "id": 0}).decode())
-                    process.stdin.write("\n")
+                    process.stdin.write(canonical_json({"jsonrpc": "2.0", "method": "shutdown", "id": 0}))
+                    process.stdin.write(b"\n")
                     process.stdin.flush()
                 try:
                     process.wait(timeout=2)
@@ -178,32 +177,43 @@ class SubprocessWorker:
                 "params": params,
             }
             try:
-                process.stdin.write(canonical_json(envelope).decode("utf-8"))
-                process.stdin.write("\n")
+                process.stdin.write(canonical_json(envelope))
+                process.stdin.write(b"\n")
                 process.stdin.flush()
             except (BrokenPipeError, OSError) as exc:
                 raise WorkerError(f"worker: failed to send request {identifier}: {exc}") from exc
 
             line = self._read_line(process, identifier)
         try:
-            response = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise WorkerProtocolError(f"worker: response is not JSON: {line[:200]!r}") from exc
+            response = parse_reference_json(line)
+        except CanonicalizationError as exc:
+            raise WorkerProtocolError(f"worker: invalid reference JSON: {exc}") from exc
+        if not isinstance(response, Mapping):
+            raise WorkerProtocolError("worker: response must be a JSON object")
         if response.get("jsonrpc") != "2.0":
             raise WorkerProtocolError("worker: response is missing the jsonrpc 2.0 marker")
-        if response.get("id") != identifier:
-            raise WorkerProtocolError(f"worker: response id {response.get('id')} does not match request {identifier}")
-        if "error" in response and response["error"] is not None:
+        response_id = response.get("id")
+        if type(response_id) is not int or response_id != identifier:
+            raise WorkerProtocolError(f"worker: response id does not match request {identifier}")
+        if "error" in response:
+            if "result" in response:
+                raise WorkerProtocolError("worker: response contains both a result and an error")
             error = response["error"]
-            raise WorkerError(f"worker error {error.get('code')}: {error.get('message')}: {error.get('data', '')}")
+            if (
+                not isinstance(error, Mapping)
+                or type(error.get("code")) is not int
+                or not isinstance(error.get("message"), str)
+            ):
+                raise WorkerProtocolError("worker: error envelope must carry an integer code and a string message")
+            raise WorkerError(f"worker error {error['code']}: {error['message']}: {error.get('data', '')}")
         result = response.get("result")
         if not isinstance(result, Mapping):
             raise WorkerProtocolError("worker: response result must be an object")
         return dict(result)
 
-    def _read_line(self, process: subprocess.Popen[str], identifier: int) -> str:
+    def _read_line(self, process: subprocess.Popen[bytes], identifier: int) -> bytes:
         assert process.stdout is not None
-        result: queue.Queue[str | None] = queue.Queue()
+        result: queue.Queue[bytes | None] = queue.Queue()
 
         def read() -> None:
             try:
@@ -218,12 +228,12 @@ class SubprocessWorker:
         except queue.Empty as exc:
             self.close()
             raise WorkerTimeout(f"worker: no response to request {identifier} within {self.timeout_s}s") from exc
-        if line is None or line == "":
+        if line is None or line == b"":
             return_code = process.poll()
             stderr = ""
             if process.stderr is not None:
                 try:
-                    stderr = process.stderr.read()[-800:]
+                    stderr = process.stderr.read()[-800:].decode("utf-8", errors="replace")
                 except Exception:  # pragma: no cover - defensive
                     stderr = ""
             raise WorkerError(f"worker: process closed the stream (exit {return_code}): {stderr.strip()}")

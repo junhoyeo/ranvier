@@ -14,7 +14,6 @@ Layout:
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import threading
@@ -22,12 +21,14 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from .models import (
+    CanonicalizationError,
     CheckpointManifest,
     InputManifest,
     IntegrityError,
     ResultReceipt,
     ValidationError,
     canonical_json,
+    parse_reference_json,
     sha256_hex,
     require_digest,
 )
@@ -110,7 +111,11 @@ class ContentAddressedArchive:
 
     def get_object(self, kind: str, digest: str) -> Any:
         self._check_kind(kind)
-        return json.loads(self.get_bytes(digest))
+        data = self.get_bytes(digest)
+        try:
+            return parse_reference_json(data)
+        except CanonicalizationError as exc:
+            raise IntegrityError(f"archive: {kind} {digest} is not valid reference JSON: {exc}") from exc
 
     def list_digests(self, kind: str) -> list[str]:
         self._check_kind(kind)
@@ -141,9 +146,7 @@ class ContentAddressedArchive:
         return digest
 
     def get_state(self, digest: str) -> dict[str, Any]:
-        body = self.get_bytes(digest)
-        raw = json.loads(body)
-        normalized = snapshot_state(raw)
+        normalized = snapshot_state(self.get_object("state", digest))
         if state_root(normalized) != digest:
             raise IntegrityError(f"archive: state {digest} does not re-encode to the same root")
         return normalized

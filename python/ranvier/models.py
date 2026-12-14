@@ -7,7 +7,7 @@ or any independent auditor is byte identical.
 
 Canonical profile:
 
-* Object keys are sorted by Unicode code point and serialized with no whitespace.
+* Object keys are unique. For commitments they are sorted by Unicode code point and serialized with no whitespace.
 * Values are restricted to null, booleans, integers, strings, arrays, and objects.
   Floating point numbers and raw byte strings are rejected, because their textual
   representation is not stable across languages.
@@ -38,6 +38,7 @@ __all__ = [
     "ExecutionDivergenceError",
     "frozendict",
     "canonical_json",
+    "parse_reference_json",
     "digest_hex",
     "sha256_hex",
     "GasParameters",
@@ -57,6 +58,7 @@ __all__ = [
 
 
 MAX_SAFE_INTEGER = 2**53 - 1
+_SAFE_INTEGER_DIGITS = len(str(MAX_SAFE_INTEGER))
 HEX_DIGEST_LENGTH = 64
 ZERO_DIGEST = "0" * HEX_DIGEST_LENGTH
 
@@ -122,6 +124,14 @@ def _thaw(value: Any) -> Any:
     return value
 
 
+def _check_utf8(text: str, path: str) -> None:
+    if not text.isascii():
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise CanonicalizationError(f"{path}: string is not valid UTF-8") from exc
+
+
 def _canonicalize(value: Any, path: str = "$") -> Any:
     if value is None or isinstance(value, bool):
         return value
@@ -134,10 +144,7 @@ def _canonicalize(value: Any, path: str = "$") -> Any:
             f"{path}: floating point values are not canonical; use integers with an explicit unit"
         )
     if isinstance(value, str):
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError as exc:
-            raise CanonicalizationError(f"{path}: string is not valid UTF-8") from exc
+        _check_utf8(value, path)
         return value
     if isinstance(value, (bytes, bytearray)):
         raise CanonicalizationError(f"{path}: bytes must be hex encoded before hashing")
@@ -147,7 +154,7 @@ def _canonicalize(value: Any, path: str = "$") -> Any:
             if not isinstance(key, str):
                 raise CanonicalizationError(f"{path}: object keys must be strings")
             if not key.isascii():
-                _canonicalize(key, f"{path} (object key)")
+                _check_utf8(key, f"{path} (object key)")
             encoded[key] = _canonicalize(item, f"{path}.{key}")
         return encoded
     if isinstance(value, (list, tuple)):
@@ -165,6 +172,61 @@ def canonical_json(value: Any) -> bytes:
         ensure_ascii=False,
         allow_nan=False,
     ).encode("utf-8")
+
+
+def _parse_wire_integer(token: str) -> int:
+    # Reject tokens that cannot fit before converting to a Python integer.
+    if len(token) <= _SAFE_INTEGER_DIGITS + token.startswith("-"):
+        number = int(token)
+        if -MAX_SAFE_INTEGER <= number <= MAX_SAFE_INTEGER:
+            return number
+    raise CanonicalizationError("JSON integer exceeds the safe range")
+
+
+def _reject_noninteger(_token: str) -> Any:
+    raise CanonicalizationError("JSON numbers must be integers in the reference profile")
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise CanonicalizationError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _check_wire_strings(value: Any) -> None:
+    # json.loads accepts isolated UTF-16 surrogate escapes. Check decoded strings
+    # in place, including names, without copying the whole parsed document.
+    if isinstance(value, str):
+        _check_utf8(value, "JSON")
+    elif isinstance(value, list):
+        for item in value:
+            _check_wire_strings(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _check_utf8(key, "JSON object key")
+            _check_wire_strings(item)
+
+
+def parse_reference_json(data: bytes | str) -> Any:
+    """Decode one reference JSON value. Whitespace and member order need not be canonical."""
+    try:
+        # json.loads(bytes) also accepts UTF-16/32 and strips some BOMs. The wire is UTF-8.
+        text = data.decode("utf-8") if isinstance(data, bytes) else data
+        if not isinstance(text, str):
+            raise CanonicalizationError("expected UTF-8 bytes or a JSON string")
+        value = json.loads(
+            text, object_pairs_hook=_unique_object, parse_int=_parse_wire_integer,
+            parse_float=_reject_noninteger, parse_constant=_reject_noninteger,
+        )
+        _check_wire_strings(value)
+        return value
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CanonicalizationError(f"invalid reference JSON: {exc}") from exc
+    except RecursionError as exc:
+        raise CanonicalizationError("reference JSON exceeds the local parser's nesting capacity") from exc
 
 
 def sha256_hex(data: bytes) -> str:

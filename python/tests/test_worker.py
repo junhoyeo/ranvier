@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import json
 import os
-from pathlib import Path
 import signal
-import subprocess
 
 import pytest
 
@@ -15,21 +12,6 @@ from helpers import base_state, chain, compile_batch, transfer
 from ranvier.models import MAX_SAFE_INTEGER, ValidationError
 from ranvier.state import ABORT_CODE, state_root
 from ranvier.worker import InProcessWorker, SubprocessWorker, WorkerError, WorkerTimeout, worker_from_env
-
-
-@pytest.fixture(scope="session")
-def worker_binary() -> Path:
-    build = subprocess.run(
-        ["cargo", "build", "--locked", "--bin", "ranvier-worker", "--message-format=json-render-diagnostics"],
-        cwd=Path(__file__).resolve().parents[2],
-        check=True, stdout=subprocess.PIPE, text=True,
-    )
-    for line in build.stdout.splitlines():
-        artifact = json.loads(line)
-        if (artifact.get("reason") == "compiler-artifact" and artifact["target"]["name"] == "ranvier-worker"
-                and artifact.get("executable")):
-            return Path(artifact["executable"])
-    pytest.fail("Cargo did not report the ranvier-worker executable")
 
 
 def manifest_and_state(archive):
