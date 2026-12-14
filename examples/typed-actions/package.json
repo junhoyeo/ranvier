@@ -1,1 +1,1 @@
-{"private":true,"type":"module","scripts":{"test":"node --experimental-strip-types test.ts"},"dependencies":{"ethers":"6.17.0"},"overrides":{"ws":"8.23.1"}}
+{"private":true,"type":"module","scripts":{"test":"node --experimental-strip-types test.ts","preview":"node --experimental-strip-types wallet-request.ts","test:preview":"node --experimental-strip-types --test wallet-request.test.ts"},"dependencies":{"ethers":"6.17.0"},"overrides":{"ws":"8.23.1"}}
