@@ -9,7 +9,7 @@ proof, funding instruction or recovery mechanism.
 ## Inputs and assumptions
 
 [`plan.json`](plan.json) names the **host** chain ID (42 in this fixture), the
-CREATE deployer and nonce, the aggregate verification key, and an anchor block.
+CREATE deployer and nonce, the 32-byte aggregate verification-key commitment, and an anchor block.
 The builder takes the genesis root and version from the canonical `TrustedProfile`
 checked against the [committed profile pin](../../proofs/general-move-v3/profile/profile-sha3.bin).
 The plan cannot supply a replacement root, instance, queue or checkpoint. The
@@ -58,9 +58,10 @@ record; it does not fetch private receipts or run a prover. Linux can use
 ## What the retained fixture establishes
 
 The public plan was assembled **retrospectively** from the local qualification.
-Nonce 2 is corroborated by reconstructing the three receipt addresses (verifier,
-composer and vault at nonces 0, 1 and 2). It is not a record reserving that nonce
-before deployment. The observed vault, queue, inbox, instance and checkpoint
+The archived, signed creation transactions encode nonces 0, 1 and 2 for the
+verifier, composer and vault. Offline checks matched each transaction hash and
+recovered sender to its receipt, and each CREATE address to the recorded contract
+address. This does not establish a nonce reservation before deployment. The observed vault, queue, inbox, instance and checkpoint
 were comparisons, not predictor inputs. A separate offline Foundry `cast` 1.5.1
 calculation matched all five; the vault was `0x3ed62137c5db927cb137c26455969116bf0c23cb`.
 
