@@ -160,7 +160,8 @@ jobs:
           export CARGO_PROFILE_TEST_DEBUG=0
           native=tools/v3-integration-native/Cargo.toml
           cargo build --locked --offline --manifest-path "$native" --bin genesis --bin audit-genesis \
-            --example bind_work_canonical --example witness_size_cells --example export_vendor_framework
+            --bin ranvier-v3-integration-native --example bind_work_canonical --example witness_size_cells \
+            --example export_vendor_framework --example prebind_context
           python3 tools/recursive-integration/prepare_genesis.py \
             --upstream "$HOME/.move/https___github_com_aptos-labs_aptos-core_git_e33e3c1b9e8c4780b488df66fed58ee990de8b16" \
             --aptos "$RUNNER_TEMP/aptos-bin/aptos" --genesis-builder "$CARGO_TARGET_DIR/debug/genesis" \
@@ -171,7 +172,15 @@ jobs:
           "$CARGO_TARGET_DIR/debug/audit-genesis" "$RANVIER_V3_PARENT" "$RANVIER_V3_PROFILE" "$bundle"
           export RANVIER_EXIT_FIXTURE_CHECK="$PWD/contracts/v3-settlement/test/fixtures/exit-recipient-native-cbc24b90.json"
           cargo test --locked --offline --manifest-path "$native" --bin genesis --bin audit-genesis \
-            --test v3_storage_refund_native --test v3_min_gas --test v3_exit_recipient_native -- --test-threads=1
+            --example prebind_context --test v3_storage_refund_native --test v3_min_gas \
+            --test v3_exit_recipient_native -- --test-threads=1
+          bind="$RUNNER_TEMP/predeploy-bind"
+          plan_dir="$PWD/qualification/prebind-context"
+          "$CARGO_TARGET_DIR/debug/examples/prebind_context" "$RANVIER_V3_PROFILE" \
+            "$plan_dir/plan.json" "$bind"
+          "$CARGO_TARGET_DIR/debug/ranvier-v3-integration-native" capture "$RANVIER_V3_PROFILE" \
+            "$RANVIER_V3_PARENT" "$bind/context.json" "$bind/envelope.bcs" "$bind/capture"
+          (cd "$bind/capture" && sha256sum -c "$plan_dir/expected.sha256")
           make -C tools/genesis-module-audit test
           make -C tools/genesis-module-audit run PARENT="$RANVIER_V3_PARENT" BUNDLE="$bundle" \
             PROFILE="$RANVIER_V3_PROFILE" REPORT="$RUNNER_TEMP/module-audit.json"

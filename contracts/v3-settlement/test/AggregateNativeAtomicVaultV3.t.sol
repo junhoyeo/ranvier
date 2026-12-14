@@ -13,6 +13,8 @@ import {TaoProofStatement as S} from "tao-proof/src/TaoProofStatement.sol";
 /// @dev Local test controls only.  They do not establish native-precompile
 /// behavior on Subtensor, Groth16 verification, or a qualified payout path.
 interface AggregateVm {
+    function getNonce(address) external view returns (uint64);
+    function computeCreateAddress(address, uint256) external pure returns (address);
     function roll(uint256) external;
     function chainId(uint256) external;
     function prank(address, address) external;
@@ -560,6 +562,7 @@ contract AggregateNativeAtomicVaultV3Test {
     function testConcreteJmtVaultPinsDeployedResolverAndProfile() public {
         uint32[8] memory childVk;
         childVk[0] = 1;
+        address predictedVault = VM.computeCreateAddress(address(this), VM.getNonce(address(this)));
         AggregateNativeJmtVaultV3 concrete = new AggregateNativeJmtVaultV3{value: 1e9}(
             _queueConfig(),
             2,
@@ -579,6 +582,7 @@ contract AggregateNativeAtomicVaultV3Test {
             2,
             1
         );
+        _checkPrebindPlan(concrete, predictedVault, bytes32(uint256(4)), bytes32(uint256(1)));
         bytes32 expectedProfile = TaoExitProfileV3.profileHash(
             bytes32(uint256(1)), 0, bytes32(uint256(2)), concrete.exitPolicyHash()
         );
@@ -599,6 +603,27 @@ contract AggregateNativeAtomicVaultV3Test {
         );
         require(type(AggregateNativeJmtVaultV3).creationCode.length + constructorArgs.length <= 49152,
             "vault exceeds EIP-3860");
+    }
+
+    function _checkPrebindPlan(AggregateNativeJmtVaultV3 concrete, address predictedVault, bytes32 vkey, bytes32 root)
+        private
+        view
+    {
+        address queue = VM.computeCreateAddress(predictedVault, 1);
+        address inbox = VM.computeCreateAddress(predictedVault, 2);
+        require(address(concrete) == predictedVault, "vault CREATE address");
+        require(address(concrete.QUEUE()) == queue && address(concrete.INBOX()) == inbox, "vault child CREATE order");
+        require(
+            concrete.instance()
+                == keccak256(
+                    abi.encode(keccak256("ranvier/v3-instance/v1"), block.chainid, predictedVault, vkey, root)
+                ),
+            "planned bind instance"
+        );
+        (bytes32 initial,,,) = concrete.QUEUE().checkpoints(0);
+        require(
+            initial == keccak256(abi.encode("ranvier/forced-queue/v3", block.chainid, queue)), "queue checkpoint zero"
+        );
     }
 
     function testForcedQueueRejectsOneByteAboveProfileCap() public {
