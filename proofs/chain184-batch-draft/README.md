@@ -51,3 +51,38 @@ loop treats that rejection as its pruning signal: it drops the rows execution
 did not read and retries, so a successful capture already means the witness is
 minimal. `chain184_prepared_batch_replay.rs` follows the same contract. No
 prover, key or network is involved in either step.
+
+## Adapter boundary controls (2026-12-15)
+
+`chain184_batch::replay_sequence_tests` holds the boundary contract as two
+separate controls, because only one of them exercises the final closure check.
+
+- `a_witness_gap_never_yields_an_observation` keeps the pre-read rejection.
+  It drops the agent account row, which `execute_batch_inner` reads through
+  `parent_sequence_of` before execution, so the gap fails as a witness read and
+  is asserted not to carry the boundary context.
+- `a_missing_witness_after_pre_read_is_rejected_at_the_adapter_boundary` drops
+  `0x1::reconfiguration::Configuration`. The replay guard's sequence reads
+  still resolve, and the VM environment fetches that config through
+  `fetch_config_and_update_hash`, whose `ConfigStorage` read discards the
+  storage error and defaults the reconfiguration timestamp, so the missing
+  opening is recorded while execution completes. The control requires the
+  adapter to reject it with both `witness closure at the adapter boundary` and
+  `state witness read was missing`, and requires exactly that row in the
+  missing ledger. A dropped-row scan of all 59 shipped rows of the
+  `chain184-batch-warm` fixture found this row, the `0x1::keyless_account`
+  module row and its group row as the only rows that reach the boundary; every
+  other row fails earlier as a read error, a pre-read miss or a non-kept VM
+  status.
+
+With the boundary call removed, the same dropped witness returns an
+observation whose post root is the pinned
+`a160f32c073480cf59701d42b19d8fba39ca9f0e9ed02e6fa941cf215fdde480`, so the
+control fails on the adapter guard itself instead of on an earlier read.
+
+The example capture loops were not executed for this change. Both read
+`parent.bcs` before anything else, and the strict-zero parent (SHA3
+`927b5d84...`), the `sender.key` and `sponsor.key` fixture keys and the release
+bundle are retained local artifacts that are not in this repository, so the
+loop, its pruning retries and the byte-equal equivalence check still need that
+retained evidence.
