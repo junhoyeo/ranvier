@@ -65,6 +65,10 @@ fn signer(spec: &Path, out: &Path, name: &str) -> Result<Account> {
     if spec != Path::new("auto") {
         return account(spec);
     }
+    ensure!(
+        testlineage(),
+        "auto fixture keys require RANVIER_CHAIN184_TESTLINEAGE=1"
+    );
     use std::io::Read;
     let mut seed = [0u8; 32];
     match std::env::var("RANVIER_TESTLINEAGE_SEED") {
