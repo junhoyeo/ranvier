@@ -254,15 +254,10 @@ mod replay_sequence_tests {
             HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc")
                 .unwrap();
         let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
-        let pins_owner: AccountAddress =
-            "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
-                .parse()
-                .unwrap();
-        // Authenticated absence: a read of a shipped row never enters the
-        // missing ledger, whatever the row's value.
-        let mut present = WitnessState::new(root, 7, bytes).unwrap();
-        let keys = present.test_row_keys();
-        assert!(!keys.is_empty());
+        // The pinned profile admits a deferred agent account, so the committed
+        // witness ships that account row as an authenticated absence. Assert
+        // the fixture condition directly instead of skipping the control when
+        // the row is absent from the witness.
         let agent = {
             use aptos_types::account_config::AccountResource;
             StateKey::resource_typed::<AccountResource>(
@@ -272,25 +267,35 @@ mod replay_sequence_tests {
             )
         }
         .unwrap();
-        if keys.contains(&agent) {
-            assert!(present.get_state_slot(&agent).is_ok());
-            assert!(present.missing_keys().unwrap().is_empty());
-        }
-        // Missing opening: removing a shipped row turns the same read into a
-        // recorded missing opening, not an authenticated absence.
+        // Authenticated absence: a shipped row whose value is None reads as
+        // Ok(None) and never enters the missing ledger. A plain is_ok() also
+        // passes for a present value, so the value itself is checked.
+        let present = WitnessState::new(root, 7, bytes).unwrap();
+        assert!(
+            present.test_row_keys().contains(&agent),
+            "fixture must ship the agent account row"
+        );
+        assert!(
+            present.get_state_value(&agent).unwrap().is_none(),
+            "the shipped agent account row must authenticate absence"
+        );
+        assert!(present.missing_keys().unwrap().is_empty());
+        // Missing opening: dropping that same shipped row turns the identical
+        // read into an error and exactly one recorded missing opening, not an
+        // authenticated absence.
         let mut gapped = WitnessState::new(root, 7, bytes).unwrap();
-        let dropped = gapped.test_row_keys()[0].clone();
-        assert!(gapped.test_remove_row(&dropped));
-        assert!(gapped.get_state_slot(&dropped).is_err());
-        assert_eq!(gapped.missing_keys().unwrap().len(), 1);
-        assert!(gapped.ensure_no_extra().is_err());
-        // Unused rows: reading only one shipped row leaves the rest unused.
-        let mut partial = WitnessState::new(root, 7, bytes).unwrap();
-        let first = partial.test_row_keys()[0].clone();
-        assert!(partial.get_state_slot(&first).is_ok());
+        assert!(gapped.test_remove_row(&agent));
+        assert!(gapped.get_state_value(&agent).is_err());
+        let missing = gapped.missing_keys().unwrap();
+        assert_eq!(missing.len(), 1);
+        assert!(missing.contains(&agent));
+        let gap = gapped.ensure_no_extra().unwrap_err().to_string();
+        assert!(gap.contains("state witness read was missing"), "{gap}");
+        // Unused rows: reading one shipped row leaves the rest unused.
+        let partial = WitnessState::new(root, 7, bytes).unwrap();
+        assert!(partial.get_state_value(&agent).unwrap().is_none());
         let err = partial.ensure_no_extra().unwrap_err().to_string();
         assert!(err.contains("unused witness row"), "{err}");
-        let _ = pins_owner;
     }
 
     #[test]
@@ -303,7 +308,6 @@ mod replay_sequence_tests {
                 .unwrap();
         let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
         let signed = include_bytes!("../../fixtures/chain184-batch-warm/transactions.bcs");
-        let mut state = WitnessState::new(root, 7, bytes).unwrap();
         let pins = TrustedPins {
             parent_version: 7,
             parent_root: root,
@@ -337,20 +341,53 @@ mod replay_sequence_tests {
             epoch: 0,
             height: 1,
         };
-        // Drop one shipped row that execution reads, then run the full adapter:
-        // the result must be an error at the boundary, never an observation.
-        let dropped = state.test_row_keys()[0].clone();
-        assert!(state.test_remove_row(&dropped));
-        let outcome = execute_batch(&state, signed, &pins, &context);
-        match outcome {
-            Err(err) => assert!(err.to_string().len() > 0),
-            Ok(observation) => {
-                panic!(
-                    "gapped witness yielded an observation with final_root {:?}",
-                    observation.final_root
-                )
-            }
-        }
+        // Establish the fixture condition from a cold run: the committed
+        // witness yields an observation, and every row it ships is read.
+        // Without that, a dropped row would say nothing about a read path.
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let intact = WitnessState::new(root, 7, bytes).unwrap();
+        execute_batch(&intact, signed, &pins, &context)
+            .expect("intact witness must yield an observation");
+        let shipped = intact.test_row_keys();
+        let read = intact.accessed_keys().unwrap();
+        assert_eq!(
+            read.len(),
+            shipped.len(),
+            "intact run must read every shipped row"
+        );
+        // Remove the agent account row the run above read. The adapter reads it
+        // before execution, so the gap surfaces as a witness read failure and
+        // is never taken for the authenticated absence the profile tolerates.
+        let dropped = {
+            use aptos_types::account_config::AccountResource;
+            StateKey::resource_typed::<AccountResource>(&pins.agent).unwrap()
+        };
+        assert!(shipped.contains(&dropped));
+        assert!(read.contains(&dropped));
+        let mut gapped = WitnessState::new(root, 7, bytes).unwrap();
+        assert!(gapped.test_remove_row(&dropped));
+        let error = match execute_batch(&gapped, signed, &pins, &context) {
+            Ok(observation) => panic!(
+                "gapped witness yielded an observation with final_root {:?}",
+                observation.final_root
+            ),
+            Err(error) => error,
+        };
+        // The rejection must be the omitted opening itself, not an unrelated
+        // failure that merely leaves the batch without an observation.
+        let chain = format!("{error:#}");
+        assert!(chain.contains("state witness"), "{chain}");
+        let missing = gapped.missing_keys().unwrap();
+        assert_eq!(missing.len(), 1, "only the dropped row must be recorded");
+        assert!(missing.contains(&dropped));
+        // The closure predicate the adapter boundary enforces rejects the same
+        // state, so no caller can treat this witness as closed.
+        let closure = gapped
+            .ensure_no_extra()
+            .expect_err("gapped witness must not be closed");
+        assert!(closure
+            .to_string()
+            .contains("state witness read was missing"));
     }
 
     #[test]

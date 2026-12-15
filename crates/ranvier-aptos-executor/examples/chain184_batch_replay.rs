@@ -79,6 +79,16 @@ fn pins_from(parent: &Parent, txns: &[SignedTransaction], root: HashValue) -> Re
     })
 }
 
+/// True when the batch adapter rejected the attempt at its own witness-closure
+/// boundary for `cause`. `execute_batch` runs `ensure_no_extra` before it
+/// returns an observation and wraps a failure with the context
+/// `witness closure at the adapter boundary`, so both strings belong to the
+/// same rejection.
+fn is_boundary_closure_rejection(err: &anyhow::Error, cause: &str) -> bool {
+    let chain = format!("{err:#}");
+    chain.contains("witness closure at the adapter boundary") && chain.contains(cause)
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let [parent_path, transactions_path, outputs_path, poststate_path, new_witness] =
@@ -111,9 +121,9 @@ fn main() -> Result<()> {
         height: 0,
     };
     // Iterative capture: add openings for every recorded missing key, prune
-    // unused rows after success, converge to the minimal witness. The seed
-    // carries the rows every batch reads first (modules, chain, features, gas
-    // schedule) so the witness is never empty.
+    // unused rows when the adapter rejects them, converge to the minimal
+    // witness. The seed carries the rows every batch reads first (modules,
+    // chain, features, gas schedule) so the witness is never empty.
     let leaves = openings::leaves(&parent.values)?;
     let mut rows: BTreeMap<StateKey, WitnessRow> = BTreeMap::new();
     for key in [
@@ -162,21 +172,27 @@ fn main() -> Result<()> {
             continue;
         }
         match attempt {
-            Ok(Ok(_)) => match view.ensure_no_extra() {
-                Ok(()) => {
-                    final_bytes = Some(bytes);
-                    break;
-                }
-                Err(_) => {
-                    let used = view.accessed_keys()?;
-                    let old = rows.len();
-                    rows.retain(|k, _| used.contains(k));
-                    ensure!(
-                        rows.len() < old && !rows.is_empty(),
-                        "cannot prune unused openings"
-                    );
-                }
-            },
+            // The adapter enforces witness closure before it returns an
+            // observation, so success is only reachable for a minimal witness.
+            // Re-check locally so the example states the property it relies on.
+            Ok(Ok(_)) => {
+                view.ensure_no_extra()
+                    .context("adapter observation over an unclosed witness")?;
+                final_bytes = Some(bytes);
+                break;
+            }
+            // The boundary reports a surplus row as an error rather than
+            // returning an observation, so this rejection is the pruning
+            // trigger: drop the rows execution never read and retry.
+            Ok(Err(err)) if is_boundary_closure_rejection(&err, "unused witness row") => {
+                let used = view.accessed_keys()?;
+                let old = rows.len();
+                rows.retain(|k, _| used.contains(k));
+                ensure!(
+                    rows.len() < old && !rows.is_empty(),
+                    "cannot prune unused openings"
+                );
+            }
             Ok(Err(err)) => return Err(err.context("batch replay failure without missing key")),
             Err(_) => {
                 bail!("batch replay panicked without a recorded missing key")
@@ -227,11 +243,11 @@ fn main() -> Result<()> {
     );
     let rows_vec: Vec<WitnessRow> = bcs::from_bytes(&witness_bytes)?;
     let mut missing = rows_vec.clone();
-    missing.remove(0);
+    let dropped = missing.remove(0);
     let missing_view = WitnessState::new(root, parent.version, &bcs::to_bytes(&missing)?)?;
     let missing_result = chain184_batch::execute_batch(&missing_view, &signed_bcs, &pins, &context);
     ensure!(
-        missing_result.is_err() && !missing_view.missing_keys()?.is_empty(),
+        missing_result.is_err() && missing_view.missing_keys()?.contains(&dropped.key),
         "missing opening accepted or wrong failure"
     );
     let extra_key = StateKey::module(
@@ -245,10 +261,14 @@ fn main() -> Result<()> {
     let mut extra = rows_vec.clone();
     extra.push(openings::opening(&parent.values, &leaves, root, extra_key)?);
     let extra_view = WitnessState::new(root, parent.version, &bcs::to_bytes(&extra)?)?;
-    let extra_result = chain184_batch::execute_batch(&extra_view, &signed_bcs, &pins, &context);
+    // The adapter enforces closure itself: a surplus row must be rejected at
+    // the boundary, not accepted and left to an external check.
+    let extra_error = chain184_batch::execute_batch(&extra_view, &signed_bcs, &pins, &context)
+        .err()
+        .context("extra opening was accepted")?;
     ensure!(
-        extra_result.is_ok() && extra_view.ensure_no_extra().is_err(),
-        "extra opening not detectable"
+        is_boundary_closure_rejection(&extra_error, "unused witness row"),
+        "unexpected extra-opening rejection: {extra_error:#}"
     );
     ensure!(
         WitnessState::new(
