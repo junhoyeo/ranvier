@@ -377,6 +377,10 @@ mod replay_sequence_tests {
         // failure that merely leaves the batch without an observation.
         let chain = format!("{error:#}");
         assert!(chain.contains("state witness"), "{chain}");
+        assert!(
+            !chain.contains("witness closure at the adapter boundary"),
+            "the pre-read rejection must not be attributed to the boundary: {chain}"
+        );
         let missing = gapped.missing_keys().unwrap();
         assert_eq!(missing.len(), 1, "only the dropped row must be recorded");
         assert!(missing.contains(&dropped));
@@ -388,6 +392,107 @@ mod replay_sequence_tests {
         assert!(closure
             .to_string()
             .contains("state witness read was missing"));
+    }
+
+    /// The pre-read control above never reaches the adapter boundary, so it
+    /// cannot show the final closure check is load-bearing. This control drops
+    /// a row the adapter's own pre-execution reads never touch and that the VM
+    /// only reads as an OPTIONAL on-chain config: the VM environment fetches
+    /// `0x1::reconfiguration::Configuration` through
+    /// `fetch_config_and_update_hash`, whose `ConfigStorage` read discards the
+    /// storage error, so the missing opening is recorded but execution still
+    /// completes. Reaching the observation is exactly the failure the boundary
+    /// exists to stop, and with the boundary check deleted this same witness
+    /// returned an observation with the intact run's final root.
+    #[test]
+    fn a_missing_witness_after_pre_read_is_rejected_at_the_adapter_boundary() {
+        let _guard = crate::VERIFIER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root =
+            HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc")
+                .unwrap();
+        let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
+        let signed = include_bytes!("../../fixtures/chain184-batch-warm/transactions.bcs");
+        let pins = TrustedPins {
+            parent_version: 7,
+            parent_root: root,
+            framework_digest: String::new(),
+            owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+                .parse()
+                .unwrap(),
+            agent: "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83"
+                .parse()
+                .unwrap(),
+            payer: "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6"
+                .parse()
+                .unwrap(),
+            provider: "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68"
+                .parse()
+                .unwrap(),
+            fee_holding: "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d"
+                .parse()
+                .unwrap(),
+            fixture_module_sha3: HashValue::from_hex(
+                "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21",
+            )
+            .unwrap(),
+            vault_module_sha3: HashValue::from_hex(
+                "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+            )
+            .unwrap(),
+        };
+        let context = BatchContext {
+            instance: [0; 32],
+            epoch: 0,
+            height: 1,
+        };
+        let dropped = {
+            use aptos_types::on_chain_config::ConfigurationResource;
+            StateKey::on_chain_config::<ConfigurationResource>().unwrap()
+        };
+        // Fixture conditions, established from a cold run: the committed
+        // witness yields an observation, ships the dropped row, and the intact
+        // execution reads it. Without that, the removal below would say
+        // nothing about either a read path or a tolerated absence.
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let intact = WitnessState::new(root, 7, bytes).unwrap();
+        execute_batch(&intact, signed, &pins, &context)
+            .expect("intact witness must yield an observation");
+        assert!(
+            intact.test_row_keys().contains(&dropped),
+            "fixture must ship the reconfiguration config row"
+        );
+        assert!(
+            intact.accessed_keys().unwrap().contains(&dropped),
+            "intact execution must read the reconfiguration config row"
+        );
+        let mut gapped = WitnessState::new(root, 7, bytes).unwrap();
+        assert!(gapped.test_remove_row(&dropped));
+        // The gap is outside the replay guard's pre-execution reads: both
+        // sender sequence rows still resolve, so the batch reaches execution
+        // instead of failing the way the control above fails.
+        assert_eq!(parent_sequence_of(&gapped, &pins.agent).unwrap(), None);
+        assert!(parent_sequence_of(&gapped, &pins.owner).unwrap().is_some());
+        assert!(gapped.missing_keys().unwrap().is_empty());
+        let error = match execute_batch(&gapped, signed, &pins, &context) {
+            Ok(observation) => panic!(
+                "gapped witness yielded an observation with final_root {:?}",
+                observation.final_root
+            ),
+            Err(error) => error,
+        };
+        // The rejection must carry the boundary context AND the omitted opening
+        // that the VM tolerated, not a pre-read or VM status failure.
+        let chain = format!("{error:#}");
+        assert!(
+            chain.contains("witness closure at the adapter boundary"),
+            "{chain}"
+        );
+        assert!(chain.contains("state witness read was missing"), "{chain}");
+        let missing = gapped.missing_keys().unwrap();
+        assert_eq!(missing.len(), 1, "only the dropped row must be recorded");
+        assert!(missing.contains(&dropped));
     }
 
     #[test]
