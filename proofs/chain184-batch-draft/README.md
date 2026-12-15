@@ -103,7 +103,7 @@ the ordinary instructions cannot regenerate the prepared fixture.
 | genesis builder | `chain184_strict_zero_genesis BUNDLE OUT` | `chain184_prepared_genesis BASE SETUP_POST OUT`, applied to the ordinary strict-zero parent (`927b5d84...`) and the recorded version-7 setup post state (`ab7a6806d803aede0492c605a8e57bdd3f0e9373a8613a638f0b6d71f37a997c`) |
 | extra inputs | materialized framework tree, plus the batch package directory it contains (builds and publishes `fixture_alpha` and `payment_vault`) | two-record `DepositWitness` input whose `pre_state_root` is the prepared genesis root, plus the setup-transaction file that supplies the publish payload |
 | generator | `chain184_batch_fixture GENESIS FRAMEWORK_ROOT PACKAGE_DIR SENDER_KEY SPONSOR_KEY OUT COUNT ABORT_INDEX WITHDRAW` | `chain184_prepared_batch_fixture GENESIS DEPOSIT_INPUT SETUP_TXS SENDER_KEY SPONSOR_KEY OUT COUNT ABORT_INDEX WITHDRAW EXPIRY_SECS`, which only accepts `COUNT=1`, no abort and `WITHDRAW>0` |
-| replay | `chain184_batch_replay PARENT TRANSACTIONS OUTPUTS POSTSTATE NEW_WITNESS`, statement context `epoch=0, height=0` | `chain184_prepared_batch_replay ...`, statement context `epoch=7, height=2`, plus a read of the `0x1::tao_deposit::Consumed` cursor before execution |
+| replay | `chain184_batch_replay PARENT TRANSACTIONS OUTPUTS POSTSTATE NEW_WITNESS`, statement context `epoch=0, height=0` | `chain184_prepared_batch_replay ...`, statement context `epoch=7, height=2` |
 | module pins | none | `fixture_alpha` `636a4b6d...`, `payment_vault` `5f3aa2f0...` |
 
 Both generators additionally need the owner and payer Ed25519 key files for the
@@ -142,8 +142,7 @@ the two private key files, not the framework or the genesis.
 
 ## Dedicated test identities (`RANVIER_CHAIN184_TESTLINEAGE=1`)
 
-The two builders and two generators accept a documented local mode that records
-and then re-checks the lineage's own digests instead of the retained pins. It
+The strict-zero builder records local digests for the ordinary generator. It
 writes `<out>/lineage.json` next to `parent.bcs`, keeps the default pins intact
 when the variable is unset, and generates strictly local fixture keys:
 
@@ -187,34 +186,38 @@ read) and a pruning control of `injected_surplus_rows = 3`, `prune_rounds = 1`,
 `pruned_rows = 3`, `converged_rows = 71`, with byte-equal outputs and an equal
 post root against the full-state reference.
 
-## Identity-bound pins (open)
+## Identity-bound pins and reproducible host replay
 
-A fresh identity cannot complete the replay against the shipped adapter, and the
-reasons are pins rather than mechanics:
+After the materialization and bundle build above, run this from the repository root.
+Use a fresh output directory outside the checkout.
 
-- `checked_conversion_keys` pins the Alpha FA metadata address to
-  `0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100`, which is
-  derived from the retained publisher address. The generated owner publishes the
-  same sources under metadata
-  `0xfc6a8bc59eb9979d5e1fb4d02af086cd791c7e01466b6af2c98bbf2e09e4184c`, so the
-  adapter rejects the batch with `Alpha conversion mapping changed: pinned
-  c91c5d4e..., found Some(fc6a8bc5...)`.
-- `chain184_prepared_batch_replay` pins the published module bytecode
-  (`636a4b6d...`, `5f3aa2f0...`). Compiled module bytecode embeds the publishing
-  address, so a different publisher yields `3119e11e...` and `8df07147...` and
-  the prepared replay stops with `wrong prepared TEST modules`.
-- The prepared capture deliberately reads the `0x1::tao_deposit::Consumed`
-  cursor before execution, which keeps a row that the measured replay never
-  reads; on this lineage the final closure check therefore rejects the
-  converged witness with `unused witness row`.
+```sh
+python3 qualification/chain184-batch/run_test_lineage.py \
+  <combined>/ranvier-test.mrb <fw>/aptos-move/framework <new-output>
+```
 
-With those three values replaced locally (and reverted before this commit) the
-ordinary replay passes end to end, including all five negative controls, and
-`RANVIER_CHAIN184_BATCH_DIR=<that directory> cargo test --test chain184_batch`
-executes instead of skipping: 1 passed, 0 failed in 0.67s. The prepared replay
-reaches its final measured execution and then fails the `unused witness row`
-closure described above, so prepared equivalence is not established for a fresh
-identity. Closing this needs a decision on whether the Alpha metadata address
-and the module hashes should become pins supplied with the trusted context
-rather than constants in the adapter; that changes the public pin surface and
-is not done here.
+The runner copies the framework and uses the public, disposable seed 00 through
+1f. Never fund these identities. It enables both `--features local-batch-fixtures`
+and `RANVIER_CHAIN184_TESTLINEAGE=1`. This combination selects an explicit
+host-only replay entry point for the two addresses above. Normal execution and
+the guest keep the retained Alpha address. The diagnostic path pins Alpha to
+`fc6a8bc5...` for both conversion checks and authority-write checks.
+
+The prepared builder checks the exact version-7 setup bytes (`732fd5bb...`),
+248 slots, 11 normalized slots and 354,560 rao in byte deposits. It produces
+the candidate (`8c03d140...`) and a two-record deposit input whose fold matches
+the setup prefix. Prepared replay checks both published module digests
+(`3119e11e...`, `8df07147...`). Capture now observes only the reads made by
+the adapter, so the deposit cursor is included only if execution actually reads it.
+
+| Host run | Transactions | Rows (present / absent) | Rounds | Natural removals | Injected removals | Outputs SHA3-256 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Ordinary | 11 | 71 (54 / 17) | 36 | 1 | 3 | `67dfb9f68fad8c55a2d4820bd8a1a96ad507ee8811d902105e946d5fc855d471` |
+| Prepared | 2 | 63 (54 / 9) | 35 | 0 | 3 | `90da7ea84970939bd5ccbfd22401d38beb543723ba682733af01e58c08ce236e` |
+
+Each replay matched the independent full-state outputs and post root. Each
+control pruned all three injected rows in one round. The runner checks these
+controls, the two post roots, artifact digests and the non-skipped ordinary
+integration test before writing `report.json`. Per-example stderr logs may show
+a caught Aptos missing-read panic while capture is still collecting openings.
+The retained private lineage and a qualified guest proof remain separate checks.

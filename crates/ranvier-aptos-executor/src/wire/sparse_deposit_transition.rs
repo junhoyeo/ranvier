@@ -262,6 +262,10 @@ mod chain184_issuance_tests {
     use super::*;
     #[test]
     fn retained_sparse_deposits_and_mutated_input() {
+        // Issuance also loads Move modules into the process-wide verifier cache.
+        let _guard = crate::VERIFIER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let input =
             include_bytes!("../../../../fixtures/chain184-fresh-issuance-sparse/deposit-input.bcs");
         let witness = include_bytes!(

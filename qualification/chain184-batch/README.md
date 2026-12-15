@@ -40,15 +40,10 @@ copies the framework into the evidence directory and never writes into the
 retained locations. Outputs: per-batch fixture directories, witnesses, pins,
 and `report.json`.
 
-Without the retained keys, the same two binaries run in dedicated test-identity
-mode: rebuild the genesis with `RANVIER_CHAIN184_TESTLINEAGE=1 cargo run
---example chain184_strict_zero_genesis -- <bundle> <out>`, then pass `auto auto`
-as the key arguments to `chain184_batch_fixture` and set
-`RANVIER_TESTLINEAGE_SEED` for a reproducible identity. Keys are written 0600
-into the artifact directory. The mode records and re-checks the lineage's own
-digests and leaves the default pins fail-closed when the variable is unset; see
-`proofs/chain184-batch-draft/README.md` for the identity-bound pins that still
-limit a fresh lineage.
+For a reproducible host run with disposable test identities, follow the
+[framework build and replay instructions](../../proofs/chain184-batch-draft/README.md#identity-bound-pins-and-reproducible-host-replay).
+The runner takes a combined bundle, a directory containing `aptos-framework`
+and a new output directory. It generates the deposit input and both captures.
 
 ## Recorded local run (2026-12-05)
 
@@ -114,15 +109,13 @@ see `proofs/chain184-batch-draft/README.md` for the full record. In summary:
   explicit pruning control; see the evidence section linked above for the exact
   numbers.
 
-The shipped pins remain identity-bound, so the retained-lineage capture is still
-the only input that can reproduce the pinned statement: the Alpha FA metadata
-address is a constant in `checked_conversion_keys`, the prepared replay pins the
-published module bytecode, and the prepared capture seeds a deposit-cursor row
-the measured replay does not read. With the ordinary pins matched to the freshly
-generated lineage (a local diagnostic, reverted before commit) the integration
-test below executes instead of skipping: 1 passed, 0 failed in 0.67s.
+The prepared replay matched the full-state reference with 63 rows (54 present
+and 9 authenticated absences) in 35 rounds. Its three injected surplus rows
+were removed in one round. Both replays used the pinned local fixture entry
+point. The ordinary integration test executed with the fixture directory set.
+The retained adapter still rejected the diagnostic Alpha mapping.
 
-## Fixture regeneration: ordinary and prepared
+## Retained fixture regeneration
 
 `chain184_batch_fixture` and `chain184_prepared_batch_fixture` do not share
 generation inputs, and the ordinary recipe cannot produce the prepared fixture.
@@ -136,7 +129,7 @@ generation inputs, and the ordinary recipe cannot produce the prepared fixture.
   `pre_state_root` is the prepared genesis root) and the setup-transaction file
   that carries the publish payload; generator `chain184_prepared_batch_fixture`
   (only `COUNT=1`, no abort, `WITHDRAW>0`); replay context `epoch=7, height=2`
-  with a `0x1::tao_deposit::Consumed` read, and module pins `636a4b6d...`
+  and module pins `636a4b6d...`
   (`fixture_alpha`) and `5f3aa2f0...` (`payment_vault`).
 
 Both need the retained owner and payer private keys (`0x76aaf2a5...`,

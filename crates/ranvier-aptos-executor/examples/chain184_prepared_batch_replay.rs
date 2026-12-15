@@ -6,12 +6,14 @@
 //! with its fee; the batch still completes. Negative controls reject a
 //! reordered batch, a tampered signature, a missing opening, an extra opening
 //! and a wrong root. Not a proof, an accepted head or L1 authority.
+#[path = "support/batch_lineage.rs"]
+mod batch_lineage;
 #[path = "support/sparse_openings.rs"]
 mod openings;
 use anyhow::{bail, ensure, Context, Result};
 use aptos_crypto::HashValue;
 use aptos_types::{
-    state_store::{state_key::StateKey, TStateView},
+    state_store::state_key::StateKey,
     transaction::{SignedTransaction, TransactionOutput, TransactionStatus},
 };
 use move_core_types::{identifier::Identifier, language_storage::ModuleId};
@@ -122,11 +124,22 @@ fn main() -> Result<()> {
         epoch: 7,
         height: 2,
     };
+    let (fixture, vault) = if cfg!(feature = "local-batch-fixtures")
+        && env::var("RANVIER_CHAIN184_TESTLINEAGE").as_deref() == Ok("1")
+    {
+        (
+            "3119e11e10e825c793665a61d52027e8fea5d47962acaf2a6a5993746b2bcf7c",
+            "8df07147869a0d3512f541c41fb0e05fb4b3ae1d51531194fa5f83aaf72e7e8d",
+        )
+    } else {
+        (
+            "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21",
+            "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+        )
+    };
     ensure!(
-        format!("{:x}", pins.fixture_module_sha3)
-            == "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21"
-            && format!("{:x}", pins.vault_module_sha3)
-                == "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+        format!("{:x}", pins.fixture_module_sha3) == fixture
+            && format!("{:x}", pins.vault_module_sha3) == vault,
         "wrong prepared TEST modules"
     );
     // Iterative capture: add openings for every recorded missing key, prune
@@ -167,13 +180,9 @@ fn main() -> Result<()> {
         // materialization; the witness has already recorded the missing key
         // by then, so catch the unwind and let the capture loop add openings.
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let cursor = StateKey::resource(
-                &move_core_types::account_address::AccountAddress::ONE,
-                &"0x1::tao_deposit::Consumed".parse().unwrap(),
-            )
-            .unwrap();
-            let _ = view.get_state_value(&cursor);
-            chain184_batch::execute_batch(&view, &signed_bcs, &pins, &context)
+            // Capture only reads made by the adapter. A capture-only cursor
+            // read would leave an unused opening in the measured replay.
+            batch_lineage::execute_batch(&view, &signed_bcs, &pins, &context)
         }));
         let missing = view.missing_keys()?;
         if !missing.is_empty() {
@@ -225,7 +234,7 @@ fn main() -> Result<()> {
     let witness = WitnessState::new(root, parent.version, &witness_bytes)?;
     // The measured replay: one witness, one VM/module cache, one execute call.
     let start = Instant::now();
-    let observation = chain184_batch::execute_batch(&witness, &signed_bcs, &pins, &context)?;
+    let observation = batch_lineage::execute_batch(&witness, &signed_bcs, &pins, &context)?;
     let replay_secs = start.elapsed().as_secs_f64();
     // Full-state equivalence, including the recorded kept abort.
     ensure!(
@@ -250,7 +259,7 @@ fn main() -> Result<()> {
     if reordered.len() > 1 {
         reordered.swap(0, 1);
         ensure!(
-            chain184_batch::execute_batch(&witness, &bcs::to_bytes(&reordered)?, &pins, &context)
+            batch_lineage::execute_batch(&witness, &bcs::to_bytes(&reordered)?, &pins, &context)
                 .is_err(),
             "reordered batch accepted"
         );
@@ -259,7 +268,7 @@ fn main() -> Result<()> {
     let last = tampered.len() - 1;
     tampered[last] ^= 1;
     ensure!(
-        chain184_batch::execute_batch(&witness, &tampered, &pins, &context).is_err(),
+        batch_lineage::execute_batch(&witness, &tampered, &pins, &context).is_err(),
         "tampered signature accepted"
     );
     let rows_vec: Vec<WitnessRow> = bcs::from_bytes(&witness_bytes)?;
@@ -302,7 +311,7 @@ fn main() -> Result<()> {
         for _ in 0..64 {
             let bytes = bcs::to_bytes(&surplus.values().cloned().collect::<Vec<_>>())?;
             let view = WitnessState::new(root, parent.version, &bytes)?;
-            match chain184_batch::execute_batch(&view, &signed_bcs, &pins, &context) {
+            match batch_lineage::execute_batch(&view, &signed_bcs, &pins, &context) {
                 Ok(_) => {
                     view.ensure_no_extra()
                         .context("pruning control left an unclosed witness")?;
@@ -341,7 +350,7 @@ fn main() -> Result<()> {
     let mut missing = rows_vec.clone();
     let dropped = missing.remove(0);
     let missing_view = WitnessState::new(root, parent.version, &bcs::to_bytes(&missing)?)?;
-    let missing_result = chain184_batch::execute_batch(&missing_view, &signed_bcs, &pins, &context);
+    let missing_result = batch_lineage::execute_batch(&missing_view, &signed_bcs, &pins, &context);
     ensure!(
         missing_result.is_err() && missing_view.missing_keys()?.contains(&dropped.key),
         "missing opening accepted or wrong failure"
@@ -359,7 +368,7 @@ fn main() -> Result<()> {
     let extra_view = WitnessState::new(root, parent.version, &bcs::to_bytes(&extra)?)?;
     // The adapter enforces closure itself: a surplus row must be rejected at
     // the boundary, not accepted and left to an external check.
-    let extra_error = chain184_batch::execute_batch(&extra_view, &signed_bcs, &pins, &context)
+    let extra_error = batch_lineage::execute_batch(&extra_view, &signed_bcs, &pins, &context)
         .err()
         .context("extra opening was accepted")?;
     ensure!(

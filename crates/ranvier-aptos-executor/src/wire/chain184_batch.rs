@@ -861,19 +861,20 @@ fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
     Ok(())
 }
 
+const RETAINED_ALPHA: &str = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100";
+
 /// Validate both conversion directions and hook absence on each state boundary.
 /// Returned table keys are then forbidden in each output write set.
 fn checked_conversion_keys(
     state: &impl TStateView<Key = StateKey>,
     owner: AccountAddress,
+    alpha: AccountAddress,
 ) -> Result<[StateKey; 2]> {
     use aptos_types::{
         account_config::{ObjectGroupResource, TypeInfoResource},
         state_store::table::TableHandle,
     };
     use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
-    let alpha: AccountAddress =
-        "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
     ensure!(
         super::chain184_sparse_alpha::paired_metadata(
             state,
@@ -952,6 +953,7 @@ fn reject_tao_authority_writes(
     expected_burn: u64,
     expected_alpha_increase: u64,
     conversion_keys: &[StateKey],
+    alpha_addr: AccountAddress,
 ) -> Result<()> {
     use aptos_types::{
         account_config::ObjectGroupResource, state_store::state_key::inner::StateKeyInner,
@@ -976,8 +978,6 @@ fn reject_tao_authority_writes(
     .collect::<Result<_, _>>()?;
     let metadata_key =
         StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
-    let alpha_addr: AccountAddress =
-        "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
     let alpha_key = StateKey::resource_group(&alpha_addr, &ObjectGroupResource::struct_tag());
     let refs: StructTag = "0x1::coin::PairedFungibleAssetRefs".parse()?;
     let supply: StructTag = "0x1::fungible_asset::ConcurrentSupply".parse()?;
@@ -1094,7 +1094,40 @@ pub fn execute_batch(
     pins: &TrustedPins,
     context: &BatchContext,
 ) -> Result<BatchObservation> {
-    execute_batch_inner(witness, signed_bcs, pins, context, None)
+    execute_batch_inner(
+        witness,
+        signed_bcs,
+        pins,
+        context,
+        None,
+        RETAINED_ALPHA.parse()?,
+    )
+}
+
+/// Host diagnostics for the public test seed 00..1f. Neither normal execution
+/// nor the guest selects this identity from witness data.
+#[cfg(all(feature = "local-batch-fixtures", not(target_os = "zkvm")))]
+pub fn execute_fixture_batch(
+    witness: &WitnessState,
+    signed_bcs: &[u8],
+    pins: &TrustedPins,
+    context: &BatchContext,
+) -> Result<BatchObservation> {
+    ensure!(
+        pins.owner.to_hex_literal()
+            == "0x8874d5a0fa6e394c46f709b26157efdb7d69a7e928a490b6a30ed74b14cf7985"
+            && pins.payer.to_hex_literal()
+                == "0xebbc6aa94b99b4ba8e3cbf56bc19530d121acd4badb00e5bf81d6015c3d5ec82",
+        "wrong diagnostic fixture identity"
+    );
+    execute_batch_inner(
+        witness,
+        signed_bcs,
+        pins,
+        context,
+        None,
+        "0xfc6a8bc59eb9979d5e1fb4d02af086cd791c7e01466b6af2c98bbf2e09e4184c".parse()?,
+    )
 }
 
 /// Diagnostic only: the caller assumes authenticated parent modules passed
@@ -1107,7 +1140,14 @@ pub fn execute_batch_assuming_verified_parent(
     context: &BatchContext,
     identity: move_vm_runtime::VerifierIdentity,
 ) -> Result<BatchObservation> {
-    execute_batch_inner(witness, signed_bcs, pins, context, Some(identity))
+    execute_batch_inner(
+        witness,
+        signed_bcs,
+        pins,
+        context,
+        Some(identity),
+        RETAINED_ALPHA.parse()?,
+    )
 }
 
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
@@ -1121,6 +1161,7 @@ fn execute_batch_inner(
     pins: &TrustedPins,
     context: &BatchContext,
     assumption: Option<DiagnosticIdentity>,
+    alpha: AccountAddress,
 ) -> Result<BatchObservation> {
     ensure!(
         witness.version() == pins.parent_version && witness.root() == pins.parent_root,
@@ -1275,7 +1316,7 @@ fn execute_batch_inner(
     reject_profile_writes(&outputs)?;
     let roots = witness.roots_after(&outputs)?;
     let mut state = CumulativeOverlay::new(witness);
-    let conversion_keys = checked_conversion_keys(&state, pins.owner)?;
+    let conversion_keys = checked_conversion_keys(&state, pins.owner, alpha)?;
     let mut fees = Vec::with_capacity(txns.len());
     let mut alpha_effects = Vec::with_capacity(txns.len());
     let mut capability_expirations = Vec::with_capacity(txns.len());
@@ -1315,6 +1356,7 @@ fn execute_batch_inner(
             expected_burn,
             expected_alpha_increase,
             &conversion_keys,
+            alpha,
         )?;
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
@@ -1341,7 +1383,7 @@ fn execute_batch_inner(
                 &mut withdrawal,
             )?;
             ensure!(
-                checked_conversion_keys(&state, pins.owner)? == conversion_keys,
+                checked_conversion_keys(&state, pins.owner, alpha)? == conversion_keys,
                 "conversion keys changed"
             );
             continue;
@@ -1474,7 +1516,7 @@ fn execute_batch_inner(
         });
         state.apply(output)?;
         ensure!(
-            checked_conversion_keys(&state, pins.owner)? == conversion_keys,
+            checked_conversion_keys(&state, pins.owner, alpha)? == conversion_keys,
             "conversion keys changed"
         );
         payment_states.push(payment_state(&state, pins)?);
@@ -1696,6 +1738,22 @@ mod tao_authority_guard_tests {
     };
     use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
 
+    fn reject_tao_authority_writes(
+        state: &impl TStateView<Key = StateKey>,
+        output: &TransactionOutput,
+        burn: u64,
+        increase: u64,
+        keys: &[StateKey],
+    ) -> Result<()> {
+        super::reject_tao_authority_writes(
+            state,
+            output,
+            burn,
+            increase,
+            keys,
+            RETAINED_ALPHA.parse()?,
+        )
+    }
     fn output(key: StateKey, op: WriteOp) -> TransactionOutput {
         TransactionOutput::new_success_with_write_set(WriteSet::new(vec![(key, op)]).unwrap())
     }
@@ -1918,7 +1976,11 @@ mod tao_authority_guard_tests {
             );
         }
         let check = |values: StateSnapshot| {
-            checked_conversion_keys(&InMemoryStateStore::new_with_state_values(values), owner)
+            checked_conversion_keys(
+                &InMemoryStateStore::new_with_state_values(values),
+                owner,
+                RETAINED_ALPHA.parse().unwrap(),
+            )
         };
         let actual_keys = check(values.clone()).unwrap();
         let expected_keys = [
