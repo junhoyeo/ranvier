@@ -883,10 +883,11 @@ fn checked_conversion_keys(
         )? == Some(AccountAddress::TEN),
         "TAO conversion mapping changed"
     );
+    let found =
+        super::chain184_sparse_alpha::paired_metadata(state, &owner, "fixture_alpha", "Alpha")?;
     ensure!(
-        super::chain184_sparse_alpha::paired_metadata(state, &owner, "fixture_alpha", "Alpha")?
-            == Some(alpha),
-        "Alpha conversion mapping changed"
+        found == Some(alpha),
+        "Alpha conversion mapping changed: pinned {alpha:x}, found {found:?}"
     );
     let map_key = StateKey::resource(
         &AccountAddress::ONE,

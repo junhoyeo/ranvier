@@ -51,6 +51,68 @@ fn account(path: &Path) -> Result<Account> {
     Ok(Account::with_keypair(private, public))
 }
 
+/// Local test-lineage mode, see `chain184_strict_zero_genesis`.
+fn testlineage() -> bool {
+    std::env::var("RANVIER_CHAIN184_TESTLINEAGE").as_deref() == Ok("1")
+}
+
+/// A dedicated, strictly local fixture identity. `auto` creates a random key
+/// and writes it with mode 0600 into the artifact directory; the key is never
+/// written into the repository and the derived address is recorded. Set
+/// `RANVIER_TESTLINEAGE_SEED` to a 64-character hex string to make the
+/// identities reproducible instead of random.
+fn signer(spec: &Path, out: &Path, name: &str) -> Result<Account> {
+    if spec != Path::new("auto") {
+        return account(spec);
+    }
+    use std::io::Read;
+    let mut seed = [0u8; 32];
+    match std::env::var("RANVIER_TESTLINEAGE_SEED") {
+        Ok(hex) => {
+            ensure!(hex.len() == 64, "RANVIER_TESTLINEAGE_SEED must be 32 bytes");
+            let mut base = [0u8; 32];
+            for (index, byte) in base.iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)
+                    .context("bad RANVIER_TESTLINEAGE_SEED")?;
+            }
+            // One seed, distinct identities per role.
+            let mut material = base.to_vec();
+            material.extend_from_slice(name.as_bytes());
+            seed = *HashValue::sha3_256_of(&material).as_ref();
+        }
+        Err(_) => fs::File::open("/dev/urandom")?.read_exact(&mut seed)?,
+    }
+    let private = Ed25519PrivateKey::try_from(&seed[..])
+        .map_err(|_| anyhow::anyhow!("invalid local fixture seed"))?;
+    let public = Ed25519PublicKey::from(&private);
+    let path = out.join(format!("{name}.key"));
+    fs::write(&path, private.to_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(&path)?.permissions();
+        permissions.set_mode(0o600);
+        fs::set_permissions(&path, permissions)?;
+    }
+    eprintln!("generated local fixture key {name} at {}", path.display());
+    Ok(Account::with_keypair(private, public))
+}
+
+fn lineage(genesis_path: &Path) -> Result<serde_json::Value> {
+    let path = genesis_path
+        .parent()
+        .context("genesis path without directory")?
+        .join("lineage.json");
+    Ok(serde_json::from_slice(&fs::read(&path).with_context(
+        || {
+            format!(
+                "RANVIER_CHAIN184_TESTLINEAGE=1 needs {} from the genesis builder",
+                path.display()
+            )
+        },
+    )?)?)
+}
+
 fn sequence(state: &InMemoryStateStore, who: &Account) -> Result<u64> {
     if let Some(resource) = state.get_resource::<AccountResource>(*who.address())? {
         return Ok(resource.sequence_number());
@@ -89,11 +151,23 @@ fn main() -> Result<()> {
     // the same 0x1::tao_withdraw::withdraw shape as the retained lineage.
     let withdraw_amount = 40_000u64;
     let withdraw_beneficiary = vec![1u8; 32];
+    let local_test = testlineage();
+    // Created before any generated fixture key is written into it.
+    let out = Path::new(out_dir);
+    fs::create_dir_all(out)?;
     let genesis_bytes = fs::read(genesis_path)?;
-    ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&genesis_bytes)) == GENESIS_SHA3,
-        "unexpected genesis bytes"
-    );
+    let genesis_sha3 = format!("{:x}", HashValue::sha3_256_of(&genesis_bytes));
+    if local_test {
+        // The fresh lineage records its own digests; this mode still fails
+        // closed against them instead of accepting any genesis.
+        let recorded = lineage(Path::new(genesis_path))?;
+        ensure!(
+            recorded["genesis_parent_sha3"] == serde_json::json!(genesis_sha3),
+            "genesis does not match the recorded test lineage"
+        );
+    } else {
+        ensure!(genesis_sha3 == GENESIS_SHA3, "unexpected genesis bytes");
+    }
     let genesis: Parent = bcs::from_bytes(&genesis_bytes)?;
     ensure!(
         genesis.tag == *b"RVAPAR01"
@@ -109,20 +183,31 @@ fn main() -> Result<()> {
             ),
         "wrong local chain or features"
     );
-    ensure!(
-        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())?
-            == FRAMEWORK_DIGEST,
-        "wrong local framework identity"
-    );
-    let sender = account(Path::new(sender_key))?;
-    let sponsor = account(Path::new(sponsor_key))?;
-    ensure!(
-        sender.address().to_hex_literal()
-            == "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
-            && sponsor.address().to_hex_literal()
-                == "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
-        "wrong local signers"
-    );
+    let framework_digest =
+        ranvier_aptos_executor::profile::framework_digest(&state.to_btree_map())?;
+    if local_test {
+        let recorded = lineage(Path::new(genesis_path))?;
+        ensure!(
+            recorded["framework_digest"] == serde_json::json!(framework_digest),
+            "framework identity of the test lineage does not match the genesis"
+        );
+    } else {
+        ensure!(
+            framework_digest == FRAMEWORK_DIGEST,
+            "wrong local framework identity"
+        );
+    }
+    let sender = signer(Path::new(sender_key), Path::new(out_dir), "owner")?;
+    let sponsor = signer(Path::new(sponsor_key), Path::new(out_dir), "payer")?;
+    if !local_test {
+        ensure!(
+            sender.address().to_hex_literal()
+                == "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+                && sponsor.address().to_hex_literal()
+                    == "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+            "wrong local signers"
+        );
+    }
     // Agent and provider use the deterministic tao_genesis fixture keys, as in
     // the retained chain184 lineage.
     let (_, _, agent, provider) = tao_genesis::actors();
@@ -169,10 +254,18 @@ fn main() -> Result<()> {
         package.join("sources/fixture_alpha.move"),
         include_bytes!("../../../fixtures/chain184-batch/fixture_alpha.move"),
     )?;
-    fs::write(
-        package.join("Move.toml"),
-        include_bytes!("../../../fixtures/chain184-batch/Move.toml"),
-    )?;
+    // The commit-time package pins the retained owner address. A test lineage
+    // publishes the same sources under its own generated owner instead, so the
+    // named address in the package manifest follows that identity.
+    let move_toml = if local_test {
+        format!(
+            "[package]\nname = \"RanvierBatchFixture\"\nversion = \"0.0.0\"\nlicense = \"AGPL-3.0-or-later\"\n\n[addresses]\nranvier = \"{}\"\n\n[dependencies]\nRanvierFramework = {{ local = \"../aptos-framework\" }}\n",
+            sender.address().to_hex_literal()
+        )
+    } else {
+        String::from_utf8(include_bytes!("../../../fixtures/chain184-batch/Move.toml").to_vec())?
+    };
+    fs::write(package.join("Move.toml"), move_toml)?;
     let built = aptos_framework::BuiltPackage::build(
         package.to_path_buf(),
         aptos_framework::BuildOptions {
@@ -273,12 +366,17 @@ fn main() -> Result<()> {
     })?;
     let setup_outputs = vm.execute(&state, setup.clone(), Mode::SequentialOnly)?;
     ensure!(
-        setup_outputs.len() == 5
-            && setup_outputs
-                .iter()
-                .all(|o| o.status() == &TransactionStatus::Keep(ExecutionStatus::Success)),
-        "setup did not succeed"
+        setup_outputs.len() == 5,
+        "setup produced {} outputs",
+        setup_outputs.len()
     );
+    if let Some((index, failed)) = setup_outputs
+        .iter()
+        .enumerate()
+        .find(|(_, o)| o.status() != &TransactionStatus::Keep(ExecutionStatus::Success))
+    {
+        bail!("setup {index} failed: {:?}", failed.status());
+    }
     for (index, output) in setup_outputs.iter().enumerate() {
         state.apply_write_set(output.write_set())?;
         trace.push(serde_json::json!({"kind":"setup","index":index,"version":3+index,"state_root":format!("{:x}", state_commitment(&state.to_btree_map())?)}));
@@ -384,8 +482,6 @@ fn main() -> Result<()> {
     let final_state = state.to_btree_map();
     let final_root = state_commitment(&final_state)?;
     ensure!(final_root != root, "batch changed nothing");
-    let out = Path::new(out_dir);
-    fs::create_dir(out)?;
     fs::write(out.join("setup-parent.bcs"), setup_parent)?;
     fs::write(out.join("setup-transactions.bcs"), bcs::to_bytes(&setup)?)?;
     fs::write(
@@ -401,6 +497,9 @@ fn main() -> Result<()> {
     )?;
     let pins = serde_json::json!({
         "diagnostic_only": true,
+        "testlineage": local_test,
+        "genesis_sha3": genesis_sha3,
+        "framework_digest": framework_digest,
         "chain_id": 184,
         "count": count,
         "abort_index": abort_index,

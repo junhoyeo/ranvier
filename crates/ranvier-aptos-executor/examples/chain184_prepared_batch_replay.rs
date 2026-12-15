@@ -156,7 +156,11 @@ fn main() -> Result<()> {
     }
     let mut final_bytes = None;
     let start = Instant::now();
+    let mut capture_rounds = 0usize;
+    let mut capture_prunes = 0usize;
+    let mut capture_pruned_rows = 0usize;
     for _ in 0..8192 {
+        capture_rounds += 1;
         let bytes = bcs::to_bytes(&rows.values().cloned().collect::<Vec<_>>())?;
         let view = WitnessState::new(root, parent.version, &bytes)?;
         // The block executor panics on storage errors during delta
@@ -207,6 +211,8 @@ fn main() -> Result<()> {
                     rows.len() < old && !rows.is_empty(),
                     "cannot prune unused openings"
                 );
+                capture_prunes += 1;
+                capture_pruned_rows += old - rows.len();
             }
             Ok(Err(err)) => return Err(err.context("batch replay failure without missing key")),
             Err(_) => {
@@ -257,6 +263,81 @@ fn main() -> Result<()> {
         "tampered signature accepted"
     );
     let rows_vec: Vec<WitnessRow> = bcs::from_bytes(&witness_bytes)?;
+    // Explicit pruning/retry control. A converged capture only shows the loop
+    // terminated; it does not show that the prune-and-retry branch ran. Seed
+    // the converged witness with authenticated openings for parent slots the
+    // batch never reads, require the adapter to reject them at its boundary,
+    // then run the same prune-and-retry step and require convergence back to
+    // exactly the minimal row set.
+    let pruning_control;
+    {
+        let minimal: std::collections::BTreeSet<StateKey> =
+            rows_vec.iter().map(|r| r.key.clone()).collect();
+        let mut surplus: BTreeMap<StateKey, WitnessRow> = rows_vec
+            .iter()
+            .cloned()
+            .map(|r| (r.key.clone(), r))
+            .collect();
+        let mut injected = 0usize;
+        for key in parent.values.keys() {
+            if injected == 3 {
+                break;
+            }
+            if minimal.contains(key) {
+                continue;
+            }
+            surplus.insert(
+                key.clone(),
+                openings::opening(&parent.values, &leaves, root, key.clone())?,
+            );
+            injected += 1;
+        }
+        ensure!(
+            injected == 3,
+            "not enough parent slots to build the pruning control"
+        );
+        let mut rounds = 0usize;
+        let mut pruned_rows = 0usize;
+        let mut converged = false;
+        for _ in 0..64 {
+            let bytes = bcs::to_bytes(&surplus.values().cloned().collect::<Vec<_>>())?;
+            let view = WitnessState::new(root, parent.version, &bytes)?;
+            match chain184_batch::execute_batch(&view, &signed_bcs, &pins, &context) {
+                Ok(_) => {
+                    view.ensure_no_extra()
+                        .context("pruning control left an unclosed witness")?;
+                    converged = true;
+                    break;
+                }
+                Err(err) if is_boundary_closure_rejection(&err, "unused witness row") => {
+                    let used = view.accessed_keys()?;
+                    let old = surplus.len();
+                    surplus.retain(|k, _| used.contains(k));
+                    ensure!(surplus.len() < old, "pruning control did not remove a row");
+                    rounds += 1;
+                    pruned_rows += old - surplus.len();
+                }
+                Err(err) => {
+                    return Err(err.context("pruning control failed for a non-closure reason"))
+                }
+            }
+        }
+        ensure!(converged, "pruning control did not converge");
+        ensure!(
+            surplus.len() == rows_vec.len() && surplus.keys().eq(minimal.iter()),
+            "pruning control did not converge to the minimal witness"
+        );
+        ensure!(
+            rounds >= 1 && pruned_rows == injected,
+            "pruning control counters disagree"
+        );
+        pruning_control = serde_json::json!({
+            "injected_surplus_rows": injected,
+            "prune_rounds": rounds,
+            "pruned_rows": pruned_rows,
+            "converged_rows": surplus.len(),
+        });
+    }
     let mut missing = rows_vec.clone();
     let dropped = missing.remove(0);
     let missing_view = WitnessState::new(root, parent.version, &bcs::to_bytes(&missing)?)?;
@@ -384,9 +465,15 @@ fn main() -> Result<()> {
         "witness_absent": rows_vec.iter().filter(|r| r.value.is_none()).count(),
         "witness_bytes": witness_bytes.len(),
         "witness_sha3": format!("{:x}", HashValue::sha3_256_of(&witness_bytes)),
+        "capture_rounds": capture_rounds,
+        "capture_prunes": capture_prunes,
+        "capture_pruned_rows": capture_pruned_rows,
+        "pruning_control": pruning_control,
         "capture_seconds": capture_secs,
         "replay_seconds": replay_secs,
         "outputs_sha3": format!("{:x}", HashValue::sha3_256_of(&observation.outputs_bcs)),
+        "fixture_module_sha3": format!("{:x}", pins.fixture_module_sha3),
+        "vault_module_sha3": format!("{:x}", pins.vault_module_sha3),
     });
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
