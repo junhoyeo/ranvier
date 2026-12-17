@@ -35,6 +35,39 @@ def signed(engine, action="Grant", amount=1000):
 
 
 class Integration(unittest.TestCase):
+    def test_quote_is_disposable_and_commits_only_the_reviewed_fill(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            api = Engine(data)
+            self.addCleanup(api.conn.close)
+            api.post("mandates", signed(api), "quote-grant")
+            head = api.state()
+            order = dict(type="swap", amount=37, head=head["head"], nonce=1, actionNonce=0)
+            snapshot = set((data / "evidence").iterdir())
+            quote = api.post("quotes", order, None)
+            self.assertEqual(api.state(), head)
+            self.assertEqual(quote["minOutput"], 46019)
+            self.assertEqual(quote["budgetLeft"], 963)
+            self.assertGreaterEqual(quote["output"], quote["minOutput"])
+            confirm = dict(order, quoteExpiresAt=quote["expiresAt"], expectedOutput=quote["output"])
+            for k, val in (
+                ("head", "0x" + "00" * 32),
+                ("quoteExpiresAt", 1),
+                ("expectedOutput", quote["output"] + 1),
+                ("amount", 101),
+            ):
+                with self.assertRaises(Invalid):
+                    api.post("actions", {**confirm, k: val}, "changed-" + k)
+            self.assertEqual(set((data / "evidence").iterdir()), snapshot)
+            self.assertFalse(list((data / "jobs").glob("*.json")))
+            self.assertEqual(api.state(), head)
+            filled = api.post("actions", confirm, "confirm-swap")
+            self.assertEqual(filled["btc"] - head["btc"], quote["output"])
+            self.assertEqual(filled["used"], 37)
+            self.assertEqual(len(list((data / "jobs").glob("*.json"))), 1)
+            with self.assertRaises(Invalid):
+                api.post("actions", confirm, "replayed-quote")
+
     def test_signed_lifecycle(self):
         with tempfile.TemporaryDirectory() as directory:
             data = Path(directory)

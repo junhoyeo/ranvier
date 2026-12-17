@@ -188,7 +188,13 @@ class API(BaseHTTPRequestHandler):
             match = re.fullmatch(r"receipts/([1-9][0-9]{0,14})", target)
             if match:
                 return self.send_json(200, fleet.engine_for(owner).receipt(int(match[1])))
-        if self.command == "POST" and target in ("mandates/prepare", "mandates", "actions", "agent"):
+        if self.command == "POST" and target in (
+            "mandates/prepare",
+            "mandates",
+            "quotes",
+            "actions",
+            "agent",
+        ):
             result = fleet.post(owner, target, self.body(), self.headers.get("Idempotency-Key"))
             return self.send_json(200, result)
         return self.send_json(404, {"error": "Unknown route"})
@@ -221,7 +227,13 @@ class API(BaseHTTPRequestHandler):
             match = re.fullmatch(r"receipts/([1-9][0-9]{0,14})", target)
             if match:
                 return self.send_json(200, engine.receipt(int(match[1])))
-        if self.command == "POST" and target in ("mandates/prepare", "mandates", "actions", "agent"):
+        if self.command == "POST" and target in (
+            "mandates/prepare",
+            "mandates",
+            "quotes",
+            "actions",
+            "agent",
+        ):
             body = self.body()
             result = engine.post(target, body, self.headers.get("Idempotency-Key"))
             return self.send_json(200, result)

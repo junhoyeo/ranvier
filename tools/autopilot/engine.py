@@ -173,7 +173,7 @@ def outcome(tx):
     return next((name for n, name in errors.items() if tx["code"] == f"move_abort:{n}"), tx["code"])
 
 
-def action(state, body):
+def action(state, body, *, preview=False):
     require(state["owner"], "Sign a mandate first")
     kind = body.get("type")
     require(kind in ("swap", "limit", "transfer", "slip"), "Unknown action")
@@ -183,6 +183,14 @@ def action(state, body):
         "State changed. Refresh before submitting another trade.",
     )
     amount = min(state["cap"], state["budget"] - state["used"], state["usdc"] // USDC)
+    if preview or any(field in body for field in ("amount", "head", "quoteExpiresAt", "expectedOutput")):
+        require(kind == "swap" and body.get("head") == state["head"], "Quote is stale. Refresh it.")
+        require(state["enabled"] and state["expiresAt"] > time.time(), "Active mandate required")
+        amount = uint(body.get("amount"), "swap amount", 1, amount)
+        if not preview:
+            deadline = uint(body.get("quoteExpiresAt"), "quote expiry", 1, state["expiresAt"])
+            require(time.time() < deadline <= int(time.time()) + 60, "Quote expired. Refresh it.")
+            uint(body.get("expectedOutput"), "expected output", 1)
     return {
         "op": kind,
         "owner": state["owner"],
@@ -256,7 +264,7 @@ class Engine:
                 self.conn.execute("INSERT INTO vault(singleton,state) VALUES(1,?)", (encoded(state),))
         self.flush()
 
-    def _native(self, request):
+    def _native(self, request, *, preview=False, quote=None):
         with tempfile.TemporaryDirectory(dir=self.data, prefix=".working-") as tmp:
             scratch = Path(tmp)
             for name, blob in self.conn.execute("SELECT name,content FROM files"):
@@ -273,7 +281,15 @@ class Engine:
             result = json.loads(proc.stdout)
             if "error" in result:
                 raise RuntimeError("Native executor: " + result["error"])
+            if preview:
+                return result
             receipt = result.get("receipt", {})
+            if quote:
+                require(
+                    receipt["ok"] and receipt["output"] == quote["expectedOutput"],
+                    "The fill changed. Refresh your quote.",
+                )
+                require(receipt["executedAt"] < quote["quoteExpiresAt"], "Quote expired. Refresh it.")
             if request["op"] in ("grant", "revoke"):
                 require(receipt.get("ok"), "Move rejected the wallet authorization")
             if request["op"] != "init":
@@ -427,11 +443,44 @@ class Engine:
                 )
             }
 
-    def _execute(self, previous, req, automatic):
+    def quote(self, body):
+        """Run a real signed CLMM swap against a private copy. Never publish its outputs."""
+        with self.lock:
+            head = self._head()
+            if self.reserve:
+                self.reserve.require_active(head)
+            req = action(head, body, preview=True)
+            raw = self._native({**req, "id": secrets.token_hex(32)}, preview=True)
+            tx = raw["receipt"]
+            require(tx["ok"], "Move rejected this order: " + outcome(tx))
+            amount = req["amount"]
+            minimum = (amount * USDC * (10_000 - head["slippageBps"]) + 7_999_999) // 8_000_000
+            output = raw["btc"] - head["btc"]
+            require(
+                output >= minimum
+                and output == tx["output"]
+                and head["usdc"] - raw["usdc"] == amount * USDC
+                and raw["actionNonce"] == head["actionNonce"] + 1
+                and raw["used"] == head["used"] + amount
+                and hexword(raw["agent"]) == head["agent"]
+                and hexword(raw["instance"]) == head["instance"],
+                "Unexpected preview result",
+            )
+            return {
+                **{k: head[k] for k in ("owner", "instance", "agent", "head", "nonce", "actionNonce")},
+                "amount": amount,
+                "output": output,
+                "minOutput": minimum,
+                "gasUsed": tx["gasUsed"],
+                "budgetLeft": head["budget"] - raw["used"],
+                "expiresAt": min(head["expiresAt"], int(time.time()) + 60),
+            }
+
+    def _execute(self, previous, req, automatic, quote=None):
         if self.reserve and req["op"] not in ("revoke", "grant"):
             self.reserve.require_active(previous)
         job_id = secrets.token_hex(32)
-        raw = self._native({**req, "id": job_id})
+        raw = self._native({**req, "id": job_id}, quote=quote)
         tx = raw["receipt"]
         if hexword(raw["instance"]) != previous["instance"] or hexword(raw["agent"]) != previous["agent"]:
             raise RuntimeError("Native runtime identity changed")
@@ -487,6 +536,8 @@ class Engine:
         require(isinstance(body, dict), "Expected a JSON object")
         if route == "mandates/prepare":
             return self.prepare(body)
+        if route == "quotes":
+            return self.quote(body)
         require(
             isinstance(key, str) and re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", key),
             "Provide a unique Idempotency-Key",
@@ -519,7 +570,8 @@ class Engine:
                 else:
                     require(route in ("mandates", "actions"), "Unknown operation")
                     req = parse_signed(previous, body) if route == "mandates" else action(previous, body)
-                    index = self._execute(previous, req, False)
+                    quote = body if route == "actions" and "expectedOutput" in body else None
+                    index = self._execute(previous, req, False, quote=quote)
                 self.conn.execute("INSERT INTO requests VALUES(?,?,?)", (key, content, encoded(index)))
             self.flush()
             if self.reserve and route == "mandates":

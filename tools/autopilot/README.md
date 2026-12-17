@@ -40,6 +40,12 @@ For a Vercel preview, set `--wallet-origin` to its exact HTTPS origin, keep the 
 
 To reproduce the two-wallet Chrome test, start a **disposable** `server.py` with `--wallet-origin https://ranvier.test --port 39715 --capacity 4 --data /path/to/new/data`. From the website run `npm run build` then `RANVIER_TEST_WALLET_API=http://127.0.0.1:39715 npm run check:wallet`. Use `fleet_worker.py --data /path/to/new/data --execution --prepare-only` to independently replay the first pending job of each wallet without launching a proof.
 
+### Preview and confirm an order
+
+In a connected vault, **Run swap** accepts a whole tUSDC amount up to the smaller of the per-trade cap, remaining budget and available balance. **Preview swap** runs the signed CLMM call against a disposable copy of the current Move state. No account sequence, ledger, retained transaction or proof job changes. The preview shows the actual simulated fill, the mandate price floor, gas units, new budget and expiry. Confirmation submits the reviewed amount only if the ledger head, grant nonce, action nonce and fill still match. A quote expires after 60 seconds or at the mandate expiry, whichever comes first.
+
+Scheduled orders continue to spend up to the authorized cap, using the exact remainder on the last order. For example, after a manual 37 tUSDC trade under a 200 tUSDC budget and a 100 tUSDC cap, the next two scheduled fills are 100 and 63. If the agent advances the ledger while you are reviewing an order, preview it again.
+
 ## Pair the hosted app
 
 Build the policy prover and contracts, then start a private engine and persistent test chain with one command. Use the **exact HTTPS origin** of the deployed page you trust (no path or trailing slash). Use a fresh directory and unoccupied ports. The API, test wallet RPC and keys stay on your machine.

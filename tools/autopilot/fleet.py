@@ -117,7 +117,7 @@ class VaultFleet:
         else:
             require("owner" not in body, "The session selects your vault")
         engine = self.engine_for(owner)
-        if route not in ("actions", "mandates"):
+        if route not in ("actions", "mandates", "quotes"):
             return engine.post(route, body, key)
         # Keep emergency revocation available when trade work is saturated.
         if route == "mandates" and body["typedData"]["message"].get("action") == "Revoke":
