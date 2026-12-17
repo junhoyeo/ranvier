@@ -71,6 +71,28 @@ The [execution guest](../../proofs/autopilot-execution/README.md) replays a sign
 
 Use `policy.py --execution --data DIR --prepare-only` to replay and inspect without proving. The execution queue and proof bundles live in `execution-jobs/` and `execution/` separately from `jobs/` and `policy/`. Queued work is not a proof. The app reports both under `proofs` and lets you download a public receipt. Do not share your private workspace.
 
+## Record receipts on isolated Subtensor
+
+For a local spec-498 node, follow the [private chain instructions](../../qualification/subtensor-grandpa-finality/NATIVE-CHAIN.md) and [development account setup](../recursive-integration/README.md). The helper accepts only a checked run directory; there is no public RPC or wallet option. The code checks the process, genesis, runtime, peer isolation, actual chain-ID precompile and deployed verifier bytecode. All sends are signed by the public development account with zero value and use a write-before-send journal.
+
+```sh
+forge build --root contracts/tao-proof --contracts upstream/src/v6.1.0-498 --out out-native-326
+forge build --root contracts/tao-proof src/AutopilotNativeReceipts.sol upstream/src/v6.1.0/SP1VerifierGroth16.sol
+uv run --offline tools/recursive-integration/allow_local_deployer.py "$CHAIN" "$RUN/allow.json"
+uv run --offline tools/autopilot/native_receipts.py deploy "$CHAIN" "$RUN/registry"
+uv run --offline tools/autopilot/native_receipts.py worker "$CHAIN" "$RUN/registry" "$DATA" --kind policy
+```
+
+`CHAIN` is the supervised private node directory. `RUN` is a fresh private directory and `DATA` is the engine data directory. Run the last command alongside the stack; use `--kind execution` for RVAE or `--once` for a single pass. The worker reads only completed proof jobs, re-verifies the downloaded format independently, checks the event and storage readback, and attaches `proofs.<kind>.privateReceipt` to the API. After an uncertain submission inspect the journal under `native-records/` instead of resending.
+
+To reproduce the [archived policy run](../../docs/evidence/autopilot-swap/private-policy.json) on an **empty** registry:
+
+```sh
+uv run --offline tools/autopilot/native_receipts.py record "$CHAIN" "$RUN/registry" ../ranvier-website/site/app/verified-swap.json "$RUN/receipt.json" --kind policy
+```
+
+This is an inclusion record, not an authenticated rollup predecessor, GRANDPA finality or a payout. The app's policy archive and the newer signed execution fixture use distinct trades. The [registry](../../contracts/tao-proof/src/AutopilotNativeReceipts.sol) cannot accept deposits or authorize transfers.
+
 ## Full Move v3 boundary
 
 The separate `proof_worker.py` imports **operator-pinned private v3 captures only**. It never converts Autopilot lab inputs to v3 and skips `kind: policy`. Use `python3 tools/autopilot/proof_worker.py --data target/v3-lab --print-contract` for the manifest. Supply a pre-authorized single-user Execute envelope (no deposits or forced prefix), the [private v3 capture](../v3-integration-native/src/main.rs), matching signed-transaction and execution digests, and the source-pinned [recursive runner](../../proofs/settlement-aggregator-host/README.md). Private submission additionally requires the original [checked private-chain deployment](../recursive-integration/README.md) and its Python dependencies. This adapter never claims GRANDPA finality. The strategy market, authenticated time and multi-asset exit policy require a separately qualified v3 profile before this path could settle real trades. Test-asset receipts cannot unlock TAO.
@@ -87,6 +109,8 @@ Use Foundry and the built SP1 verifier artifact (`forge build --root contracts/t
 python3 tools/autopilot/verify.py ../ranvier-website/site/app/verified-swap.json
 python3 tools/autopilot/verify.py /path/to/ranvier-receipt-2.json --kind execution
 ```
+
+For a receipt from your own running Anvil ledger, also pass `--rpc http://127.0.0.1:18545 --market 0x…` with the ledger address from your local `anvil.json` (policy) or `anvil-execution.json` (execution). This compares the mined call, proof binding, transaction, post-state and counters at the settlement block. It needs historical state from that node and cannot validate a different or reset chain.
 
 The verifier checks the selected public statement against the trade, deploys a fresh verifier to a temporary loopback Anvil chain, and requires proof verification to pass and both mutated inputs to revert. It pins the known policy and execution keys. For a different trusted build, pass `--expected-key` derived independently from the reviewed guest, never copied from an untrusted download. A policy receipt binds the archive but proves only policy arithmetic; an execution receipt proves the transition from its supplied parent. Neither authenticates unrelated JSON metadata or establishes L1 inclusion.
 

@@ -350,6 +350,19 @@ class Engine:
                 for key in ("evidenceDigest", "publicValues", "programKey", "proofBytes", "settlement"):
                     if key in job:
                         proof[key] = job[key]
+                inclusion = self.data / "native-records" / kind / (job_id + ".included.json")
+                if inclusion.is_file() and proof["status"] == "proven":
+                    record = json.loads(inclusion.read_text())
+                    require(
+                        record["kind"] == kind
+                        and record["transaction"] == result["txHash"]
+                        and record["programKey"] == proof["programKey"]
+                        and record["status"] == "included-private"
+                        and record["statementSha256"]
+                        == hashlib.sha256(bytes.fromhex(proof["publicValues"][2:])).hexdigest(),
+                        "Private receipt mismatch",
+                    )
+                    proof["privateReceipt"] = record
                 proofs[kind] = proof
             manifest = self.data / "evidence" / job_id / "proof-input.json"
             if manifest.is_file():

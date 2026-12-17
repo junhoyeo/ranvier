@@ -4,13 +4,15 @@
 
 import argparse
 import json
+import hashlib
+import re
 from pathlib import Path
 import socket
 import subprocess
 import tempfile
 
 from engine import PROFILE, USDC
-from policy import EVIDENCE_FILES, anvil_client, check, policy_statement, verify_export
+from policy import EVIDENCE_FILES, anvil_client, check, policy_statement, run, verify_export
 from stack import rpc_ready, stop, wait_ready
 
 KEYS = {
@@ -74,6 +76,77 @@ def statement(receipt, kind, program_key):
     return values, seal, event["txHash"]
 
 
+def verify_settlement(receipt, kind, key, rpc, market):
+    """Check one historical settlement against an independently supplied Anvil deployment."""
+    check(re.fullmatch(r"0x[0-9a-fA-F]{40}", market), "Invalid ledger address")
+    values, seal, tx_hash = statement(receipt, kind, key)
+    proof = receipt if "event" in receipt else receipt["proofs"][kind]
+    event = receipt.get("event", receipt)
+    record = proof["settlement"]
+    check(
+        record["status"] == "settled-local"
+        and record["chainId"] == 31337
+        and record["market"].lower() == market.lower(),
+        "Wrong settlement deployment",
+    )
+    check(re.fullmatch(r"0x[0-9a-fA-F]{64}", record["txHash"]), "Invalid settlement transaction")
+    anvil_client(rpc)  # enforce loopback Anvil 31337; no unlocked sends here
+    mined = json.loads(run("cast", "rpc", "--rpc-url", rpc, "eth_getTransactionReceipt", record["txHash"]))
+    check(
+        mined and int(mined["status"], 0) == 1 and mined["to"].lower() == market.lower(),
+        "Settlement was not mined successfully on this ledger",
+    )
+    block = str(int(mined["blockNumber"], 0))
+
+    def call(address, signature, *args):
+        return (
+            run("cast", "call", "--rpc-url", rpc, "--block", block, address, signature, *args)
+            .split()[0]
+            .lower()
+        )
+
+    public = "0x" + values.hex()
+    execution = kind == "execution"
+    if execution:
+        data = run("cast", "calldata", "settle(bytes,bytes)", public, "0x" + seal.hex())
+        digest = "0x" + hashlib.sha256(values).hexdigest()
+        check(
+            call(market, "settledTransactions(bytes32)(bool)", tx_hash) == "true"
+            and call(market, "lastPostRoot()(bytes32)") == event["postRoot"],
+            "Wrong execution state",
+        )
+        registry = market
+    else:
+        data = run("cast", "calldata", "settle(bytes)", public)
+        digest = "0x" + values[:32].hex()
+        registry = call(market, "registry()(address)")
+        check(
+            call(registry, "commitments(bytes32)(bytes32)", digest)
+            == "0x" + hashlib.sha256(values).hexdigest(),
+            "Wrong policy commitment",
+        )
+    tx = json.loads(run("cast", "rpc", "--rpc-url", rpc, "eth_getTransactionByHash", record["txHash"]))
+    check(
+        tx and tx["input"].lower() == data.lower() and tx["blockHash"] == mined["blockHash"],
+        "Transaction calldata or block mismatch",
+    )
+    check(
+        call(registry, "programKey()(bytes32)") == key
+        and call(market, "settled(bytes32)(bool)", digest) == "true",
+        "Wrong program or unsettled receipt",
+    )
+    for field in ("usdc", "btc", "actionNonce", "epoch", "used"):
+        spent = field == "used" and execution
+        getter = "spent" if spent else field
+        value = int(call(market, getter + "()(uint64)"), 0)
+        check(
+            event["after"][field] * (USDC if spent else 1) == value
+            and record["balances"][field] == event["after"][field],
+            "Settlement mismatch: " + field,
+        )
+    return mined["blockHash"]
+
+
 def verify(receipt, kind="policy", expected_key=None):
     key = expected_key or KEYS[kind]
     values, seal, transaction = statement(receipt, kind, key)
@@ -115,9 +188,19 @@ if __name__ == "__main__":
     parser.add_argument(
         "--expected-key", help="Program key derived independently from your trusted guest ELF"
     )
+    parser.add_argument("--rpc", help="Also read the settlement from this local Anvil network")
+    parser.add_argument("--market", help="Expected ledger address from the operator deployment manifest")
     args = parser.parse_args()
+    if bool(args.rpc) != bool(args.market):
+        parser.error("Pass both --rpc and --market to check settlement")
     try:
-        tx_hash = verify(json.loads(args.receipt.read_text()), args.kind, args.expected_key)
+        receipt = json.loads(args.receipt.read_text())
+        tx_hash = verify(receipt, args.kind, args.expected_key)
+        if args.rpc:
+            block = verify_settlement(
+                receipt, args.kind, args.expected_key or KEYS[args.kind], args.rpc, args.market
+            )
+            print(f"Matched settlement transaction and balances at local block {block}.")
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.error(f"Receipt not verified: {error}")
     print(f"Verified SP1 {args.kind} statement for {tx_hash}; changed proof and public values rejected.")

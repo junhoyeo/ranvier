@@ -454,7 +454,7 @@ def process(path, args):
         raise
 
 
-def ordered_jobs(data, *, execution=False):
+def ordered_jobs(data, *, execution=False, create=True):
     """SQLite order survives retries, job-file rewrites and clock changes."""
     with closing(sqlite3.connect((data / "autopilot.sqlite").as_uri() + "?mode=ro", uri=True)) as conn:
         rows = conn.execute(
@@ -470,6 +470,8 @@ def ordered_jobs(data, *, execution=False):
             path = data / "execution-jobs" / (tag + ".json")
             source["kind"] = "execution"
             if not path.exists():
+                if not create:
+                    break
                 atomic_json(path, source)
         item = json.loads(path.read_text())
         for name in ("id", "kind", "event", "txHash", "preRoot", "postRoot"):
