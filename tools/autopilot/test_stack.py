@@ -91,6 +91,7 @@ class StackTest(unittest.TestCase):
             elf=None,
             execution=True,
             reserve=False,
+            wallet_origin=None,
         )
         with patch.object(stack.shutil, "which", return_value="anvil"):
             _, _, worker = stack.commands(args)

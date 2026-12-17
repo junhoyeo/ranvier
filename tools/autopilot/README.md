@@ -24,6 +24,22 @@ Open [the local app](http://127.0.0.1:4321/app/?runtime=http://127.0.0.1:29813).
 
 Use **Run swap**, inspect balances and the receipt, try each **Simulate attack** choice and use **Start agent** to place periodic exact-input orders. It spends at most the remaining authorized amount, not a discretionary AI trading strategy. The API host must stay up, but the browser can close. Stop scheduling to pause new orders, or sign **Revoke** to invalidate the grant in Move. Rejected swaps retain an abort code and can consume test gas from the sender. Defaults are `127.0.0.1:29813` and website port `4321`; pass `--port` and `--origin` for a different local pairing. The public website runs in demo mode only.
 
+## Sign in with a wallet
+
+Use this mode to serve multiple test wallets on one gateway. Build the runtime as above, install the existing ethers dependency with `npm ci --prefix examples/typed-actions` and run the following from the core repository:
+
+```sh
+python3 tools/autopilot/stack.py --wallet-origin http://127.0.0.1:4321 --api-port 29815 --rpc-port 18547 --data target/autopilot-wallets --capacity 8
+```
+
+Open [wallet sign-in](http://127.0.0.1:4321/app/?wallet) from the running website, select a test Ethereum account on chain 1 and sign the one-use **Ranvier Sign In** message. This establishes an in-memory 30-minute session for that wallet. It binds the app origin, gateway audience, wallet, timestamp and a random nonce expiring within five minutes. No transaction permission is created at sign-in. **Sign mandate** separately to authorize the agent. The local market is seeded once per wallet with non-redeemable test tokens.
+
+The API accepts sessions only from the configured origin. With no allowlist, the first `--capacity` verified wallets can create a workspace. Repeat `--allow-wallet 0x…` to limit admission. Every wallet has separate agent keys, SQLite state, proof jobs, nonces, reserves and execution history under `DATA/vaults/<lowercase address without 0x>`. A single supervised prover processes wallets in turn, honoring the previous settlement in each ledger. `--execution` uses the full VM guest. The wallet gateway does not enable the separate single-owner ERC-20 reserve. Signing out invalidates the browser session but does not revoke or pause the agent. The API restores schedules on restart; sessions must be signed again.
+
+For a Vercel preview, set `--wallet-origin` to its exact HTTPS origin, keep the default loopback audience on the same computer or set `--audience` to the externally served HTTPS engine origin. Build the website with `RANVIER_WALLET_API` set to that same engine origin. See [the Linux and Caddy recipe](deploy/README.md). Keep the HTTP server and Anvil on loopback.
+
+To reproduce the two-wallet Chrome test, start a **disposable** `server.py` with `--wallet-origin https://ranvier.test --port 39715 --capacity 4 --data /path/to/new/data`. From the website run `npm run build` then `RANVIER_TEST_WALLET_API=http://127.0.0.1:39715 npm run check:wallet`. Use `fleet_worker.py --data /path/to/new/data --execution --prepare-only` to independently replay the first pending job of each wallet without launching a proof.
+
 ## Pair the hosted app
 
 Build the policy prover and contracts, then start a private engine and persistent test chain with one command. Use the **exact HTTPS origin** of the deployed page you trust (no path or trailing slash). Use a fresh directory and unoccupied ports. The API, test wallet RPC and keys stay on your machine.

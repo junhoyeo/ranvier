@@ -50,6 +50,13 @@ def paired_origin(value):
     return canonical
 
 
+def app_origin(value):
+    if re.fullmatch(r"http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}", value):
+        if int(value.rsplit(":", 1)[1]) <= 65535:
+            return value
+    return paired_origin(value)
+
+
 def pair_token(path):
     """Load a local pairing secret, creating it atomically without ever printing it."""
     path = Path(path)
@@ -74,6 +81,34 @@ def pair_token(path):
     if mode & 0o077:
         raise ValueError("Pair file permissions must not allow group or other access")
     return token
+
+
+class GatewayServer(ThreadingHTTPServer):
+    """Bound client work even when a native trade or a wallet check takes time."""
+
+    daemon_threads = False
+    request_queue_size = 32
+
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(32)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        request.settimeout(12)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
 
 class API(BaseHTTPRequestHandler):
@@ -116,7 +151,50 @@ class API(BaseHTTPRequestHandler):
         candidate = authorization[len(prefix) :] if authorization.startswith(prefix) else ""
         return bool(TOKEN.fullmatch(candidate)) and hmac.compare_digest(candidate, self.server.pair_token)
 
+    def body(self):
+        require(self.headers.get_content_type() == "application/json", "Send JSON")
+        length = self.headers.get("Content-Length", "")
+        require(length.isdigit() and 0 < int(length) <= 16384, "Invalid body length")
+        value = json.loads(self.rfile.read(int(length)))
+        require(isinstance(value, dict), "Expected a JSON object")
+        return value
+
+    def wallet_request(self, target):
+        sessions, fleet = self.server.sessions, self.server.engine
+        if self.command == "POST" and target in ("session/challenge", "session/login"):
+            body = self.body()
+            if target == "session/challenge":
+                require(set(body) == {"owner"}, "Invalid sign-in challenge")
+                return self.send_json(200, sessions.challenge(body["owner"]))
+            require(set(body) == {"owner", "nonce", "signature"}, "Invalid sign-in request")
+            login = sessions.authenticate(**body)
+            if not fleet.permitted(login["owner"]):
+                sessions.logout(login["token"])
+                return self.send_json(403, {"error": "This wallet is not enabled on this engine"})
+            return self.send_json(200, login)
+        authorization = self.headers.get("Authorization", "")
+        token = authorization[7:] if authorization.startswith("Bearer ") else ""
+        try:
+            owner = sessions.owner(token)
+        except Invalid:
+            return self.send_json(401, {"error": "Sign in with your wallet"})
+        if self.command == "POST" and target == "session/logout":
+            require(self.body() == {}, "Invalid logout request")
+            sessions.logout(token)
+            return self.send_json(200, {"ok": True})
+        if self.command == "GET":
+            if target == "state":
+                return self.send_json(200, fleet.engine_for(owner).state())
+            match = re.fullmatch(r"receipts/([1-9][0-9]{0,14})", target)
+            if match:
+                return self.send_json(200, fleet.engine_for(owner).receipt(int(match[1])))
+        if self.command == "POST" and target in ("mandates/prepare", "mandates", "actions", "agent"):
+            result = fleet.post(owner, target, self.body(), self.headers.get("Idempotency-Key"))
+            return self.send_json(200, result)
+        return self.send_json(404, {"error": "Unknown route"})
+
     def dispatch(self):
+        self.connection.settimeout(12)
         port = self.server.server_port
         if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
             return self.send_json(403, {"error": "Loopback only"})
@@ -128,6 +206,10 @@ class API(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "Unknown route"})
         if self.command == "OPTIONS":
             return self.reject_preflight()
+        if self.server.sessions is not None:
+            if origin != self.server.sessions.origin:
+                return self.send_json(401, {"error": "Use the configured wallet app"})
+            return self.wallet_request(parsed.path[len(BASE) :])
         if self.server.pair_token and (origin == self.server.pair_origin or origin is None):
             if not self.valid_pair_auth():
                 return self.send_json(401, {"error": "Paired runtime authorization required"})
@@ -140,10 +222,7 @@ class API(BaseHTTPRequestHandler):
             if match:
                 return self.send_json(200, engine.receipt(int(match[1])))
         if self.command == "POST" and target in ("mandates/prepare", "mandates", "actions", "agent"):
-            require(self.headers.get_content_type() == "application/json", "Send JSON")
-            length = self.headers.get("Content-Length", "")
-            require(length.isdigit() and 0 < int(length) <= 16384, "Invalid body length")
-            body = json.loads(self.rfile.read(int(length)))
+            body = self.body()
             result = engine.post(target, body, self.headers.get("Idempotency-Key"))
             return self.send_json(200, result)
         return self.send_json(404, {"error": "Unknown route"})
@@ -166,9 +245,10 @@ class API(BaseHTTPRequestHandler):
     do_GET = do_POST = do_OPTIONS = handle_api
 
 
-def serve(engine, port, origins, pair_origin=None, token=None, paired_only=False):
-    server = ThreadingHTTPServer(("127.0.0.1", port), API)
+def serve(engine, port, origins, pair_origin=None, token=None, paired_only=False, *, sessions=None):
+    server = GatewayServer(("127.0.0.1", port), API)
     server.engine = engine
+    server.sessions = sessions
     server.origins = set(origins)
     server.pair_origin = pair_origin
     server.pair_token = token
@@ -196,6 +276,10 @@ def main():
     parser.add_argument("--runner", type=Path)
     parser.add_argument("--elf", type=Path)
     parser.add_argument("--origin", help="Exact trusted local website origin")
+    parser.add_argument("--wallet-origin", type=app_origin, help="App origin for isolated wallet sessions")
+    parser.add_argument("--audience", type=app_origin, help="Externally visible wallet API origin")
+    parser.add_argument("--capacity", type=int, default=8)
+    parser.add_argument("--allow-wallet", action="append", default=[])
     parser.add_argument("--pair-origin", type=paired_origin, help="Exact trusted HTTPS app origin")
     parser.add_argument("--pair-file", type=Path, help="Local file containing the paired runtime secret")
     parser.add_argument(
@@ -204,6 +288,43 @@ def main():
         help="Reject local browser origins; require the paired HTTPS app and bearer secret",
     )
     args = parser.parse_args()
+    if args.wallet_origin:
+        if args.pair_origin or args.pair_file or args.paired_only or args.reserve_rpc or args.origin:
+            parser.error("Wallet sessions use a separate data directory and cannot use pair or reserve mode")
+        if not args.audience:
+            args.audience = f"http://127.0.0.1:{args.port}"
+        if args.audience.startswith("http:") and args.audience != f"http://127.0.0.1:{args.port}":
+            parser.error("Loopback session audience must match the engine port")
+        if (args.data / "autopilot.sqlite").exists():
+            parser.error("Use a separate data directory for wallet sessions")
+        from fleet import VaultFleet
+        from sessions import Sessions
+
+        os.umask(0o077)
+        fleet = VaultFleet(
+            args.data, args.binary, args.packages, capacity=args.capacity, allowlist=args.allow_wallet
+        )
+        sessions = Sessions(args.wallet_origin, args.audience)
+        stopping = threading.Event()
+        try:
+            with serve(
+                fleet, args.port, {args.wallet_origin}, args.wallet_origin, sessions=sessions
+            ) as server:
+                thread = threading.Thread(target=fleet.schedule, args=(stopping,), daemon=True)
+                thread.start()
+                print(f"Wallet sign-in: {args.wallet_origin}/app/?wallet · API {args.audience}", flush=True)
+                try:
+                    server.serve_forever()
+                except KeyboardInterrupt:
+                    pass
+                finally:
+                    stopping.set()
+                    thread.join()
+        finally:
+            fleet.close()
+        return
+    if args.audience or args.allow_wallet or (args.data / "vaults").exists():
+        parser.error("Use --wallet-origin for an isolated wallet gateway")
     if bool(args.pair_origin) != bool(args.pair_file):
         parser.error("--pair-origin and --pair-file must be supplied together")
     if args.paired_only and not args.pair_origin:

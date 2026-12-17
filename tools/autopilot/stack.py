@@ -132,6 +132,12 @@ def commands(args):
         "--port",
         str(args.api_port),
     ]
+    if args.wallet_origin:
+        server_command += ["--wallet-origin", args.wallet_origin, "--capacity", str(args.capacity)]
+        if args.audience:
+            server_command += ["--audience", args.audience]
+        for owner in args.allow_wallet:
+            server_command += ["--allow-wallet", owner]
     if args.reserve:
         server_command += ["--reserve-rpc", rpc]
         if args.runner:
@@ -146,7 +152,7 @@ def commands(args):
         server_command.append("--paired-only")
     worker_command = [
         sys.executable,
-        ROOT / "tools/autopilot/policy.py",
+        ROOT / "tools/autopilot" / ("fleet_worker.py" if args.wallet_origin else "policy.py"),
         "--data",
         args.data,
         "--binary",
@@ -210,6 +216,10 @@ def main():
     )
     parser.add_argument("--api-port", type=int, default=29813)
     parser.add_argument("--rpc-port", type=int, default=18545)
+    parser.add_argument("--wallet-origin", help="Use wallet-based API sessions from this exact web origin")
+    parser.add_argument("--audience", help="Externally visible API origin (defaults to loopback)")
+    parser.add_argument("--allow-wallet", action="append", default=[])
+    parser.add_argument("--capacity", type=int, default=8)
     parser.add_argument("--origin", help="Exact local browser origin passed to server.py")
     parser.add_argument("--pair-origin", help="Exact HTTPS browser origin passed to server.py")
     parser.add_argument("--pair-file", type=Path, help="Pair secret path passed to server.py")
@@ -227,6 +237,8 @@ def main():
     parser.add_argument("--runner", type=Path, help="Override policy.py's selected prover runner")
     parser.add_argument("--elf", type=Path, help="Override policy.py's selected guest ELF")
     args = parser.parse_args()
+    if args.wallet_origin and (args.origin or args.pair_origin or args.reserve):
+        parser.error("Choose a separate wallet gateway or a single paired engine")
     if args.reserve:
         args.execution = True
 
