@@ -56,3 +56,15 @@ The resulting [website module](https://github.com/junhoyeo/ranvier-website/tree/
 has SHA-256 `2a93518cea2a63a83dca89811de469311df0cea1efac0c0f59ac1e6cafc3b181`.
 The worker checks this digest before instantiation. The reviewed source and
 program keys are the trust anchors; a page cannot authenticate its own publisher.
+
+## Native Market browser verifier
+
+The separate `native-market` example pins the RVNM key
+`0x00851406273fdc93ca000efec792d59fbc20cd1c6dadde825dfed0df00004b5b`.
+Use the recipe above with `--example native-market`. The output is
+`native_market.wasm` (website: `verify-native.wasm`), SHA-256
+`394e4a7cade1ef9ac64c95d983dbdf6c905eed9a5d2734e5271157c9c53dc18d`.
+The input is a 356-byte seal followed by exactly 112 + 117 × count public bytes.
+Only RVNM v1, Move chain 4 and 1–16 records are admitted. The website separately
+checks the selected transaction, market, owner, time and settlement delta.
+It does not infer L1 acceptance from a valid proof.

@@ -54,6 +54,49 @@ module flowx_clmm::fixture_tests {
         pool::approve_asset(&package_admin, fixture_y());
     }
 
+    fun protected_pool(owner: &signer): (signer, object::Object<pool::Pool>) {
+        let seed = b"protected-test-owner";
+        let (market, _) = account::create_resource_account(owner, seed);
+        let p = pool::create_protected_at(
+            &market, fixture_x(), fixture_y(), 500, 10,
+            18446744073709551616, signer::address_of(&market), 1,
+        );
+        (market, p)
+    }
+
+    #[test(admin = @defi_local, owner = @0x42, framework = @0x1)]
+    #[expected_failure(abort_code = 16, location = flowx_clmm::pool)]
+    fun protected_pool_rejects_public_position_creation(admin: signer, owner: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        let (_, p) = protected_pool(&owner);
+        pool::open_position(&owner, p, i32::neg_from(100), i32::from(100));
+    }
+
+    #[test(admin = @defi_local, owner = @0x42, attacker = @0x43, framework = @0x1)]
+    #[expected_failure(abort_code = 16, location = flowx_clmm::pool)]
+    fun protected_pool_rejects_extra_lp_even_for_attacker(admin: signer, owner: signer, attacker: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        let (_, p) = protected_pool(&owner);
+        pool::open_protected_position(&attacker, p, i32::neg_from(100), i32::from(100));
+    }
+
+    #[test(admin = @defi_local, owner = @0x42, attacker = @0x43, framework = @0x1)]
+    #[expected_failure(abort_code = 16, location = flowx_clmm::pool)]
+    fun protected_pool_rejects_unregistered_swapper(admin: signer, owner: signer, attacker: signer, framework: signer) {
+        timestamp::set_time_has_started_for_testing(&framework);
+        assets::initialize_for_test(&admin);
+        initialize_policy();
+        let (_, p) = protected_pool(&owner);
+        pool::swap_protected_at(
+            &attacker, p, true, true, 1,
+            tick_math::min_sqrt_price() + 1, 0, 1,
+        );
+    }
+
     #[test(admin = @defi_local, user = @0x42, attacker = @0x43, framework = @0x1)]
     fun pool_owner_is_uncontrolled_resource_account(admin: signer, user: signer, attacker: signer, framework: signer) {
         timestamp::set_time_has_started_for_testing(&framework);

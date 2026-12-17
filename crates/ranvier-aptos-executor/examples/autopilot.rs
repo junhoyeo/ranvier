@@ -6,6 +6,7 @@
 //! SP1/v3 settlement proof.
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use aptos_crypto::ed25519::{Ed25519PrivateKey, Ed25519PublicKey};
+use aptos_crypto::HashValue;
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
     account_address::{create_object_address, AccountAddress},
@@ -37,6 +38,11 @@ use std::{
 };
 
 const PROFILE: &str = "lab-native-batch-v1";
+/// A deliberately separate profile from the historical local lab.  Native
+/// market heads never have their clock rewritten by this process; the Move
+/// program accepts an authenticated L1 timestamp as part of every admitted
+/// operation instead.
+const NATIVE_PROFILE: &str = "ranvier-native-market-v1";
 const STRATEGY: &str = "0x5a17";
 const FLOWX: &str = "0xc1aa";
 const ASSETS: &str = "0xd3f1";
@@ -58,12 +64,42 @@ struct Request {
     signature: Option<String>,
     amount: Option<u64>,
     id: Option<String>,
+    maker: Option<String>,
+    reporters: Option<Vec<String>>,
+    capacity: Option<u64>,
+    slot: Option<u64>,
+    timestamp: Option<u64>,
+    index: Option<u64>,
+    usdc: Option<u64>,
+    btc: Option<u64>,
+    daily: Option<u64>,
+    operation: Option<u8>,
+    min_output: Option<u64>,
+    round: Option<u64>,
+    observed: Option<u64>,
+    prices: Option<Vec<u64>>,
+    signatures: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct StoredIdentity {
     agent_seed: String,
     relayer_seed: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct NativeStoredIdentity {
+    relayer_seed: String,
+    agent_seeds: Vec<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct NativeMeta {
+    initialized: bool,
+    version: u64,
+    instance: String,
+    capacity: u64,
+    sequences: BTreeMap<String, u64>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -90,6 +126,30 @@ struct ExecutionReceipt {
     amount_out: u64,
     min_output: u64,
     spent_after: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct NativeEffect {
+    kind: u8,
+    owner: Vec<u8>,
+    index: u64,
+    usdc: u64,
+    btc: u64,
+    timestamp: u64,
+    instance: Vec<u8>,
+}
+
+/// Local decoding mirror of the sealed RVABAT01 frame.  It is used only to
+/// enumerate canonical signed frames after `execute_serial_transition` has
+/// authenticated the complete parent/batch relation.
+#[derive(Serialize, Deserialize)]
+struct NativeBatchFrame {
+    tag: [u8; 8],
+    build_identity: String,
+    chain_id: u8,
+    parent_version: u64,
+    parent_root: HashValue,
+    transactions: Vec<Vec<u8>>,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -156,6 +216,49 @@ fn identities(data: &Path) -> Result<(Account, Account)> {
     Ok((
         account_from_seed(&dehex(&stored.agent_seed)?)?,
         account_from_seed(&dehex(&stored.relayer_seed)?)?,
+    ))
+}
+
+/// Native-market agents are separate signing principals, rather than a
+/// shared hot key.  They are created once, persisted with owner-only file
+/// permissions, and funded only while constructing the synthetic genesis.
+fn native_identities(data: &Path, capacity: u64) -> Result<(Account, Vec<Account>)> {
+    ensure!(
+        capacity > 0 && capacity <= 256,
+        "native capacity must be 1..=256"
+    );
+    let path = data.join("native-identities.json");
+    let stored: NativeStoredIdentity = if path.exists() {
+        serde_json::from_slice(&fs::read(&path)?)?
+    } else {
+        let relayer = Account::new();
+        let agents: Vec<_> = (0..capacity).map(|_| Account::new()).collect();
+        let stored = NativeStoredIdentity {
+            relayer_seed: hex(&relayer.privkey.to_bytes()),
+            agent_seeds: agents
+                .iter()
+                .map(|agent| hex(&agent.privkey.to_bytes()))
+                .collect(),
+        };
+        write_atomic(&path, &serde_json::to_vec(&stored)?)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        }
+        stored
+    };
+    ensure!(
+        stored.agent_seeds.len() == capacity as usize,
+        "native capacity differs from persisted identities"
+    );
+    Ok((
+        account_from_seed(&dehex(&stored.relayer_seed)?)?,
+        stored
+            .agent_seeds
+            .iter()
+            .map(|seed| account_from_seed(&dehex(seed)?))
+            .collect::<Result<_>>()?,
     ))
 }
 fn fixed_account(value: &str) -> Result<Account> {
@@ -254,6 +357,26 @@ fn signed(
         // The VM admission TTL is distinct from the vault's signed policy
         // expiry. It must outlive the monotonic local test clock.
         .ttl(now_secs()?.saturating_add(300))
+        .entry_function(entry(module, name, args)?)
+        .sign())
+}
+
+/// The native profile has a deliberately fixed VM clock. Transaction expiry
+/// must therefore not take its value from the host wall clock. Business time
+/// is authenticated separately by the L1 timestamp argument checked in Move.
+fn signed_native(
+    signer: &Account,
+    sequence: u64,
+    module: &str,
+    name: &str,
+    args: Vec<Vec<u8>>,
+) -> Result<SignedTransaction> {
+    Ok(signer
+        .transaction()
+        .sequence_number(sequence)
+        .gas_unit_price(100)
+        .max_gas_amount(2_000_000)
+        .ttl(u64::MAX)
         .entry_function(entry(module, name, args)?)
         .sign())
 }
@@ -420,6 +543,19 @@ fn artifact(
     output: &[u8],
     receipt: &Value,
 ) -> Result<String> {
+    artifact_for_profile(data, id, tx, parent, batch, output, receipt, PROFILE)
+}
+
+fn artifact_for_profile(
+    data: &Path,
+    id: &str,
+    tx: &SignedTransaction,
+    parent: &[u8],
+    batch: &[u8],
+    output: &[u8],
+    receipt: &Value,
+    profile: &str,
+) -> Result<String> {
     let tx_hash = sha256::sha256_hex(&bcs::to_bytes(tx)?);
     let root = data.join("receipts");
     fs::create_dir_all(&root)?;
@@ -456,7 +592,12 @@ fn artifact(
         "receipt.json".into(),
         Value::String(sha256::sha256_hex(&receipt_bytes)),
     );
-    let proof = json!({"profile":{"kind":PROFILE,"proof_eligible":false,"reason":"native lab receipt is not a ranvier-v3-generic proof input"},"id":id,"txHash":format!("0x{tx_hash}"),"preRoot":receipt["preRoot"],"postRoot":receipt["postRoot"],"artifacts":digests,"deployment":{"strategy":STRATEGY,"flowx":FLOWX,"assets":ASSETS}});
+    let reason = if profile == NATIVE_PROFILE {
+        "sealed native-market execution evidence; proof profile is versioned separately"
+    } else {
+        "native lab receipt is not a ranvier-v3-generic proof input"
+    };
+    let proof = json!({"profile":{"kind":profile,"proof_eligible":false,"reason":reason},"id":id,"txHash":format!("0x{tx_hash}"),"preRoot":receipt["preRoot"],"postRoot":receipt["postRoot"],"artifacts":digests,"deployment":{"strategy":STRATEGY,"flowx":FLOWX,"assets":ASSETS}});
     fs::write(temp.join("proof-input.json"), serde_json::to_vec(&proof)?)?;
     ensure!(
         !final_dir.exists(),
@@ -545,6 +686,325 @@ fn execute_one(
     let artifact_dir = artifact(data, id, &tx, &parent, &batch, &output_bcs, &receipt)?;
     receipt["artifactDir"] = artifact_dir.into();
     Ok(receipt)
+}
+
+/// Execute exactly one native-market transaction against the persisted head.
+/// Unlike the legacy laboratory helper this never writes CurrentTime; both the
+/// signed transaction and VM result are sealed before the new head is stored.
+fn execute_native_market_one(
+    data: &Path,
+    meta: &mut NativeMeta,
+    snapshot: &mut StateSnapshot,
+    signer: &Account,
+    module: &str,
+    function: &str,
+    args: Vec<Vec<u8>>,
+    id: &str,
+    timestamp: u64,
+) -> Result<Value> {
+    let root = state_commitment(snapshot)?;
+    let parent_root = format!("{root:x}");
+    let parent = encode_parent(meta.version, snapshot.clone())?;
+    let tx = signed_native(signer, seq_native(meta, signer), module, function, args)?;
+    let chain_id = InMemoryStateStore::new_with_state_values(snapshot.clone())
+        .get_chain_id()?
+        .id();
+    let batch = encode_batch(meta.version, root, chain_id, std::slice::from_ref(&tx))?;
+    let expected = ExpectedParent {
+        version: meta.version,
+        state_root: &parent_root,
+        chain_id,
+    };
+    let native = execute_native_for_head(
+        &parent,
+        &batch,
+        "ordinary",
+        &expected,
+        Mode::SequentialOnly,
+        1,
+    )?;
+    let outputs: Vec<TransactionOutput> = bcs::from_bytes(&native.outputs_bcs)?;
+    let output = outputs.first().context("missing VM output")?;
+    ensure!(
+        outputs.len() == 1 && native.kept == 1,
+        "transaction was not kept: {}",
+        status_code(output.status())
+    );
+    apply_outputs(snapshot, &outputs);
+    advance_native(meta, signer, output.status());
+    meta.version += 1;
+    let mut receipt = json!({
+        "id":id,"type":function,
+        "ok":matches!(output.status(), TransactionStatus::Keep(ExecutionStatus::Success)),
+        "code":status_code(output.status()), "abortModule":abort_location(output.status()),
+        "txHash":format!("0x{}", sha256::sha256_hex(&bcs::to_bytes(&tx)?)),
+        "preRoot":native.parent_root,"postRoot":native.final_root,
+        "gasUsed":output.gas_used(), "executedAt":timestamp,
+        "profile":NATIVE_PROFILE, "parentVersion":meta.version - 1,
+    });
+    if receipt["ok"] == Value::Bool(true)
+        && matches!(
+            function,
+            "deposit" | "grant" | "revoke" | "execute_swap" | "withdraw"
+        )
+    {
+        let effect = native_effect(output)?;
+        ensure!(
+            effect.timestamp == timestamp,
+            "native event timestamp mismatch"
+        );
+        receipt["effect"] = json!({"kind":effect.kind,"owner":hex(&effect.owner),"index":effect.index,"usdc":effect.usdc,"btc":effect.btc,"timestamp":effect.timestamp,"instance":hex(&effect.instance)});
+        receipt["amount"] = effect.usdc.into();
+        receipt["output"] = effect.btc.into();
+    }
+    let output_bcs = bcs::to_bytes(&outputs)?;
+    let artifact_dir = artifact_for_profile(
+        data,
+        id,
+        &tx,
+        &parent,
+        &batch,
+        &output_bcs,
+        &receipt,
+        NATIVE_PROFILE,
+    )?;
+    receipt["artifactDir"] = artifact_dir.into();
+    Ok(receipt)
+}
+
+fn native_effect(output: &TransactionOutput) -> Result<NativeEffect> {
+    let wanted: TypeTag = "0x5a17::native_market::Effect".parse()?;
+    let events: Vec<_> = output
+        .events()
+        .iter()
+        .filter(|event| event.is_v2() && event.type_tag() == &wanted)
+        .collect();
+    ensure!(
+        events.len() == 1,
+        "expected exactly one native market effect"
+    );
+    let effect: NativeEffect = bcs::from_bytes(events[0].event_data())?;
+    ensure!(
+        bcs::to_bytes(&effect)? == events[0].event_data(),
+        "noncanonical native market effect"
+    );
+    Ok(effect)
+}
+
+fn seq_native(meta: &NativeMeta, account: &Account) -> u64 {
+    *meta
+        .sequences
+        .get(&account.address().to_hex_literal())
+        .unwrap_or(&0)
+}
+
+fn advance_native(meta: &mut NativeMeta, account: &Account, status: &TransactionStatus) {
+    if matches!(status, TransactionStatus::Keep(_)) {
+        meta.sequences.insert(
+            account.address().to_hex_literal(),
+            seq_native(meta, account) + 1,
+        );
+    }
+}
+
+fn native_root(data: &Path) -> PathBuf {
+    data.join("native-market")
+}
+fn native_meta_path(data: &Path) -> PathBuf {
+    native_root(data).join("meta.json")
+}
+fn native_head_path(data: &Path) -> PathBuf {
+    native_root(data).join("ledger-head.bcs")
+}
+fn native_timestamp(request: &Request) -> Result<u64> {
+    request
+        .timestamp
+        .context("native timestamp is required (authenticated L1 seconds)")
+}
+fn native_slot(request: &Request, capacity: u64) -> Result<usize> {
+    let slot = request.slot.context("native slot is required")?;
+    ensure!(
+        slot < capacity,
+        "native slot is outside configured capacity"
+    );
+    Ok(slot as usize)
+}
+fn native_owner(request: &Request) -> Result<Vec<u8>> {
+    owner_bytes(request)
+}
+
+fn native_view(
+    snapshot: &StateSnapshot,
+    function: &str,
+    args: Vec<Vec<u8>>,
+) -> Result<Vec<Vec<u8>>> {
+    let state = InMemoryStateStore::new_with_state_values(snapshot.clone());
+    aptos_vm::AptosVM::execute_view_function(
+        &state,
+        "0x5a17::native_market".parse()?,
+        Identifier::new(function)?,
+        vec![],
+        args,
+        2_000_000,
+    )
+    .values
+    .map_err(|error| anyhow!("native view {function}: {error:?}"))
+}
+
+fn native_market_state(snapshot: &StateSnapshot, owner: &[u8]) -> Result<Value> {
+    let owner_arg = vec![bcs::to_bytes(&owner.to_vec())?];
+    let balances = native_view(snapshot, "balances", owner_arg.clone())?;
+    let policy = native_view(snapshot, "policy", owner_arg.clone())?;
+    let daily = native_view(snapshot, "daily_usage", owner_arg.clone())?;
+    let withdrawal = native_view(snapshot, "withdrawal_nonce", owner_arg.clone())?;
+    let vault = native_view(snapshot, "vault_for", owner_arg)?;
+    let pool = native_view(snapshot, "pool_reserves", vec![])?;
+    ensure!(
+        balances.len() == 2
+            && policy.len() == 11
+            && daily.len() == 2
+            && withdrawal.len() == 1
+            && vault.len() == 1
+            && pool.len() == 4,
+        "unexpected native market view result"
+    );
+    let agent: AccountAddress = bcs::from_bytes(&policy[0])?;
+    let pool_address: AccountAddress = bcs::from_bytes(&pool[0])?;
+    let vault_address: AccountAddress = bcs::from_bytes(&vault[0])?;
+    Ok(json!({
+        "agent":evm_agent(agent),
+        "usdc":bcs::from_bytes::<u64>(&balances[0])?, "btc":bcs::from_bytes::<u64>(&balances[1])?,
+        "budget":bcs::from_bytes::<u64>(&policy[1])? / 1_000_000, "cap":bcs::from_bytes::<u64>(&policy[2])? / 1_000_000,
+        "daily":bcs::from_bytes::<u64>(&policy[3])? / 1_000_000, "used":bcs::from_bytes::<u64>(&policy[4])? / 1_000_000,
+        "slippageBps":bcs::from_bytes::<u64>(&policy[5])?, "expiresAt":bcs::from_bytes::<u64>(&policy[6])?,
+        "nonce":bcs::from_bytes::<u64>(&policy[7])?, "actionNonce":bcs::from_bytes::<u64>(&policy[8])?,
+        "epoch":bcs::from_bytes::<u64>(&policy[9])?, "enabled":bcs::from_bytes::<bool>(&policy[10])?,
+        "dayUsed":bcs::from_bytes::<u64>(&daily[0])? / 1_000_000, "dayStartsAt":bcs::from_bytes::<u64>(&daily[1])?,
+        "withdrawNonce":bcs::from_bytes::<u64>(&withdrawal[0])?, "vault":hex(vault_address.as_ref()),
+        "market":{"pool":hex(pool_address.as_ref()), "usdc":bcs::from_bytes::<u64>(&pool[1])?, "btc":bcs::from_bytes::<u64>(&pool[2])?, "round":bcs::from_bytes::<u64>(&pool[3])?},
+    }))
+}
+
+fn initialize_native_market(
+    data: &Path,
+    artifacts: &Path,
+    meta: &mut NativeMeta,
+    snapshot: &mut StateSnapshot,
+    request: &Request,
+) -> Result<Value> {
+    let instance = dehex(
+        request
+            .instance
+            .as_deref()
+            .context("instance is required")?,
+    )?;
+    ensure!(instance.len() == 32, "instance must be 32 bytes");
+    let maker = dehex(request.maker.as_deref().context("maker is required")?)?;
+    ensure!(maker.len() == 20, "maker must be a raw 20-byte EVM address");
+    let reporters = request
+        .reporters
+        .as_ref()
+        .context("reporters are required")?;
+    ensure!(
+        reporters.len() == 3,
+        "native market requires exactly three reporters"
+    );
+    let reporters: Vec<Vec<u8>> = reporters
+        .iter()
+        .map(|reporter| {
+            let bytes = dehex(reporter)?;
+            ensure!(
+                bytes.len() == 20,
+                "reporter must be a raw 20-byte EVM address"
+            );
+            Ok(bytes)
+        })
+        .collect::<Result<_>>()?;
+    let capacity = request.capacity.unwrap_or(16);
+    let (relayer, agents) = native_identities(&native_root(data), capacity)?;
+    let vm = ranvier_aptos_executor::AptosExecutor::new(Default::default())?;
+    let strategy = fixed_account(STRATEGY)?;
+    let flowx = fixed_account(FLOWX)?;
+    let staging = fixed_account(STAGING)?;
+    let genesis = InMemoryStateStore::from_head_genesis();
+    let mut seeded = genesis.to_btree_map();
+    disable_delayed_fields_at_genesis(&mut seeded)?;
+    for account in [&strategy, &flowx, &staging, &relayer]
+        .into_iter()
+        .chain(agents.iter())
+    {
+        let state = InMemoryStateStore::new_with_state_values(seeded);
+        state.store_and_fund_account(account.clone(), 1_000_000_000, 0)?;
+        seeded = state.to_btree_map();
+    }
+    *snapshot = seeded;
+    let mut bootstrap_meta = Meta::default();
+    publish(
+        &vm,
+        snapshot,
+        &mut bootstrap_meta,
+        &staging,
+        &artifacts.join("staging"),
+    )?;
+    publish_chunked(
+        &vm,
+        snapshot,
+        &mut bootstrap_meta,
+        &flowx,
+        &artifacts.join("clmm"),
+    )?;
+    publish(
+        &vm,
+        snapshot,
+        &mut bootstrap_meta,
+        &strategy,
+        &artifacts.join("native"),
+    )?;
+    meta.sequences.insert(
+        strategy.address().to_hex_literal(),
+        seq(&bootstrap_meta, &strategy),
+    );
+    meta.sequences.insert(
+        flowx.address().to_hex_literal(),
+        seq(&bootstrap_meta, &flowx),
+    );
+    // Publishing happens before the native head exists.  Its sequence state is
+    // independent of the admitted-market signer registry and no caller can
+    // use it to advance a persisted native-market head.
+    let receipt = execute_native_market_one(
+        data,
+        meta,
+        snapshot,
+        &strategy,
+        "0x5a17::native_market",
+        "initialize",
+        vec![
+            bcs::to_bytes(&instance)?,
+            bcs::to_bytes(&maker)?,
+            bcs::to_bytes(&reporters)?,
+        ],
+        "native-init",
+        native_timestamp(request)?,
+    )?;
+    require_success(&receipt, "initialize native market")?;
+    let approve = execute_native_market_one(
+        data,
+        meta,
+        snapshot,
+        &flowx,
+        "0x5a17::native_market",
+        "approve_assets",
+        vec![],
+        "native-approve-assets",
+        native_timestamp(request)?,
+    )?;
+    require_success(&approve, "approve native assets")?;
+    meta.initialized = true;
+    meta.instance = hex(&instance);
+    meta.capacity = capacity;
+    Ok(
+        json!({"receipt":receipt,"approveReceipt":approve,"agent":evm_agent(*agents[0].address()),"agents":agents.iter().map(|agent| evm_agent(*agent.address())).collect::<Vec<_>>(),"instance":meta.instance,"profile":NATIVE_PROFILE,"version":meta.version,"head":format!("{:x}",state_commitment(snapshot)?),"trustedTime":native_timestamp(request)?}),
+    )
 }
 
 fn view(snapshot: &StateSnapshot, function: &str, args: Vec<Vec<u8>>) -> Result<Vec<Vec<u8>>> {
@@ -1214,6 +1674,12 @@ fn replay_abort(dir: &Path) -> Result<Value> {
 }
 
 fn run(data: PathBuf, artifacts: PathBuf, request: Request) -> Result<Value> {
+    if request.op == "native_replay" {
+        return replay_native_market(&data);
+    }
+    if request.op.starts_with("native_") {
+        return run_native_market(data, artifacts, request);
+    }
     match request.op.as_str() {
         "replay" => return replay(&data),
         "replay-mandate" => return replay_mandate(&data),
@@ -1421,6 +1887,208 @@ fn run(data: PathBuf, artifacts: PathBuf, request: Request) -> Result<Value> {
         out["receipt"] = receipt;
     }
     Ok(out)
+}
+
+/// Independently re-execute a sealed native batch without initializing a
+/// ledger, reading identities, signing, consulting time, or changing files.
+fn replay_native_market(data: &Path) -> Result<Value> {
+    let parent = fs::read(data.join("parent.bcs"))?;
+    let batch = fs::read(data.join("batch.bcs"))?;
+    let (_, snapshot) = snapshot_from_parent(&parent)?;
+    let frame: NativeBatchFrame = bcs::from_bytes(&batch).context("invalid native batch")?;
+    ensure!(
+        bcs::to_bytes(&frame)? == batch && frame.tag == *b"RVABAT01",
+        "noncanonical native batch"
+    );
+    ensure!(
+        (1..=16).contains(&frame.transactions.len()),
+        "native batch must contain 1..=16 signed transactions"
+    );
+    let chain_id = InMemoryStateStore::new_with_state_values(snapshot.clone())
+        .get_chain_id()?
+        .id();
+    ensure!(frame.chain_id == chain_id, "native batch chain mismatch");
+    let root = state_commitment(&snapshot)?;
+    ensure!(
+        frame.parent_version == decode_snapshot(&parent)?.version && frame.parent_root == root,
+        "native batch parent mismatch"
+    );
+    let transactions: Vec<SignedTransaction> = frame
+        .transactions
+        .iter()
+        .map(|bytes| {
+            let tx: SignedTransaction = bcs::from_bytes(bytes)?;
+            ensure!(
+                bcs::to_bytes(&tx)? == *bytes,
+                "noncanonical signed transaction"
+            );
+            tx.verify_signature()?;
+            Ok(tx)
+        })
+        .collect::<Result<_>>()?;
+    let native = ranvier_aptos_executor::wire::execute_serial_transition(&parent, &batch)?;
+    let outputs: Vec<TransactionOutput> = bcs::from_bytes(&native.outputs_bcs)?;
+    ensure!(
+        outputs.len() == transactions.len(),
+        "native output count mismatch"
+    );
+    let output_hashes: Vec<_> = outputs
+        .iter()
+        .map(|output| -> Result<String> {
+            Ok(hex(&sha256::sha256(&bcs::to_bytes(&vec![output.clone()])?)))
+        })
+        .collect::<Result<_>>()?;
+    let tx_hashes: Vec<_> = frame
+        .transactions
+        .iter()
+        .map(|bytes| format!("0x{}", sha256::sha256_hex(bytes)))
+        .collect();
+    Ok(json!({
+        "preRoot":native.parent_root,"postRoot":native.final_root,
+        "version":native.parent_version,"count":transactions.len(),
+        "outputHashes":output_hashes,"txHashes":tx_hashes,
+    }))
+}
+
+fn run_native_market(data: PathBuf, artifacts: PathBuf, request: Request) -> Result<Value> {
+    fs::create_dir_all(native_root(&data))?;
+    fs::create_dir_all(&artifacts)?;
+    let meta_path = native_meta_path(&data);
+    let head_path = native_head_path(&data);
+    let mut meta: NativeMeta = read_json(&meta_path)?;
+    if request.op == "native_init" {
+        ensure!(!meta.initialized, "native market already initialized");
+        let mut snapshot = StateSnapshot::new();
+        let out = initialize_native_market(&data, &artifacts, &mut meta, &mut snapshot, &request)?;
+        write_atomic(&head_path, &encode_parent(meta.version, snapshot)?)?;
+        save_json(&meta_path, &meta)?;
+        return Ok(out);
+    }
+    ensure!(
+        meta.initialized && head_path.exists(),
+        "run native_init first"
+    );
+    let (_, mut snapshot) = snapshot_from_parent(&fs::read(&head_path)?)?;
+    let timestamp = native_timestamp(&request)?;
+    let (relayer, agents) = native_identities(&native_root(&data), meta.capacity)?;
+    let owner = native_owner(&request)?;
+    let slot = native_slot(&request, meta.capacity)?;
+    let id = request.id.as_deref().unwrap_or(&request.op);
+    let strategy = fixed_account(STRATEGY)?;
+    let swap_recipient = if request.op == "native_swap" {
+        let rows = native_view(&snapshot, "vault_for", vec![bcs::to_bytes(&owner)?])?;
+        ensure!(rows.len() == 1, "unexpected native vault view result");
+        bcs::from_bytes::<AccountAddress>(&rows[0])?
+    } else {
+        AccountAddress::ZERO
+    };
+    let (signer, function, args) = match request.op.as_str() {
+        "native_deposit" => (
+            &strategy,
+            "deposit",
+            vec![
+                bcs::to_bytes(&owner)?,
+                bcs::to_bytes(&request.index.context("index")?)?,
+                bcs::to_bytes(&request.usdc.context("usdc")?)?,
+                bcs::to_bytes(&request.btc.context("btc")?)?,
+                bcs::to_bytes(&timestamp)?,
+            ],
+        ),
+        "native_grant" | "native_revoke" => (
+            &relayer,
+            if request.op == "native_grant" {
+                "grant"
+            } else {
+                "revoke"
+            },
+            vec![
+                bcs::to_bytes(&owner)?,
+                bcs::to_bytes(agents[slot].address())?,
+                bcs::to_bytes(&request.budget.context("budget")?)?,
+                bcs::to_bytes(&request.cap.context("cap")?)?,
+                bcs::to_bytes(&request.daily.context("daily")?)?,
+                bcs::to_bytes(&request.slippage_bps.context("slippageBps")?)?,
+                bcs::to_bytes(&request.expires_at.context("expiresAt")?)?,
+                bcs::to_bytes(&request.nonce.context("nonce")?)?,
+                bcs::to_bytes(&dehex(request.signature.as_deref().context("signature")?)?)?,
+                bcs::to_bytes(&timestamp)?,
+            ],
+        ),
+        "native_swap" => (
+            &agents[slot],
+            "execute_swap",
+            vec![
+                bcs::to_bytes(&owner)?,
+                bcs::to_bytes(&request.epoch.context("epoch")?)?,
+                bcs::to_bytes(&request.action_nonce.context("actionNonce")?)?,
+                bcs::to_bytes(&request.operation.unwrap_or(1))?,
+                bcs::to_bytes(&swap_recipient)?,
+                bcs::to_bytes(&request.amount.context("amount")?)?,
+                bcs::to_bytes(&request.min_output.context("minOutput")?)?,
+                bcs::to_bytes(&request.round.context("round")?)?,
+                bcs::to_bytes(&request.observed.context("observed")?)?,
+                bcs::to_bytes(&request.prices.clone().context("prices")?)?,
+                bcs::to_bytes(
+                    &request
+                        .signatures
+                        .as_ref()
+                        .context("signatures")?
+                        .iter()
+                        .map(|signature| dehex(signature))
+                        .collect::<Result<Vec<_>>>()?,
+                )?,
+                bcs::to_bytes(&timestamp)?,
+            ],
+        ),
+        "native_withdraw" => (
+            &relayer,
+            "withdraw",
+            vec![
+                bcs::to_bytes(&owner)?,
+                bcs::to_bytes(&request.usdc.context("usdc")?)?,
+                bcs::to_bytes(&request.btc.context("btc")?)?,
+                bcs::to_bytes(&request.nonce.context("nonce")?)?,
+                bcs::to_bytes(&request.expires_at.context("expiresAt")?)?,
+                bcs::to_bytes(&dehex(request.signature.as_deref().context("signature")?)?)?,
+                bcs::to_bytes(&timestamp)?,
+            ],
+        ),
+        "native_state" => {
+            let mut state = native_market_state(&snapshot, &owner)?;
+            state["owner"] = hex(&owner).into();
+            state["instance"] = meta.instance.into();
+            state["agent"] = evm_agent(*agents[slot].address()).into();
+            state["head"] = format!("{:x}", state_commitment(&snapshot)?).into();
+            state["version"] = meta.version.into();
+            state["profile"] = NATIVE_PROFILE.into();
+            state["trustedTime"] = timestamp.into();
+            return Ok(state);
+        }
+        other => bail!("unknown native operation {other}"),
+    };
+    let receipt = execute_native_market_one(
+        &data,
+        &mut meta,
+        &mut snapshot,
+        signer,
+        "0x5a17::native_market",
+        function,
+        args,
+        id,
+        timestamp,
+    )?;
+    write_atomic(&head_path, &encode_parent(meta.version, snapshot.clone())?)?;
+    save_json(&meta_path, &meta)?;
+    let mut state = native_market_state(&snapshot, &owner)?;
+    state["owner"] = hex(&owner).into();
+    state["instance"] = meta.instance.into();
+    state["agent"] = evm_agent(*agents[slot].address()).into();
+    state["head"] = format!("{:x}", state_commitment(&snapshot)?).into();
+    state["version"] = meta.version.into();
+    state["profile"] = NATIVE_PROFILE.into();
+    state["trustedTime"] = timestamp.into();
+    state["receipt"] = receipt;
+    Ok(state)
 }
 
 fn main() {

@@ -15,3 +15,7 @@ sp1-verifier = { version = "=6.10.0", default-features = false }
 [[example]]
 name = "autopilot"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "native-market"
+crate-type = ["cdylib"]

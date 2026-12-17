@@ -208,6 +208,7 @@ class API(BaseHTTPRequestHandler):
             "quotes",
             "actions",
             "agent",
+            *getattr(fleet, "extra_routes", ()),
         ):
             result = fleet.post(owner, target, self.body(), self.headers.get("Idempotency-Key"))
             return self.send_json(200, result)

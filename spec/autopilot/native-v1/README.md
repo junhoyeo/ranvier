@@ -1,0 +1,29 @@
+# Ranvier Native Market v1 — private qualification profile
+
+Separate from lab-native-batch-v1 and TAO-only v3. One shared Move chain id 4, 0x5a17::native_market. Two test assets only: tUSDC (6), tBTC (8). Amounts are raw except signed limits in whole USDC. Distinct deployments MUST choose a fresh 32-byte instance salt. Test wallet EIP712 domain (string name,string version,uint256 chainId,bytes32 salt) = ("Ranvier Native Market","1",1,instance). Primary type:
+```
+Mandate(address owner,bytes32 agent,bytes32 vaultModule,string action,string market,uint64 budgetUSDC,uint64 perTradeUSDC,uint64 dailyUSDC,uint64 slippageBps,uint64 expiresAt,uint64 nonce)
+```
+Action Grant or Revoke; market "Ranvier tUSDC/tBTC 0.05%"; vaultModule padded 0x5a17. Control nonce starts at 0; next nonce == epoch. The payout address is always the original EVM owner.
+
+## Move ABI
+
+All first parameters below are &signer, owners raw 20-byte vector<u8>. Init before pinning genesis:
+- initialize(admin @strategy, instance:vector<u8>, maker:vector<u8>, reporters:vector<vector<u8>>) — 3 unique EVM addresses.
+- approve_assets(admin @flowx_clmm) — registers the two test assets in the CLMM policy. Both transactions precede the immutable genesis checkpoint.
+After genesis only these entrypoints admitted, no type arguments. Last argument of each is L1 reference seconds (u64), monotonic on success. Caller strategy for deposit, designated Move agent for swap, relayer for controls.
+- deposit(admin, owner, index:u64, usdc:u64, btc:u64, timestamp:u64) starting index 1, one or both positive. Maker is index 1 only; holds no user vault. Seed pool on this first deposit (both legs positive, wide range, fixed initial price 80000). Uninvested maker inventory is also maker residual. No user faucet. User deposit creates account if needed; later deposits allow top-up.
+- grant/revoke(relayer, owner, agent:address, budget:u64, cap:u64, daily:u64, slippage:u64, expires:u64, nonce:u64, signature:vector<u8>, timestamp:u64).
+- execute_swap(agent, owner, epoch:u64, action_nonce:u64, operation:u8, recipient:address, amount_in:u64, min_output:u64, round:u64, observed:u64, prices:vector<u64>, signatures:vector<vector<u8>>, timestamp:u64). operation=1; prices whole tUSDC per tBTC, median (floor average for 2), within 1%, two or three distinct authorized reporters. Each signs raw keccak256(b"RanvierPriceV1" || instance || bcs(round) || bcs(observed) || bcs(price)); no older than 60s, never in future. Each accepted swap increments global market revision; round must be strictly increasing. Floor = ceil(amount_in*(10000-bps)/(100*price)).
+- withdraw(relayer, owner, usdc:u64, btc:u64, nonce:u64, expires:u64, signature:vector<u8>, timestamp:u64). Independent withdrawal nonce, EIP712 Withdraw(address owner,bytes32 vaultModule,uint64 usdc,uint64 btc,uint64 nonce,uint64 expiresAt) same domain. No beneficiary option. Burns balances, always possible after revoke.
+- All successful operations emit exactly one native_market::Effect event: {kind:u8,owner:vector<u8>,index:u64,usdc:u64,btc:u64,timestamp:u64,instance:vector<u8>}. kind=1 deposit (index deposit ID, amount pair), 2 grant, 3 revoke (index signed control nonce; zero amounts), 4 swap (index action nonce, amount in and out), 5 withdraw (index withdrawal nonce, amount pair). No effect on abort.
+- The executor reads `balances`, `policy`, `daily_usage`, `withdrawal_nonce`, `vault_for` and `pool_reserves` directly from the Move VM.
+
+## RVNM proof ABI (new program key, never RVAE)
+
+A contiguous ordered list of 1..16 signed singleton Move transitions. Chain id 4. No host clock rewrite. Guest strictly checks sender signatures through the VM, exact singleton per frame, serial order, root & version continuity, exact native_market entry function and arity/type args, successful Effect (or kept abort without effects). Guest binds instance (32-byte provided, checked against each successful Effect; at least one success required). Accept no other modules/operations. Serial canonical batches may be combined IF the same outputs and final root are reproduced. The private frames are `parent.bcs` (RVAPAR01), `batch.bcs` (RVABAT01) and `instance.bin`, in that order. The independent host builds `expected.bin` and requires byte equality. See the [operator guide](../../../tools/autopilot/NATIVE_MARKET.md).
+
+Public values packed, fixed widths, all integer fields big endian:
+- magic ASCII RVNM (4), version 1 (u8), chain id 4 (u8), count (u16), instance (32), starting Move version (u64), preRoot (32), postRoot (32); 112 bytes.
+- Per signed tx: kind (u8; 1..5 per above; 0 for a kept abort), owner (20 raw), index (u64), usdc (u64), btc (u64), timestamp (u64), signedTxSHA256 (32), outputSHA256 (32 of singleton canonical BCS Vec<TransactionOutput>). 117 bytes/record. For abort, owner/timestamp from call, index and amounts zero. Success must compare event owner/time to call. Timestamps nondecreasing across all entries. Deposit indices globally contiguous on EVM, grant/revoke zero amounts; pay withdrawals to fixed owner only. First deposit must be maker. L1 verifies exact prior root, version, instance, time, proof and applies roster balances in order; maker inventory changes on swaps. End version = starting version + count.
+- L1 anchor: permissionless lookup of precommitted tx ordering. Operator calls anchor(bytes32 orderDigest) BEFORE proving, digest sha256(concat(signedTxSHA256...)); anchor stores block timestamp/height, last accepted root, version and precommit expiry, not modifiable until expiry. Require every action timestamp <= anchor block timestamp and within preceding allowed window (default 600s; explicit bound for lab). No wall-clock comparison to hours-later completion except absolute submission timeout. EVM links latest consumed deposits and owner/amount pairs; never trust RPC data in a proof. No arbitrary state changes, no externally-supplied payout recipient.

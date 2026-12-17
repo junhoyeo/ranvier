@@ -18,7 +18,7 @@ DEFAULT_ARTIFACTS = ROOT / "target/autopilot-packages"
 TARGET = "riscv64im-succinct-zkvm-elf"
 
 
-def build(aptos: str, upstream: Path, output: Path, offline: bool):
+def build(aptos: str, upstream: Path, output: Path, offline: bool, *, native_market=False):
     if "7.11.1" not in subprocess.check_output([aptos, "--version"], text=True):
         raise SystemExit("Set --aptos to the pinned Aptos CLI 7.11.1.")
     revision = subprocess.check_output(["git", "-C", upstream, "rev-parse", "HEAD"], text=True).strip()
@@ -44,6 +44,12 @@ def build(aptos: str, upstream: Path, output: Path, offline: bool):
             "clmm": ROOT / "move-packages/ranvier-clmm",
             "strategy": ROOT / "move-packages/strategy-vault",
         }
+        if native_market:
+            packages = {
+                "staging": helper,
+                "clmm": ROOT / "move-packages/ranvier-clmm",
+                "native": ROOT / "move-packages/native-market",
+            }
         for name, package in packages.items():
             subprocess.run(
                 [
@@ -168,7 +174,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--aptos", default=os.environ.get("APTOS_CLI", "aptos"))
     parser.add_argument("--upstream", type=Path, default=os.environ.get("APTOS_CORE"))
-    parser.add_argument("--output", type=Path, default=DEFAULT_ARTIFACTS)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--native-market", action="store_true", help="Build the shared-market VM profile")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--move-only", action="store_true")
     parser.add_argument(
@@ -181,12 +188,16 @@ def main():
     args = parser.parse_args()
     if args.execution and not args.sp1_rustc:
         parser.error("--execution requires --sp1-rustc")
+    if args.native_market and args.sp1_rustc:
+        parser.error("Build the separate RVNM guest with build_native_prover.py")
+    if not args.output:
+        args.output = ROOT / "target/native-market-packages" if args.native_market else DEFAULT_ARTIFACTS
     upstream = args.upstream or next(
         (Path.home() / ".cargo/git/checkouts").glob("aptos-core-*/e33e3c1"), None
     )
     if not upstream:
         raise SystemExit("Pass --upstream with the pinned aptos-core checkout.")
-    build(args.aptos, upstream.resolve(), args.output.resolve(), args.offline)
+    build(args.aptos, upstream.resolve(), args.output.resolve(), args.offline, native_market=args.native_market)
     if not args.move_only:
         env = {**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_INCREMENTAL": "0"}
         subprocess.run(

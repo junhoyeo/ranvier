@@ -11,7 +11,8 @@ use anyhow::{ensure, Context, Result};
 use ranvier_aptos_executor::{wire, StateSnapshot};
 use ranvier_core::Mode;
 use ranvier_node::native_ledger::{
-    execute_for_anchor, execute_for_head, Anchor, Head, Ledger, Receipt, WitnessLookup,
+    execute_for_anchor, execute_for_head, Anchor, Head, Ledger, NativeExecutionWitnessV1, Receipt,
+    WitnessLookup,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -149,18 +150,36 @@ fn miner_and_validator_agree_and_the_ledger_commits_a_wallet_transfer() -> Resul
     // An exact retry of A returns its original receipt after the head moved.
     assert_eq!(
         ledger.lookup("wallet-a", &flow.genesis_head, &a)?,
-        Some(receipt)
+        Some(receipt.clone())
     );
-    assert_eq!(
-        ledger.lookup_witness("wallet-a", &flow.genesis_head, &a)?,
-        WitnessLookup::Unavailable,
-    );
+    let WitnessLookup::Captured(captured) =
+        ledger.lookup_witness("wallet-a", &flow.genesis_head, &a)?
+    else {
+        panic!("normal native execution must retain canonical witness");
+    };
+    let witness = NativeExecutionWitnessV1::decode(&captured.bytes)?;
+    assert_eq!(witness.parent_bcs, parent);
+    assert_eq!(witness.batch_bcs, a);
+    assert_eq!(witness.outputs_bcs, receipt.outputs_bcs);
+    assert_eq!(captured.parent_version, flow.genesis_head.version);
+    assert_eq!(captured.parent_root, flow.genesis_head.state_root);
+    assert_eq!(captured.batch_digest, receipt.batch_digest);
+    let tampered = NativeExecutionWitnessV1::decode(&captured.bytes)?;
+    let mut tampered = bcs::to_bytes(&tampered)?;
+    *tampered.last_mut().unwrap() ^= 1;
+    rusqlite::Connection::open(&db)?.execute(
+        "UPDATE window_witnesses SET witness=? WHERE sequence=1",
+        [tampered],
+    )?;
+    assert!(ledger
+        .lookup_witness("wallet-a", &flow.genesis_head, &a)
+        .is_err());
     let witness_tables: u64 = rusqlite::Connection::open(&db)?.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE name IN ('window_witnesses','window_witness_markers')",
         [],
         |row| row.get(0),
     )?;
-    assert_eq!(witness_tables, 0);
+    assert_eq!(witness_tables, 2);
     // Replaying A on the new head is refused before execution and by admission.
     assert!(ledger
         .prepare("replay", &flow.b_head, &a, Mode::SequentialOnly, 1)

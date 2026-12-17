@@ -2,6 +2,8 @@
 
 Run an Ethereum-wallet mandate, a signed Move transaction through the Ranvier CLMM, a recurring agent, a replayable receipt and an SP1 policy or Move execution proof with optional local settlement. The companion app lives in [ranvier-website](https://github.com/junhoyeo/ranvier-website/tree/feat/ranvier-autopilot). The API and all signing/proving processes run locally. No public deposits, external wallet funds, mainnet trading or public Subtensor settlement.
 
+For the shared two-asset market, use the [Native Market wallet and settlement guide](NATIVE_MARKET.md). It has a separate ordered Move state, daily caps, two-token escrow, direct recovery, and RVNM batch proof. [Recheck the recorded private order commitment](../../docs/evidence/native-market/README.md) without starting the gateway.
+
 ## Start a lab
 
 Use Python 3.11+, Rust 1.97.1 and Aptos CLI 7.11.1. Use a clean Aptos checkout at `e33e3c1b9e8c4780b488df66fed58ee990de8b16` (the build also searches Cargo's checkout cache). To run the optional prover use a working `protoc`, Go, Foundry, the [SP1 6.10.0 RV64 compiler](../../docs/evidence/sp1-guest-dependency.md) and the SDK's native Gnark v6.1.0 artifacts. This worker is CPU-intensive. Reserve a separate machine for prolonged runs; it never sends inputs to a third-party prover.
