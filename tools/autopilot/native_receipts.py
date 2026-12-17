@@ -54,11 +54,7 @@ def deploy(directory, deployment):
     print("Verified receipt registry:", contract, flush=True)
 
 
-def record(directory, deployment, archive, kind, output):
-    # Independently verify the proof before spending even private development gas.
-    transaction = verify(archive, kind)
-    values, seal, _ = statement(archive, kind, KEYS[kind])
-    chain = Chain(directory)
+def checked_board(chain, deployment, kind):
     board = load_artifact(BOARD)
     receipt = json.loads((deployment / "board.json").read_text())
     observed = chain.node.rpc("eth_getTransactionReceipt", receipt["transactionHash"])
@@ -73,6 +69,15 @@ def record(directory, deployment, archive, kind, output):
     )
     key = raw(KEYS[kind])
     check(chain.call(contract, board, kind.upper())[0] == key, "Wrong program key")
+    return board, contract, verifier, key
+
+
+def record(directory, deployment, archive, kind, output):
+    # Independently verify the proof before spending even private development gas.
+    transaction = verify(archive, kind)
+    values, seal, _ = statement(archive, kind, KEYS[kind])
+    chain = Chain(directory)
+    board, contract, verifier, key = checked_board(chain, deployment, kind)
     identifier = values[:32] if kind == "policy" else values[78:110]
     digest = hashlib.sha256(values).digest()
     check(
@@ -110,13 +115,16 @@ def record(directory, deployment, archive, kind, output):
     print(json.dumps(summary, indent=2))
 
 
-def publish_jobs(directory, deployment, data, execution):
+def publish_jobs(directory, deployment, data, execution, *, settle_market=False):
     kind = "execution" if execution else "policy"
     for _, job in ordered_jobs(data, execution=execution, create=False):
         if job["status"] != "proven":
             break
         tag = job["id"]
         out = data / "native-records" / kind / (tag + ".json")
+        manifest = json.loads((data / "evidence" / tag / "proof-input.json").read_text())
+        check(manifest["id"] == tag and manifest["profile"]["kind"] == PROFILE, "Wrong evidence")
+        archive = {**job, "profile": PROFILE, "artifacts": manifest["artifacts"]}
         if out.with_suffix(".included.json").is_file():
             existing = json.loads(out.with_suffix(".included.json").read_text())
             check(
@@ -127,16 +135,28 @@ def publish_jobs(directory, deployment, data, execution):
                 and existing["statementSha256"] == hashlib.sha256(raw(job["publicValues"])).hexdigest(),
                 "Existing private receipt differs from the configured deployment or job",
             )
-            continue
-        check(
-            not out.exists() and not out.with_suffix(".submitted.json").exists(),
-            "Submission is already journaled. Reconcile the existing transaction first.",
-        )
-        manifest = json.loads((data / "evidence" / tag / "proof-input.json").read_text())
-        check(manifest["id"] == tag and manifest["profile"]["kind"] == PROFILE, "Wrong evidence")
-        archive = {**job, "profile": PROFILE, "artifacts": manifest["artifacts"]}
-        out.parent.mkdir(parents=True, exist_ok=True)
-        record(directory, deployment, archive, kind, out)
+        else:
+            check(
+                not out.exists() and not out.with_suffix(".submitted.json").exists(),
+                "Submission is already journaled. Reconcile the existing transaction first.",
+            )
+            out.parent.mkdir(parents=True, exist_ok=True)
+            record(directory, deployment, archive, kind, out)
+            existing = json.loads(out.with_suffix(".included.json").read_text())
+        if settle_market:
+            from native_market import settle
+
+            settled = data / "native-market" / kind / (tag + ".settled.json")
+            if settled.exists():
+                prior = json.loads(settled.read_text())
+                check(
+                    prior["transaction"] == job["txHash"]
+                    and prior["statementSha256"] == existing["statementSha256"]
+                    and prior["registry"] == existing["registry"],
+                    "Private settlement changed",
+                )
+                continue
+            settle(directory, deployment, data, archive, existing)
 
 
 if __name__ == "__main__":
@@ -150,6 +170,11 @@ if __name__ == "__main__":
             cmd.add_argument("data", type=Path)
             cmd.add_argument("--kind", choices=KEYS, required=True)
             cmd.add_argument("--once", action="store_true")
+            cmd.add_argument(
+                "--settle-market",
+                action="store_true",
+                help="Apply recorded swaps to a private synthetic ledger",
+            )
         if name == "record":
             cmd.add_argument("receipt", type=Path)
             cmd.add_argument("output", type=Path)
@@ -160,7 +185,13 @@ if __name__ == "__main__":
         with (data / "native-receipts.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             while True:
-                publish_jobs(args.chain.resolve(), args.deployment, data, args.kind == "execution")
+                publish_jobs(
+                    args.chain.resolve(),
+                    args.deployment,
+                    data,
+                    args.kind == "execution",
+                    settle_market=args.settle_market,
+                )
                 if args.once:
                     break
                 time.sleep(5)

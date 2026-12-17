@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 import subprocess
 
+from eth_abi import encode
+
 from native_receipts import (
     BOARD,
     KEYS,
@@ -64,7 +66,7 @@ def authenticate(args):
     capture = json.loads(args.capture.read_text())
     checkpoint = json.loads((args.finality / "capture.json").read_text())
     identity = receipt["transactionHash"]
-    target = args.registry.lower()
+    target = (args.market or args.registry).lower()
     check(
         capture["transaction_hash"] == identity and capture["allowed_transaction_hashes"] == [identity],
         "Unexpected transaction list",
@@ -72,7 +74,13 @@ def authenticate(args):
     archive = json.loads(args.archive.read_text())
     key = raw(KEYS[args.kind])
     values, proof, _ = statement(archive, args.kind, KEYS[args.kind])
-    data = call_data(load_artifact(BOARD), "record", [key, values, proof])
+    if args.market:
+        from native_market import MARKET
+
+        method = "settlePolicy" if args.kind == "policy" else "settleExecution"
+        data = call_data(load_artifact(MARKET), method, [values])
+    else:
+        data = call_data(load_artifact(BOARD), "record", [key, values, proof])
     submitted_intent(
         args.mined,
         {"hash": identity, "to": target, "input": "0x" + data.hex()},
@@ -92,6 +100,13 @@ def authenticate(args):
         ],
         "data": "0x",
     }
+    if args.market:
+        event = archive.get("event", archive)
+        expected["topics"] = [
+            "0x" + keccak(text="Settled(bytes32,bytes32,uint64,uint64)").hex(),
+            *expected["topics"][2:],
+        ]
+        expected["data"] = "0x" + encode(["uint64", "uint64"], [event["amount"], event["output"]]).hex()
     check(not args.out.exists(), "Output already exists")
     args.out.mkdir(mode=0o700, parents=True)
     path = args.out / "input.json"
@@ -116,7 +131,7 @@ def authenticate(args):
         args.out / "verified.json",
         {"receipt": actual, "checkpoint": checkpoint["finalized_head"], "kind": args.kind},
     )
-    print("Authenticated private GRANDPA receipt and exact registry event:", identity)
+    print("Authenticated private GRANDPA receipt and exact event:", identity)
 
 
 if __name__ == "__main__":
@@ -128,7 +143,9 @@ if __name__ == "__main__":
     audit = commands.add_parser("verify")
     for name in ("mined", "archive", "capture", "finality", "out"):
         audit.add_argument(name, type=Path)
-    audit.add_argument("--registry", required=True)
+    target = audit.add_mutually_exclusive_group(required=True)
+    target.add_argument("--registry")
+    target.add_argument("--market")
     audit.add_argument("--kind", choices=KEYS, required=True)
     audit.add_argument("--verifier", required=True, type=Path)
     args = parser.parse_args()

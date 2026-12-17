@@ -99,13 +99,15 @@ For a local spec-498 node, follow the [private chain instructions](../../qualifi
 
 ```sh
 forge build --root contracts/tao-proof --contracts upstream/src/v6.1.0-498 --out out-native-326
-forge build --root contracts/tao-proof src/AutopilotNativeReceipts.sol upstream/src/v6.1.0/SP1VerifierGroth16.sol
+forge build --root contracts/tao-proof src/AutopilotNativeReceipts.sol src/AutopilotNativeMarket.sol upstream/src/v6.1.0/SP1VerifierGroth16.sol
 uv run --offline tools/recursive-integration/allow_local_deployer.py "$CHAIN" "$RUN/allow.json"
 uv run --offline tools/autopilot/native_receipts.py deploy "$CHAIN" "$RUN/registry"
 uv run --offline tools/autopilot/native_receipts.py worker "$CHAIN" "$RUN/registry" "$DATA" --kind policy
 ```
 
 `CHAIN` is the supervised private node directory. `RUN` is a fresh private directory and `DATA` is the engine data directory. Run the last command alongside the stack; use `--kind execution` for RVAE or `--once` for a single pass. The worker reads only completed proof jobs, re-verifies the downloaded format independently, checks the event and storage readback, and attaches `proofs.<kind>.privateReceipt` to the API. After an uncertain submission inspect the journal under `native-records/` instead of resending.
+
+Add `--settle-market` to the worker to apply each registered trade to a separate, fixed-supply [private market](../../contracts/tao-proof/src/AutopilotNativeMarket.sol). The worker checks the on-chain statement digest, validates the deployment and operator, opens the epoch, pins the parent for execution receipts, and reads back the settlement event, nonce, budget and both sides of the market. Combined supply is fixed at 20,000 tUSDC and 0.36 tBTC. The market has no transfer, deposit or withdrawal methods. It accounts for test balances only. The worker uses distinct immutable ledgers for policy and VM execution; the operator binds each policy commitment to the selected wallet. Results live under `native-market/{policy,execution}` and appear as `privateSettlement` on the matching proof. The [observed policy settlement](../../docs/evidence/autopilot-swap/private-policy.json) in block 290 consumed the worker's block 32 record. Run the finality command separately with `--market` instead of `--registry` and that market transaction's capture and submission journal.
 
 To reproduce the [archived policy run](../../docs/evidence/autopilot-swap/private-policy.json) on an **empty** registry:
 

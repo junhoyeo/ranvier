@@ -379,6 +379,26 @@ class Engine:
                         "Private receipt mismatch",
                     )
                     proof["privateReceipt"] = record
+                    settled = self.data / "native-market" / kind / (job_id + ".settled.json")
+                    if settled.exists():
+                        market = json.loads(settled.read_text())
+                        require(
+                            market["kind"] == kind
+                            and market["status"] == "settled-private"
+                            and market["registry"] == record["registry"]
+                            and market["chainId"] == 42
+                            and market["transaction"] == record["transaction"]
+                            and market["statementSha256"] == record["statementSha256"]
+                            and market["runtime"] == 498
+                            and market["makerBalances"]["usdc"] + market["balances"]["usdc"] == 20_000_000_000
+                            and market["makerBalances"]["btc"] + market["balances"]["btc"] == 36_000_000
+                            and all(
+                                market["balances"][k] == result["after"][k]
+                                for k in ("usdc", "btc", "used", "epoch", "actionNonce")
+                            ),
+                            "Private ledger does not match this trade",
+                        )
+                        proof["privateSettlement"] = market
                 proofs[kind] = proof
             manifest = self.data / "evidence" / job_id / "proof-input.json"
             if manifest.is_file():

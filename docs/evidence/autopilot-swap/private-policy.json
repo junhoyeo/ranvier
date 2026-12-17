@@ -1,5 +1,5 @@
 {
-  "scope": "Private Subtensor policy receipt inclusion only. No GRANDPA finality or asset movement.",
+  "scope": "Private Subtensor policy proof and synthetic settlement, observed via RPC. No public assets or GRANDPA finality claim.",
   "genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
   "runtimeWasmSha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
   "nodeSha256": "fb44b7106507a51d1d13047ac7eb33b60a586e275854bf9b801c0e93fb27942c",
@@ -73,5 +73,49 @@
         "removed": false
       }
     }
-  ]
+  ],
+  "settlement": {
+    "status": "settled-private",
+    "chainId": 42,
+    "runtime": 498,
+    "kind": "policy",
+    "market": "0x867fb76ba206040ea09e73f38eda307413d4966f",
+    "registry": "0x5cc307268a1393ab9a764a20dace848ab8275c46",
+    "txHash": "0x2ca2febf03bb7a7089f4f3204a181516696928f3520f9581705f4fced4677380",
+    "transaction": "0x319e85c2ae11ac457a88cc3add6f3d8fe71146ff1ae4ac9b631a536cc1418c33",
+    "statementSha256": "00354b09305cd20c746d31db1ab214c399e5914e6d720e4d357459f16c5e3c86",
+    "block": 290,
+    "blockHash": "0xba0c933e414eb8c78148dcc064754e2f8dad1091170b0518336179b538ad9534",
+    "gasUsed": 70297,
+    "balances": {
+      "usdc": 19900000000,
+      "btc": 6124937,
+      "epoch": 1,
+      "actionNonce": 1,
+      "used": 100
+    },
+    "makerBalances": {
+      "usdc": 100000000,
+      "btc": 29875063
+    },
+    "event": {
+      "address": "0x867fb76ba206040ea09e73f38eda307413d4966f",
+      "topics": [
+        "0xf5591160ed1c5cda9ebf0ee9f7f8caf600a1cbfa098dd101365c9e4a44e98e5b",
+        "0x3199e592a96c0fb5eac07bb89da96031419bf13ab3616f6297fabd8dab5e60e8",
+        "0x00354b09305cd20c746d31db1ab214c399e5914e6d720e4d357459f16c5e3c86"
+      ],
+      "data": "0x0000000000000000000000000000000000000000000000000000000005f5e100000000000000000000000000000000000000000000000000000000000001e809",
+      "blockHash": "0xba0c933e414eb8c78148dcc064754e2f8dad1091170b0518336179b538ad9534",
+      "blockNumber": "0x122",
+      "transactionHash": "0x2ca2febf03bb7a7089f4f3204a181516696928f3520f9581705f4fced4677380",
+      "transactionIndex": "0x0",
+      "logIndex": "0x0",
+      "transactionLogIndex": "0x0",
+      "removed": false
+    },
+    "inputSha256": "b922fcc528b3e533571bedebe53260890e4b1f498c70feee984f132d14814d0e",
+    "deployment": "0xa4eb3cca20be9ad010fef85f9bf817df89ceb6b1d5536f63501a9a6e12bcced5",
+    "openEpoch": "0x2deed699eb920a24d9c3a0e5fc73081120d551407168fd18a6cda2c7eeb9f636"
+  }
 }
