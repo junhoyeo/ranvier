@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Seal each successful CLMM trade into an SP1 policy receipt, optionally register it on local Anvil."""
+"""Prove queued CLMM swaps with SP1 policy or VM execution receipts; optionally settle on Anvil."""
 
 import argparse
 from contextlib import closing
@@ -15,7 +15,7 @@ import struct
 import subprocess
 import time
 
-from engine import NATIVE, PROFILE, ROOT, encoded, hexword
+from engine import NATIVE, PROFILE, ROOT, USDC, encoded, hexword
 from proof_worker import atomic_json, proof_stage, sha256
 
 ARTIFACTS = ROOT / "contracts/tao-proof/out"
@@ -47,10 +47,11 @@ def replay(folder, event, binary):
         check(actual["agent"] == event[side]["agent"], "Wrong signer")
         for key, value in actual[side].items():
             check(value == event[side][key], "Replay state mismatch: " + key)
+    return actual
 
 
-def prepare(data, job, binary=NATIVE):
-    """The statement proves policy arithmetic; it is not a VM or authorization proof."""
+def prepare(data, job, binary=NATIVE, *, execution=False):
+    """Replay the sealed inputs before preparing either distinct SP1 statement."""
     tag = job["id"]
     check(re.fullmatch("[0-9a-f]{64}", tag), "Invalid job identity")
     folder = data / "evidence" / tag
@@ -71,17 +72,53 @@ def prepare(data, job, binary=NATIVE):
         )
     check(sha256(folder / "signed-transaction.bcs") == job["txHash"][2:], "Wrong signed trade")
     check(receipt["executedAt"] == event["executedAt"], "Execution timestamp differs")
-    replay(folder, event, binary)
+    actual = replay(folder, event, binary)
     a, b = event["before"], event["after"]
     check(a["enabled"] and b["enabled"] and b["head"] == event["postRoot"], "Inactive or stale vault")
     for field in ("instance", "agent", "owner", "epoch", "budget", "cap", "slippageBps", "expiresAt"):
         check(a[field] == b[field], "Trade changed the mandate")
+    if execution:
+        check(
+            actual.get("executionCompatible") is True,
+            "This snapshot uses unsupported delayed fields. Use a fresh lab for execution proofs.",
+        )
+        public = bytes.fromhex(actual["executionPublic"].removeprefix("0x"))
+        check(len(public) == 282 and public[:5] == b"RVAE\x01", "Invalid execution statement")
+        for start, value in (
+            (14, event["preRoot"]),
+            (46, event["postRoot"]),
+            (78, event["txHash"]),
+            (110, manifest["artifacts"]["output.bcs"]),
+            (174, a["agent"]),
+            (206, a["owner"]),
+        ):
+            expected = bytes.fromhex(value.removeprefix("0x"))
+            check(public[start : start + len(expected)] == expected, "Wrong RVAE identity")
+        check(
+            struct.unpack(">7Q", public[226:])
+            == (
+                event["executedAt"],
+                a["epoch"],
+                a["actionNonce"],
+                event["amount"],
+                event["output"],
+                (event["amount"] * (10000 - a["slippageBps"]) + 7999999) // 8000000,
+                b["used"] * USDC,
+            ),
+            "RVAE differs from ledger",
+        )
+        return public
+    return policy_statement(event, manifest["artifacts"])
+
+
+def policy_statement(event, artifacts):
+    a, b = event["before"], event["after"]
     evidence = {
         "profile": PROFILE,
-        "artifacts": manifest["artifacts"],
-        "txHash": job["txHash"],
-        "preRoot": job["preRoot"],
-        "postRoot": job["postRoot"],
+        "artifacts": artifacts,
+        "txHash": event["txHash"],
+        "preRoot": event["preRoot"],
+        "postRoot": event["postRoot"],
         "action": event,
     }
     commitment = hashlib.sha256(b"ranvier:autopilot:lab:v1\0" + encoded(evidence).encode()).digest()
@@ -112,17 +149,17 @@ def run(*args):
     return result.stdout.strip()
 
 
-def anvil(rpc, out, key, values, proof, data, job):
-    """Record and apply a policy statement on the same private lab deployment."""
+def anvil_client(rpc):
+    """Keep the deployment and all unlocked sends on the loopback development chain."""
     check(re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", rpc), "Local Anvil RPC required")
     check(run("cast", "chain-id", "--rpc-url", rpc) == "31337", "Expected Anvil chain 31337")
     check("anvil" in run("cast", "client", "--rpc-url", rpc).lower(), "Expected an Anvil dev node")
     sender = json.loads(run("cast", "rpc", "--rpc-url", rpc, "eth_accounts"))[0]
     check(re.fullmatch("0x[0-9a-fA-F]{40}", sender), "Expected a local Anvil account")
 
-    def send(*arguments):
+    def send(*arguments, account=sender):
         receipt = json.loads(
-            run("cast", "send", "--unlocked", "--from", sender, "--rpc-url", rpc, "--json", *arguments)
+            run("cast", "send", "--unlocked", "--from", account, "--rpc-url", rpc, "--json", *arguments)
         )
         check(int(str(receipt["status"]), 0) == 1, "Reverted local transaction")
         return receipt
@@ -134,8 +171,16 @@ def anvil(rpc, out, key, values, proof, data, job):
         artifact = json.loads((ARTIFACTS / (file + ".sol") / (contract + ".json")).read_text())
         return send("--create", artifact["bytecode"]["object"] + constructor)["contractAddress"]
 
+    return sender, call, send, deploy
+
+
+def anvil(rpc, out, key, values, proof, data, job):
+    """Record and apply one verified statement to its pinned private deployment."""
+    sender, call, send, deploy = anvil_client(rpc)
     event = job["event"]
     before, after = event["before"], event["after"]
+    if job["kind"] == "execution":
+        return settle_execution(rpc, out, key, values, proof, data, job, sender, call, send, deploy)
     vault_id = "0x" + hashlib.sha256(bytes.fromhex(before["instance"][2:] + before["owner"][2:])).hexdigest()
     config_path = data / "anvil.json"
     if config_path.exists():
@@ -191,27 +236,8 @@ def anvil(rpc, out, key, values, proof, data, job):
         )
     for k in ("epoch", "used", "actionNonce"):
         check(counter(k) == before[k], "Invalid pre-trade counters: " + k)
-    validation_file = out / ("verification-" + str(time.time_ns()) + ".json")
-    subprocess.run(
-        [
-            "python3",
-            ROOT / "tools/recursive-integration/verify_groth16_evm.py",
-            "--rpc",
-            rpc,
-            "--verifier",
-            verifier,
-            "--vkey",
-            key,
-            "--public-values",
-            out / "public-values.bin",
-            "--proof",
-            out / "solidity-proof.bin",
-            "--receipt",
-            validation_file,
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-    )
+    verify_export(rpc, verifier, key, out)
+
     public = "0x" + values.hex()
     seal = send(registry, "record(bytes,bytes)", public, "0x" + proof.hex())
     digest = "0x" + values[:32].hex()
@@ -235,19 +261,140 @@ def anvil(rpc, out, key, values, proof, data, job):
     }
 
 
+def verify_export(rpc, verifier, key, out):
+    validation_file = out / ("verification-" + str(time.time_ns()) + ".json")
+    subprocess.run(
+        [
+            "python3",
+            ROOT / "tools/recursive-integration/verify_groth16_evm.py",
+            "--rpc",
+            rpc,
+            "--verifier",
+            verifier,
+            "--vkey",
+            key,
+            "--public-values",
+            out / "public-values.bin",
+            "--proof",
+            out / "solidity-proof.bin",
+            "--receipt",
+            validation_file,
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+
+
+def settle_execution(rpc, out, key, values, proof, data, job, sender, call, send, deploy):
+    """Accept RVAE only on the independent test ledger. Never routes to a TAO escrow."""
+    before, after = (job["event"][side] for side in ("before", "after"))
+    config_path = data / "anvil-execution.json"
+    vault_id = "0x" + values[142:174].hex()
+    if config_path.exists():
+        config = json.loads(config_path.read_text())
+        check(config["rpc"] == rpc and config["instance"] == before["instance"], "Execution profile changed")
+        verifier, market = config["verifier"], config["market"]
+        if config.get("reserve"):
+            check(call(market, "reserve()(address)") == config["reserve"], "Execution reserve changed")
+    else:
+        check(
+            before["usdc"] == 20_000 * USDC
+            and before["btc"] == 6_000_000
+            and not before["actionNonce"]
+            and not before["used"],
+            "Missing earlier execution",
+        )
+        verifier = deploy("SP1VerifierGroth16", "SP1Verifier")
+        args = run(
+            "cast",
+            "abi-encode",
+            "params(address,bytes32,bytes32,bytes32,address,uint8,bytes32,uint64,uint64,uint64,uint64)",
+            verifier,
+            key,
+            vault_id,
+            before["agent"],
+            before["owner"],
+            str(values[5]),
+            job["preRoot"],
+            str(before["usdc"]),
+            str(before["btc"]),
+            "0",
+            "0",
+        )
+        market = deploy("AutopilotExecution", "AutopilotExecution", args[2:])
+        atomic_json(config_path, dict(rpc=rpc, verifier=verifier, market=market, instance=before["instance"]))
+
+    for field, expected in (
+        ("verifier()(address)", verifier),
+        ("operator()(address)", sender),
+        ("programKey()(bytes32)", key),
+        ("vaultId()(bytes32)", vault_id),
+        ("owner()(address)", before["owner"]),
+        ("agent()(bytes32)", before["agent"]),
+    ):
+        check(call(market, field) == expected.lower(), "Wrong execution deployment: " + field)
+    check(int(call(market, "moveChainId()(uint8)"), 0) == values[5], "Wrong Move chain")
+
+    def balances():
+        result = {
+            field: int(call(market, field + "()(uint64)"), 0)
+            for field in ("usdc", "btc", "spent", "actionNonce", "epoch")
+        }
+        check(result["spent"] % USDC == 0, "Fractional spend")
+        result["used"] = result.pop("spent") // USDC
+        return result
+
+    previous = balances()
+    check(all(previous[k] == before[k] for k in ("usdc", "btc")), "Wrong preceding balances")
+    if previous["epoch"] != before["epoch"]:
+        check(
+            previous["epoch"] < before["epoch"] and not before["actionNonce"] and not before["used"],
+            "Unexpected epoch transition",
+        )
+    else:
+        check(
+            previous["used"] == before["used"] and previous["actionNonce"] == before["actionNonce"],
+            "Wrong preceding action",
+        )
+    verify_export(rpc, verifier, key, out)
+    zero = "0x" + "00" * 32
+    if call(market, "pendingPreRoot()(bytes32)") == zero:
+        send(market, "pinPreRoot(bytes32)", job["preRoot"])
+    check(call(market, "pendingPreRoot()(bytes32)") == job["preRoot"], "Unexpected pending Move root")
+    tx = send(market, "settle(bytes,bytes)", "0x" + values.hex(), "0x" + proof.hex())
+    digest = "0x" + hashlib.sha256(values).hexdigest()
+    check(
+        call(market, "settled(bytes32)(bool)", digest) == "true"
+        and call(market, "settledTransactions(bytes32)(bool)", job["txHash"]) == "true"
+        and call(market, "lastPostRoot()(bytes32)") == job["postRoot"]
+        and call(market, "pendingPreRoot()(bytes32)") == zero,
+        "Missing execution settlement",
+    )
+    settled = balances()
+    check(all(after[k] == v for k, v in settled.items()), "Post-state differs from Move")
+    return dict(
+        status="settled-local",
+        chainId=31337,
+        txHash=tx["transactionHash"],
+        market=market,
+        verifier=verifier,
+        balances=settled,
+    )
+
+
 def process(path, args):
     job = json.loads(path.read_text())
-    if job.get("kind") != "policy":
-        return
+    kind = "execution" if args.execution else "policy"
+    check(job["kind"] == kind, "Wrong proof job type")
     if job["status"] not in ("queued", "proving", "proven") or "settlement" in job:
         return
     data = args.data
-    directory = data / "policy" / path.stem
+    directory = data / kind / path.stem
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     frame, out = directory / "receipt.bin", directory / "verified"
     try:
         check(path.stem == job["id"], "Mismatched job id")
-        values = prepare(data, job, args.binary)
+        values = prepare(data, job, args.binary, execution=args.execution)
         if frame.exists():
             check(frame.read_bytes() == values, "Evidence changed after enqueue")
         else:
@@ -255,21 +402,29 @@ def process(path, args):
         if args.prepare_only:
             print(frame)
             return
-        job.update(status="proving", evidenceDigest="0x" + values[:32].hex())
+        digest = hashlib.sha256(values).digest() if args.execution else values[:32]
+        job.update(status="proving", evidenceDigest="0x" + digest.hex())
         atomic_json(path, job)
         if not out.exists():
             # A killed prover cannot leave a partially written 'verified' bundle.
             pending = directory / ("pending-" + str(time.time_ns()))
+            inputs = []
+            if args.execution:
+                folder = data / "evidence" / job["id"]
+                inputs = [folder / name for name in ("parent.bcs", "batch.bcs", "signed-transaction.bcs")]
             proof_stage(
                 data,
                 job["id"],
-                "policy",
-                [args.runner, args.elf, frame],
-                [str(args.runner), "--prove", str(args.elf), str(frame), str(pending)],
+                kind,
+                [args.runner, args.elf, frame, *inputs],
+                [str(args.runner), "--prove", str(args.elf), str(frame), str(pending), *map(str, inputs)],
             )
             pending.rename(out)
         check((out / "public-values.bin").read_bytes() == values, "Public values do not match the trade")
-        check(prepare(data, job, args.binary) == values, "Native evidence changed while proving")
+        check(
+            prepare(data, job, args.binary, execution=args.execution) == values,
+            "Native evidence changed while proving",
+        )
         verified = run(args.runner, "--verify", args.elf, frame, out / "proof.bin")
         key = (out / "solidity-vk.txt").read_text().strip()
         check(re.fullmatch(r"0x[a-fA-F0-9]{64}", key) and "vk=" + key in verified, "Program key mismatch")
@@ -294,12 +449,12 @@ def process(path, args):
                 error="Local submission interrupted. Inspect Anvil before retrying.",
             )
         else:
-            job.update(status="failed", error="Policy proof failed. See the local worker log.")
+            job.update(status="failed", error=f"{kind.capitalize()} proof failed. See the local worker log.")
         atomic_json(path, job)
         raise
 
 
-def ordered_jobs(data):
+def ordered_jobs(data, *, execution=False):
     """SQLite order survives retries, job-file rewrites and clock changes."""
     with closing(sqlite3.connect((data / "autopilot.sqlite").as_uri() + "?mode=ro", uri=True)) as conn:
         rows = conn.execute(
@@ -309,8 +464,14 @@ def ordered_jobs(data):
         path = data / "jobs" / (tag + ".json")
         if not path.exists():
             break  # outbox delivery pending; later fills depend on this one
-        item = json.loads(path.read_text())
         source = json.loads(original)
+        if execution:
+            # Never overwrite a separate policy receipt or pass this lab job to the v3 importer.
+            path = data / "execution-jobs" / (tag + ".json")
+            source["kind"] = "execution"
+            if not path.exists():
+                atomic_json(path, source)
+        item = json.loads(path.read_text())
         for name in ("id", "kind", "event", "txHash", "preRoot", "postRoot"):
             check(item[name] == source[name], "Changed queued transaction: " + tag)
         yield path, item
@@ -320,13 +481,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--binary", type=Path, default=NATIVE)
-    parser.add_argument("--runner", type=Path, default=ROOT / "target/autopilot-policy/autopilot-policy")
-    parser.add_argument("--elf", type=Path, default=ROOT / "target/autopilot-policy/ranvier-autopilot-policy")
+    parser.add_argument("--runner", type=Path)
+    parser.add_argument("--elf", type=Path)
+    parser.add_argument(
+        "--execution",
+        action="store_true",
+        help="Prove signed Move VM execution (RVAE) instead of policy arithmetic",
+    )
     parser.add_argument("--rpc", help="Optional local Anvil URL http://127.0.0.1:PORT, chain 31337")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     args.data = args.data.resolve(strict=True)
+    name = "autopilot-execution" if args.execution else "autopilot-policy"
+    args.runner = args.runner or ROOT / "target" / name / name
+    args.elf = args.elf or ROOT / "target" / name / ("ranvier-" + name)
     if not args.prepare_only and not (
         args.elf and args.runner and args.elf.is_file() and args.runner.is_file()
     ):
@@ -335,7 +504,7 @@ def main():
     with (args.data / "policy-worker.lock").open("a") as lease:
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         while True:
-            for path, row in ordered_jobs(args.data):
+            for path, row in ordered_jobs(args.data, execution=args.execution):
                 if row.get("status") == "proven" and (
                     not args.rpc or row.get("settlement", {}).get("status") == "settled-local"
                 ):

@@ -1,6 +1,6 @@
 # Ranvier
 
-**[Run Autopilot locally](tools/autopilot/README.md)** · Sign an EIP-712 trading mandate, run a scheduled Move CLMM swap with test assets, replay its receipt and prove its policy checks with SP1. The optional Anvil ledger settles simulated balances, separate from the Subtensor rollup.
+**[Run Autopilot](tools/autopilot/README.md)** · Pair the [web app](https://github.com/junhoyeo/ranvier-website/tree/feat/ranvier-autopilot) with your private engine. Sign an EIP-712 mandate, schedule Move CLMM swaps and inspect SP1 receipts. The optional Anvil test-token reserve supports wallet deposits and owner withdrawals, separate from the Subtensor rollup.
 
 Ranvier is a research prototype of a Move-VM validity rollup for Bittensor's Subtensor. Signed Move transactions execute off-chain on the pinned Aptos Move VM. The v3 proving path requires serial execution; the legacy native service also has a Block-STM experiment. The same pinned VM, built with patched guest dependencies, is compiled into an SP1 6.10.0 RV64 guest, and Solidity contracts for the Subtensor EVM are written to accept a Groth16 proof of that execution before a settlement head advances. TAO deposits are meant to enter through an L1 inbox contract.
 

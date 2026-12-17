@@ -9,14 +9,17 @@ use aptos_crypto::ed25519::{Ed25519PrivateKey, Ed25519PublicKey};
 use aptos_transaction_simulation::{Account, InMemoryStateStore, SimulationStateStore};
 use aptos_types::{
     account_address::{create_object_address, AccountAddress},
-    on_chain_config::CurrentTimeMicroseconds,
+    on_chain_config::{CurrentTimeMicroseconds, FeatureFlag, Features},
     state_store::{state_key::StateKey, state_value::StateValue},
     transaction::{
         EntryFunction, ExecutionStatus, SignedTransaction, TransactionOutput, TransactionPayload,
         TransactionStatus,
     },
 };
-use move_core_types::{identifier::Identifier, language_storage::ModuleId};
+use move_core_types::{
+    identifier::Identifier,
+    language_storage::{ModuleId, TypeTag},
+};
 use ranvier_aptos_executor::{
     apply_outputs, state_commitment,
     wire::{decode_snapshot, encode_batch, encode_parent, execute_native_for_head, ExpectedParent},
@@ -70,6 +73,23 @@ struct Meta {
     logical_time_secs: u64,
     sequences: BTreeMap<String, u64>,
     instance: String,
+}
+
+/// The on-chain V2 event emitted by `vault::execute_swap`.
+///
+/// Keeping this local schema deliberately mirrors the Move event layout so a
+/// replay receipt is derived from the VM output, rather than its human-facing
+/// JSON sidecar.
+#[derive(Deserialize, Serialize)]
+struct ExecutionReceipt {
+    vault: AccountAddress,
+    agent: AccountAddress,
+    epoch: u64,
+    action_nonce: u64,
+    amount_in: u64,
+    amount_out: u64,
+    min_output: u64,
+    spent_after: u64,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -175,6 +195,41 @@ fn set_clock(snapshot: &mut StateSnapshot, secs: u64) -> Result<()> {
         StateValue::new_with_metadata(bcs::to_bytes(&clock)?.into(), old.metadata().clone()),
     );
     Ok(())
+}
+
+/// The execution guest refuses parents that enable V2 delayed fields.  This
+/// profile is set only while constructing a fresh local genesis; accepted
+/// parents, including sealed replay evidence, are never rewritten.
+fn disable_delayed_fields_at_genesis(values: &mut StateSnapshot) -> Result<()> {
+    let key = StateKey::on_chain_config::<Features>()?;
+    let old = values.get(&key).context("missing genesis features")?;
+    let mut features: Features = bcs::from_bytes(old.bytes())?;
+    ensure!(
+        features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+        "genesis delayed-fields feature was unexpectedly disabled"
+    );
+    features.disable(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS);
+    ensure!(
+        !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS),
+        "unable to disable delayed-fields feature"
+    );
+    values.insert(
+        key,
+        StateValue::new_with_metadata(bcs::to_bytes(&features)?.into(), old.metadata().clone()),
+    );
+    Ok(())
+}
+
+fn execution_compatible(snapshot: &StateSnapshot) -> Result<bool> {
+    let key = StateKey::on_chain_config::<Features>()?;
+    let features: Features =
+        bcs::from_bytes(snapshot.get(&key).context("missing features")?.bytes())?;
+    let state = InMemoryStateStore::new_with_state_values(snapshot.clone());
+    let environment = aptos_vm_environment::environment::AptosEnvironment::new_with_delayed_field_optimization_enabled(&state);
+    Ok(
+        !features.is_enabled(FeatureFlag::AGGREGATOR_V2_DELAYED_FIELDS)
+            && !environment.vm_config().delayed_field_optimization_enabled,
+    )
 }
 fn entry(module: &str, name: &str, args: Vec<Vec<u8>>) -> Result<EntryFunction> {
     Ok(EntryFunction::new(
@@ -524,6 +579,34 @@ fn vault_address(snapshot: &StateSnapshot, owner: &[u8]) -> Result<AccountAddres
     Ok(bcs::from_bytes(&value[0])?)
 }
 
+fn canonical_arg<T: serde::de::DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<T> {
+    let value: T = bcs::from_bytes(bytes)?;
+    ensure!(
+        bcs::to_bytes(&value)? == bytes,
+        "noncanonical transaction argument"
+    );
+    Ok(value)
+}
+
+fn execution_receipt(output: &TransactionOutput) -> Result<ExecutionReceipt> {
+    let wanted: TypeTag = "0x5a17::vault::ExecutionReceipt".parse()?;
+    let receipts: Vec<_> = output
+        .events()
+        .iter()
+        .filter(|event| event.is_v2() && event.type_tag() == &wanted)
+        .collect();
+    ensure!(
+        receipts.len() == 1,
+        "expected exactly one vault execution receipt"
+    );
+    let receipt: ExecutionReceipt = bcs::from_bytes(receipts[0].event_data())?;
+    ensure!(
+        bcs::to_bytes(&receipt)? == receipts[0].event_data(),
+        "noncanonical vault execution receipt"
+    );
+    Ok(receipt)
+}
+
 fn initialize(
     data: &Path,
     artifacts: &Path,
@@ -540,6 +623,7 @@ fn initialize(
     // The synthetic ledger funds fixed module publishers and persistent random relayer/agent accounts.
     let genesis = InMemoryStateStore::from_head_genesis();
     let mut seeded = genesis.to_btree_map();
+    disable_delayed_fields_at_genesis(&mut seeded)?;
     for account in [&assets, &flowx, &strategy, &staging] {
         let state = InMemoryStateStore::new_with_state_values(seeded);
         state.store_and_fund_account(account.clone(), 1_000_000_000, 0)?;
@@ -661,12 +745,25 @@ fn replay(dir: &Path) -> Result<Value> {
     ensure!(
         call.module() == &"0x5a17::vault".parse::<ModuleId>()?
             && call.function().as_str() == "execute_swap"
+            && call.ty_args().is_empty()
             && call.args().len() == 8,
         "not a strategy swap"
     );
-    let owner: Vec<u8> = bcs::from_bytes(&call.args()[0])?;
-    let amount: u64 = bcs::from_bytes(&call.args()[5])?;
+    let owner: Vec<u8> = canonical_arg(&call.args()[0])?;
+    ensure!(owner.len() == 20, "owner must be a raw 20-byte EVM address");
+    let expected_epoch: u64 = canonical_arg(&call.args()[1])?;
+    let expected_action_nonce: u64 = canonical_arg(&call.args()[2])?;
+    let operation: u8 = canonical_arg(&call.args()[3])?;
+    let recipient: AccountAddress = canonical_arg(&call.args()[4])?;
+    let amount: u64 = canonical_arg(&call.args()[5])?;
+    let min_output: u64 = canonical_arg(&call.args()[6])?;
+    let _: u64 = canonical_arg(&call.args()[7])?;
+    ensure!(
+        operation == 1 && amount > 0,
+        "not a strategy swap operation"
+    );
     let (version, mut snapshot) = snapshot_from_parent(&parent)?;
+    let execution_compatible = execution_compatible(&snapshot)?;
     let root = state_commitment(&snapshot)?;
     let chain_id = InMemoryStateStore::new_with_state_values(snapshot.clone())
         .get_chain_id()?
@@ -677,10 +774,24 @@ fn replay(dir: &Path) -> Result<Value> {
         "signed batch mismatch"
     );
     let before = balances_and_policy(&snapshot, &owner)?;
+    let vault = vault_address(&snapshot, &owner)?;
+    ensure!(
+        recipient == vault,
+        "swap recipient is not the isolated vault"
+    );
     let clock = StateKey::on_chain_config::<CurrentTimeMicroseconds>()?;
     let time: CurrentTimeMicroseconds =
         bcs::from_bytes(snapshot.get(&clock).context("clock")?.bytes())?;
     let native = ranvier_aptos_executor::wire::execute_serial_transition(&parent, &batch)?;
+    ensure!(
+        native.parent_version == version,
+        "native parent version mismatch"
+    );
+    ensure!(native.chain_id == chain_id, "native chain id mismatch");
+    ensure!(
+        native.parent_root == format!("{root:x}"),
+        "native parent root mismatch"
+    );
     ensure!(
         native.outputs_bcs == fs::read(dir.join("output.bcs"))?,
         "output mismatch"
@@ -693,12 +804,76 @@ fn replay(dir: &Path) -> Result<Value> {
     );
     apply_outputs(&mut snapshot, &outputs);
     let after = balances_and_policy(&snapshot, &owner)?;
+    let receipt = execution_receipt(&outputs[0])?;
+    ensure!(receipt.vault == vault, "receipt vault mismatch");
+    ensure!(receipt.agent == tx.sender(), "receipt agent mismatch");
+    ensure!(receipt.epoch == expected_epoch, "receipt epoch mismatch");
+    ensure!(
+        receipt.action_nonce == expected_action_nonce,
+        "receipt action nonce mismatch"
+    );
+    ensure!(receipt.amount_in == amount, "receipt input mismatch");
+    ensure!(
+        receipt.min_output == min_output,
+        "receipt minimum output mismatch"
+    );
+    ensure!(
+        receipt.amount_out >= receipt.min_output,
+        "receipt output below minimum"
+    );
+    ensure!(
+        receipt.spent_after >= receipt.amount_in,
+        "receipt cumulative spending is invalid"
+    );
+    let after_btc = after["btc"].as_u64().context("invalid post tBTC balance")?;
+    let before_btc = before["btc"].as_u64().context("invalid pre tBTC balance")?;
+    ensure!(
+        after_btc.checked_sub(before_btc) == Some(receipt.amount_out),
+        "receipt output does not match vault balance delta"
+    );
+    let raw_policy = view(&snapshot, "policy", vec![bcs::to_bytes(&owner)?])?;
+    ensure!(raw_policy.len() == 9, "unexpected post-swap policy result");
+    let spent_after: u64 = bcs::from_bytes(&raw_policy[3])?;
+    ensure!(
+        spent_after == receipt.spent_after,
+        "receipt cumulative spending mismatch"
+    );
+    let post_root = state_commitment(&snapshot)?;
+    ensure!(
+        native.final_root == format!("{post_root:x}"),
+        "native final root mismatch"
+    );
+    let mut execution_public = Vec::with_capacity(282);
+    execution_public.extend_from_slice(b"RVAE");
+    execution_public.push(1);
+    execution_public.push(chain_id);
+    execution_public.extend_from_slice(&version.to_be_bytes());
+    execution_public.extend_from_slice(root.as_ref());
+    execution_public.extend_from_slice(post_root.as_ref());
+    execution_public.extend_from_slice(&sha256::sha256(&signed));
+    execution_public.extend_from_slice(&sha256::sha256(&native.outputs_bcs));
+    execution_public.extend_from_slice(vault.as_ref());
+    execution_public.extend_from_slice(tx.sender().as_ref());
+    execution_public.extend_from_slice(&owner);
+    execution_public.extend_from_slice(&(time.microseconds / 1_000_000).to_be_bytes());
+    execution_public.extend_from_slice(&receipt.epoch.to_be_bytes());
+    execution_public.extend_from_slice(&receipt.action_nonce.to_be_bytes());
+    execution_public.extend_from_slice(&receipt.amount_in.to_be_bytes());
+    execution_public.extend_from_slice(&receipt.amount_out.to_be_bytes());
+    execution_public.extend_from_slice(&receipt.min_output.to_be_bytes());
+    execution_public.extend_from_slice(&receipt.spent_after.to_be_bytes());
+    ensure!(
+        execution_public.len() == 282,
+        "invalid execution public ABI length"
+    );
     Ok(json!({
         "owner": hex(&owner), "agent": evm_agent(tx.sender()),
         "executedAt": time.microseconds / 1_000_000, "gasUsed": outputs[0].gas_used(),
         "preRoot":native.parent_root, "postRoot":native.final_root,
         "txHash":format!("0x{}", sha256::sha256_hex(&signed)),
-        "amount":amount, "before":before, "after":after
+        "amount":amount, "before":before, "after":after,
+        "executionCompatible": execution_compatible,
+        "executionPublic": hex(&execution_public), "executionPublicBytes": execution_public.len()
     }))
 }
 
@@ -885,6 +1060,11 @@ fn run(data: PathBuf, artifacts: PathBuf, request: Request) -> Result<Value> {
         balances_and_policy(&snapshot, &owner)?
     };
     let head = format!("{:x}", state_commitment(&snapshot)?);
+    // Publish the canonical 32-byte Move resource-account address only when
+    // this owner already has a vault. This keeps an invalid first grant's
+    // early response unchanged, while binding all real vault operations to
+    // their isolated reserve account.
+    let vault = vault_address(&snapshot, &owner).ok();
     if request.op != "state" {
         write_atomic(&head_path, &encode_parent(meta.version, snapshot)?)?;
         save_json(&meta_path, &meta)?;
@@ -895,6 +1075,9 @@ fn run(data: PathBuf, artifacts: PathBuf, request: Request) -> Result<Value> {
     out["head"] = head.into();
     out["trustedTime"] = meta.logical_time_secs.into();
     out["profile"] = PROFILE.into();
+    if let Some(vault) = vault {
+        out["vault"] = hex(vault.as_ref()).into();
+    }
     if let Some(receipt) = receipt {
         out["receipt"] = receipt;
     }

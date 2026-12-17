@@ -1,6 +1,6 @@
 # Ranvier Autopilot
 
-Run an Ethereum-wallet mandate, a signed Move transaction through the Ranvier CLMM, a recurring agent, a replayable receipt and an optional SP1 policy proof with test-ledger settlement. The companion app lives in [ranvier-website](https://github.com/junhoyeo/ranvier-website/tree/feat/ranvier-autopilot). The API and all signing/proving processes run locally. No public deposits, external wallet funds, mainnet trading or public Subtensor settlement.
+Run an Ethereum-wallet mandate, a signed Move transaction through the Ranvier CLMM, a recurring agent, a replayable receipt and an SP1 policy or Move execution proof with optional local settlement. The companion app lives in [ranvier-website](https://github.com/junhoyeo/ranvier-website/tree/feat/ranvier-autopilot). The API and all signing/proving processes run locally. No public deposits, external wallet funds, mainnet trading or public Subtensor settlement.
 
 ## Start a lab
 
@@ -24,6 +24,18 @@ Open [the local app](http://127.0.0.1:4321/app/?runtime=http://127.0.0.1:29813).
 
 Use **Run swap**, inspect balances and the receipt, try each **Simulate attack** choice and use **Start agent** to place periodic exact-input orders. It spends at most the remaining authorized amount, not a discretionary AI trading strategy. The API host must stay up, but the browser can close. Stop scheduling to pause new orders, or sign **Revoke** to invalidate the grant in Move. Rejected swaps retain an abort code and can consume test gas from the sender. Defaults are `127.0.0.1:29813` and website port `4321`; pass `--port` and `--origin` for a different local pairing. The public website runs in demo mode only.
 
+## Pair the hosted app
+
+Build the policy prover and contracts, then start a private engine and persistent test chain with one command. Use the **exact HTTPS origin** of the deployed page you trust (no path or trailing slash). Use a fresh directory and unoccupied ports. The API, test wallet RPC and keys stay on your machine.
+
+```sh
+python3 tools/autopilot/stack.py --data target/paired --pair-origin https://your-deployment.vercel.app --pair-file target/paired/pair.secret --paired-only
+```
+
+Open `/app/?connect` on that deployment. Select **Connect engine**, use `http://127.0.0.1:29813` and paste the contents of the generated file. The file is mode 0600. The browser keeps the key in memory and sends it only in the authorization header. Allow the browser's local network prompt. Reloading disconnects the UI; it does not stop a running agent. To rotate, stop the stack, move the old pairing file out of the way and restart. A private HTTPS reverse proxy must forward the exact browser origin and authorization header and set `Host` to the loopback upstream host:port. Keep the deployment single-user. Do not expose Anvil.
+
+The stack starts the API, Anvil 31337 and the supervised proof worker. `--api-port` and `--rpc-port` change the listening ports (defaults 29813 and 18545). Stop with Ctrl-C. Reuse the same data directory, RPC port, guest and funding mode to resume.
+
 ## Prove and settle
 
 In two more terminals in the Ranvier checkout, keep the same data directory and Anvil chain:
@@ -40,9 +52,39 @@ Omit `--rpc` for proof only. `--once` processes the current queue; `--prepare-on
 3. The bounded CPU worker uses the pinned SP1 SDK and verifies the proof. The optional local Anvil adapter deploys the stock verifier, an operator-published receipt registry and a synthetic per-vault ledger, rejects changed public bytes and proof bytes, checks the previous balances, settles each digest once and reads back both balances. Only `settled-local` indicates this local operation. It transfers no ERC-20 or real assets. The publisher is trusted for the native evidence and epoch terms. If a process is interrupted during submission, reconcile the local contract and journal before resuming. No automatic rebroadcast of ambiguous sends.
 4. Inspect `GET /api/v1/state` and `GET /api/v1/receipts/{id}`. Trade IDs are SHA-256 of the signed BCS, not public Aptos explorer hashes. `events` lists the latest 100; stable numeric IDs access older receipts. A queued job without a worker remains queued.
 
+## Move execution receipts and token reserves
+
+Build once using the same toolchains as above plus `riscv64-unknown-elf-gcc` and binutils:
+
+```sh
+python3 tools/autopilot/build.py --aptos /path/to/aptos --upstream /path/to/aptos-core --sp1-rustc /path/to/rv64/bin/rustc --execution
+python3 tools/autopilot/stack.py --data target/reserved-lab --reserve
+```
+
+Add the pairing flags from above for a hosted app. Every mode has a separate data directory. `--execution` on the stack uses the full guest with a synthetic ledger; `--reserve` implies `--execution` and also requires on-chain test-token deposits. New genesis snapshots turn off delayed fields before publication. Old snapshots are never rewritten; use the policy prover for an older lab.
+
+- Sign the grant using a **test wallet** on chain ID 1. The reserve mode automatically deploys the stock verifier, execution ledger, reserve and two fixed-supply test tokens to loopback Anvil. The operator provides gas on Anvil; the maker escrows 0.30 tBTC. The owner receives exactly 20,000 tUSDC and 0.06 tBTC on the private chain. The matching Move balances are staged and trading is disabled pending the deposit.
+- Add your local Anvil RPC (`http://127.0.0.1:18545`, chain ID 31337, symbol ETH) to your wallet. On Anvil use **Fund vault** for two exact token approvals and one deposit. Only your wallet submits these transactions. Return to chain ID 1 for the Move controls. The worker submits successful swaps in SQLite order. With a reserve, another trade cannot run until the balances match settlement.
+- For exit, stop the schedule and wait for pending trades. On Anvil, **Close vault** freezes the execution ledger permanently. **Withdraw** sends its last settled balances to the fixed owner. The maker can independently call `exitMaker()` on the reserve to claim the remaining tokens. Neither party can redirect payouts. If the other deposit never arrives, the maker can call `cancelUnmatchedMaker()`; the owner can freeze and call `cancelUnmatchedOwner()`. Addresses are in `anvil-execution.json`. A freeze outside the app while a proof is pending prevents its settlement; the frozen ledger alone determines the claim.
+
+The [execution guest](../../proofs/autopilot-execution/README.md) replays a signed singleton Move batch, checks its successful vault event, and commits an independent 282-byte RVAE statement. The host compares the public bytes against native replay, proves with SP1 and verifies the Groth16 proof before submission. On Anvil the operator pins the parent snapshot for each trade (the lab clock advances between transactions). The [execution ledger](../../contracts/tao-proof/src/AutopilotExecution.sol) verifies that program key, receipt binding, epoch, nonce and spending before applying balances. This proves a transition from the supplied snapshot, not ancestry or public-chain finality. Test tokens have no external backing.
+
+Use `policy.py --execution --data DIR --prepare-only` to replay and inspect without proving. The execution queue and proof bundles live in `execution-jobs/` and `execution/` separately from `jobs/` and `policy/`. Queued work is not a proof. The app reports both under `proofs` and lets you download a public receipt. Do not share your private workspace.
+
 ## Full Move v3 boundary
 
 The separate `proof_worker.py` imports **operator-pinned private v3 captures only**. It never converts Autopilot lab inputs to v3 and skips `kind: policy`. Use `python3 tools/autopilot/proof_worker.py --data target/v3-lab --print-contract` for the manifest. Supply a pre-authorized single-user Execute envelope (no deposits or forced prefix), the [private v3 capture](../v3-integration-native/src/main.rs), matching signed-transaction and execution digests, and the source-pinned [recursive runner](../../proofs/settlement-aggregator-host/README.md). Private submission additionally requires the original [checked private-chain deployment](../recursive-integration/README.md) and its Python dependencies. This adapter never claims GRANDPA finality. The strategy market, authenticated time and multi-asset exit policy require a separately qualified v3 profile before this path could settle real trades. Test-asset receipts cannot unlock TAO.
+
+## Verify a downloaded receipt
+
+Use Foundry and the built SP1 verifier artifact (`forge build --root contracts/tao-proof upstream/src/v6.1.0/SP1VerifierGroth16.sol`). No running API, account, or external RPC is required.
+
+```sh
+python3 tools/autopilot/verify.py ../ranvier-website/site/app/verified-swap.json
+python3 tools/autopilot/verify.py /path/to/ranvier-receipt-2.json --kind execution
+```
+
+The verifier checks the selected public statement against the trade, deploys a fresh verifier to a temporary loopback Anvil chain, and requires proof verification to pass and both mutated inputs to revert. It pins the known policy and execution keys. For a different trusted build, pass `--expected-key` derived independently from the reviewed guest, never copied from an untrusted download. A policy receipt binds the archive but proves only policy arithmetic; an execution receipt proves the transition from its supplied parent. Neither authenticates unrelated JSON metadata or establishes L1 inclusion.
 
 ## Verify
 

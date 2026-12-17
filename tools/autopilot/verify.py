@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Verify a downloaded proof against pinned keys using a disposable Anvil chain."""
+
+import argparse
+import json
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+
+from engine import PROFILE, USDC
+from policy import EVIDENCE_FILES, anvil_client, check, policy_statement, verify_export
+from stack import rpc_ready, stop, wait_ready
+
+KEYS = {
+    "policy": "0x00d4ec2fc1f2f6ced747e63944892dbc782cd62a8dea6e9e0f3c4062c27cf31d",
+    "execution": "0x00f8d064e9ea00246f46cb053e8a662eb640c71d23a083f734edd7a74d234ee8",
+}
+
+
+def statement(receipt, kind, program_key):
+    if "event" in receipt:
+        check(receipt["profile"] == PROFILE, "Unsupported archive profile")
+        proof, event = receipt, receipt["event"]
+        for name in ("txHash", "preRoot", "postRoot"):
+            check(receipt[name] == event[name], "Archive and event disagree: " + name)
+    else:
+        proof = receipt["proofs"][kind]
+        check(proof["kind"] == kind and proof["status"] == "proven", "A completed proof is required")
+        event = {
+            key: value
+            for key, value in receipt.items()
+            if key not in ("id", "proof", "proofs", "artifacts", "settlement")
+        }
+    check(event["ok"] is True and event["type"] == "swap", "Not a successful swap")
+    check(proof["programKey"] == program_key, "Unexpected program key")
+    values = bytes.fromhex(proof["publicValues"].removeprefix("0x"))
+    seal = bytes.fromhex(proof["proofBytes"].removeprefix("0x"))
+    check(len(seal) == 356, "Wrong Groth16 proof length")
+    artifacts = receipt["artifacts"]
+    check(set(artifacts) == set(EVIDENCE_FILES), "Incomplete artifact hashes")
+    check(event["txHash"] == "0x" + artifacts["signed-transaction.bcs"], "Wrong signed transaction")
+    if kind == "policy":
+        check(values == policy_statement(event, artifacts), "The policy statement differs from the download")
+    else:
+        check(len(values) == 282 and values[:6] == b"RVAE\x01\x04", "Not a local RVAE receipt")
+        before, after = event["before"], event["after"]
+        for start, end, want in (
+            (14, 46, event["preRoot"]),
+            (46, 78, event["postRoot"]),
+            (78, 110, event["txHash"]),
+            (110, 142, artifacts["output.bcs"]),
+            (174, 206, before["agent"]),
+            (206, 226, before["owner"]),
+        ):
+            check(values[start:end].hex() == want.removeprefix("0x"), "Wrong execution identity")
+        if before.get("vault"):
+            check(before["vault"] == "0x" + values[142:174].hex(), "Wrong execution vault")
+        for pos, num in (
+            (226, event["executedAt"]),
+            (234, before["epoch"]),
+            (242, before["actionNonce"]),
+            (250, event["amount"]),
+            (258, event["output"]),
+            (274, after["used"] * USDC),
+        ):
+            check(int.from_bytes(values[pos : pos + 8], "big") == num, "Wrong execution value")
+        check(
+            before["usdc"] - after["usdc"] == event["amount"]
+            and after["btc"] - before["btc"] == event["output"],
+            "Wrong balance delta",
+        )
+    return values, seal, event["txHash"]
+
+
+def verify(receipt, kind="policy", expected_key=None):
+    key = expected_key or KEYS[kind]
+    values, seal, transaction = statement(receipt, kind, key)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    with tempfile.TemporaryDirectory() as directory:
+        out = Path(directory)
+        (out / "public-values.bin").write_bytes(values)
+        (out / "solidity-proof.bin").write_bytes(seal)
+        process = subprocess.Popen(
+            [
+                "anvil",
+                "--silent",
+                "--no-cors",
+                "--host",
+                "127.0.0.1",
+                "--chain-id",
+                "31337",
+                "--port",
+                str(port),
+            ]
+        )
+        try:
+            wait_ready(process, lambda: rpc_ready(port), "Receipt verifier")
+            rpc = f"http://127.0.0.1:{port}"
+            _, _, _, deploy = anvil_client(rpc)
+            verifier = deploy("SP1VerifierGroth16", "SP1Verifier")
+            verify_export(rpc, verifier, key, out)
+        finally:
+            stop([process])
+    return transaction
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("receipt", type=Path)
+    parser.add_argument("--kind", choices=KEYS, default="policy")
+    parser.add_argument(
+        "--expected-key", help="Program key derived independently from your trusted guest ELF"
+    )
+    args = parser.parse_args()
+    try:
+        tx_hash = verify(json.loads(args.receipt.read_text()), args.kind, args.expected_key)
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        parser.error(f"Receipt not verified: {error}")
+    print(f"Verified SP1 {args.kind} statement for {tx_hash}; changed proof and public values rejected.")

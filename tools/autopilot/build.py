@@ -69,7 +69,26 @@ def build(aptos: str, upstream: Path, output: Path, offline: bool):
             fresh.rename(dest)
 
 
-def build_prover(compiler: Path, offline: bool):
+def prepare_overlays(upstream: Path, cache: Path | None):
+    """Reuse the repository's hash-checked Move VM overlays across Cargo cache versions."""
+    with tempfile.TemporaryDirectory() as tmp:
+        staging = Path(tmp)
+        if not (ROOT / ".chain184-guest").exists():
+            caches = [cache] if cache else sorted((Path.home() / ".cargo/registry/cache").glob("index.*"))
+            for name in ("rand-0.7.3", "rand_core-0.5.1", "ring-0.16.20", "jsonwebtoken-8.3.0"):
+                archive = name + ".crate"
+                source = next((folder / archive for folder in caches if (folder / archive).is_file()), None)
+                if not source:
+                    raise SystemExit(f"Missing {archive}; set --registry-cache to a populated Cargo cache")
+                shutil.copyfile(source, staging / archive)
+        subprocess.run(
+            [sys.executable, ROOT / "proofs/general-move-v3/prepare_overlays.py", upstream, staging],
+            cwd=ROOT,
+            check=True,
+        )
+
+
+def build_prover(compiler: Path, offline: bool, execution=False):
     """Use an isolated compiler, never replace the user's rustup configuration."""
     cargo = ["cargo", "+1.97.1", "build", "--release", "--locked"]
     if offline:
@@ -80,7 +99,15 @@ def build_prover(compiler: Path, offline: bool):
         "CARGO_PROFILE_RELEASE_DEBUG": "0",
         "CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "3"),
     }
-    guest = ROOT / "proofs/autopilot-policy"
+    name = "autopilot-execution" if execution else "autopilot-policy"
+    guest = ROOT / "proofs" / name
+    if execution:
+        env.update(
+            CC_riscv64im_succinct_zkvm_elf="riscv64-unknown-elf-gcc",
+            CFLAGS_riscv64im_succinct_zkvm_elf="-march=rv64im -mabi=lp64",
+            AR_riscv64im_succinct_zkvm_elf="riscv64-unknown-elf-ar",
+            RANLIB_riscv64im_succinct_zkvm_elf="riscv64-unknown-elf-ranlib",
+        )
     host = ROOT / "proofs/settlement-aggregator-host"
     flags = [
         f"--remap-path-prefix={ROOT}=/ranvier",
@@ -107,9 +134,7 @@ def build_prover(compiler: Path, offline: bool):
             "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags),
         },
     )
-    subprocess.run(
-        [*cargo, "--bin", "autopilot-policy", "--target-dir", host / "target"], cwd=host, check=True, env=env
-    )
+    subprocess.run([*cargo, "--bin", name, "--target-dir", host / "target"], cwd=host, check=True, env=env)
     subprocess.run(
         [
             "forge",
@@ -119,16 +144,19 @@ def build_prover(compiler: Path, offline: bool):
             *(["--offline"] if offline else []),
             "src/AutopilotReceipts.sol",
             "src/AutopilotMarket.sol",
+            "src/AutopilotExecution.sol",
+            "src/AutopilotReserve.sol",
+            "src/AutopilotTestToken.sol",
             "upstream/src/v6.1.0/SP1VerifierGroth16.sol",
         ],
         cwd=ROOT,
         check=True,
     )
-    directory = ROOT / "target/autopilot-policy"
+    directory = ROOT / "target" / name
     directory.mkdir(parents=True, exist_ok=True)
     for src in [
-        guest / "target" / TARGET / "release/ranvier-autopilot-policy",
-        host / "target/release/autopilot-policy",
+        guest / "target" / TARGET / "release" / ("ranvier-" + name),
+        host / "target/release" / name,
     ]:
         tmp = directory / (src.name + ".tmp")
         shutil.copy2(src, tmp)
@@ -145,7 +173,13 @@ def main():
     parser.add_argument(
         "--sp1-rustc", type=Path, help="Also build the RV64 policy proof worker and Anvil verifier"
     )
+    parser.add_argument("--execution", action="store_true", help="Also build the full Move execution prover")
+    parser.add_argument(
+        "--registry-cache", type=Path, help="Cargo archive directory for the RV64 Move overlays"
+    )
     args = parser.parse_args()
+    if args.execution and not args.sp1_rustc:
+        parser.error("--execution requires --sp1-rustc")
     upstream = args.upstream or next(
         (Path.home() / ".cargo/git/checkouts").glob("aptos-core-*/e33e3c1"), None
     )
@@ -170,6 +204,9 @@ def main():
         )
     if args.sp1_rustc:
         build_prover(args.sp1_rustc, args.offline)
+        if args.execution:
+            prepare_overlays(upstream.resolve(), args.registry_cache)
+            build_prover(args.sp1_rustc, args.offline, execution=True)
 
 
 if __name__ == "__main__":

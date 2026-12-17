@@ -72,6 +72,21 @@ class Integration(unittest.TestCase):
             self.assertEqual(len(jobs), 1)
             job = json.loads(jobs[0].read_text())
             self.assertEqual(len(prepare(data, job)), 152)
+            execution_path, execution = next(ordered_jobs(data, execution=True))
+            statement = prepare(data, execution, execution=True)
+            self.assertEqual((len(statement), statement[:5]), (282, b"RVAE\x01"))
+            self.assertEqual(statement[78:110].hex(), job["txHash"][2:])
+            self.assertEqual(int.from_bytes(statement[274:], "big"), 100_000_000)
+            self.assertEqual(execution["kind"], "execution")
+            self.assertEqual(api.receipt(2)["proof"]["kind"], "execution")
+            self.assertEqual(api.receipt(2)["proofs"]["policy"]["status"], "queued")
+            execution["event"]["txHash"] = "0x" + "00" * 32
+            execution_path.write_text(json.dumps(execution))
+            with self.assertRaises(Invalid):
+                api.receipt(2)
+            with self.assertRaisesRegex(ValueError, "Changed queued transaction"):
+                list(ordered_jobs(data, execution=True))
+            execution_path.unlink()
             changed = copy.deepcopy(job)
             changed["event"]["after"]["btc"] += 1
             with self.assertRaisesRegex(ValueError, "Replay state mismatch"):

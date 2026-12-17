@@ -198,7 +198,8 @@ def action(state, body):
 class Engine:
     """SQLite is the commit point for the new VM head, receipt and durable outbox."""
 
-    def __init__(self, data, binary=NATIVE, packages=ARTIFACTS):
+    def __init__(self, data, binary=NATIVE, packages=ARTIFACTS, *, reserve=None):
+        self.reserve = reserve
         self.data = Path(data).resolve()
         self.binary, self.packages = Path(binary).resolve(), Path(packages).resolve()
         self.data.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -220,7 +221,19 @@ class Engine:
         """)
         with self.lock, self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
-            if not self.conn.execute("SELECT 1 FROM vault").fetchone():
+            self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS runtime_mode (id INTEGER PRIMARY KEY CHECK(id=1), reserved INTEGER NOT NULL)"
+            )
+            mode = self.conn.execute("SELECT reserved FROM runtime_mode").fetchone()
+            fresh = not self.conn.execute("SELECT 1 FROM vault").fetchone()
+            if not mode:
+                require(fresh or reserve is None, "A reserve must start on a fresh ledger")
+                self.conn.execute("INSERT INTO runtime_mode VALUES(1,?)", (int(reserve is not None),))
+            else:
+                require(
+                    bool(mode[0]) == (reserve is not None), "Restart the ledger in its original reserve mode"
+                )
+            if fresh:
                 instance = "0x" + secrets.token_hex(32)
                 init = self._native({"op": "init", "instance": instance})
                 state = dict(
@@ -299,19 +312,36 @@ class Engine:
     def _event(self, item):
         row_id, job_id, payload = item
         result = {"id": row_id, **json.loads(payload)}
-        path = self.data / "jobs" / (job_id + ".json")
-        if not result["ok"] or result["type"] != "swap":
-            result["proof"] = {"status": "not-requested"}
-        elif not path.exists():
-            result["proof"] = {"status": "queued", "kind": "policy"}
-        else:
-            job = json.loads(path.read_text())
-            result["proof"] = {"kind": "policy", "status": job["status"]}
-            if job.get("error"):
-                result["proof"]["error"] = job["error"][:200]
-            for key in ("evidenceDigest", "publicValues", "programKey", "proofBytes", "settlement"):
-                if key in job:
-                    result["proof"][key] = job[key]
+        proofs = {}
+        if result["ok"] and result["type"] == "swap":
+            for kind, queue in (("policy", "jobs"), ("execution", "execution-jobs")):
+                path = self.data / queue / (job_id + ".json")
+                if not path.is_file():
+                    continue
+                job = json.loads(path.read_text())
+                require(
+                    job["id"] == job_id and job["kind"] == kind and job["event"] == json.loads(payload),
+                    "Receipt identity mismatch",
+                )
+                proof = {"kind": kind, "status": job["status"]}
+                if job.get("error"):
+                    proof["error"] = job["error"][:200]
+                for key in ("evidenceDigest", "publicValues", "programKey", "proofBytes", "settlement"):
+                    if key in job:
+                        proof[key] = job[key]
+                proofs[kind] = proof
+            manifest = self.data / "evidence" / job_id / "proof-input.json"
+            if manifest.is_file():
+                result["artifacts"] = {
+                    name: digest
+                    for name, digest in json.loads(manifest.read_text())["artifacts"].items()
+                    if name
+                    in ("parent.bcs", "batch.bcs", "output.bcs", "signed-transaction.bcs", "receipt.json")
+                }
+            if not proofs:
+                proofs["policy"] = {"status": "queued", "kind": "policy"}
+        result["proofs"] = proofs
+        result["proof"] = proofs.get("execution") or proofs.get("policy") or {"status": "not-requested"}
         result["settlement"] = result["proof"].get("settlement", {"status": "not-submitted"})
         return result
 
@@ -326,8 +356,10 @@ class Engine:
                     "SELECT id,job_id,payload FROM events ORDER BY id DESC LIMIT 100"
                 )
             ]
+            head = self._head()
             return {
-                **self._head(),
+                **head,
+                "reserve": self.reserve.state(head) if self.reserve else None,
                 "automatic": bool(active),
                 "intervalSeconds": interval,
                 "nextRun": due or None,
@@ -358,6 +390,8 @@ class Engine:
             }
 
     def _execute(self, previous, req, automatic):
+        if self.reserve and req["op"] not in ("revoke", "grant"):
+            self.reserve.require_active(previous)
         job_id = secrets.token_hex(32)
         raw = self._native({**req, "id": job_id})
         tx = raw["receipt"]
@@ -436,6 +470,8 @@ class Engine:
                     require(type(start) is bool, "Invalid scheduler setting")
                     delay = uint(body.get("intervalSeconds"), "cadence", 5, 86400)
                     if start:
+                        if self.reserve:
+                            self.reserve.require_active(previous)
                         require(self._can_run(previous), "No active mandate with available budget")
                     self.conn.execute(
                         "UPDATE vault SET automatic=?, interval_seconds=?, next_run=?, last_error=NULL",
@@ -448,6 +484,8 @@ class Engine:
                     index = self._execute(previous, req, False)
                 self.conn.execute("INSERT INTO requests VALUES(?,?,?)", (key, content, encoded(index)))
             self.flush()
+            if self.reserve and route == "mandates":
+                self.reserve.state(self._head(), provision=True)
             return {**self.state(), "submittedId": index}
 
     @staticmethod
@@ -473,6 +511,14 @@ class Engine:
                 if not self._can_run(state):
                     self.conn.execute("UPDATE vault SET automatic=0,next_run=0")
                     return
+                if self.reserve:
+                    reserve = self.reserve.state(state)
+                    if reserve["stage"] != "active":
+                        self.conn.execute("UPDATE vault SET automatic=0,next_run=0")
+                        return
+                    if reserve["pending"]:
+                        self.conn.execute("UPDATE vault SET next_run=?", (int(time.time()) + interval,))
+                        return
                 self.conn.execute("UPDATE vault SET next_run=?", (int(time.time()) + interval,))
                 self._execute(
                     state,
