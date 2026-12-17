@@ -1,0 +1,88 @@
+{
+  "chainId": 31337,
+  "execution": {
+    "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+    "settlement": {
+      "block": 23,
+      "blockHash": "0x29b38011f5d9bf4ac5141b8b0c782f2cf393c7008b998411832c62e2bcf2ebf1",
+      "transaction": "0xef48adb22f101a9799968c89221082e93b7d209490e5799adcfedf9de0890589"
+    }
+  },
+  "journal": {
+    "head": "0x745c2c8d1b307b14610a42b8fe6541c19835aa72cf5081e8e7756b6c38f73f4c",
+    "owner": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+    "records": [
+      {
+        "code": "OK",
+        "txHash": "0x6d31c1f71612dd737eb505cc8ed4a0c2306177696ead85463a5237757f4a6dd8",
+        "type": "grant",
+        "walletDigest": "0x3bc8f1ef5649198d40a500efd481fb969b38a6698f6bc7c8c744c4ebc3f98867"
+      },
+      {
+        "amount": 500000000,
+        "code": "E_TRADE_CAP",
+        "txHash": "0x0dd38f073f1cf0787a624b1b1af666009fc67d0241d2216f98f24083dc56d9db",
+        "type": "limit"
+      },
+      {
+        "amount": 100000000,
+        "code": "OK",
+        "output": 124937,
+        "txHash": "0xaf645b3eb58da08016aed10c606da7b8e6c59736a5d53f6daffb6e30000d096e",
+        "type": "swap"
+      }
+    ],
+    "testFundingReplayed": false,
+    "vault": "0x1b61e4113153caf31542f3064aaa549c30a1f93c19163c29946e707fe2d176cb"
+  },
+  "lifecycle": {
+    "makerExit": {
+      "block": 26,
+      "blockHash": "0xb1ff14ab7417b04e415bf315e9432a26a6b786712e50f6e9be7cc4ccf2d38253",
+      "btc": 29875063,
+      "transaction": "0x8b2612a66f73ca98b658fd896c426bc8c1900bb119c05342521aa0fa56720304",
+      "usdc": 100000000
+    },
+    "makerFunding": {
+      "block": 8,
+      "blockHash": "0x1ca40ca94643b5a0e90d29857611285366100da87d49c588a9ec6cba8f6946f2",
+      "btc": 30000000,
+      "transaction": "0x9c16f368eb08cf93812e9ba38877886cc4228653af411e2474b78a03529676e6"
+    },
+    "ownerExit": {
+      "block": 25,
+      "blockHash": "0xeebc302c9558df6d080f345b9b71d314a2d53d0ab6375e5e8b6f12b45df226c9",
+      "btc": 6124937,
+      "transaction": "0x99b057a5ed55deab944de201d4c18fff7ba034958faf7ff35a68ccf70a505157",
+      "usdc": 19900000000
+    },
+    "ownerFunding": {
+      "block": 21,
+      "blockHash": "0x9f88c4d343f0458d5db0c51a381dfe736f0961b3aa2e7b9d9864db691f95a853",
+      "btc": 6000000,
+      "transaction": "0x3767622e6d8af5338981513d5741023ceec3d12ac04ee2e5d3aa814d942fbb31",
+      "usdc": 20000000000
+    }
+  },
+  "maker": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+  "owner": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+  "profile": "anvil-fixed-supply-test-reserve",
+  "proof": {
+    "programKey": "0x00f8d064e9ea00246f46cb053e8a662eb640c71d23a083f734edd7a74d234ee8",
+    "transaction": "0xaf645b3eb58da08016aed10c606da7b8e6c59736a5d53f6daffb6e30000d096e"
+  },
+  "reserve": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+  "supply": {
+    "btc": 36000000,
+    "reserve": {
+      "btc": 0,
+      "usdc": 0
+    },
+    "usdc": 20000000000
+  },
+  "tokens": {
+    "btc": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+    "usdc": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+  },
+  "version": 1
+}

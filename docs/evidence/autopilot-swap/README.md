@@ -24,9 +24,25 @@ The CPU run took 12,016 seconds including setup. The supervisor recorded exit co
 
 The [Forge test](../../../contracts/tao-proof/test/AutopilotExecutionProof.t.sol) exercises the actual execution proof against a funded test-token reserve and a separate chain-42 registry. It checks rejection of wrong public values, altered seal, missing maker funding and replay. The owner and maker withdraw the exact post-trade balances, draining both test tokens. This reserve exercise is a contract test, separate from the private chain ledger.
 
+## Wallet deposit, scheduled order and withdrawal
+
+[Open the recorded trade](https://ranvier-network.vercel.app/app/#funded) or download its [execution proof](funded-execution.json) and [public lifecycle report](funded-lifecycle.json). These are a **different** signed Move transaction and an isolated Anvil ledger. The browser test used disposable test wallets and real token approvals. One wallet signed a 100 tUSDC mandate, deposited 20,000 tUSDC and 0.06 tBTC, and saw a 500 tUSDC request abort with `E_TRADE_CAP` and no budget consumption. The agent made one 100 tUSDC purchase after logout. The second wallet never funded a reserve or spent its budget.
+
+| Action | Chain / block | Result |
+| --- | --- | --- |
+| Maker and owner deposits | Anvil 8 and 21 | 20,000 tUSDC and 0.36 tBTC, including 0.30 tBTC maker liquidity |
+| Agent execution | Move `0xaf645b3e…d096e` | 124,937 tBTC units for 100 tUSDC, above the minimum 124,375 |
+| Automated settlement | Anvil 23 | `0xef48adb22f101a9799968c89221082e93b7d209490e5799adcfedf9de0890589` |
+| Owner withdrawal | Anvil 25 | 19,900 tUSDC and 0.06124937 tBTC |
+| Maker withdrawal | Anvil 26 | 100 tUSDC and 0.29875063 tBTC; both reserve balances zero |
+
+The supervisor recorded 11,845 seconds, exit code 0 and unchanged inputs. The SDK, Solidity and browser verified the 282-byte RVAE statement and 356-byte seal. Chrome checked the settlement through the wallet, recovered the owner's balances and rejected duplicate claims. The [lifecycle checker](../../../tools/autopilot/funded_lifecycle.py) matched the deposit and withdrawal calls, token transfers, claim amounts and both supplies. Run `python3 tools/autopilot/verify.py docs/evidence/autopilot-swap/funded-execution.json --kind execution` to independently check the Move proof. Only the original Anvil history can confirm the local settlement and payouts; they are not part of the SP1 statement.
+
+This trial used the earlier reserve contract. The original wallet grant, denial and trade were independently replayed, but the initial Move test mints had not been retained (`journal.testFundingReplayed: false`). The two Anvil deposits were verified separately. The trial predates independent grant registration on Anvil; the following replay checks that newer path.
+
 ### Replay with a registered grant
 
-[Mandated replay](mandated-replay.json) and [the two-sided lifecycle](mandated-lifecycle.json) cover a separate, disposable Anvil deployment. The test registered the original consumed EIP-712 grant for the same signed Move swap. Anvil's local test controls acted as the fixture owner for token funding and withdrawal. This does not claim a new wallet signature. The two funding calls were in blocks 8 and 13, settlement in 15, and owner and maker exits in 17 and 18. The two balances add to the initial fixed supply: 20,000 tUSDC and 0.36 tBTC. Neither token remained in the reserve.
+[Mandated replay](mandated-replay.json) and [the two-sided lifecycle](mandated-lifecycle.json) cover a separate, disposable Anvil deployment. The test registered the original consumed EIP-712 grant for the first archived swap (`0x6dda5658…2cbc`). Anvil's local test controls acted as the fixture owner for token funding and withdrawal. This does not claim a new wallet signature. The two funding calls were in blocks 8 and 13, settlement in 15, and owner and maker exits in 17 and 18. The two balances add to the initial fixed supply: 20,000 tUSDC and 0.36 tBTC. Neither token remained in the reserve.
 
 The browser re-read the registration, settlement and deployed code at block 15 after both exits and an Anvil restart. Both worker modes also restored a deliberately interrupted receipt in disposable copies of the execution journal without moving the chain past block 18. To check the Move proof without that chain, use [Verify a saved swap](https://ranvier-network.vercel.app/app/#verify) or run `python3 tools/autopilot/verify.py docs/evidence/autopilot-swap/mandated-replay.json --kind execution`. Only the Move statement and seal are independently verifiable from that file. The local transaction references are observations, not public inclusion proofs. The [operator instructions](../../../tools/autopilot/README.md#verify-a-downloaded-receipt) describe how to reproduce the checks on your own ledger.
 
