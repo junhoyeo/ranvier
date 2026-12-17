@@ -99,23 +99,27 @@ def register(data, state, config, operator, call, binary=NATIVE):
         "Settlement and wallet EIP-712 digests differ",
     )
     expected = {"epoch": epoch, "market": market, "digest": digest, "moveTxHash": raw["txHash"]}
+    observed = int(call(market, "authorizedEpoch()(uint64)"), 0)
+    lookup_only = observed == epoch
     if path.exists():
         prior = json.loads(path.read_text())
         require(
-            prior.get("status") == "authorized-local" and all(prior[k] == v for k, v in expected.items()),
+            prior.get("status") in ("authorized-local", "submitting")
+            and all(prior[k] == v for k, v in expected.items()),
             "Inspect the previous mandate delivery before retrying",
         )
         require(
-            call(market, "mandateDigest()(bytes32)") == digest
-            and int(call(market, "authorizedEpoch()(uint64)"), 0) == epoch,
+            lookup_only and call(market, "mandateDigest()(bytes32)") == digest,
             "Existing mandate delivery differs from ledger",
         )
-        return
-    require(int(call(market, "authorizedEpoch()(uint64)"), 0) < epoch, "Unexpected existing authorization")
-    atomic_json(path, {**expected, "status": "submitting"})
-    result = check_wallet(
-        {**request, "deployment": {"rpc": config["rpc"], "market": market, "operator": operator}}
-    )
+        if prior["status"] == "authorized-local":
+            return
+    else:
+        require(observed <= epoch, "Unexpected existing authorization")
+        if not lookup_only:
+            atomic_json(path, {**expected, "status": "submitting"})
+    deployment = {"rpc": config["rpc"], "market": market, "operator": operator, "lookupOnly": lookup_only}
+    result = check_wallet({**request, "deployment": deployment})
     require(
         result["digest"] == digest
         and call(market, "mandateDigest()(bytes32)") == digest
