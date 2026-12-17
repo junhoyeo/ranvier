@@ -66,27 +66,30 @@ def wait_ready(process, predicate, label, timeout=20):
     raise RuntimeError(f"Timed out waiting for {label}")
 
 
-def stop(processes, worker=None, timeout=8):
-    """Stop owned children, first interrupting the worker group so its prover can clean up."""
-    if worker is not None and worker.poll() is None:
+def stop(processes, worker=None, sidecars=(), timeout=8):
+    """Stop owned children, interrupting all worker groups before API/Anvil."""
+    workers = [candidate for candidate in (worker, *sidecars) if candidate is not None]
+    for candidate in workers:
+        if candidate.poll() is not None:
+            continue
         try:
-            os.killpg(worker.pid, signal.SIGINT)
-            worker.wait(timeout=min(timeout, 5))
+            os.killpg(candidate.pid, signal.SIGINT)
+            candidate.wait(timeout=min(timeout, 5))
         except ProcessLookupError:
             # Unit tests and older launchers may supply an owned worker outside its own session.
-            worker.terminate()
-            worker.wait(timeout=min(timeout, 5))
+            candidate.terminate()
+            candidate.wait(timeout=min(timeout, 5))
         except subprocess.TimeoutExpired:
             try:
-                os.killpg(worker.pid, signal.SIGTERM)
-                worker.wait(timeout=2)
+                os.killpg(candidate.pid, signal.SIGTERM)
+                candidate.wait(timeout=2)
             except (ProcessLookupError, subprocess.TimeoutExpired):
                 try:
-                    os.killpg(worker.pid, signal.SIGKILL)
+                    os.killpg(candidate.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                worker.wait()
-    live = [process for process in processes if process is not worker and process.poll() is None]
+                candidate.wait()
+    live = [process for process in processes if process not in workers and process.poll() is None]
     for process in reversed(live):
         process.terminate()
     deadline = time.monotonic() + timeout
@@ -168,7 +171,49 @@ def commands(args):
         worker_command += ["--elf", args.elf]
     if args.execution:
         worker_command.append("--execution")
-    return anvil_command, server_command, worker_command
+    native_workers = []
+    if args.native_chain:
+        kind = "execution" if args.execution else "policy"
+        common = [args.native_chain, args.native_deployment, args.data, "--kind", kind]
+        if args.wallet_origin:
+            common.append("--fleet")
+        prefix = ["uv", "run", "--offline"]
+        native_workers.append(
+            [*prefix, ROOT / "tools/autopilot/native_receipts.py", "worker", *common, "--settle-market"]
+        )
+        if args.native_verifier:
+            native_workers.append(
+                [
+                    *prefix,
+                    ROOT / "tools/autopilot/finalize_jobs.py",
+                    *common,
+                    "--verifier",
+                    args.native_verifier,
+                ]
+            )
+    return anvil_command, server_command, worker_command, native_workers
+
+
+def validate_native_sidecar(args):
+    """Accept only an explicit local private-chain deployment pair."""
+    if bool(args.native_chain) != bool(args.native_deployment):
+        raise RuntimeError("--native-chain and --native-deployment must be supplied together")
+    if args.native_verifier and not args.native_chain:
+        raise RuntimeError("--native-verifier requires --native-chain and --native-deployment")
+    if not args.native_chain:
+        return
+    if args.native_verifier and (
+        not args.native_verifier.is_file() or not os.access(args.native_verifier, os.X_OK)
+    ):
+        raise RuntimeError("--native-verifier must be an executable Frontier verifier")
+    if args.reserve:
+        raise RuntimeError("--native-chain is incompatible with --reserve")
+    for directory, marker, option in (
+        (args.native_chain, "native-chain.json", "--native-chain"),
+        (args.native_deployment, "board.json", "--native-deployment"),
+    ):
+        if not directory.is_dir() or not (directory / marker).is_file():
+            raise RuntimeError(f"{option} must be an existing directory containing {marker}")
 
 
 def run(args):
@@ -178,37 +223,51 @@ def run(args):
         raise RuntimeError("--paired-only requires --pair-origin and --pair-file")
     if args.api_port == args.rpc_port:
         raise RuntimeError("API and RPC ports must differ")
+    validate_native_sidecar(args)
     free_port(args.api_port)
     free_port(args.rpc_port)
     args.data.mkdir(mode=0o700, parents=True, exist_ok=True)
     processes = []
     worker = None
+    sidecars = []
     try:
-        anvil_command, server_command, worker_command = commands(args)
+        anvil_command, server_command, worker_command, sidecar_commands = commands(args)
         processes.append(subprocess.Popen(anvil_command, stdout=subprocess.DEVNULL))
         wait_ready(processes[-1], lambda: rpc_ready(args.rpc_port), "Anvil")
         processes.append(subprocess.Popen(server_command))
         wait_ready(processes[-1], lambda: api_ready(args.api_port), "Autopilot API", timeout=90)
         worker = subprocess.Popen(worker_command, start_new_session=True)
         processes.append(worker)
+        # Sidecars only begin after the loopback API has passed readiness. A
+        # failure is deliberately non-fatal: API/Anvil and local proof worker
+        # remain available while the operator inspects the private ledger.
+        for command in sidecar_commands:
+            sidecar = subprocess.Popen(command, start_new_session=True)
+            sidecars.append(sidecar)
+            processes.append(sidecar)
         print(f"Autopilot stack ready: http://127.0.0.1:{args.api_port}", flush=True)
         # Keep receipts and wallet exits reachable if proving stops. Price-sensitive
         # reserve orders still require settlement of their predecessor in Engine.
-        reported = False
-        while all(process.poll() is None for process in processes[:-1]):
-            if worker.poll() is not None and not reported:
-                print(
-                    "Proof worker stopped. Inspect the receipt and worker log before restarting.",
-                    file=sys.stderr,
-                    flush=True,
-                )
-                reported = True
+        workers = [
+            ("Proof worker", worker),
+            *zip(("Private settlement worker", "Private finality worker"), sidecars),
+        ]
+        reported = set()
+        while all(process.poll() is None for process in processes[:2]):
+            for label, candidate in workers:
+                if candidate.poll() is not None and label not in reported:
+                    reported.add(label)
+                    print(
+                        f"{label} stopped. Inspect its log before restarting.",
+                        file=sys.stderr,
+                        flush=True,
+                    )
             time.sleep(0.25)
         raise RuntimeError("Anvil or the engine exited")
     except KeyboardInterrupt:
         return 0
     finally:
-        stop(processes, worker)
+        stop(processes, worker, sidecars)
 
 
 def main():
@@ -223,6 +282,15 @@ def main():
     parser.add_argument("--audience", help="Externally visible API origin (defaults to loopback)")
     parser.add_argument("--allow-wallet", action="append", default=[])
     parser.add_argument("--capacity", type=int, default=8)
+    parser.add_argument(
+        "--native-verifier", type=Path, help="Also verify private finality with this local Frontier verifier"
+    )
+    parser.add_argument(
+        "--native-chain", type=Path, help="Private Subtensor chain directory containing native-chain.json"
+    )
+    parser.add_argument(
+        "--native-deployment", type=Path, help="Private receipt deployment directory containing board.json"
+    )
     parser.add_argument("--origin", help="Exact local browser origin passed to server.py")
     parser.add_argument("--pair-origin", help="Exact HTTPS browser origin passed to server.py")
     parser.add_argument("--pair-file", type=Path, help="Pair secret path passed to server.py")
@@ -242,7 +310,9 @@ def main():
     args = parser.parse_args()
     if args.relay_file and not args.wallet_origin:
         parser.error("Use --relay-file with --wallet-origin and --audience")
-    if args.wallet_origin and (args.origin or args.pair_origin or args.reserve):
+    if args.reserve and (args.relay_file or args.audience):
+        parser.error("Wallet-funded test reserves require a loopback gateway")
+    if args.wallet_origin and (args.origin or args.pair_origin):
         parser.error("Choose a separate wallet gateway or a single paired engine")
     if args.reserve:
         args.execution = True

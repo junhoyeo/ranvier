@@ -338,8 +338,10 @@ def main():
     )
     args = parser.parse_args()
     if args.wallet_origin:
-        if args.pair_origin or args.pair_file or args.paired_only or args.reserve_rpc or args.origin:
-            parser.error("Wallet sessions use a separate data directory and cannot use pair or reserve mode")
+        if args.pair_origin or args.pair_file or args.paired_only or args.origin:
+            parser.error("Wallet sessions use a separate data directory and cannot use pair mode")
+        if args.reserve_rpc and (args.relay_file or args.audience):
+            parser.error("Wallet-funded test reserves require a loopback gateway")
         if not args.audience:
             args.audience = f"http://127.0.0.1:{args.port}"
         if args.audience.startswith("http:") and args.audience != f"http://127.0.0.1:{args.port}":
@@ -350,8 +352,18 @@ def main():
         from sessions import Sessions
 
         os.umask(0o077)
+        factory = Engine
+        if args.reserve_rpc:
+            from reserve import funded_engine_factory
+
+            factory = funded_engine_factory(args.reserve_rpc, args.runner, args.elf)
         fleet = VaultFleet(
-            args.data, args.binary, args.packages, capacity=args.capacity, allowlist=args.allow_wallet
+            args.data,
+            args.binary,
+            args.packages,
+            capacity=args.capacity,
+            allowlist=args.allow_wallet,
+            factory=factory,
         )
         sessions = Sessions(args.wallet_origin, args.audience)
         relay = None

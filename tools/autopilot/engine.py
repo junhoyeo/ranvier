@@ -400,6 +400,50 @@ class Engine:
         except (OSError, IndexError, KeyError, ValueError):
             return {}
 
+    def _attach_private_status(self, proof, inclusion, job_id, event):
+        if proof["status"] != "proven":
+            return
+        kind = proof["kind"]
+        digest = hashlib.sha256(bytes.fromhex(proof["publicValues"][2:])).hexdigest()
+        identity = {"kind": kind, "transaction": event["txHash"], "statementSha256": digest}
+        record = proof.get("privateReceipt")
+        market = proof.get("privateSettlement")
+        if not market:
+            try:
+                delivery = json.loads(inclusion.with_name(job_id + ".delivery.json").read_text())
+            except FileNotFoundError:
+                return
+            require(
+                all(delivery.get(k) == v for k, v in identity.items())
+                and delivery.get("status") in ("pending-private", "needs-review")
+                and delivery.get("stage") in ("registration", "settlement"),
+                "Wrong private delivery status",
+            )
+            proof["privateDelivery"] = {k: delivery[k] for k in ("status", "stage")}
+            return
+        final = self.data / "native-market" / kind / (job_id + ".finalized.json")
+        if final.is_file():
+            value = json.loads(final.read_text())
+            expected = {
+                **identity,
+                "status": "finalized-private",
+                "registryTxHash": record["txHash"],
+                "marketTxHash": market["txHash"],
+            }
+            require(
+                all(value.get(k) == v for k, v in expected.items())
+                and all(
+                    re.fullmatch(r"0x[0-9a-f]{64}", str(value.get(k)))
+                    for k in ("checkpoint", "registryBlockHash", "marketBlockHash")
+                )
+                and record["block"] < market["block"] <= uint(value.get("number"), "checkpoint height", 1),
+                "Private checkpoint does not cover these receipts",
+            )
+            proof["privateFinality"] = {
+                **expected,
+                **{k: value[k] for k in ("checkpoint", "number", "registryBlockHash", "marketBlockHash")},
+            }
+
     def _event(self, item):
         row_id, job_id, payload = item
         result = {"id": row_id, **json.loads(payload)}
@@ -427,6 +471,8 @@ class Engine:
                     record = json.loads(inclusion.read_text())
                     require(
                         record["kind"] == kind
+                        and record["chainId"] == 42
+                        and record["runtime"] == 498
                         and record["transaction"] == result["txHash"]
                         and record["programKey"] == proof["programKey"]
                         and record["status"] == "included-private"
@@ -446,6 +492,7 @@ class Engine:
                             and market["transaction"] == record["transaction"]
                             and market["statementSha256"] == record["statementSha256"]
                             and market["runtime"] == 498
+                            and record["block"] < market["block"]
                             and market["makerBalances"]["usdc"] + market["balances"]["usdc"] == 20_000_000_000
                             and market["makerBalances"]["btc"] + market["balances"]["btc"] == 36_000_000
                             and all(
@@ -455,6 +502,7 @@ class Engine:
                             "Private ledger does not match this trade",
                         )
                         proof["privateSettlement"] = market
+                self._attach_private_status(proof, inclusion, job_id, result)
                 proofs[kind] = proof
             manifest = self.data / "evidence" / job_id / "proof-input.json"
             if manifest.is_file():

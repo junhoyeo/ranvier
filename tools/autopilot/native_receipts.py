@@ -12,16 +12,19 @@ from pathlib import Path
 import sys
 import time
 import fcntl
+import os
 
 from eth_abi import encode
 from eth_utils import keccak
 
 from verify import KEYS, statement, verify
-from engine import ROOT, PROFILE
-from policy import check, ordered_jobs
+from engine import ROOT
+from policy import check
+from native_queue import publish_jobs, publish_fleet, publisher_lock
+from proof_worker import atomic_json
 
 sys.path.insert(0, str(ROOT / "tools/recursive-integration"))
-from native_settlement import Chain, call_data, load_artifact, raw, write_new  # noqa: E402
+from native_settlement import Chain, call_data, load_artifact, raw, write_new as write_new  # noqa: E402
 
 BASE = ROOT / "contracts/tao-proof"
 VERIFIER = BASE / "out-native-326/v6.1.0-498/SP1VerifierGroth16.sol/SP1Verifier.json"
@@ -111,55 +114,12 @@ def record(directory, deployment, archive, kind, output):
         txHash=result["transactionHash"],
         gasUsed=int(result["gasUsed"], 16),
     )
-    write_new(output.with_suffix(".included.json"), summary)
+    atomic_json(output.with_suffix(".included.json"), summary)
     print(json.dumps(summary, indent=2))
 
 
-def publish_jobs(directory, deployment, data, execution, *, settle_market=False):
-    kind = "execution" if execution else "policy"
-    for _, job in ordered_jobs(data, execution=execution, create=False):
-        if job["status"] != "proven":
-            break
-        tag = job["id"]
-        out = data / "native-records" / kind / (tag + ".json")
-        manifest = json.loads((data / "evidence" / tag / "proof-input.json").read_text())
-        check(manifest["id"] == tag and manifest["profile"]["kind"] == PROFILE, "Wrong evidence")
-        archive = {**job, "profile": PROFILE, "artifacts": manifest["artifacts"]}
-        if out.with_suffix(".included.json").is_file():
-            existing = json.loads(out.with_suffix(".included.json").read_text())
-            check(
-                existing["kind"] == kind
-                and existing["transaction"] == job["txHash"]
-                and existing["registry"]
-                == json.loads((deployment / "board.json").read_text())["contractAddress"]
-                and existing["statementSha256"] == hashlib.sha256(raw(job["publicValues"])).hexdigest(),
-                "Existing private receipt differs from the configured deployment or job",
-            )
-        else:
-            check(
-                not out.exists() and not out.with_suffix(".submitted.json").exists(),
-                "Submission is already journaled. Reconcile the existing transaction first.",
-            )
-            out.parent.mkdir(parents=True, exist_ok=True)
-            record(directory, deployment, archive, kind, out)
-            existing = json.loads(out.with_suffix(".included.json").read_text())
-        if settle_market:
-            from native_market import settle
-
-            settled = data / "native-market" / kind / (tag + ".settled.json")
-            if settled.exists():
-                prior = json.loads(settled.read_text())
-                check(
-                    prior["transaction"] == job["txHash"]
-                    and prior["statementSha256"] == existing["statementSha256"]
-                    and prior["registry"] == existing["registry"],
-                    "Private settlement changed",
-                )
-                continue
-            settle(directory, deployment, data, archive, existing)
-
-
-if __name__ == "__main__":
+def main():
+    os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     for name in ("deploy", "record", "worker"):
@@ -170,6 +130,7 @@ if __name__ == "__main__":
             cmd.add_argument("data", type=Path)
             cmd.add_argument("--kind", choices=KEYS, required=True)
             cmd.add_argument("--once", action="store_true")
+            cmd.add_argument("--fleet", action="store_true", help="Serve isolated wallet ledgers in turn")
             cmd.add_argument(
                 "--settle-market",
                 action="store_true",
@@ -180,28 +141,38 @@ if __name__ == "__main__":
             cmd.add_argument("output", type=Path)
             cmd.add_argument("--kind", choices=KEYS, required=True)
     args = parser.parse_args()
+    directory = args.chain.resolve(strict=True)
     if args.action == "worker":
+        check(not args.data.is_symlink(), "Refusing linked data directory")
         data = args.data.resolve(strict=True)
+        check(args.fleet == (data / "vaults").is_dir(), "Choose --fleet only for wallet gateways")
+        operation = publish_fleet if args.fleet else publish_jobs
+        checked_board(Chain(directory), args.deployment, args.kind)
         with (data / "native-receipts.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             while True:
-                publish_jobs(
-                    args.chain.resolve(),
+                failed = operation(
+                    directory,
                     args.deployment,
                     data,
                     args.kind == "execution",
                     settle_market=args.settle_market,
                 )
                 if args.once:
-                    break
+                    raise SystemExit(1 if failed else 0)
                 time.sleep(5)
-    elif args.action == "deploy":
-        deploy(args.chain.resolve(), args.deployment)
     else:
-        record(
-            args.chain.resolve(),
-            args.deployment,
-            json.loads(args.receipt.read_text()),
-            args.kind,
-            args.output,
-        )
+        with publisher_lock(directory):
+            if args.action == "deploy":
+                deploy(directory, args.deployment)
+            else:
+                record(
+                    directory, args.deployment, json.loads(args.receipt.read_text()), args.kind, args.output
+                )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

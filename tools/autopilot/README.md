@@ -36,7 +36,7 @@ Open [wallet sign-in](http://127.0.0.1:4321/app/?wallet) from the running websit
 
 To use the [public app](https://ranvier-network.vercel.app/app/?wallet) with a local engine, run the same stack command with `--wallet-origin https://ranvier-network.vercel.app` instead of the development website origin. Leave the engine address set to `http://127.0.0.1:29815`. Allow local network access for this app in the browser. No public API or public testnet asset is required.
 
-The API accepts sessions only from the configured origin. With no allowlist, the first `--capacity` verified wallets can create a workspace. Repeat `--allow-wallet 0x…` to limit admission. Every wallet has separate agent keys, SQLite state, proof jobs, nonces, reserves and execution history under `DATA/vaults/<lowercase address without 0x>`. A single supervised prover processes wallets in turn, honoring the previous settlement in each ledger. `--execution` uses the full VM guest. The wallet gateway does not enable the separate single-owner ERC-20 reserve. Signing out invalidates the browser session but does not revoke or pause the agent. The API restores schedules on restart; sessions must be signed again.
+The API accepts sessions only from the configured origin. With no allowlist, the first `--capacity` verified wallets can create a workspace. Repeat `--allow-wallet 0x…` to limit admission. Every wallet has separate agent keys, SQLite state, proof jobs, nonces, reserves and execution history under `DATA/vaults/<lowercase address without 0x>`. A single supervised prover processes wallets in turn, honoring the previous settlement in each ledger. `--execution` uses the full VM guest. By default the wallet gateway uses synthetic balances. Add `--reserve` when serving a loopback gateway to enable fixed-supply test-token deposits and exits for each owner. Signing out invalidates the browser session but does not revoke or pause the agent. The API restores schedules on restart; sessions must be signed again.
 
 For a Vercel preview, set `--wallet-origin` to its exact HTTPS origin, keep the default loopback audience on the same computer or set `--audience` to the externally served HTTPS engine origin. Build the website with `RANVIER_WALLET_API` set to that same engine origin. See [the Linux and Caddy recipe](deploy/README.md). Keep the HTTP server and Anvil on loopback.
 
@@ -91,7 +91,15 @@ python3 tools/autopilot/build.py --aptos /path/to/aptos --upstream /path/to/apto
 python3 tools/autopilot/stack.py --data target/reserved-lab --reserve
 ```
 
-Add the pairing flags from above for a hosted app. Every mode has a separate data directory. `--execution` on the stack uses the full guest with a synthetic ledger; `--reserve` implies `--execution` and also requires on-chain test-token deposits. New genesis snapshots turn off delayed fields before publication. Old snapshots are never rewritten; use the policy prover for an older lab.
+For multi-wallet test deposits on the same computer as the browser:
+
+```sh
+python3 tools/autopilot/stack.py --wallet-origin https://ranvier-network.vercel.app --data target/funded-wallets --api-port 29815 --rpc-port 18547 --reserve --capacity 8
+```
+
+Open the [wallet app](https://ranvier-network.vercel.app/app/?wallet) on that computer. Use a separate, fresh data directory. Each signed owner gets a unique contract set. The Anvil operator serializes deployments and settlements to avoid nonce collisions. Only the owner can approve the exact token deposits or close and withdraw. Switching between the two supported chains retains a reserve session; account changes sign it out. A remote gateway, preview relay or synthetic private Subtensor market cannot be combined with these deposits.
+
+For the single-owner mode, add the pairing flags from above for a hosted app. Every mode has a separate data directory. `--execution` on the stack uses the full guest with a synthetic ledger; `--reserve` implies `--execution` and also requires on-chain test-token deposits. New genesis snapshots turn off delayed fields before publication. Old snapshots are never rewritten; use the policy prover for an older lab.
 
 - Sign the grant using a **test wallet** on chain ID 1. The reserve mode automatically deploys the stock verifier, execution ledger, reserve and two fixed-supply test tokens to loopback Anvil. The operator provides gas on Anvil; the maker escrows 0.30 tBTC. The owner receives exactly 20,000 tUSDC and 0.06 tBTC on the private chain. The matching Move balances are staged and trading is disabled pending the deposit.
 - Add your local Anvil RPC (`http://127.0.0.1:18545`, chain ID 31337, symbol ETH) to your wallet. On Anvil use **Fund vault** for two exact token approvals and one deposit. Only your wallet submits these transactions. Return to chain ID 1 for the Move controls. The worker submits successful swaps in SQLite order. With a reserve, another trade cannot run until the balances match settlement.
@@ -116,6 +124,22 @@ uv run --offline tools/autopilot/native_receipts.py worker "$CHAIN" "$RUN/regist
 `CHAIN` is the supervised private node directory. `RUN` is a fresh private directory and `DATA` is the engine data directory. Run the last command alongside the stack; use `--kind execution` for RVAE or `--once` for a single pass. The worker reads only completed proof jobs, re-verifies the downloaded format independently, checks the event and storage readback, and attaches `proofs.<kind>.privateReceipt` to the API. After an uncertain submission inspect the journal under `native-records/` instead of resending.
 
 Add `--settle-market` to the worker to apply each registered trade to a separate, fixed-supply [private market](../../contracts/tao-proof/src/AutopilotNativeMarket.sol). The worker checks the on-chain statement digest, validates the deployment and operator, opens the epoch, pins the parent for execution receipts, and reads back the settlement event, nonce, budget and both sides of the market. Combined supply is fixed at 20,000 tUSDC and 0.36 tBTC. The market has no transfer, deposit or withdrawal methods. It accounts for test balances only. The worker uses distinct immutable ledgers for policy and VM execution; the operator binds each policy commitment to the selected wallet. Results live under `native-market/{policy,execution}` and appear as `privateSettlement` on the matching proof. The [observed policy settlement](../../docs/evidence/autopilot-swap/private-policy.json) in block 290 consumed the worker's block 32 record. Run the finality command separately with `--market` instead of `--registry` and that market transaction's capture and submission journal.
+
+### Run the wallet gateway with private settlement
+
+Start a checked spec-498 node and deploy the registry as above. Use a new data directory, a running node and the Frontier verifier binary from the next section. This single command supervises the wallet API, Anvil, ordered proof worker, private-chain publisher and read-only finality worker:
+
+```sh
+python3 tools/autopilot/stack.py --data "$DATA" --wallet-origin https://ranvier-network.vercel.app --api-port 29815 --rpc-port 18547 --native-chain "$CHAIN" --native-deployment "$RUN/registry" --native-verifier target/autopilot-frontier/debug/subtensor-frontier-receipt-qualification
+```
+
+The stack starts exactly one proof profile. Add `--execution` for RVAE. Omit `--native-verifier` to stop at observed private settlement. The synthetic Subtensor market and the wallet-funded Anvil reserve are separate modes. Shared wallets have separate market deployments. The publisher validates the owner, agent and instance against the ledger, replays the trade and checks its proof before submitting it. A chain-wide writer lock serializes the shared development signer. One pass handles at most one new fill per wallet, in ledger order. Check `privateDelivery` for pending registration, pending settlement or `needs-review`. If an attempt fails, preserve all journals and reconcile each existing transaction hash with the private node before retrying. A stale or incomplete submission is never automatically resent.
+
+The finality worker authenticates the two exact signed transactions and their events against a single stored GRANDPA justification. It waits for the next 512-block checkpoint and caches the history across the gateway. Only a verified result adds `privateFinality` to the receipt. This authenticates events on the private test chain. The recorded maker balances remain RPC observations. To recheck a previously issued settlement from a fresh working directory with known history:
+
+```sh
+uv run --offline tools/autopilot/finalize_jobs.py "$CHAIN" "$RUN/registry" "$DATA" --kind policy --fleet --once --checkpoint "$RUN/grandpa" --verifier target/autopilot-frontier/debug/subtensor-frontier-receipt-qualification
+```
 
 To reproduce the [archived policy run](../../docs/evidence/autopilot-swap/private-policy.json) on an **empty** registry:
 
@@ -170,7 +194,7 @@ Install the existing fixture dependency with `npm ci --prefix examples/typed-act
 ```sh
 aptos move test --package-dir move-packages/strategy-vault --skip-fetch-latest-git-deps
 node --experimental-strip-types examples/typed-actions/strategy-permit.ts
-python3 -m unittest discover -s tools/autopilot -v
+uv run --offline --with eth-account==0.13.7 --with xxhash==3.6.0 python -m unittest discover -s tools/autopilot -v
 forge test --root contracts/tao-proof --offline --match-contract 'Autopilot.*Test'
 ```
 

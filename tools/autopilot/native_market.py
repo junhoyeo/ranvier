@@ -16,36 +16,22 @@ from native_receipts import (
     load_artifact,
     raw,
     statement,
-    write_new,
 )
+from proof_worker import atomic_json
 from native_settlement import ALITH
 
 MARKET = BASE / "out/AutopilotNativeMarket.sol/AutopilotNativeMarket.json"
 
 
-def settle(directory, deployment, data, job, record):
-    """Use only the tested private node; retain intent before any transaction."""
+def checked_market(chain, data, registry, job, values, *, provision=False):
+    """Validate the immutable market and its exact signed deployment for every fill."""
     kind = job["kind"]
-    values, _, tx_hash = statement(job, kind, KEYS[kind])
-    digest = hashlib.sha256(values).digest()
-    identifier = values[:32] if kind == "policy" else values[78:110]
-    before, after = (job["event"][s] for s in ("before", "after"))
+    before = job["event"]["before"]
     vault_id = (
         hashlib.sha256(raw(before["instance"]) + raw(before["owner"])).digest()
         if kind == "policy"
         else values[142:174]
     )
-    chain = Chain(directory)
-    board, registry, _, _ = checked_board(chain, deployment, kind)
-    check(
-        record["id"] == "0x" + identifier.hex()
-        and record["transaction"] == tx_hash
-        and record["programKey"] == KEYS[kind]
-        and record["registry"] == registry
-        and chain.call(registry, board, "statements", [identifier])[0] == digest,
-        "No verified receipt on this registry",
-    )
-
     ledger = load_artifact(MARKET)
     root = data / "native-market" / kind
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -54,7 +40,7 @@ def settle(directory, deployment, data, job, record):
         ["address", "bytes32", "address", "bytes32", "uint8"],
         [registry, vault_id, before["owner"], raw(before["agent"]), 1 if kind == "policy" else 2],
     )
-    if not creation.exists():
+    if provision and not creation.exists():
         check(
             before["usdc"] == 20_000_000_000
             and before["btc"] == 6_000_000
@@ -68,11 +54,48 @@ def settle(directory, deployment, data, job, record):
     check(
         receipt == created
         and int(receipt["status"], 16) == 1
+        and tx.get("to") is None
         and raw(tx["input"]) == intent
         and tx["from"].lower() == ALITH.address.lower(),
         "Private market deployment mismatch",
     )
     market = created["contractAddress"]
+
+    def view(method, *args):
+        return chain.call(market, ledger, method, args)[0]
+
+    check(
+        view("board").lower() == registry.lower()
+        and view("owner").lower() == before["owner"].lower()
+        and view("vaultId") == vault_id
+        and view("agent") == raw(before["agent"])
+        and view("operator").lower() == ALITH.address.lower()
+        and view("kind") == (1 if kind == "policy" else 2),
+        "Unexpected private ledger identity",
+    )
+    return market, ledger
+
+
+def settle(directory, deployment, data, job, record):
+    """Use only the tested private node; retain intent before any transaction."""
+    kind = job["kind"]
+    values, _, tx_hash = statement(job, kind, KEYS[kind])
+    digest = hashlib.sha256(values).digest()
+    identifier = values[:32] if kind == "policy" else values[78:110]
+    before, after = (job["event"][s] for s in ("before", "after"))
+    chain = Chain(directory)
+    board, registry, _, _ = checked_board(chain, deployment, kind)
+    check(
+        record["id"] == "0x" + identifier.hex()
+        and record["transaction"] == tx_hash
+        and record["programKey"] == KEYS[kind]
+        and record["registry"] == registry
+        and chain.call(registry, board, "statements", [identifier])[0] == digest,
+        "No verified receipt on this registry",
+    )
+
+    market, ledger = checked_market(chain, data, registry, job, values, provision=True)
+    root = data / "native-market" / kind
 
     def view(method, *args):
         return chain.call(market, ledger, method, args)[0]
@@ -83,14 +106,6 @@ def settle(directory, deployment, data, job, record):
     def balances():
         return {name: view(name) for name in ("usdc", "btc", "epoch", "actionNonce", "used")}
 
-    check(
-        view("board").lower() == registry.lower()
-        and view("owner").lower() == before["owner"].lower()
-        and view("vaultId") == vault_id
-        and view("agent") == raw(before["agent"])
-        and view("operator").lower() == ALITH.address.lower(),
-        "Unexpected private ledger identity",
-    )
     check(not view("settled", identifier), "Already settled; inspect the submission journal")
     current = balances()
     check(all(current[k] == before[k] for k in ("usdc", "btc")), "Wrong private market balances")
@@ -147,5 +162,5 @@ def settle(directory, deployment, data, job, record):
         balances=observed,
         makerBalances=maker,
     )
-    write_new(root / (job["id"] + ".settled.json"), summary)
+    atomic_json(root / (job["id"] + ".settled.json"), summary)
     print(json.dumps(summary, indent=2), flush=True)

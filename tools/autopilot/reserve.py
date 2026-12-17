@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""One fixed-supply Anvil reserve for a private, single-owner Move vault."""
+"""One fixed-supply Anvil reserve for each private Move vault."""
 
 import json
 from pathlib import Path
 import re
 
-from engine import ROOT, require
-from policy import anvil_client, run
+from engine import ROOT, Engine, require
+from policy import anvil_client, anvil_writer, run
 from proof_worker import atomic_json
 
 TOKEN_IN = 20_000_000_000
@@ -16,16 +16,42 @@ ZERO = "0x" + "00" * 32
 PROVER = ROOT / "target/autopilot-execution"
 
 
+def execution_key(runner, elf):
+    key = run(
+        runner or PROVER / "autopilot-execution", "--vkey", elf or PROVER / "ranvier-autopilot-execution"
+    )
+    require(re.fullmatch(r"0x[0-9a-f]{64}", key), "Invalid VM execution key")
+    return key
+
+
+def funded_engine_factory(rpc, runner=None, elf=None):
+    """Resolve one local deployment profile, keeping per-wallet state independent."""
+    client = anvil_client(rpc)
+    key = execution_key(runner, elf)
+
+    def create(path, binary, packages):
+        reserve = Reserve(path, rpc, client=client, key=key)
+        engine = Engine(path, binary, packages, reserve=reserve)
+        try:
+            head = engine._head()
+            require(head["owner"] in (None, "0x" + path.name), "Wrong reserve owner")
+            if head["owner"]:
+                reserve.state(head, provision=True)
+            return engine
+        except BaseException:
+            engine.conn.close()
+            raise
+
+    return create
+
+
 class Reserve:
-    def __init__(self, data: Path, rpc: str, runner=None, elf=None):
+    def __init__(self, data: Path, rpc: str, runner=None, elf=None, *, client=None, key=None):
         self.rpc = rpc
         self.path = data / "anvil-execution.json"
         self.started = data / "reserve-deploying.json"
-        self.sender, self.call, self.send, self.deploy = anvil_client(rpc)
-        self.key = run(
-            runner or PROVER / "autopilot-execution", "--vkey", elf or PROVER / "ranvier-autopilot-execution"
-        )
-        require(re.fullmatch(r"0x[0-9a-f]{64}", self.key), "Invalid VM execution key")
+        self.sender, self.call, self.send, self.deploy = client or anvil_client(rpc)
+        self.key = key or execution_key(runner, elf)
 
     def _create(self, state):
         require(not self.started.exists(), "Interrupted reserve deployment: reconcile before resuming")
@@ -92,7 +118,9 @@ class Reserve:
         if not self.path.exists():
             if not provision:
                 return {"chainId": 31337, "stage": "deploying"}
-            self._create(state)
+            with anvil_writer(self.path.parent):
+                if not self.path.exists():
+                    self._create(state)
         cfg = json.loads(self.path.read_text())
         require(
             cfg["rpc"] == self.rpc and cfg["instance"] == state["instance"] and cfg.get("reserve"),

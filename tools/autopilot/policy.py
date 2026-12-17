@@ -3,7 +3,7 @@
 """Prove queued CLMM swaps with SP1 policy or VM execution receipts; optionally settle on Anvil."""
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 import fcntl
 import hashlib
 import json
@@ -147,6 +147,15 @@ def run(*args):
     if result.returncode:
         raise RuntimeError(result.stderr[-450:] or "Command failed: " + str(args[0]))
     return result.stdout.strip()
+
+
+@contextmanager
+def anvil_writer(data):
+    """Provisioning and settlement share one Anvil operator nonce per stack."""
+    root = data.parent.parent if data.parent.name == "vaults" else data
+    with (root / "anvil-writer.lock").open("a") as lease:
+        fcntl.flock(lease, fcntl.LOCK_EX)
+        yield
 
 
 def anvil_client(rpc):
@@ -446,13 +455,13 @@ def process_job(path, args):
         job.update(
             status="proven", publicValues="0x" + values.hex(), programKey=key, proofBytes="0x" + proof.hex()
         )
-        atomic_json(path, job)
         if args.rpc:
             job["status"] = "recording"
             atomic_json(path, job)
-            job["settlement"] = anvil(args.rpc, out, key, values, proof, data, job)
+            with anvil_writer(data):
+                job["settlement"] = anvil(args.rpc, out, key, values, proof, data, job)
             job["status"] = "proven"
-            atomic_json(path, job)
+        atomic_json(path, job)
     except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError, struct.error) as exc:
         print(f"{path.name}: {exc}", flush=True)
         if job["status"] == "recording":
