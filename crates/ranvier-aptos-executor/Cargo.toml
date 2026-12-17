@@ -40,6 +40,8 @@ num_cpus = "1"
 
 # Only the native comparison needs the source prepared from the pinned Aptos checkout.
 [features]
+# Explicit host-only replay of the deterministic diagnostic fixture.
+local-batch-fixtures = []
 prepared-entry-reference = []
 v3-genesis = ["dep:ranvier-v3-vm-genesis"]
 # Requires the profile-selected Aptos VM overlay; legacy VM graphs cannot compile it.

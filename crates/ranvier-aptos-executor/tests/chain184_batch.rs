@@ -5,6 +5,8 @@
 //! provided through `RANVIER_CHAIN184_BATCH_DIR` (produced by
 //! `chain184_batch_fixture` + `chain184_batch_replay`), and otherwise skip
 //! with an explicit message. Nothing here is proof-eligible or L1 authority.
+#[path = "../examples/support/batch_lineage.rs"]
+mod batch_lineage;
 use anyhow::{Context, Result};
 use aptos_types::transaction::{SignedTransaction, TransactionOutput, TransactionStatus};
 use move_core_types::{identifier::Identifier, language_storage::ModuleId};
@@ -112,7 +114,7 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
         epoch: 0,
         height: 0,
     };
-    let observation = chain184_batch::execute_batch(&witness, &signed_bcs, &pins, &context)
+    let observation = batch_lineage::execute_batch(&witness, &signed_bcs, &pins, &context)
         .expect("batch replay over sparse witness");
     // One witness, one VM: outputs byte-equal to the full-state reference.
     assert_eq!(observation.outputs_bcs, expected_outputs);
@@ -253,7 +255,7 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
         // This profile has no multi-withdrawal outbox; reject a second request.
         let mut two_withdrawals = txns.clone();
         two_withdrawals.push(txns[withdrawal.index].clone());
-        let error = chain184_batch::execute_batch(
+        let error = batch_lineage::execute_batch(
             &witness,
             &bcs::to_bytes(&two_withdrawals).unwrap(),
             &pins,
@@ -267,7 +269,7 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
     // Negative controls: a reordered batch and a tampered signature reject.
     let mut reordered = txns.clone();
     reordered.swap(0, 1);
-    assert!(chain184_batch::execute_batch(
+    assert!(batch_lineage::execute_batch(
         &witness,
         &bcs::to_bytes(&reordered).unwrap(),
         &pins,
@@ -277,7 +279,7 @@ fn batch_replay_matches_full_state_reference_with_mid_batch_abort() {
     let mut tampered = signed_bcs.clone();
     let last = tampered.len() - 1;
     tampered[last] ^= 1;
-    let signature_error = chain184_batch::execute_batch(&witness, &tampered, &pins, &context)
+    let signature_error = batch_lineage::execute_batch(&witness, &tampered, &pins, &context)
         .err()
         .expect("tampered signature must be rejected");
     assert_eq!(signature_error.to_string(), "invalid signature");

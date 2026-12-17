@@ -62,11 +62,29 @@ fn main() -> Result<()> {
             == "927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923",
         "wrong base"
     );
+    let diagnostic = cfg!(feature = "local-batch-fixtures")
+        && env::var("RANVIER_CHAIN184_TESTLINEAGE").as_deref() == Ok("1");
+    let setup_pin = if diagnostic {
+        "732fd5bb0367f2ee9cb2b53f43e9abcb8832407c43ad59513fe199cacc7c2177"
+    } else {
+        "ab7a6806d803aede0492c605a8e57bdd3f0e9373a8613a638f0b6d71f37a997c"
+    };
     ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&raw_setup))
-            == "ab7a6806d803aede0492c605a8e57bdd3f0e9373a8613a638f0b6d71f37a997c",
+        format!("{:x}", HashValue::sha3_256_of(&raw_setup)) == setup_pin,
         "wrong setup state"
     );
+    let (owner, sponsor): (AccountAddress, AccountAddress) = if diagnostic {
+        (
+            "0x8874d5a0fa6e394c46f709b26157efdb7d69a7e928a490b6a30ed74b14cf7985".parse()?,
+            "0xebbc6aa94b99b4ba8e3cbf56bc19530d121acd4badb00e5bf81d6015c3d5ec82".parse()?,
+        )
+    } else {
+        let owner: AccountAddress =
+            "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse()?;
+        let sponsor: AccountAddress =
+            "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6".parse()?;
+        (owner, sponsor)
+    };
     let base: Parent = bcs::from_bytes(&raw_base)?;
     let setup: Parent = bcs::from_bytes(&raw_setup)?;
     ensure!(
@@ -78,10 +96,6 @@ fn main() -> Result<()> {
             && bcs::to_bytes(&setup)? == raw_setup,
         "invalid snapshots"
     );
-    let owner: AccountAddress =
-        "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554".parse()?;
-    let sponsor: AccountAddress =
-        "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6".parse()?;
     let holder = create_resource_address(AccountAddress::ONE, b"ranvier fee holding");
     let group_key =
         |address| StateKey::resource_group(&address, &ObjectGroupResource::struct_tag());
@@ -229,8 +243,8 @@ fn main() -> Result<()> {
         values.len() == 248
             && normalized_keys.len() == 11
             && slot_deposits == 440_000
-            && byte_deposits == 354_480,
-        "unexpected candidate slot or metadata-normalization inventory"
+            && byte_deposits == if diagnostic { 354_560 } else { 354_480 },
+        "unexpected candidate inventory: {} slots, {} normalized, {slot_deposits} slot rao, {byte_deposits} byte rao", values.len(), normalized_keys.len()
     );
     for value in values.values_mut() {
         *value = StateValue::new_legacy(value.bytes().clone());
@@ -269,6 +283,31 @@ fn main() -> Result<()> {
         .write(true)
         .open(candidate_path)?
         .write_all(&output)?;
+    if diagnostic {
+        use ranvier_core::{tao_deposit_witness::DepositWitness, tao_deposits::TaoDeposit};
+        let mut input = DepositWitness {
+            instance,
+            pre_version: 0,
+            pre_state_root: *root.as_ref(),
+            old: Default::default(),
+            end: Default::default(),
+            records: [(owner, 100_000), (sponsor, 1_000_000_000)]
+                .into_iter()
+                .map(|(address, amount_rao)| TaoDeposit {
+                    move_receiver: address.into_bytes(),
+                    native_refund_account: address.into_bytes(),
+                    amount_rao,
+                })
+                .collect(),
+        };
+        input.end = input.fold().context("diagnostic deposit overflow")?;
+        ensure!(input.end == prefix, "setup deposit prefix mismatch");
+        OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(std::path::Path::new(candidate_path).with_file_name("deposit-input.bcs"))?
+            .write_all(&input.encode())?;
+    }
     println!(
         "{}",
         serde_json::json!({"candidate_root":format!("{root:x}"), "candidate_sha3":format!("{:x}", HashValue::sha3_256_of(&output)),

@@ -14,18 +14,33 @@ use aptos_types::{
 use aptos_vm_genesis::{default_gas_schedule, encode_genesis_change_set, GenesisConfiguration};
 use ranvier_aptos_executor::{state_commitment, wire::encode_parent};
 use std::{fs, path::PathBuf};
+
+/// Local test-lineage mode. When `RANVIER_CHAIN184_TESTLINEAGE=1` the builder
+/// records the measured digests in `<out>/lineage.json` instead of pinning the
+/// retained lineage, so a fresh lineage can be produced from a locally built
+/// bundle without weakening the default fail-closed pins. Nothing built this
+/// way is a qualified genesis.
+fn testlineage() -> bool {
+    std::env::var("RANVIER_CHAIN184_TESTLINEAGE").as_deref() == Ok("1")
+}
+
 fn main() -> Result<()> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
     anyhow::ensure!(
         args.len() == 2,
         "usage: chain184_strict_zero_genesis <bundle> <new output directory>"
     );
+    let local_test = testlineage();
     let bytes = fs::read(&args[0])?;
-    anyhow::ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&bytes))
-            == "6d3af271ca05f3b04ac7d0ce924d5e55b85fbc8d10e3db8abce377c75ebf8384",
-        "unexpected experimental framework bundle"
-    );
+    let bundle_sha3 = format!("{:x}", HashValue::sha3_256_of(&bytes));
+    if local_test {
+        eprintln!("RANVIER_CHAIN184_TESTLINEAGE=1: recording a local test lineage");
+    } else {
+        anyhow::ensure!(
+            bundle_sha3 == "6d3af271ca05f3b04ac7d0ce924d5e55b85fbc8d10e3db8abce377c75ebf8384",
+            "unexpected experimental framework bundle"
+        );
+    }
     let framework: ReleaseBundle = bcs::from_bytes(&bytes)?;
     let key = Ed25519PublicKey::try_from(&[0u8; 32][..])?;
     const CHAIN_ID: u8 = 184;
@@ -173,10 +188,13 @@ fn main() -> Result<()> {
     }
     let snapshot = state.to_btree_map();
     let root = state_commitment(&snapshot)?;
-    anyhow::ensure!(
-        format!("{root:x}") == "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
-        "unexpected chain184 genesis root"
-    );
+    if !local_test {
+        anyhow::ensure!(
+            format!("{root:x}")
+                == "6b850daede54a69fbaeb15739c1c332183fb6769b53e003fd10be876a963ee26",
+            "unexpected chain184 genesis root"
+        );
+    }
     let features_key = StateKey::on_chain_config::<Features>()?;
     let features_bytes = snapshot
         .get(&features_key)
@@ -194,16 +212,18 @@ fn main() -> Result<()> {
         .bytes();
     let features_sha3 = HashValue::sha3_256_of(features_bytes);
     let gas_sha3 = HashValue::sha3_256_of(gas_bytes);
-    anyhow::ensure!(
-        format!("{features_sha3:x}")
-            == "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316",
-        "unexpected genesis features digest"
-    );
-    anyhow::ensure!(
-        format!("{gas_sha3:x}")
-            == "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc",
-        "unexpected genesis gas digest"
-    );
+    if !local_test {
+        anyhow::ensure!(
+            format!("{features_sha3:x}")
+                == "20573a13d25d9d4c14a5123bc441a26d0601c645220abe422000a555c0d6b316",
+            "unexpected genesis features digest"
+        );
+        anyhow::ensure!(
+            format!("{gas_sha3:x}")
+                == "55ac7ee133effe7a0072e93301aee3be5a1adc6b0ee778b5ae8f838434219bbc",
+            "unexpected genesis gas digest"
+        );
+    }
     println!("features_sha3={features_sha3:x}");
     println!("gas_sha3={gas_sha3:x}");
     let mut withdrawal_authority = false;
@@ -253,19 +273,46 @@ fn main() -> Result<()> {
         );
     }
     let framework_digest = ranvier_aptos_executor::profile::framework_digest(&snapshot)?;
-    anyhow::ensure!(
-        framework_digest == "1f6d96bafcb1d187fd16239cfe130f5cd7f3743cef08a96c89d65f6f6f91bebf",
-        "unexpected framework digest"
-    );
+    let slots = snapshot.len();
+    if !local_test {
+        anyhow::ensure!(
+            framework_digest == "1f6d96bafcb1d187fd16239cfe130f5cd7f3743cef08a96c89d65f6f6f91bebf",
+            "unexpected framework digest"
+        );
+    }
     println!("framework_digest={framework_digest}");
     let parent = encode_parent(0, snapshot)?;
-    anyhow::ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&parent))
-            == "927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923",
-        "unexpected chain184 genesis parent digest"
-    );
+    let parent_sha3 = format!("{:x}", HashValue::sha3_256_of(&parent));
+    if !local_test {
+        anyhow::ensure!(
+            parent_sha3 == "927b5d84b9a0022c0f1a0cfb1c3f5b95f5e77a649b046e1fbfb2b73c7102b923",
+            "unexpected chain184 genesis parent digest"
+        );
+    }
     fs::create_dir(&args[1])?;
     fs::write(args[1].join("parent.bcs"), &parent)?;
+    if local_test {
+        // The recorded values are what the batch generators check against in
+        // the same mode, so a fresh lineage stays internally consistent.
+        let lineage = serde_json::json!({
+            "diagnostic_only": true,
+            "scope": "local test lineage; not a qualified genesis or accepted head",
+            "bundle_sha3": bundle_sha3,
+            "genesis_parent_sha3": parent_sha3,
+            "genesis_root": format!("{root:x}"),
+            "framework_digest": framework_digest,
+            "features_sha3": format!("{features_sha3:x}"),
+            "gas_sha3": format!("{gas_sha3:x}"),
+            "chain_id": 184,
+            "version": 0,
+            "slots": slots,
+        });
+        fs::write(
+            args[1].join("lineage.json"),
+            serde_json::to_vec_pretty(&lineage)?,
+        )?;
+        println!("LINEAGE {}", serde_json::to_string(&lineage)?);
+    }
     println!(
         "CHAIN 184 STRICT-ZERO CANDIDATE (NOT AUDITED OR REDEEMABLE): root={root:x} bundle={:x} parent={:x}",
         HashValue::sha3_256_of(&bytes),
