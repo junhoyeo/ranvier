@@ -7,10 +7,12 @@
 """Use the archived proof and private export, without writing to a chain."""
 
 import importlib.util
+import base64
 import json
 from pathlib import Path
 import sqlite3
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -59,8 +61,11 @@ class PrivateTrade(unittest.TestCase):
             db.execute(
                 "INSERT INTO vault VALUES(1,?)", (json.dumps({**self.job["event"]["after"], "owner": owner}),)
             )
-            db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,job_id TEXT,proof_job TEXT)")
-            db.execute("INSERT INTO events VALUES(1,?,?)", (TAG, json.dumps(self.job)))
+            db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,job_id TEXT,proof_job TEXT,payload TEXT)")
+            db.execute(
+                "INSERT INTO events VALUES(1,?,?,?)",
+                (TAG, json.dumps(self.job), json.dumps(self.trade["event"])),
+            )
         db.close()
         atomic_json(data / "jobs" / (TAG + ".json"), self.job)
         atomic_json(
@@ -213,8 +218,22 @@ class PrivateTrade(unittest.TestCase):
                 self.assertEqual(verified, self.history["finality"]["marketProof"])
                 engine = Engine.__new__(Engine)
                 engine.data, engine.reserve = self.ledger, None
+                engine.lock = threading.RLock()
+                engine.conn = sqlite3.connect(self.ledger / "autopilot.sqlite")
+                self.addCleanup(engine.conn.close)
                 event = (1, TAG, json.dumps(self.trade["event"]))
                 self.assertEqual(engine._event(event)["proof"]["privateFinality"]["marketProof"], verified)
+                bundle = engine.chain_evidence(1)
+                self.assertEqual(bundle["transaction"], self.trade["txHash"])
+                self.assertNotIn(str(self.root), json.dumps(bundle))
+                self.assertNotIn("signed_raw", json.dumps(bundle))
+                blocks = finalizer.grandpa.parse_export(base64.b64decode(bundle["export"], validate=True))
+                self.assertEqual([row["number"] for row in blocks if row["extrinsics"]], [32, 290])
+                self.assertEqual(blocks[-1]["hash"], result["checkpoint"])
+                self.assertTrue(blocks[-1]["justifications"])
+                atomic_json(target.with_name(TAG + ".browser.json"), bundle | {"transaction": "wrong"})
+                with self.assertRaisesRegex(Invalid, "evidence changed"):
+                    engine.chain_evidence(1)
                 with self.assertRaisesRegex(Invalid, "does not match settlement"):
                     atomic_json(target, result | {"marketProof": verified | {"makerBalances": {}}})
                     engine._event(event)

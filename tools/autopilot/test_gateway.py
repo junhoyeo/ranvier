@@ -83,6 +83,7 @@ class Gateway(unittest.TestCase):
 
     def test_owner_selection_and_logout(self):
         self.assertEqual(self.request("state")[0], 401)
+        self.assertEqual(self.request("receipts/2/chain")[0], 401)
         self.assertEqual(
             self.request("session/challenge", {"owner": OWNER}, origin="https://other.example")[0], 403
         )
@@ -107,6 +108,7 @@ class Gateway(unittest.TestCase):
         self.assertEqual(list((self.root / "vaults").iterdir()), [])
         self.assertEqual(self.request("session/logout", {}, token)[0], 200)
         self.assertEqual(self.request("state", token=token)[0], 401)
+        self.assertEqual(self.request("receipts/2/chain", token=token)[0], 401)
 
     def test_writer_lease_and_allowlist(self):
         with self.assertRaisesRegex(RuntimeError, "already owns"):

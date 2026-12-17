@@ -197,9 +197,11 @@ class API(BaseHTTPRequestHandler):
         if self.command == "GET":
             if target == "state":
                 return self.send_json(200, fleet.engine_for(owner).state())
-            match = re.fullmatch(r"receipts/([1-9][0-9]{0,14})", target)
+            match = re.fullmatch(r"receipts/([1-9][0-9]{0,14})(/chain)?", target)
             if match:
-                return self.send_json(200, fleet.engine_for(owner).receipt(int(match[1])))
+                engine = fleet.engine_for(owner)
+                get = engine.chain_evidence if match[2] else engine.receipt
+                return self.send_json(200, get(int(match[1])))
         if self.command == "POST" and target in (
             "mandates/prepare",
             "mandates",
@@ -254,9 +256,10 @@ class API(BaseHTTPRequestHandler):
         if self.command == "GET":
             if target == "state":
                 return self.send_json(200, engine.state())
-            match = re.fullmatch(r"receipts/([1-9][0-9]{0,14})", target)
+            match = re.fullmatch(r"receipts/([1-9][0-9]{0,14})(/chain)?", target)
             if match:
-                return self.send_json(200, engine.receipt(int(match[1])))
+                get = engine.chain_evidence if match[2] else engine.receipt
+                return self.send_json(200, get(int(match[1])))
         if self.command == "POST" and target in (
             "mandates/prepare",
             "mandates",

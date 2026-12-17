@@ -492,6 +492,13 @@ class Engine:
                         "makerBalances",
                     )
                 }
+                if value.get("browserEvidence") is not None:
+                    pin = value["browserEvidence"]
+                    require(
+                        isinstance(pin, str) and re.fullmatch("[a-f0-9]{64}", pin),
+                        "Invalid proof bundle digest",
+                    )
+                    proof["privateFinality"]["browserEvidence"] = pin
 
     def _event(self, item):
         row_id, job_id, payload = item
@@ -603,6 +610,32 @@ class Engine:
             item = self.conn.execute("SELECT id,job_id,payload FROM events WHERE id=?", (index,)).fetchone()
             require(item is not None, "Receipt not found")
             return self._event(item)
+
+    def chain_evidence(self, index):
+        """Serve one verified witness bundle, never the containing operator workspace."""
+        with self.lock:
+            item = self.conn.execute("SELECT id,job_id,payload FROM events WHERE id=?", (index,)).fetchone()
+            require(item is not None and re.fullmatch("[a-f0-9]{64}", item[1]), "Receipt not found")
+            event = self._event(item)
+            proof = event["proof"]
+            final = proof.get("privateFinality")
+            require(final and final.get("browserEvidence"), "No browser evidence for this receipt")
+            path = self.data / "native-market" / proof["kind"] / (item[1] + ".browser.json")
+            require(
+                path.is_file() and not path.is_symlink() and path.stat().st_size <= 3 * 1024 * 1024,
+                "Invalid browser evidence file",
+            )
+            body = path.read_bytes()
+            require(hashlib.sha256(body).hexdigest() == final["browserEvidence"], "Browser evidence changed")
+            bundle = json.loads(body)
+            require(
+                bundle["version"] == 1
+                and bundle["kind"] == proof["kind"]
+                and bundle["checkpoint"] == final["checkpoint"]
+                and bundle["transaction"] == event["txHash"],
+                "Unrelated browser evidence",
+            )
+            return bundle
 
     def prepare(self, body):
         with self.lock:

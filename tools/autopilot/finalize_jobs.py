@@ -27,6 +27,7 @@ import time
 
 import finality
 import fleet_worker
+from browser_evidence import browser_evidence
 from market_code import capture_code
 from market_state import capture_state
 from native_market import checked_market
@@ -38,7 +39,7 @@ from native_receipts import (
     statement,
 )
 import capture_grandpa as grandpa
-from proof_worker import atomic_json
+from proof_worker import atomic_json, sha256
 from native_queue import identity
 import native_chain
 import policy
@@ -196,7 +197,7 @@ def authenticate_one(
             and load(deployment / "board.json")["contractAddress"] == included["registry"],
             "existing final result conflicts with job",
         )
-        if trie_verifier is None or "marketProof" in prior:
+        if trie_verifier is None or ("marketProof" in prior and "browserEvidence" in prior):
             return "already-finalized"
     chain = Chain(chain_dir)
     if checkpoint is None:
@@ -270,6 +271,12 @@ def authenticate_one(
         )
         for name, witness in witnesses.items():
             atomic_json(workspace / (name + ".json"), witness)
+        bundle = browser_evidence(workspace, checkpoint, history, result, witnesses)
+        result["browserEvidence"] = None
+        if bundle is not None:
+            path = output.with_name(tag + ".browser.json")
+            atomic_json(path, bundle)
+            result["browserEvidence"] = sha256(path)
     atomic_json(output, result)
     print(json.dumps(result, sort_keys=True), flush=True)
     return "finalized"
