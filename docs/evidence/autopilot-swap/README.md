@@ -24,6 +24,12 @@ The CPU run took 12,016 seconds including setup. The supervisor recorded exit co
 
 The [Forge test](../../../contracts/tao-proof/test/AutopilotExecutionProof.t.sol) exercises the actual execution proof against a funded test-token reserve and a separate chain-42 registry. It checks rejection of wrong public values, altered seal, missing maker funding and replay. The owner and maker withdraw the exact post-trade balances, draining both test tokens. This reserve exercise is a contract test, separate from the private chain ledger.
 
+### Replay with a registered grant
+
+[Mandated replay](mandated-replay.json) and [the two-sided lifecycle](mandated-lifecycle.json) cover a separate, disposable Anvil deployment. The test registered the original consumed EIP-712 grant for the same signed Move swap. Anvil's local test controls acted as the fixture owner for token funding and withdrawal. This does not claim a new wallet signature. The two funding calls were in blocks 8 and 13, settlement in 15, and owner and maker exits in 17 and 18. The two balances add to the initial fixed supply: 20,000 tUSDC and 0.36 tBTC. Neither token remained in the reserve.
+
+The browser re-read the registration, settlement and deployed code at block 15 after both exits and an Anvil restart. Both worker modes also restored a deliberately interrupted receipt in disposable copies of the execution journal without moving the chain past block 18. To check the Move proof without that chain, use [Verify a saved swap](https://ranvier-network.vercel.app/app/#verify) or run `python3 tools/autopilot/verify.py docs/evidence/autopilot-swap/mandated-replay.json --kind execution`. Only the Move statement and seal are independently verifiable from that file. The local transaction references are observations, not public inclusion proofs. The [operator instructions](../../../tools/autopilot/README.md#verify-a-downloaded-receipt) describe how to reproduce the checks on your own ledger.
+
 The supplied snapshot includes the lab clock, local market and published code. It does not establish a finalized chain predecessor. The fixture has no real-world funds or claims.
 
 ## Verify the private policy settlement offline

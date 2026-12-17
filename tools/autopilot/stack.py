@@ -123,6 +123,9 @@ def commands(args):
         "--no-cors",
         "--quiet",
     ]
+    if args.reserve:
+        # Wallet verification reads the original settlement block, including after exits.
+        anvil_command.append("--preserve-historical-states")
     server_command = [
         sys.executable,
         ROOT / "tools/autopilot/server.py",

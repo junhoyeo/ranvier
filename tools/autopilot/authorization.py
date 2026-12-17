@@ -125,9 +125,8 @@ def register(data, state, config, operator, call, binary=NATIVE):
     atomic_json(path, {**expected, "txHash": result["txHash"], "status": "authorized-local"})
 
 
-def confirmed(data, market, state, call):
-    """Return only public links to a successfully registered mandate for this specific epoch."""
-    epoch = state["epoch"]
+def registration(data, market, epoch):
+    """Public references only. The caller must verify them at the appropriate ledger block."""
     journal = data / "authorizations" / f"{epoch}.json"
     require(journal.is_file() and not journal.is_symlink(), "Missing authorization journal")
     item = json.loads(journal.read_text())
@@ -138,6 +137,13 @@ def confirmed(data, market, state, call):
         and all(re.fullmatch("0x[0-9a-f]{64}", str(item.get(k))) for k in ("digest", "moveTxHash", "txHash")),
         "Reconcile the mandate with its execution ledger",
     )
+    return {key: item[key] for key in ("digest", "txHash", "moveTxHash", "epoch")}
+
+
+def confirmed(data, market, state, call):
+    """Check the live registration before a new settlement or deposit."""
+    epoch = state["epoch"]
+    item = registration(data, market, epoch)
     fields = (*[str(state[k]) for k in TERMS], str(epoch - 1))
     require(
         call(market, "instance()(bytes32)") == state["instance"]
@@ -146,4 +152,4 @@ def confirmed(data, market, state, call):
         and call(market, "digestFor(uint64,uint64,uint64,uint64,uint64)(bytes32)", *fields) == item["digest"],
         "Settlement authorization is for a different mandate",
     )
-    return {key: item[key] for key in ("digest", "txHash", "moveTxHash", "epoch")}
+    return item

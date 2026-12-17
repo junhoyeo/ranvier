@@ -32,7 +32,7 @@ class FleetTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             slot = Path(raw) / "machine.lock"
             started = threading.Event()
-            args = SimpleNamespace(prepare_only=False)
+            args = SimpleNamespace(prepare_only=False, execution=False, rpc=None)
             with (
                 patch.dict(os.environ, RANVIER_PROVER_LOCK=str(slot)),
                 patch.object(fleet.policy, "process_job", side_effect=lambda *_: started.set()),
@@ -80,7 +80,7 @@ class FleetTest(unittest.TestCase):
             with (
                 fleet.tenant_lock(first),
                 patch.object(fleet, "eligible", return_value=(second / "claim.json", None)),
-                patch.object(fleet.policy, "process") as process,
+                patch.object(fleet.policy, "process", return_value=None) as process,
             ):
                 progressed, _ = fleet.round_robin(root, args)
             self.assertTrue(progressed)

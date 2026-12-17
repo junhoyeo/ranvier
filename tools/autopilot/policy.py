@@ -295,18 +295,63 @@ def verify_export(rpc, verifier, key, out):
     )
 
 
+# cast keccak 'ExecutionSettled(bytes32,bytes32,bytes32,uint64,uint64)'
+EXECUTION_SETTLED = "0x538f8c2ede0678d35af8901ecfae708d66ce6bbafdf29afb40ed16f6fc155ab3"
+
+
+def execution_settlement_receipt(receipt, market, digest, event):
+    """Bind the one ExecutionSettled event to the signed Move swap and its mined transaction."""
+    block_hash = receipt.get("blockHash", "")
+    tx_hash = receipt.get("transactionHash", "")
+    check(
+        re.fullmatch(r"0x[0-9a-fA-F]{64}", block_hash)
+        and re.fullmatch(r"0x[0-9a-fA-F]{64}", tx_hash)
+        and int(str(receipt["blockNumber"]), 0) > 0
+        and int(str(receipt["status"]), 0) == 1
+        and receipt["to"].lower() == market.lower(),
+        "Missing successful execution settlement receipt",
+    )
+    topics = [
+        EXECUTION_SETTLED,
+        digest.lower(),
+        event["txHash"].lower(),
+        event["postRoot"].lower(),
+    ]
+    logs = receipt.get("logs", [])
+    check(len(logs) == 1, "Missing or ambiguous ExecutionSettled event")
+    log = logs[0]
+    check(
+        log["address"].lower() == market.lower()
+        and [topic.lower() for topic in log["topics"]] == topics
+        and log["data"].lower() == f"0x{event['amount']:064x}{event['output']:064x}"
+        and log["transactionHash"].lower() == tx_hash.lower()
+        and log["blockHash"].lower() == block_hash.lower()
+        and int(str(log["blockNumber"]), 0) == int(str(receipt["blockNumber"]), 0)
+        and not log.get("removed")
+        and int(str(log["logIndex"]), 0) >= 0,
+        "ExecutionSettled event does not match this transaction",
+    )
+    return {
+        "block": int(str(receipt["blockNumber"]), 0),
+        "blockHash": block_hash.lower(),
+        "executionEvent": {"logIndex": int(str(log["logIndex"]), 0), "receiptDigest": digest.lower()},
+    }
+
+
 def settle_execution(rpc, out, key, values, proof, data, job, sender, call, send, deploy):
     """Accept RVAE only on the independent test ledger. Never routes to a TAO escrow."""
     before, after = (job["event"][side] for side in ("before", "after"))
     config_path = data / "anvil-execution.json"
     vault_id = "0x" + values[142:174].hex()
     permission = None
+    reserve = None
     if config_path.exists():
         config = json.loads(config_path.read_text())
         check(config["rpc"] == rpc and config["instance"] == before["instance"], "Execution profile changed")
         verifier, market = config["verifier"], config["market"]
-        if config.get("reserve"):
-            check(call(market, "reserve()(address)") == config["reserve"], "Execution reserve changed")
+        reserve = config.get("reserve")
+        if reserve:
+            check(call(market, "reserve()(address)") == reserve, "Execution reserve changed")
             if config.get("mandateVersion") == 1:
                 permission = confirmed(data, market, before, call)
     else:
@@ -376,6 +421,7 @@ def settle_execution(rpc, out, key, values, proof, data, job, sender, call, send
     check(call(market, "pendingPreRoot()(bytes32)") == job["preRoot"], "Unexpected pending Move root")
     tx = send(market, "settle(bytes,bytes)", "0x" + values.hex(), "0x" + proof.hex())
     digest = "0x" + hashlib.sha256(values).hexdigest()
+    receipt = execution_settlement_receipt(tx, market, digest, job["event"])
     check(
         call(market, "settled(bytes32)(bool)", digest) == "true"
         and call(market, "settledTransactions(bytes32)(bool)", job["txHash"]) == "true"
@@ -391,13 +437,36 @@ def settle_execution(rpc, out, key, values, proof, data, job, sender, call, send
         txHash=tx["transactionHash"],
         market=market,
         verifier=verifier,
+        operator=sender,
+        vaultId=vault_id,
         balances=settled,
+        **receipt,
+        **({"reserve": reserve} if reserve else {}),
         **({"authorization": permission} if permission else {}),
+    )
+
+
+def needs_recovery(job, args):
+    return (
+        args.execution
+        and args.rpc
+        and not args.prepare_only
+        and (
+            job["status"] == "recording"
+            or (job["status"] == "proven" and job.get("settlement", {}).get("status") == "check-local-chain")
+        )
     )
 
 
 def process(path, args):
     """Serialize resource-heavy jobs across stacks that share a prover machine."""
+    if args.execution and args.rpc and not args.prepare_only:
+        job = json.loads(path.read_text())
+        if needs_recovery(job, args):
+            # The caller holds the per-vault lock. This path never starts a proof or sends a transaction.
+            from recover_execution import recover
+
+            return recover(path, job, args)
     slot = os.environ.get("RANVIER_PROVER_LOCK")
     if not slot or args.prepare_only:
         return process_job(path, args)
@@ -537,6 +606,20 @@ def main():
                 if row.get("status") == "proven" and (
                     not args.rpc or row.get("settlement", {}).get("status") == "settled-local"
                 ):
+                    continue
+                if needs_recovery(row, args):
+                    try:
+                        tx_hash = process(path, args)
+                    except (
+                        OSError,
+                        KeyError,
+                        TypeError,
+                        ValueError,
+                        RuntimeError,
+                        subprocess.SubprocessError,
+                    ) as error:
+                        raise SystemExit(f"Reconcile {path.name} before advancing: {error}") from error
+                    print("Recovered existing execution settlement:", tx_hash, flush=True)
                     continue
                 if (
                     row["status"] in ("failed", "recording")

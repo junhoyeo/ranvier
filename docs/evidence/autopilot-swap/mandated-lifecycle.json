@@ -1,0 +1,61 @@
+{
+  "chainId": 31337,
+  "execution": {
+    "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+    "settlement": {
+      "block": 15,
+      "blockHash": "0xc1eb190e7bca2b2f85da00ea02039986860a89814dd469e89a82692cce572802",
+      "transaction": "0xc150ece0f3f0351784f05e781c98cab36f50122770d6ae91ee436bccf54b4442"
+    }
+  },
+  "lifecycle": {
+    "makerExit": {
+      "block": 18,
+      "blockHash": "0x2f23d8a558ca0ace5e67020ee85c7c51fb4a5ffc813d78f6bac9184d5f017ac8",
+      "btc": 29875063,
+      "transaction": "0x15bde811a726e4f61349eae0244f6decf206f1a6d15f74076276f0cdf83c2b60",
+      "usdc": 100000000
+    },
+    "makerFunding": {
+      "block": 8,
+      "blockHash": "0x0027696fab90ac063130ee7b15159b6d372508dcb0425621bf53602258d05699",
+      "btc": 30000000,
+      "transaction": "0x45a89aac91202e953296b91b61c5fadaa0282e6a488f5a2896c2aaf92c75b413"
+    },
+    "ownerExit": {
+      "block": 17,
+      "blockHash": "0x44410022e2abb3f46536d6e0fe490de40ade3396ac7ce2425e9155f0a3b11782",
+      "btc": 6124937,
+      "transaction": "0x17059757dcff77fb8861d01bdbfd214f452be8177ec8dd697ba2157c09bfcca9",
+      "usdc": 19900000000
+    },
+    "ownerFunding": {
+      "block": 13,
+      "blockHash": "0x1d4e65861b5b03369d431978b7b14715ff45b36485cc074b56026b01570b23b2",
+      "btc": 6000000,
+      "transaction": "0xf680a87c525633e4a19fafd42fed9bb2d8c949870b3d1a44a367d2ea4bb174b3",
+      "usdc": 20000000000
+    }
+  },
+  "maker": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+  "owner": "0x2a8b7dbc175e18d49fa613ff66bf9472abef1793",
+  "profile": "anvil-fixed-supply-test-reserve",
+  "proof": {
+    "programKey": "0x00f8d064e9ea00246f46cb053e8a662eb640c71d23a083f734edd7a74d234ee8",
+    "transaction": "0x6dda56580698b3e0b6ca70d685aaca7265259140dac416c806becbf146e82cbc"
+  },
+  "reserve": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+  "supply": {
+    "btc": 36000000,
+    "reserve": {
+      "btc": 0,
+      "usdc": 0
+    },
+    "usdc": 20000000000
+  },
+  "tokens": {
+    "btc": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+    "usdc": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+  },
+  "version": 1
+}

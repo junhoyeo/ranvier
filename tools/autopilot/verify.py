@@ -13,7 +13,15 @@ import tempfile
 
 from engine import PROFILE, USDC
 from authorization import TERMS
-from policy import EVIDENCE_FILES, anvil_client, check, policy_statement, run, verify_export
+from policy import (
+    EVIDENCE_FILES,
+    anvil_client,
+    check,
+    execution_settlement_receipt,
+    policy_statement,
+    run,
+    verify_export,
+)
 from stack import rpc_ready, stop, wait_ready
 
 KEYS = {
@@ -100,10 +108,20 @@ def verify_settlement(receipt, kind, key, rpc, market):
     anvil_client(rpc)  # enforce loopback Anvil 31337; no unlocked sends here
     mined = json.loads(run("cast", "rpc", "--rpc-url", rpc, "eth_getTransactionReceipt", record["txHash"]))
     check(
-        mined and int(mined["status"], 0) == 1 and mined["to"].lower() == market.lower(),
+        mined
+        and mined.get("transactionHash", "").lower() == record["txHash"].lower()
+        and int(mined["status"], 0) == 1
+        and mined["to"].lower() == market.lower(),
         "Settlement was not mined successfully on this ledger",
     )
     block = str(int(mined["blockNumber"], 0))
+    if "block" in record:
+        check(record["block"] == int(block), "Settlement record has another block")
+    if "blockHash" in record:
+        check(
+            record["blockHash"].lower() == mined["blockHash"].lower(),
+            "Settlement record has another block hash",
+        )
 
     def call(address, signature, *args):
         return (
@@ -117,12 +135,37 @@ def verify_settlement(receipt, kind, key, rpc, market):
     if execution:
         data = run("cast", "calldata", "settle(bytes,bytes)", public, "0x" + seal.hex())
         digest = "0x" + hashlib.sha256(values).hexdigest()
+        binding = execution_settlement_receipt(mined, market, digest, event)
+        if "executionEvent" in record:
+            check(record["executionEvent"] == binding["executionEvent"], "Execution event reference differs")
+        if "evidenceDigest" in proof:
+            check(proof["evidenceDigest"] == digest, "Execution statement digest differs")
+        if "reserve" in record:
+            check(call(market, "reserve()(address)") == record["reserve"].lower(), "Reserve differs")
         check(
             call(market, "settledTransactions(bytes32)(bool)", tx_hash) == "true"
             and call(market, "lastPostRoot()(bytes32)") == event["postRoot"],
             "Wrong execution state",
         )
         registry = market
+        identity = {
+            "verifier": call(market, "verifier()(address)"),
+            "operator": call(market, "operator()(address)"),
+            "vaultId": call(market, "vaultId()(bytes32)"),
+            "owner": call(market, "owner()(address)"),
+            "agent": call(market, "agent()(bytes32)"),
+            "programKey": call(market, "programKey()(bytes32)"),
+        }
+        check(
+            identity["owner"] == event["before"]["owner"]
+            and identity["agent"] == event["before"]["agent"]
+            and identity["vaultId"] == "0x" + values[142:174].hex()
+            and identity["programKey"] == key.lower(),
+            "Wrong historical execution deployment identity",
+        )
+        for field in ("verifier", "operator", "vaultId"):
+            if field in record:
+                check(record[field].lower() == identity[field], "Settlement " + field + " differs")
         if "authorization" in record:
             verify_grant(record["authorization"], event["before"], market, rpc, call, int(block))
     else:
@@ -136,7 +179,16 @@ def verify_settlement(receipt, kind, key, rpc, market):
         )
     tx = json.loads(run("cast", "rpc", "--rpc-url", rpc, "eth_getTransactionByHash", record["txHash"]))
     check(
-        tx and tx["input"].lower() == data.lower() and tx["blockHash"] == mined["blockHash"],
+        tx
+        and tx.get("hash", "").lower() == record["txHash"].lower()
+        and tx["input"].lower() == data.lower()
+        and int(tx["blockNumber"], 0) == int(block)
+        and int(tx["value"], 0) == 0
+        and int(tx["chainId"], 0) == 31337
+        and tx["from"].lower() == mined["from"].lower()
+        and tx["blockHash"].lower() == mined["blockHash"].lower()
+        and tx["to"].lower() == market.lower()
+        and (kind != "execution" or tx["from"].lower() == identity["operator"]),
         "Transaction calldata or block mismatch",
     )
     check(

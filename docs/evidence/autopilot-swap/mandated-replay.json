@@ -1,0 +1,102 @@
+{
+  "artifacts": {
+    "batch.bcs": "c609805fc8cbf8d8158e6fb97a8ed2434debbe40d84448b9e250829543f55eff",
+    "output.bcs": "274cd0ac213cb808fa15f3ad2e941f73ac2d68ce7b91e88174686a6946389e26",
+    "parent.bcs": "7c328a93796a95c4cc6b689452c4b37201daa991858762e33d2e2435285c6f91",
+    "receipt.json": "5bf83a4093220cbc40439eed3c1335b005387564364ff26ff382c98c9f1320cb",
+    "signed-transaction.bcs": "6dda56580698b3e0b6ca70d685aaca7265259140dac416c806becbf146e82cbc"
+  },
+  "event": {
+    "abortModule": null,
+    "after": {
+      "actionNonce": 1,
+      "agent": "0x51d48054000702d108385d4d6a5d83b724b924fc3c2054a557f20b24e69d8883",
+      "btc": 6124937,
+      "budget": 1000,
+      "cap": 100,
+      "enabled": true,
+      "epoch": 1,
+      "expiresAt": 1797593321,
+      "head": "0x917b4bd2f2591411a28ca9ee79ad442ce68eeea74a8bb9761520ab3dac4beb54",
+      "instance": "0x1d41b31eec2db6578f692360289a1f25aa8b025f245e90377e5a6340e033e3c2",
+      "nonce": 1,
+      "owner": "0x2a8b7dbc175e18d49fa613ff66bf9472abef1793",
+      "slippageBps": 50,
+      "usdc": 19900000000,
+      "used": 100,
+      "vault": "0x4310993014f06b4615a98a009bb421360b80908b55da7e46ad105c07873bc930"
+    },
+    "amount": 100000000,
+    "automatic": false,
+    "before": {
+      "actionNonce": 0,
+      "agent": "0x51d48054000702d108385d4d6a5d83b724b924fc3c2054a557f20b24e69d8883",
+      "btc": 6000000,
+      "budget": 1000,
+      "cap": 100,
+      "enabled": true,
+      "epoch": 1,
+      "expiresAt": 1797593321,
+      "head": "0x5d37be4cafe029b94dfaa0d1cec6436014acc8017c391e7bd663e5c48b3dbc77",
+      "instance": "0x1d41b31eec2db6578f692360289a1f25aa8b025f245e90377e5a6340e033e3c2",
+      "nonce": 1,
+      "owner": "0x2a8b7dbc175e18d49fa613ff66bf9472abef1793",
+      "slippageBps": 50,
+      "usdc": 20000000000,
+      "used": 0,
+      "vault": "0x4310993014f06b4615a98a009bb421360b80908b55da7e46ad105c07873bc930"
+    },
+    "code": "OK",
+    "executedAt": 1797506924,
+    "gasUsed": 36,
+    "ok": true,
+    "output": 124937,
+    "postRoot": "0x917b4bd2f2591411a28ca9ee79ad442ce68eeea74a8bb9761520ab3dac4beb54",
+    "preRoot": "0xe50c8439c274638a184faba98544bf9399057597c31588e40d409cbbf28a553f",
+    "time": 1797506925174,
+    "txHash": "0x6dda56580698b3e0b6ca70d685aaca7265259140dac416c806becbf146e82cbc",
+    "type": "swap",
+    "vmStatus": "success"
+  },
+  "evidenceDigest": "0x224b14818d6eaaceb391262cf347e6747449795c644c16d892df0c01dc50afff",
+  "guestSha256": "2981164a4b90a56aa3d74ed9ad89463cc2affbd1f64bffa71d685f9bdbc920f9",
+  "kind": "execution",
+  "postRoot": "0x917b4bd2f2591411a28ca9ee79ad442ce68eeea74a8bb9761520ab3dac4beb54",
+  "preRoot": "0xe50c8439c274638a184faba98544bf9399057597c31588e40d409cbbf28a553f",
+  "profile": "lab-native-batch-v1",
+  "programKey": "0x00f8d064e9ea00246f46cb053e8a662eb640c71d23a083f734edd7a74d234ee8",
+  "proofBytes": "0x4388a21c0000000000000000000000000000000000000000000000000000000000000000002f850ee998974d6cc00e50cd0814b098c05bfade466d28573240d057f2535200000000000000000000000000000000000000000000000000000000000000001a78b01eb8c5b9ddb17d1ea01ad572718b4f1398371371ca611dfa883e844c9d282d908a034e60dcd4eb6a9a014d648e5d5275b0b94f33e57a4b5546ae35beb019b8fddec74b4b7f72231d1b687d47382dacbc291778f6a8ca66df52b79b7ffb0cb632a157e1759dff50d9056691a9c048a37726042df9f39a5b966323fc03dd12a0613e1ab403cafd10120f757b1e70e1e440784fb6b5e1d87236601af925e01f1407559aa1a63611d02bf6eb2ed85dbafa6e8cf110c946921a0e136a9491bc1a73a95ae315e671722868eec5ca4806143c4e5ecb274b7616d8f4a267eb202d224ad095a9d2173653276ea95cc1a8389680b4f01eb31749a4af826620d67823",
+  "publicValues": "0x5256414501040000000000000011e50c8439c274638a184faba98544bf9399057597c31588e40d409cbbf28a553f917b4bd2f2591411a28ca9ee79ad442ce68eeea74a8bb9761520ab3dac4beb546dda56580698b3e0b6ca70d685aaca7265259140dac416c806becbf146e82cbc274cd0ac213cb808fa15f3ad2e941f73ac2d68ce7b91e88174686a6946389e264310993014f06b4615a98a009bb421360b80908b55da7e46ad105c07873bc93051d48054000702d108385d4d6a5d83b724b924fc3c2054a557f20b24e69d88832a8b7dbc175e18d49fa613ff66bf9472abef1793000000006b23c76c000000000000000100000000000000000000000005f5e100000000000001e809000000000001e5d70000000005f5e100",
+  "scope": "Replay of the archived Move swap on a separate Anvil reserve. The original consumed wallet grant was registered on the test ledger; Anvil test account controls simulated owner funding and withdrawal. No public funds.",
+  "sdkProofSha256": "f385a1115ae72d09def713d82397f011ddf819036cf1efdc908af9d7a236d39d",
+  "settlement": {
+    "authorization": {
+      "digest": "0x6946548f7582087e89c106096f7b2735a54b5288ffd56a4db9c09889cc27c5c9",
+      "epoch": 1,
+      "moveTxHash": "0xb5c02b93f423f855644b7b52a4fa3d98e05af08317bf8f67a4f688c283bbeee7",
+      "txHash": "0x0552526d06db9d2136f285c34e3a8ce053e66eaea095de111a8d4cedf2cdc870"
+    },
+    "balances": {
+      "actionNonce": 1,
+      "btc": 6124937,
+      "epoch": 1,
+      "usdc": 19900000000,
+      "used": 100
+    },
+    "block": 15,
+    "blockHash": "0xc1eb190e7bca2b2f85da00ea02039986860a89814dd469e89a82692cce572802",
+    "chainId": 31337,
+    "executionEvent": {
+      "logIndex": 0,
+      "receiptDigest": "0x224b14818d6eaaceb391262cf347e6747449795c644c16d892df0c01dc50afff"
+    },
+    "market": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+    "operator": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+    "reserve": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+    "status": "settled-local",
+    "txHash": "0xc150ece0f3f0351784f05e781c98cab36f50122770d6ae91ee436bccf54b4442",
+    "vaultId": "0x4310993014f06b4615a98a009bb421360b80908b55da7e46ad105c07873bc930",
+    "verifier": "0x5fbdb2315678afecb367f032d93f642f64180aa3"
+  },
+  "txHash": "0x6dda56580698b3e0b6ca70d685aaca7265259140dac416c806becbf146e82cbc"
+}

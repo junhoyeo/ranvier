@@ -108,6 +108,8 @@ def eligible(directory: Path, args):
             )
             if done:
                 continue
+            if policy.needs_recovery(row, args):
+                return path, None
             if (
                 row.get("status") in ("failed", "recording")
                 or settlement.get("status") == "check-local-chain"
@@ -151,10 +153,12 @@ def service(owner: str, directory: Path, args, root: Path) -> bool:
         log(root, "job-start", owner=owner, job=path.name)
         # This is the sole proof invocation site.  Calls are synchronous, so a
         # fleet process can never start two CPU proofs at the same time.
-        policy.process(path, tenant_args)
+        recovered = policy.process(path, tenant_args)
+        if recovered:
+            log(root, "settlement-recovered", owner=owner, job=path.name, transaction=recovered)
         log(root, "job-returned", owner=owner, job=path.name)
         return True
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         log(root, "tenant-backpressure", owner=owner, reason=str(error))
         return False
     finally:
