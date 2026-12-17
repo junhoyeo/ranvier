@@ -7,9 +7,10 @@ From the repository root after [building the runtime](../../../tools/autopilot/R
 ```sh
 python3 tools/autopilot/replay.py --native-only
 python3 tools/autopilot/replay.py
+python3 tools/autopilot/replay.py --verify-proof
 ```
 
-The first command independently reconstructs the exact singleton batch from `parent.bcs` and `signed-transaction.bcs`, re-executes it, compares `output.bcs` and reconstructs the expected [282-byte statement](../../../proofs/autopilot-execution/README.md#public-abi-282-bytes). The second also executes the SP1 guest over the three input frames and requires byte-for-byte agreement. No keys, API, gas or funding are needed. Neither command generates or verifies a Groth16 proof.
+The first command independently reconstructs the exact singleton batch from `parent.bcs` and `signed-transaction.bcs`, re-executes it, compares `output.bcs` and reconstructs the expected [282-byte statement](../../../proofs/autopilot-execution/README.md#public-abi-282-bytes). The second also executes the SP1 guest over the three input frames and requires byte-for-byte agreement. No keys, API, gas or funding are needed. The third command also verifies the [SP1 SDK proof](sp1-execution.bin), checks the [public receipt](verified-execution.json) and verifies its 356-byte seal with the stock Solidity verifier on a disposable Anvil. Build the Foundry verifier as shown below first. No proof generation is required.
 
 | Observed value | Identifier |
 | --- | --- |
@@ -18,6 +19,10 @@ The first command independently reconstructs the exact singleton batch from `par
 | Public statement SHA-256 | `224b14818d6eaaceb391262cf347e6747449795c644c16d892df0c01dc50afff` |
 | Guest ELF SHA-256 | `2981164a4b90a56aa3d74ed9ad89463cc2affbd1f64bffa71d685f9bdbc920f9` |
 | SP1 program key | `0x00f8d064e9ea00246f46cb053e8a662eb640c71d23a083f734edd7a74d234ee8` |
+
+The CPU run took 12,016 seconds including setup. The supervisor recorded exit code 0 and unchanged inputs. The Anvil ledger applied transaction `0x7af54cb108df797415c279dce3d0879e8c16a9afa9d0a5cfa1011ca7f67a748f`. The isolated Subtensor verifier accepted the signed execution proof in block 781, and its separate test market applied the same fill in block 786. Both ledgers reported 19,900 tUSDC, 0.06124937 tBTC and action nonce 1. These two Subtensor events were observed via RPC. The earlier checkpoint at 512 does not cover this trade.
+
+The [Forge test](../../../contracts/tao-proof/test/AutopilotExecutionProof.t.sol) exercises the actual execution proof against a funded test-token reserve and a separate chain-42 registry. It checks rejection of wrong public values, altered seal, missing maker funding and replay. The owner and maker withdraw the exact post-trade balances, draining both test tokens. This reserve exercise is a contract test, separate from the private chain ledger.
 
 The supplied snapshot includes the lab clock, local market and published code. It does not establish a finalized chain predecessor. The fixture has no real-world funds or claims.
 
