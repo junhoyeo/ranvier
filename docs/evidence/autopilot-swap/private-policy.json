@@ -1,5 +1,5 @@
 {
-  "scope": "Private Subtensor single-authority test chain. GRANDPA authenticates the worker registration and synthetic settlement events. No public assets.",
+  "scope": "Private single-authority Subtensor test chain. Block 512 covers the worker registration and settlement. Storage proofs cover both sides of this test market and its contract code.",
   "genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
   "runtimeWasmSha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
   "nodeSha256": "fb44b7106507a51d1d13047ac7eb33b60a586e275854bf9b801c0e93fb27942c",
@@ -131,6 +131,23 @@
     },
     "number": 512,
     "checkpoint": "0xbc8c8f6f204941c9c5a802bfc2e356f834de68f22303f1cf29a8651a3b7ba1fa",
-    "exportSha256": "3ec78a4c77c0e067d4896e9428e03943961f2c65375947d35874605ab54b790f"
+    "exportSha256": "3ec78a4c77c0e067d4896e9428e03943961f2c65375947d35874605ab54b790f",
+    "marketProof": {
+      "balances": {
+        "btc": 6124937,
+        "usdc": 19900000000
+      },
+      "codeSha256": {
+        "market": "8838706993a910c568ec8b9b86ce7105fcc81396dd55a2206bed0ff8c519a056",
+        "registry": "a43e44adaba2da24d1d146884a40dc8c0c0be4f9762b66ee05e5ea44e82e6d3e",
+        "verifier": "25d380eebcdcc05c2aede376985f46f5a8607b51e24ff197c0f207006fef5d34"
+      },
+      "makerBalances": {
+        "btc": 29875063,
+        "usdc": 100000000
+      },
+      "marketStateRoot": "0x26e93d2d8d890604322e9e8f83b4b19664cab98908f2baa99c161619c4724f45",
+      "registryStateRoot": "0xe85191a90ec7818ea0d624409eb5e4c58ede5f9fae3905a2e68480edcbba6242"
+    }
   }
 }

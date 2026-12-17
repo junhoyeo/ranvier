@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from engine import Engine, Invalid, ROOT
+from engine import Engine, Invalid, MAX_TARGET_BTC, ROOT
 from policy import ordered_jobs, prepare
 
 # Use the existing public fixture exclusively for synthetic no-value transactions.
@@ -35,6 +35,92 @@ def signed(engine, action="Grant", amount=1000):
 
 
 class Integration(unittest.TestCase):
+    def test_scheduled_order_preferences_partial_final_target_and_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            api = Engine(data)
+            self.addCleanup(api.conn.close)
+            api.post("mandates", signed(api, amount=150), "scheduled-grant")
+            initial = api.state()
+            # Preferences do not change the signed mandate nor the committed
+            # head; 80 is scheduler-only and the last 70 is budget-capped.
+            api.post(
+                "agent", {"automatic": True, "intervalSeconds": 5, "nonce": 1, "orderUSDC": 80}, "schedule-80"
+            )
+            self.assertEqual(api.state()["head"], initial["head"])
+            self.assertEqual(api.state()["orderUSDC"], 80)
+            self.assertIsNone(api.state()["targetBtc"])
+            api.conn.close()
+            api = Engine(data)
+            self.addCleanup(api.conn.close)
+            self.assertEqual(api.state()["orderUSDC"], 80)
+            self.assertEqual(api.state()["head"], initial["head"])
+            for expected in (80, 150):
+                with api.conn:
+                    api.conn.execute("UPDATE vault SET next_run=0")
+                api.tick()
+                self.assertEqual(api.state()["used"], expected)
+            self.assertFalse(api.state()["automatic"])
+            self.assertEqual(api.state()["events"][0]["amount"], 70_000_000)
+            # A target is a stop condition after a real fill, not an output cap.
+            renewed = api.post("mandates", signed(api, amount=100), "scheduled-renew")
+            target = renewed["btc"] + 1
+            api.post(
+                "agent",
+                {"automatic": True, "intervalSeconds": 5, "nonce": 2, "orderUSDC": 20, "targetBtc": target},
+                "schedule-target",
+            )
+            with api.conn:
+                api.conn.execute("UPDATE vault SET next_run=0")
+            api.tick()
+            final = api.state()
+            self.assertGreaterEqual(final["btc"], target)
+            self.assertFalse(final["automatic"])
+            self.assertIsNone(final["agentError"])
+            self.assertEqual(final["targetBtc"], target)
+
+    def test_scheduled_order_validation_and_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            api = Engine(Path(directory))
+            self.addCleanup(api.conn.close)
+            api.post("mandates", signed(api), "scheduled-validation-grant")
+            for i, body in enumerate(
+                (
+                    {"automatic": True, "intervalSeconds": 5, "nonce": 1, "orderUSDC": 0},
+                    {"automatic": True, "intervalSeconds": 5, "nonce": 1, "orderUSDC": 101},
+                    {"automatic": True, "intervalSeconds": 5, "nonce": 1, "targetBtc": api.state()["btc"]},
+                    {"automatic": True, "intervalSeconds": 5, "nonce": 1, "targetBtc": "1"},
+                    {"automatic": True, "intervalSeconds": 5, "nonce": 1, "targetBtc": MAX_TARGET_BTC + 1},
+                )
+            ):
+                with self.subTest(i=i), self.assertRaisesRegex(Invalid, "swap size|target|Target"):
+                    api.post("agent", body, f"invalid-schedule-{i}")
+            state = api.post(
+                "agent", {"automatic": True, "intervalSeconds": 5, "nonce": 1}, "schedule-default"
+            )
+            self.assertEqual(state["orderUSDC"], 100)
+            self.assertIsNone(state["targetBtc"])
+
+    def test_manual_fill_reaching_target_stops_schedule_and_control_clears_preferences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            api = Engine(Path(directory))
+            self.addCleanup(api.conn.close)
+            api.post("mandates", signed(api), "target-manual-grant")
+            target = api.state()["btc"] + 1
+            api.post(
+                "agent",
+                {"automatic": True, "intervalSeconds": 5, "nonce": 1, "orderUSDC": 20, "targetBtc": target},
+                "target-manual-on",
+            )
+            api.post("actions", {"type": "swap", "nonce": 1, "actionNonce": 0}, "target-manual-fill")
+            state = api.state()
+            self.assertFalse(state["automatic"])
+            self.assertEqual(state["targetBtc"], target)
+            self.assertIsNone(state["agentError"])
+            revoked = api.post("mandates", signed(api, "Revoke"), "target-manual-revoke")
+            self.assertEqual(revoked["orderUSDC"], revoked["cap"])
+            self.assertIsNone(revoked["targetBtc"])
+
     def test_quote_is_disposable_and_commits_only_the_reviewed_fill(self):
         with tempfile.TemporaryDirectory() as directory:
             data = Path(directory)

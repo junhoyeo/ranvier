@@ -22,7 +22,7 @@ import finalize_jobs as finalizer
 from engine import Engine, Invalid
 from native_queue import publish_fleet
 from proof_worker import atomic_json
-from verify_archive import EVIDENCE, VERIFIER, expand, RUNTIME
+from verify_archive import EVIDENCE, VERIFIER, expand, RUNTIME, TRIE_VERIFIER
 
 TAG = "a" * 64
 FIXTURE = EVIDENCE / "private-finality"
@@ -128,6 +128,45 @@ class PrivateTrade(unittest.TestCase):
         marker = json.loads(record.with_name(TAG + ".delivery.json").read_text())
         self.assertEqual(marker["status"], "needs-review")
 
+    @unittest.skipUnless(TRIE_VERIFIER.is_file(), "build the trie verifier")
+    def test_market_witness_cannot_substitute_roots_keys_code_or_balances(self):
+        witnesses = {key: json.loads((FIXTURE / f"{key}.json").read_text()) for key in ("state", "code")}
+        # The integration test below verifies these parent/target roots against GRANDPA.
+        receipts = {}
+        for role in ("registry", "market"):
+            record = witnesses["state"][role]
+            receipts[role] = {
+                "logs": [{"address": record["address"]}],
+                "block_hash": record["after"]["blockHash"],
+                "state_root": record["after"]["stateRoot"],
+                "parent_hash": record["before"]["blockHash"],
+                "parent_state_root": record["before"]["stateRoot"],
+            }
+
+        def check():
+            finalizer.finality.verify_market(
+                witnesses,
+                self.registry,
+                self.market,
+                self.job | {"artifacts": self.trade["artifacts"]},
+                receipts,
+                TRIE_VERIFIER,
+            )
+
+        market = witnesses["state"]["market"]
+        for item, key, value, error in (
+            (receipts["market"], "parent_state_root", receipts["market"]["state_root"], "root differs"),
+            (market["after"]["keys"], "balances", market["after"]["keys"]["risk"], "keys differ"),
+            (self.market["makerBalances"], "btc", 0, "settlement summary"),
+            (witnesses["code"]["registry"]["target"]["verifier"], "key", "0x00", "binding mismatch"),
+        ):
+            with (
+                self.subTest(key=key),
+                patch.dict(item, {key: value}),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                check()
+
     @unittest.skipUnless(
         VERIFIER.is_file() and finalizer.finality.BOARD.is_file(), "build the Frontier verifier and contracts"
     )
@@ -141,6 +180,7 @@ class PrivateTrade(unittest.TestCase):
             kind="policy",
             fleet=True,
             verifier=VERIFIER,
+            trie_verifier=None,
             checkpoint=self.checkpoint,
         )
         # Only live RPC identity checks are replaced. The two signed calls,
@@ -162,6 +202,22 @@ class PrivateTrade(unittest.TestCase):
             stamp = target.stat().st_mtime_ns
             finalizer.service_data(self.ledger, args)
             self.assertEqual(target.stat().st_mtime_ns, stamp)
+            if TRIE_VERIFIER.is_file():
+                for name in ("state", "code"):
+                    path = target.parent / ".finality" / TAG / f"{name}.json"
+                    atomic_json(path, json.loads((FIXTURE / path.name).read_text()))
+                args.trie_verifier = TRIE_VERIFIER
+                finalizer.service_data(self.ledger, args)
+                result = json.loads(target.read_text())
+                verified = result["marketProof"]
+                self.assertEqual(verified, self.history["finality"]["marketProof"])
+                engine = Engine.__new__(Engine)
+                engine.data, engine.reserve = self.ledger, None
+                event = (1, TAG, json.dumps(self.trade["event"]))
+                self.assertEqual(engine._event(event)["proof"]["privateFinality"]["marketProof"], verified)
+                with self.assertRaisesRegex(Invalid, "does not match settlement"):
+                    atomic_json(target, result | {"marketProof": verified | {"makerBalances": {}}})
+                    engine._event(event)
             with self.assertRaisesRegex(ValueError, "conflicts with job"):
                 atomic_json(target, {**result, "marketTxHash": "0x" + "1" * 64})
                 finalizer.service_data(self.ledger, args)

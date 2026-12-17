@@ -189,6 +189,7 @@ def commands(args):
                     *common,
                     "--verifier",
                     args.native_verifier,
+                    *(["--trie-verifier", args.trie_verifier] if args.trie_verifier else []),
                 ]
             )
     return anvil_command, server_command, worker_command, native_workers
@@ -200,6 +201,11 @@ def validate_native_sidecar(args):
         raise RuntimeError("--native-chain and --native-deployment must be supplied together")
     if args.native_verifier and not args.native_chain:
         raise RuntimeError("--native-verifier requires --native-chain and --native-deployment")
+    if args.trie_verifier:
+        if not args.native_verifier:
+            raise RuntimeError("--trie-verifier requires --native-verifier")
+        if not args.trie_verifier.is_file() or not os.access(args.trie_verifier, os.X_OK):
+            raise RuntimeError("--trie-verifier must be an executable read_proof binary")
     if not args.native_chain:
         return
     if args.native_verifier and (
@@ -284,6 +290,9 @@ def main():
     parser.add_argument("--capacity", type=int, default=8)
     parser.add_argument(
         "--native-verifier", type=Path, help="Also verify private finality with this local Frontier verifier"
+    )
+    parser.add_argument(
+        "--trie-verifier", type=Path, help="Authenticate private contract code and balances with read_proof"
     )
     parser.add_argument(
         "--native-chain", type=Path, help="Private Subtensor chain directory containing native-chain.json"

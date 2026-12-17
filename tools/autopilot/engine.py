@@ -53,6 +53,7 @@ META_KEYS = (
 )
 USDC = 1_000_000
 START_AMOUNT = 20_000
+MAX_TARGET_BTC = 36_000_000
 PROFILE = "lab-native-batch-v1"
 PROOF_QUEUE_LIMIT = 8
 
@@ -174,7 +175,7 @@ def outcome(tx):
     return next((name for n, name in errors.items() if tx["code"] == f"move_abort:{n}"), tx["code"])
 
 
-def action(state, body, *, preview=False):
+def action(state, body, *, preview=False, scheduled_order=None):
     require(state["owner"], "Sign a mandate first")
     kind = body.get("type")
     require(kind in ("swap", "limit", "transfer", "slip"), "Unknown action")
@@ -184,6 +185,12 @@ def action(state, body, *, preview=False):
         "State changed. Refresh before submitting another trade.",
     )
     amount = min(state["cap"], state["budget"] - state["used"], state["usdc"] // USDC)
+    if scheduled_order is not None:
+        require(
+            kind == "swap" and type(scheduled_order) is int and 1 <= scheduled_order <= state["cap"],
+            "Invalid scheduled swap size",
+        )
+        amount = min(scheduled_order, amount)
     if preview or any(field in body for field in ("amount", "head", "quoteExpiresAt", "expectedOutput")):
         require(kind == "swap" and body.get("head") == state["head"], "Quote is stale. Refresh it.")
         require(state["enabled"] and state["expiresAt"] > time.time(), "Active mandate required")
@@ -221,7 +228,8 @@ class Engine:
             CREATE TABLE IF NOT EXISTS vault(
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), state TEXT NOT NULL,
                 automatic INTEGER NOT NULL DEFAULT 0, interval_seconds INTEGER NOT NULL DEFAULT 60,
-                next_run INTEGER NOT NULL DEFAULT 0, last_error TEXT);
+                next_run INTEGER NOT NULL DEFAULT 0, last_error TEXT,
+                order_usdc INTEGER, target_btc INTEGER);
             CREATE TABLE IF NOT EXISTS files(name TEXT PRIMARY KEY, content BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS requests(
                 request_id TEXT PRIMARY KEY, digest TEXT NOT NULL, response TEXT NOT NULL);
@@ -231,6 +239,13 @@ class Engine:
         """)
         with self.lock, self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
+            # Add scheduler-only preferences without rewriting an existing
+            # committed head or proof/event payload.
+            columns = {row[1] for row in self.conn.execute("PRAGMA table_info(vault)")}
+            if "order_usdc" not in columns:
+                self.conn.execute("ALTER TABLE vault ADD COLUMN order_usdc INTEGER")
+            if "target_btc" not in columns:
+                self.conn.execute("ALTER TABLE vault ADD COLUMN target_btc INTEGER")
             self.conn.execute(
                 "CREATE TABLE IF NOT EXISTS runtime_mode (id INTEGER PRIMARY KEY CHECK(id=1), reserved INTEGER NOT NULL)"
             )
@@ -443,6 +458,31 @@ class Engine:
                 **expected,
                 **{k: value[k] for k in ("checkpoint", "number", "registryBlockHash", "marketBlockHash")},
             }
+            if "marketProof" in value:
+                verified = value["marketProof"]
+                require(
+                    isinstance(verified, dict)
+                    and all(
+                        re.fullmatch(r"0x[0-9a-f]{64}", str(verified.get(k)))
+                        for k in ("registryStateRoot", "marketStateRoot")
+                    )
+                    and isinstance(verified.get("codeSha256"), dict)
+                    and set(verified["codeSha256"]) == {"registry", "market", "verifier"}
+                    and all(re.fullmatch(r"[0-9a-f]{64}", str(h)) for h in verified["codeSha256"].values())
+                    and verified.get("balances") == {k: market["balances"][k] for k in ("usdc", "btc")}
+                    and verified.get("makerBalances") == market["makerBalances"],
+                    "Private market proof does not match settlement",
+                )
+                proof["privateFinality"]["marketProof"] = {
+                    k: verified[k]
+                    for k in (
+                        "registryStateRoot",
+                        "marketStateRoot",
+                        "codeSha256",
+                        "balances",
+                        "makerBalances",
+                    )
+                }
 
     def _event(self, item):
         row_id, job_id, payload = item
@@ -525,8 +565,8 @@ class Engine:
 
     def state(self):
         with self.lock:
-            active, interval, due, error = self.conn.execute(
-                "SELECT automatic,interval_seconds,next_run,last_error FROM vault"
+            active, interval, due, error, order, target = self.conn.execute(
+                "SELECT automatic,interval_seconds,next_run,last_error,order_usdc,target_btc FROM vault"
             ).fetchone()
             events = [
                 self._event(row)
@@ -542,6 +582,8 @@ class Engine:
                 "intervalSeconds": interval,
                 "nextRun": due or None,
                 "agentError": error,
+                "orderUSDC": order if order is not None else head["cap"],
+                "targetBtc": target,
                 "profile": PROFILE,
                 **({"proofQueue": self._proof_queue()} if self.proof_queue_limit else {}),
                 "events": events,
@@ -651,10 +693,20 @@ class Engine:
             "INSERT INTO events(job_id,payload,proof_job) VALUES(?,?,?)", (job_id, encoded(event), job)
         )
         self.conn.execute("UPDATE vault SET state=?", (encoded(state),))
-        if op in ("grant", "revoke") or state["used"] >= state["budget"] or (automatic and not tx["ok"]):
+        if op in ("grant", "revoke"):
+            self.conn.execute(
+                "UPDATE vault SET automatic=0,next_run=0,last_error=NULL,order_usdc=NULL,target_btc=NULL"
+            )
+        elif state["used"] >= state["budget"] or (automatic and not tx["ok"]):
             self.conn.execute(
                 "UPDATE vault SET automatic=0,next_run=0,last_error=?",
                 (tx["code"] if automatic and not tx["ok"] else None,),
+            )
+        elif tx["ok"]:
+            # A manual fill can also complete a recurring strategy.
+            self.conn.execute(
+                "UPDATE vault SET automatic=0,next_run=0,last_error=NULL WHERE automatic=1 AND target_btc<=?",
+                (state["btc"],),
             )
         return inserted.lastrowid
 
@@ -684,14 +736,23 @@ class Engine:
                     start = body.get("automatic")
                     require(type(start) is bool, "Invalid scheduler setting")
                     delay = uint(body.get("intervalSeconds"), "cadence", 5, 86400)
+                    order = uint(
+                        body.get("orderUSDC", previous["cap"]), "scheduled swap size", 1, previous["cap"]
+                    )
+                    target = body.get("targetBtc")
+                    require(
+                        target is None
+                        or (type(target) is int and previous["btc"] < target <= MAX_TARGET_BTC),
+                        "Target BTC must be above the current balance",
+                    )
                     if start:
                         if self.reserve:
                             self.reserve.require_active(previous)
                         require(self._can_run(previous), "No active mandate with available budget")
                         self._require_proof_capacity()
                     self.conn.execute(
-                        "UPDATE vault SET automatic=?, interval_seconds=?, next_run=?, last_error=NULL",
-                        (start, delay, int(time.time()) + delay if start else 0),
+                        "UPDATE vault SET automatic=?, interval_seconds=?, next_run=?, last_error=NULL,order_usdc=?,target_btc=?",
+                        (start, delay, int(time.time()) + delay if start else 0, order, target),
                     )
                     index = None
                 else:
@@ -721,12 +782,15 @@ class Engine:
         with self.lock:
             with self.conn:
                 self.conn.execute("BEGIN IMMEDIATE")
-                on, due, interval = self.conn.execute(
-                    "SELECT automatic,next_run,interval_seconds FROM vault"
+                on, due, interval, order, target = self.conn.execute(
+                    "SELECT automatic,next_run,interval_seconds,order_usdc,target_btc FROM vault"
                 ).fetchone()
                 if not on or time.time() < due:
                     return
                 state = self._head()
+                if target is not None and state["btc"] >= target:
+                    self.conn.execute("UPDATE vault SET automatic=0,next_run=0,last_error=NULL")
+                    return
                 if not self._can_run(state):
                     self.conn.execute("UPDATE vault SET automatic=0,next_run=0")
                     return
@@ -745,7 +809,9 @@ class Engine:
                 self._execute(
                     state,
                     action(
-                        state, {"type": "swap", "nonce": state["nonce"], "actionNonce": state["actionNonce"]}
+                        state,
+                        {"type": "swap", "nonce": state["nonce"], "actionNonce": state["actionNonce"]},
+                        scheduled_order=order if order is not None else state["cap"],
                     ),
                     True,
                 )

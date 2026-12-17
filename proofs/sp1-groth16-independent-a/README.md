@@ -48,11 +48,11 @@ Successful verification alone does not establish chain inclusion or settlement.
 Rebuild from the repository root (rustc 1.98.0, target `wasm32-unknown-unknown`):
 
 ```sh
-env CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_PANIC=abort cargo +stable build --manifest-path proofs/sp1-groth16-independent-a/Cargo.toml --release --locked --offline --example autopilot --target wasm32-unknown-unknown --target-dir target/autopilot-browser -j 2
+env RUSTFLAGS="--remap-path-prefix=$HOME=/build" CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_PANIC=abort cargo +stable build --manifest-path proofs/sp1-groth16-independent-a/Cargo.toml --release --locked --offline --example autopilot --target wasm32-unknown-unknown --target-dir target/autopilot-browser -j 2
 shasum -a 256 target/autopilot-browser/wasm32-unknown-unknown/release/examples/autopilot.wasm
 ```
 
 The resulting [website module](https://github.com/junhoyeo/ranvier-website/tree/feat/ranvier-autopilot/site/app)
-has SHA-256 `2a2cbb701e39c961bf23f47822492aa470c07d58bfcf316f8e937c234b8a9f72`.
+has SHA-256 `2a93518cea2a63a83dca89811de469311df0cea1efac0c0f59ac1e6cafc3b181`.
 The worker checks this digest before instantiation. The reviewed source and
 program keys are the trust anchors; a page cannot authenticate its own publisher.

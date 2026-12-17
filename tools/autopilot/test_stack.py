@@ -82,6 +82,7 @@ class StackTest(unittest.TestCase):
             runner=None,
             elf=None,
             native_verifier=None,
+            trie_verifier=None,
             native_chain=None,
             native_deployment=None,
             reserve=False,
@@ -115,6 +116,7 @@ class StackTest(unittest.TestCase):
             reserve=False,
             wallet_origin=None,
             native_verifier=None,
+            trie_verifier=None,
             native_chain=None,
             native_deployment=None,
         )
@@ -127,7 +129,11 @@ class StackTest(unittest.TestCase):
 
     def test_native_sidecar_requires_both_directories(self):
         args = SimpleNamespace(
-            native_verifier=None, native_chain=Path("/tmp/chain"), native_deployment=None, reserve=False
+            native_verifier=None,
+            trie_verifier=None,
+            native_chain=Path("/tmp/chain"),
+            native_deployment=None,
+            reserve=False,
         )
         with self.assertRaisesRegex(RuntimeError, "supplied together"):
             stack.validate_native_sidecar(args)
@@ -140,13 +146,18 @@ class StackTest(unittest.TestCase):
                 patch.object(Path, "is_file", return_value=False),
             ):
                 args = SimpleNamespace(
-                    native_verifier=None, native_chain=directory, native_deployment=directory, reserve=False
+                    native_verifier=None,
+                    trie_verifier=None,
+                    native_chain=directory,
+                    native_deployment=directory,
+                    reserve=False,
                 )
                 with self.assertRaisesRegex(RuntimeError, "native-chain.json"):
                     stack.validate_native_sidecar(args)
         with self.subTest("reserve"):
             args = SimpleNamespace(
                 native_verifier=None,
+                trie_verifier=None,
                 native_chain=Path("/tmp/chain"),
                 native_deployment=Path("/tmp/deployment"),
                 reserve=True,
@@ -175,6 +186,7 @@ class StackTest(unittest.TestCase):
             allow_wallet=[],
             capacity=8,
             native_verifier=None,
+            trie_verifier=None,
             native_chain=Path("/private/chain"),
             native_deployment=Path("/private/deployment"),
         )
@@ -189,6 +201,9 @@ class StackTest(unittest.TestCase):
         self.assertIn("--fleet", command)
 
         args.execution = True
+        args.trie_verifier = Path("/private/read_proof")
+        with self.assertRaisesRegex(RuntimeError, "requires --native-verifier"):
+            stack.validate_native_sidecar(args)
         args.native_verifier = Path("/private/verifier")
         with patch.object(stack.shutil, "which", return_value="anvil"):
             _, _, _, (publisher, finalizer) = stack.commands(args)
@@ -197,6 +212,8 @@ class StackTest(unittest.TestCase):
             self.assertNotIn("policy", command)
             self.assertIn("--fleet", command)
         self.assertIn(args.native_verifier, finalizer)
+        self.assertEqual(finalizer[finalizer.index("--trie-verifier") + 1], args.trie_verifier)
+        self.assertNotIn(args.trie_verifier, publisher)
         self.assertNotIn("--settle-market", finalizer)
 
 

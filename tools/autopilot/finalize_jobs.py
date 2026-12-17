@@ -27,6 +27,8 @@ import time
 
 import finality
 import fleet_worker
+from market_code import capture_code
+from market_state import capture_state
 from native_market import checked_market
 from native_receipts import (
     KEYS,
@@ -164,6 +166,7 @@ def authenticate_one(
     checkpoint: Path | None,
     job: dict,
     cache: Path,
+    trie_verifier: Path | None = None,
 ):
     candidate = verified_job(data, kind, job)
     if candidate is None:
@@ -193,7 +196,8 @@ def authenticate_one(
             and load(deployment / "board.json")["contractAddress"] == included["registry"],
             "existing final result conflicts with job",
         )
-        return "already-finalized"
+        if trie_verifier is None or "marketProof" in prior:
+            return "already-finalized"
     chain = Chain(chain_dir)
     if checkpoint is None:
         checkpoint = capture_checkpoint(chain, cache, settled["block"])
@@ -210,7 +214,7 @@ def authenticate_one(
     archive = workspace / "proven-job.json"
     atomic_json(archive, archive_value)
     captures = (("registry", record, registry, included), ("market", market_receipt, market, settled))
-    verified = []
+    verified = {}
     for name, mined, target, summary in captures:
         capture = workspace / (name + "-capture.json")
         with tempfile.TemporaryDirectory(dir=workspace) as temp:
@@ -221,7 +225,7 @@ def authenticate_one(
             # Intermediate verification output may be incomplete after a crash.
             # Recheck both transactions against this exact export before publishing.
             out = Path(temp) / "verified"
-            finality.authenticate(
+            actual = finality.authenticate(
                 argparse.Namespace(
                     mined=mined,
                     archive=archive,
@@ -232,18 +236,16 @@ def authenticate_one(
                     market=target if name == "market" else None,
                     kind=kind,
                     verifier=verifier,
-                )
+                ),
+                expected_checkpoint=history[-1]["hash"],
             )
-            proof = load(out / "verified.json")
-            actual = proof["receipt"]
             check(
-                proof["checkpoint"] == history[-1]["hash"]
-                and actual["transaction_hash"] == summary["txHash"]
+                actual["transaction_hash"] == summary["txHash"]
                 and actual["ethereum_block_hash"] == summary["blockHash"]
                 and actual["block_hash"] == history[summary["block"] - 1]["hash"],
                 "Authenticated event differs from the job or checkpoint",
             )
-            verified.append(actual["block_hash"])
+            verified[name] = actual
     result = {
         "status": "finalized-private",
         "kind": kind,
@@ -253,9 +255,21 @@ def authenticate_one(
         "marketTxHash": settled["txHash"],
         "checkpoint": history[-1]["hash"],
         "number": history[-1]["number"],
-        "registryBlockHash": verified[0],
-        "marketBlockHash": verified[1],
+        "registryBlockHash": verified["registry"]["block_hash"],
+        "marketBlockHash": verified["market"]["block_hash"],
     }
+    if trie_verifier is not None:
+        witnesses = {}
+        for name, fetch in (("state", capture_state), ("code", capture_code)):
+            path = workspace / (name + ".json")
+            witnesses[name] = (
+                load(path) if path.exists() else fetch(chain.node, included, settled, archive_value)
+            )
+        result["marketProof"] = finality.verify_market(
+            witnesses, included, settled, archive_value, verified, trie_verifier
+        )
+        for name, witness in witnesses.items():
+            atomic_json(workspace / (name + ".json"), witness)
     atomic_json(output, result)
     print(json.dumps(result, sort_keys=True), flush=True)
     return "finalized"
@@ -282,6 +296,7 @@ def service_data(data, args):
             args.checkpoint,
             job,
             args.data / ".private-checkpoints",
+            args.trie_verifier,
         )
         if state in ("not-yet-settled", "awaiting-justification"):
             return
@@ -294,6 +309,7 @@ def main() -> None:
     parser.add_argument("data", type=Path, metavar="DATA")
     parser.add_argument("--kind", choices=KEYS, required=True)
     parser.add_argument("--verifier", type=Path, required=True)
+    parser.add_argument("--trie-verifier", type=Path, help="Also prove balances and deployed contract code")
     parser.add_argument("--fleet", action="store_true")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--checkpoint", type=Path)
@@ -301,6 +317,12 @@ def main() -> None:
     args.chain = args.chain.resolve(strict=True)
     args.deployment = args.deployment.resolve(strict=True)
     args.verifier = args.verifier.resolve(strict=True)
+    if args.trie_verifier:
+        args.trie_verifier = args.trie_verifier.resolve(strict=True)
+        check(
+            args.trie_verifier.is_file() and os.access(args.trie_verifier, os.X_OK),
+            "trie verifier must be executable",
+        )
     check(
         args.verifier.is_file() and os.access(args.verifier, os.X_OK),
         "frontier verifier must be executable",

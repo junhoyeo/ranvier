@@ -3,7 +3,9 @@
 
 **Target:** a treasury owner can delegate a strategy, go offline, verify exactly what happened, take control back and redeem the assets. Even a compromised agent cannot select a payout address. Market, bridge, liquidity, issuer and liquidation risk remain.
 
-**Status:** proposed architecture against [6dbf04cd](https://github.com/junhoyeo/ranvier/tree/6dbf04cd9ccd24323e9a05065ce22cdde88af166). Dependency order, no deadline. No deployment or funding is implied. Use the existing `docs/ranvier-demo.html` as the visual reference when available locally. The plan is self-contained without that untracked file.
+**Working implementation:** [public demo](https://ranvier-network.vercel.app/app/) · [local wallet and engine](../../../tools/autopilot/README.md) · [replay and proof evidence](../../evidence/autopilot-swap/README.md). The scoped swap runs in Move with separate test-token Anvil reserves or private Subtensor settlement. The optional proof verifier checks both archived transactions, code and state at private GRANDPA checkpoints 512 and 1024.
+
+**Release plan:** proposed architecture against [6dbf04cd](https://github.com/junhoyeo/ranvier/tree/6dbf04cd9ccd24323e9a05065ce22cdde88af166). Dependency order, no deadline. No deployment or funding is implied. Use the existing `docs/ranvier-demo.html` as the visual reference when available locally. The plan is self-contained without that untracked file.
 
 - [Transactions, signatures and policy math](TRANSACTIONS.md) — what a wallet signs, which chain executes each action and what an auditor can verify.
 - [Applications, infrastructure and network](DEPLOYMENT.md) — what ships, data ownership, network incentives and launch sequence.

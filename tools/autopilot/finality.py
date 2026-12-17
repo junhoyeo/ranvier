@@ -27,6 +27,22 @@ from native_receipts import (
 )
 from verify_finalized_payout import block, frontier, rpc_proof, CODE_KEY, PENDING_KEY, RECEIPTS_KEY
 from verify_finalized_receipts import normalized_log, submitted_intent
+from market_code import verify_code
+from market_state import verify_state
+
+
+def verify_market(witnesses, registration, settlement, archive, receipts, trie_verifier):
+    """Bind storage and deployed programs to both authenticated Frontier receipts."""
+    args = registration, settlement, archive, receipts, trie_verifier
+    balances = verify_state(witnesses["state"], *args)
+    code = verify_code(witnesses["code"], *args)
+    return {
+        "registryStateRoot": receipts["registry"]["state_root"],
+        "marketStateRoot": receipts["market"]["state_root"],
+        "codeSha256": code,
+        "balances": balances["balances"],
+        "makerBalances": balances["makerBalances"],
+    }
 
 
 def capture(directory, mined, output):
@@ -61,10 +77,12 @@ def capture(directory, mined, output):
     print(f"Captured private receipt at substrate block {height} ({target}). Not yet verified.")
 
 
-def authenticate(args):
+def authenticate(args, *, expected_checkpoint=None):
     receipt = json.loads(args.mined.read_text())
     capture = json.loads(args.capture.read_text())
     checkpoint = json.loads((args.finality / "capture.json").read_text())
+    if expected_checkpoint is not None:
+        check(checkpoint["finalized_head"] == expected_checkpoint, "Unexpected finality checkpoint")
     identity = receipt["transactionHash"]
     target = (args.market or args.registry).lower()
     check(
@@ -132,6 +150,7 @@ def authenticate(args):
         {"receipt": actual, "checkpoint": checkpoint["finalized_head"], "kind": args.kind},
     )
     print("Authenticated private GRANDPA receipt and exact event:", identity)
+    return actual
 
 
 if __name__ == "__main__":
