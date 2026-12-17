@@ -1,0 +1,490 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Single-owner, no-value Move lab. Each request executes on a private copy of the last committed head."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from proof_worker import atomic_json, fsync_dir
+
+ROOT = Path(__file__).resolve().parents[2]
+NATIVE = ROOT / "crates/ranvier-aptos-executor/target/debug/examples/autopilot"
+ARTIFACTS = ROOT / "target/autopilot-packages"
+DOMAIN = (("name", "string"), ("version", "string"), ("chainId", "uint256"), ("salt", "bytes32"))
+TERMS = (
+    ("owner", "address"),
+    ("agent", "bytes32"),
+    ("vaultModule", "bytes32"),
+    ("action", "string"),
+    ("market", "string"),
+    ("budgetUSDC", "uint64"),
+    ("perTradeUSDC", "uint64"),
+    ("slippageBps", "uint64"),
+    ("expiresAt", "uint64"),
+    ("nonce", "uint64"),
+)
+META_KEYS = (
+    "agent",
+    "owner",
+    "instance",
+    "enabled",
+    "budget",
+    "cap",
+    "used",
+    "slippageBps",
+    "expiresAt",
+    "nonce",
+    "actionNonce",
+    "usdc",
+    "btc",
+    "head",
+    "epoch",
+    "vault",
+)
+USDC = 1_000_000
+START_AMOUNT = 20_000
+PROFILE = "lab-native-batch-v1"
+
+
+class Invalid(ValueError):
+    """An invalid client request; may be returned to the caller."""
+
+
+def require(condition, message):
+    if not condition:
+        raise Invalid(message)
+
+
+def uint(value, name, minimum=0, maximum=2**53 - 1):
+    require(type(value) is int and minimum <= value <= maximum, f"Invalid {name}")
+    return value
+
+
+def hexword(value):
+    raw = str(value).removeprefix("0x").lower()
+    if not re.fullmatch("[a-f0-9]{1,64}", raw):
+        raise RuntimeError("Invalid native address or state root")
+    return "0x" + raw.zfill(64)
+
+
+def encoded(value):
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
+
+
+def digest(value):
+    return hashlib.sha256(encoded(value).encode()).hexdigest()
+
+
+def mandate(state, owner, action, budget, cap, slippage, expires):
+    require(isinstance(owner, str) and re.fullmatch("0x[0-9a-fA-F]{40}", owner), "Invalid owner")
+    require(
+        not state["owner"] or state["owner"] == owner.lower(), "Local vault belongs to a different wallet"
+    )
+    require(action in ("Grant", "Revoke"), "Invalid mandate type")
+    require(action != "Revoke" or state["enabled"], "Nothing to revoke")
+    budget = uint(budget, "budget", 1, START_AMOUNT)
+    cap = uint(cap, "per-trade cap", 1, budget)
+    if action == "Grant" and state["owner"]:
+        require(budget * USDC <= state["usdc"], "Budget exceeds the available tUSDC balance")
+    uint(slippage, "slippage", 0, 500)
+    now = int(time.time())
+    uint(expires, "expiry", now + 1, now + 168 * 3600)
+    return {
+        "domain": {"name": "Ranvier Autopilot", "version": "1", "chainId": 1, "salt": state["instance"]},
+        "primaryType": "Mandate",
+        "types": {
+            name: [{"name": k, "type": v} for k, v in fields]
+            for name, fields in (("EIP712Domain", DOMAIN), ("Mandate", TERMS))
+        },
+        "message": {
+            "owner": owner.lower(),
+            "agent": state["agent"],
+            "vaultModule": hexword("5a17"),
+            "action": action,
+            "market": "FlowX tUSDC/tBTC 0.05%",
+            "budgetUSDC": budget,
+            "perTradeUSDC": cap,
+            "slippageBps": slippage,
+            "expiresAt": expires,
+            "nonce": state["nonce"],
+        },
+    }
+
+
+def parse_signed(state, body):
+    typed = body.get("typedData")
+    require(isinstance(typed, dict) and isinstance(typed.get("message"), dict), "Missing typed message")
+    msg = typed["message"]
+    canonical = mandate(
+        state,
+        *(
+            msg.get(key)
+            for key in ("owner", "action", "budgetUSDC", "perTradeUSDC", "slippageBps", "expiresAt")
+        ),
+    )
+    require(encoded(typed) == encoded(canonical), "Stale or altered wallet request")
+    signature = body.get("signature")
+    require(
+        isinstance(signature, str) and re.fullmatch("0x[0-9a-fA-F]{130}", signature),
+        "Expected a 65-byte wallet signature",
+    )
+    # Move performs the authoritative secp256k1 recovery and consumes the permit.
+    return {
+        "op": msg["action"].lower(),
+        "owner": msg["owner"],
+        "budget": msg["budgetUSDC"],
+        "cap": msg["perTradeUSDC"],
+        "slippageBps": msg["slippageBps"],
+        "expiresAt": msg["expiresAt"],
+        "nonce": msg["nonce"],
+        "signature": signature.lower(),
+    }
+
+
+def outcome(tx):
+    if tx["ok"]:
+        return "OK"
+    location = tx.get("abortModule") or ""
+    if "vault" not in location:
+        return "E_POOL_PRICE" if "pool" in location and tx["code"] == "move_abort:8" else tx["code"]
+    errors = {
+        5: "E_AGENT",
+        6: "E_CAPABILITY_REVOKED",
+        7: "E_MANDATE_EXPIRED",
+        9: "E_TRADE_CAP",
+        10: "E_BUDGET_EXHAUSTED",
+        11: "E_SLIPPAGE",
+        12: "E_DEADLINE",
+        18: "E_EPOCH",
+        19: "E_ACTION_NONCE",
+        20: "E_OUTBOUND_TRANSFER",
+        21: "E_RECIPIENT",
+    }
+    return next((name for n, name in errors.items() if tx["code"] == f"move_abort:{n}"), tx["code"])
+
+
+def action(state, body):
+    require(state["owner"], "Sign a mandate first")
+    kind = body.get("type")
+    require(kind in ("swap", "limit", "transfer", "slip"), "Unknown action")
+    require(
+        uint(body.get("nonce"), "nonce") == state["nonce"]
+        and uint(body.get("actionNonce"), "action nonce") == state["actionNonce"],
+        "State changed. Refresh before submitting another trade.",
+    )
+    amount = min(state["cap"], state["budget"] - state["used"], state["usdc"] // USDC)
+    return {
+        "op": kind,
+        "owner": state["owner"],
+        "nonce": state["nonce"],
+        "epoch": state["epoch"],
+        "actionNonce": state["actionNonce"],
+        "amount": state["cap"] * 5 if kind == "limit" else (amount or state["cap"]),
+        "slippageBps": state["slippageBps"],
+        "expiresAt": state["expiresAt"],
+    }
+
+
+class Engine:
+    """SQLite is the commit point for the new VM head, receipt and durable outbox."""
+
+    def __init__(self, data, binary=NATIVE, packages=ARTIFACTS):
+        self.data = Path(data).resolve()
+        self.binary, self.packages = Path(binary).resolve(), Path(packages).resolve()
+        self.data.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+        self.conn = sqlite3.connect(self.data / "autopilot.sqlite", check_same_thread=False, timeout=120)
+        self.conn.executescript("""
+            PRAGMA journal_mode=WAL;
+            PRAGMA synchronous=FULL;
+            CREATE TABLE IF NOT EXISTS vault(
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), state TEXT NOT NULL,
+                automatic INTEGER NOT NULL DEFAULT 0, interval_seconds INTEGER NOT NULL DEFAULT 60,
+                next_run INTEGER NOT NULL DEFAULT 0, last_error TEXT);
+            CREATE TABLE IF NOT EXISTS files(name TEXT PRIMARY KEY, content BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS requests(
+                request_id TEXT PRIMARY KEY, digest TEXT NOT NULL, response TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS events(
+                id INTEGER PRIMARY KEY, job_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL,
+                proof_job TEXT, sent INTEGER NOT NULL DEFAULT 0);
+        """)
+        with self.lock, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            if not self.conn.execute("SELECT 1 FROM vault").fetchone():
+                instance = "0x" + secrets.token_hex(32)
+                init = self._native({"op": "init", "instance": instance})
+                state = dict(
+                    instance=instance,
+                    agent=hexword(init["agent"]),
+                    owner=None,
+                    usdc=0,
+                    btc=0,
+                    enabled=False,
+                    expiresAt=0,
+                    used=0,
+                    budget=1000,
+                    cap=100,
+                    slippageBps=50,
+                    epoch=0,
+                    nonce=0,
+                    actionNonce=0,
+                    head=hexword(init["head"]),
+                )
+                self.conn.execute("INSERT INTO vault(singleton,state) VALUES(1,?)", (encoded(state),))
+        self.flush()
+
+    def _native(self, request):
+        with tempfile.TemporaryDirectory(dir=self.data, prefix=".working-") as tmp:
+            scratch = Path(tmp)
+            for name, blob in self.conn.execute("SELECT name,content FROM files"):
+                (scratch / name).write_bytes(blob)
+            proc = subprocess.run(
+                [self.binary, scratch, self.packages],
+                text=True,
+                input=encoded(request),
+                capture_output=True,
+                timeout=120,
+            )
+            if proc.returncode:
+                raise RuntimeError("Native executor failed: " + proc.stderr[-500:])
+            result = json.loads(proc.stdout)
+            if "error" in result:
+                raise RuntimeError("Native executor: " + result["error"])
+            receipt = result.get("receipt", {})
+            if request["op"] in ("grant", "revoke"):
+                require(receipt.get("ok"), "Move rejected the wallet authorization")
+            if request["op"] != "init":
+                job_id = request["id"]
+                source = scratch / "receipts" / job_id
+                evidence = self.data / "evidence" / job_id
+                evidence.parent.mkdir(mode=0o700, exist_ok=True)
+                if not source.is_dir() or receipt.get("id") != job_id:
+                    raise RuntimeError("Missing signed execution evidence")
+                for entry in source.iterdir():
+                    with entry.open("rb") as f:
+                        os.fsync(f.fileno())
+                fsync_dir(source)
+                source.rename(evidence)
+                fsync_dir(evidence.parent)
+            for f in scratch.iterdir():
+                if f.is_file() and not f.is_symlink():
+                    self.conn.execute("INSERT OR REPLACE INTO files VALUES(?,?)", (f.name, f.read_bytes()))
+            return result
+
+    def _head(self):
+        return json.loads(self.conn.execute("SELECT state FROM vault").fetchone()[0])
+
+    def flush(self):
+        # Publishing a job twice after a crash must never undo worker progress.
+        with self.lock, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            for job_id, document in self.conn.execute(
+                "SELECT job_id,proof_job FROM events WHERE proof_job IS NOT NULL AND sent=0"
+            ):
+                path = self.data / "jobs" / (job_id + ".json")
+                if not path.exists():
+                    atomic_json(path, json.loads(document))
+                self.conn.execute("UPDATE events SET sent=1 WHERE job_id=?", (job_id,))
+
+    def _event(self, item):
+        row_id, job_id, payload = item
+        result = {"id": row_id, **json.loads(payload)}
+        path = self.data / "jobs" / (job_id + ".json")
+        if not result["ok"] or result["type"] != "swap":
+            result["proof"] = {"status": "not-requested"}
+        elif not path.exists():
+            result["proof"] = {"status": "queued", "kind": "policy"}
+        else:
+            job = json.loads(path.read_text())
+            result["proof"] = {"kind": "policy", "status": job["status"]}
+            if job.get("error"):
+                result["proof"]["error"] = job["error"][:200]
+            for key in ("evidenceDigest", "publicValues", "programKey", "proofBytes", "settlement"):
+                if key in job:
+                    result["proof"][key] = job[key]
+        result["settlement"] = result["proof"].get("settlement", {"status": "not-submitted"})
+        return result
+
+    def state(self):
+        with self.lock:
+            active, interval, due, error = self.conn.execute(
+                "SELECT automatic,interval_seconds,next_run,last_error FROM vault"
+            ).fetchone()
+            events = [
+                self._event(row)
+                for row in self.conn.execute(
+                    "SELECT id,job_id,payload FROM events ORDER BY id DESC LIMIT 100"
+                )
+            ]
+            return {
+                **self._head(),
+                "automatic": bool(active),
+                "intervalSeconds": interval,
+                "nextRun": due or None,
+                "agentError": error,
+                "profile": PROFILE,
+                "events": events,
+            }
+
+    def receipt(self, index):
+        with self.lock:
+            item = self.conn.execute("SELECT id,job_id,payload FROM events WHERE id=?", (index,)).fetchone()
+            require(item is not None, "Receipt not found")
+            return self._event(item)
+
+    def prepare(self, body):
+        with self.lock:
+            duration = uint(body.get("duration"), "duration", 1, 168)
+            return {
+                "typedData": mandate(
+                    self._head(),
+                    body.get("owner"),
+                    body.get("action"),
+                    body.get("budget"),
+                    body.get("cap"),
+                    body.get("slippageBps"),
+                    int(time.time()) + duration * 3600,
+                )
+            }
+
+    def _execute(self, previous, req, automatic):
+        job_id = secrets.token_hex(32)
+        raw = self._native({**req, "id": job_id})
+        tx = raw["receipt"]
+        if hexword(raw["instance"]) != previous["instance"] or hexword(raw["agent"]) != previous["agent"]:
+            raise RuntimeError("Native runtime identity changed")
+        state = {k: raw[k] for k in META_KEYS if k in raw}
+        state.update(
+            agent=hexword(raw["agent"]), owner=req["owner"], head=hexword(raw["head"]), epoch=raw["epoch"]
+        )
+        op = req["op"]
+        if not tx["ok"] and any(state[k] != previous[k] for k in ("usdc", "btc", "used", "actionNonce")):
+            raise RuntimeError("Inconsistent vault rollback")
+        if op in ("grant", "revoke") and state["nonce"] != previous["nonce"] + 1:
+            raise RuntimeError("Mandate nonce did not advance")
+        event = {
+            "type": op,
+            "time": int(time.time() * 1000),
+            "ok": tx["ok"],
+            "code": outcome(tx),
+            "vmStatus": tx["code"],
+            "abortModule": tx.get("abortModule"),
+            "amount": req.get("amount", 0) * USDC,
+            "output": state["btc"] - previous["btc"] if op == "swap" else 0,
+            "before": previous,
+            "after": state,
+            "executedAt": raw["trustedTime"],
+            "automatic": automatic,
+            "gasUsed": tx["gasUsed"],
+            **{k: hexword(tx[k]) for k in ("txHash", "preRoot", "postRoot")},
+        }
+        job = None
+        if event["ok"] and op == "swap":
+            job = encoded(
+                {
+                    "id": job_id,
+                    "status": "queued",
+                    "kind": "policy",
+                    "artifacts": str(self.data / "evidence" / job_id),
+                    "event": event,
+                    **{k: event[k] for k in ("txHash", "preRoot", "postRoot")},
+                }
+            )
+        inserted = self.conn.execute(
+            "INSERT INTO events(job_id,payload,proof_job) VALUES(?,?,?)", (job_id, encoded(event), job)
+        )
+        self.conn.execute("UPDATE vault SET state=?", (encoded(state),))
+        if op in ("grant", "revoke") or state["used"] >= state["budget"] or (automatic and not tx["ok"]):
+            self.conn.execute(
+                "UPDATE vault SET automatic=0,next_run=0,last_error=?",
+                (tx["code"] if automatic and not tx["ok"] else None,),
+            )
+        return inserted.lastrowid
+
+    def post(self, route, body, key):
+        require(isinstance(body, dict), "Expected a JSON object")
+        if route == "mandates/prepare":
+            return self.prepare(body)
+        require(
+            isinstance(key, str) and re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", key),
+            "Provide a unique Idempotency-Key",
+        )
+        content = digest([route, body])
+        with self.lock:
+            with self.conn:
+                self.conn.execute("BEGIN IMMEDIATE")
+                cached = self.conn.execute(
+                    "SELECT digest,response FROM requests WHERE request_id=?", (key,)
+                ).fetchone()
+                if cached:
+                    require(cached[0] == content, "Idempotency key already used for a different request")
+                    return {**self.state(), "submittedId": json.loads(cached[1])}
+                previous = self._head()
+                if route == "agent":
+                    require(uint(body.get("nonce"), "nonce") == previous["nonce"], "Stale mandate")
+                    start = body.get("automatic")
+                    require(type(start) is bool, "Invalid scheduler setting")
+                    delay = uint(body.get("intervalSeconds"), "cadence", 5, 86400)
+                    if start:
+                        require(self._can_run(previous), "No active mandate with available budget")
+                    self.conn.execute(
+                        "UPDATE vault SET automatic=?, interval_seconds=?, next_run=?, last_error=NULL",
+                        (start, delay, int(time.time()) + delay if start else 0),
+                    )
+                    index = None
+                else:
+                    require(route in ("mandates", "actions"), "Unknown operation")
+                    req = parse_signed(previous, body) if route == "mandates" else action(previous, body)
+                    index = self._execute(previous, req, False)
+                self.conn.execute("INSERT INTO requests VALUES(?,?,?)", (key, content, encoded(index)))
+            self.flush()
+            return {**self.state(), "submittedId": index}
+
+    @staticmethod
+    def _can_run(state):
+        return (
+            state["enabled"]
+            and state["used"] < state["budget"]
+            and state["usdc"] >= USDC
+            and state["expiresAt"] > time.time()
+        )
+
+    def tick(self):
+        """Take at most one action, without trying to catch up for offline time."""
+        with self.lock:
+            with self.conn:
+                self.conn.execute("BEGIN IMMEDIATE")
+                on, due, interval = self.conn.execute(
+                    "SELECT automatic,next_run,interval_seconds FROM vault"
+                ).fetchone()
+                if not on or time.time() < due:
+                    return
+                state = self._head()
+                if not self._can_run(state):
+                    self.conn.execute("UPDATE vault SET automatic=0,next_run=0")
+                    return
+                self.conn.execute("UPDATE vault SET next_run=?", (int(time.time()) + interval,))
+                self._execute(
+                    state,
+                    action(
+                        state, {"type": "swap", "nonce": state["nonce"], "actionNonce": state["actionNonce"]}
+                    ),
+                    True,
+                )
+            self.flush()
+
+    def pause_on_failure(self):
+        with self.lock, self.conn:
+            self.conn.execute(
+                "UPDATE vault SET automatic=0,next_run=0,last_error='Execution paused; check the runtime log.'"
+            )

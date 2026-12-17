@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Run against the actual local Move packages, using an ephemeral ethers test owner."""
+
+import copy
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from engine import Engine, Invalid, ROOT
+from policy import ordered_jobs, prepare
+
+# Use the existing public fixture exclusively for synthetic no-value transactions.
+TYPED = ROOT / "examples/typed-actions"
+OWNER = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
+SIGN = """
+import { Wallet } from "ethers";
+import { readFileSync } from "node:fs";
+const {domain, types, message} = JSON.parse(readFileSync(0,"utf8"));
+const wallet = new Wallet("0x" + "0".repeat(63) + "1");
+process.stdout.write(await wallet.signTypedData(domain,{Mandate:types.Mandate},message));
+"""
+
+
+def signed(engine, action="Grant", amount=1000):
+    data = engine.prepare(
+        dict(owner=OWNER, action=action, budget=amount, cap=100, slippageBps=50, duration=24)
+    )
+    data["signature"] = subprocess.check_output(
+        ["node", "--input-type=module", "-e", SIGN], input=json.dumps(data["typedData"]), cwd=TYPED, text=True
+    )
+    return data
+
+
+class Integration(unittest.TestCase):
+    def test_signed_lifecycle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            api = Engine(data)
+            first = api.state()
+            grant = signed(api)
+            forged = copy.deepcopy(grant)
+            forged["typedData"]["message"]["perTradeUSDC"] += 1
+            with self.assertRaises(Invalid):
+                api.post("mandates", forged, "modified-grant")
+            self.assertEqual(api.state(), first)
+            self.assertFalse(any((data / "jobs").glob("*")))
+            activated = api.post("mandates", grant, "signed-grant")
+            self.assertEqual((activated["usdc"], activated["btc"]), (20_000_000_000, 6_000_000))
+            with self.assertRaises(Invalid):
+                api.post("mandates", grant, "replayed-grant")
+
+            trade = {"type": "swap", "nonce": 1, "actionNonce": 0}
+            # Halt after commit but before outbox delivery and retry with the same key.
+            with patch.object(api, "flush", side_effect=OSError("interrupted")):
+                with self.assertRaises(OSError):
+                    api.post("actions", trade, "one-trade")
+            api.conn.close()
+            api = Engine(data)
+            committed = api.post("actions", trade, "one-trade")
+            self.assertEqual(len(committed["events"]), 2)
+            self.assertEqual(committed["used"], 100)
+            self.assertGreaterEqual(committed["btc"], 6_124_375)
+            self.assertEqual(committed["usdc"], 19_900_000_000)
+            with self.assertRaises(Invalid):
+                api.post("actions", trade, "stale-order")
+            with self.assertRaises(Invalid):
+                api.post("actions", dict(trade, actionNonce=1), "one-trade")
+            jobs = list((data / "jobs").glob("*.json"))
+            self.assertEqual(len(jobs), 1)
+            job = json.loads(jobs[0].read_text())
+            self.assertEqual(len(prepare(data, job)), 152)
+            changed = copy.deepcopy(job)
+            changed["event"]["after"]["btc"] += 1
+            with self.assertRaisesRegex(ValueError, "Replay state mismatch"):
+                prepare(data, changed)
+            for kind, expected in (
+                ("limit", "E_TRADE_CAP"),
+                ("transfer", "E_OUTBOUND_TRANSFER"),
+                ("slip", "E_SLIPPAGE"),
+            ):
+                resp = api.post("actions", dict(trade, type=kind, actionNonce=1), "test-" + kind + "-action")
+                self.assertEqual(resp["events"][0]["code"], expected)
+                for field in ("usdc", "btc", "used", "actionNonce"):
+                    self.assertEqual(resp[field], committed[field])
+            schedule = {"automatic": True, "intervalSeconds": 5, "nonce": 1}
+            api.post("agent", schedule, "schedule-on")
+            api.conn.close()
+            api = Engine(data)
+            with api.conn:
+                api.conn.execute("UPDATE vault SET next_run=0")
+            api.tick()
+            self.assertTrue(api.state()["events"][0]["automatic"])
+            self.assertEqual(api.state()["used"], 200)
+            revoked = api.post("mandates", signed(api, "Revoke"), "control-revoke")
+            self.assertFalse(revoked["automatic"])
+            denied = api.post("actions", dict(trade, nonce=2, actionNonce=2), "try-after-revoke")
+            self.assertEqual(denied["events"][0]["code"], "E_CAPABILITY_REVOKED")
+            renewed = api.post("mandates", signed(api, amount=150), "control-renew")
+            self.assertEqual(renewed["usdc"], 19_800_000_000)
+            self.assertEqual(renewed["actionNonce"], 0)
+            for i in range(3):
+                current = api.post("actions", dict(trade, nonce=3, actionNonce=i), f"last-swap-{i}")
+            self.assertEqual(current["used"], 150)
+            self.assertEqual(current["events"][0]["code"], "E_BUDGET_EXHAUSTED")
+            self.assertEqual(len(list((data / "jobs").glob("*.json"))), 4)
+            work = list(ordered_jobs(data))
+            work[0][0].touch()
+            self.assertEqual(
+                [row["event"]["amount"] for _, row in ordered_jobs(data)], [100_000_000] * 3 + [50_000_000]
+            )
+            stale = work[0][1]
+            stale["event"]["amount"] += 1
+            work[0][0].write_text(json.dumps(stale))
+            with self.assertRaisesRegex(ValueError, "Changed queued transaction"):
+                list(ordered_jobs(data))
+            api.conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[workspace]
+
+[package]
+name = "ranvier-autopilot-policy"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+sp1-zkvm = "=6.10.0"
