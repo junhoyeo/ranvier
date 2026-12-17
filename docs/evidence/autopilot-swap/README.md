@@ -20,3 +20,19 @@ The first command independently reconstructs the exact singleton batch from `par
 | SP1 program key | `0x00f8d064e9ea00246f46cb053e8a662eb640c71d23a083f734edd7a74d234ee8` |
 
 The supplied snapshot includes the lab clock, local market and published code. It does not establish a finalized chain predecessor. The fixture has no real-world funds or claims.
+
+## Verify the private policy settlement offline
+
+A separate test trade (`0x319e…8c33`) has a [real Groth16 policy proof](private-finality/verified-swap.json) and [two authenticated events](private-policy.json) on one isolated Subtensor history. The signed call to `record` was included in block 32. The `settlePolicy` call in block 290 applied that commitment for 100 tUSDC and 124,937 tBTC base units. Both were covered by the private GRANDPA justification at block **512** (`0xbc8c8f6f204941c9c5a802bfc2e356f834de68f22303f1cf29a8651a3b7ba1fa`). The earlier direct registration in block 14 on a different registry is RPC evidence only.
+
+From the repository root, with the pre-fetched dependencies, Foundry and `uv`:
+
+```sh
+forge build --offline --root contracts/tao-proof src/AutopilotNativeReceipts.sol src/AutopilotNativeMarket.sol upstream/src/v6.1.0/SP1VerifierGroth16.sol
+cargo build --locked --offline --manifest-path qualification/subtensor-frontier-receipt/Cargo.toml --bin subtensor-frontier-receipt-qualification --target-dir target/autopilot-frontier
+uv run --offline tools/autopilot/verify_archive.py
+```
+
+The command verifies the policy proof on a disposable loopback Anvil and checks both signed development transactions, their exact call data, inclusion, Frontier receipts and logs against the [private export](private-finality/export.bin). The compact captures replace repeated copies of one trie node with `@spec-498`. Verification restores that exact [runtime](../../../qualification/subtensor-grandpa-finality/fixtures/subtensor.wasm) after checking its SHA-256. No running Subtensor node, submission credentials or external RPC are needed.
+
+This is a single development authority on chain 42. The [verifier's limits](../../../qualification/subtensor-frontier-receipt/README.md) apply. The finalized events authenticate the recorded statement and fill, not contract deployment provenance, the reported balance readbacks, a public chain, an entire Move execution or a token withdrawal.

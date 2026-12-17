@@ -1,5 +1,5 @@
 {
-  "scope": "Private Subtensor policy proof and synthetic settlement, observed via RPC. No public assets or GRANDPA finality claim.",
+  "scope": "Private Subtensor single-authority test chain. GRANDPA authenticates the worker registration and synthetic settlement events. No public assets.",
   "genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
   "runtimeWasmSha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
   "nodeSha256": "fb44b7106507a51d1d13047ac7eb33b60a586e275854bf9b801c0e93fb27942c",
@@ -117,5 +117,20 @@
     "inputSha256": "b922fcc528b3e533571bedebe53260890e4b1f498c70feee984f132d14814d0e",
     "deployment": "0xa4eb3cca20be9ad010fef85f9bf817df89ceb6b1d5536f63501a9a6e12bcced5",
     "openEpoch": "0x2deed699eb920a24d9c3a0e5fc73081120d551407168fd18a6cda2c7eeb9f636"
+  },
+  "finality": {
+    "registry": {
+      "transaction": "0x7a2068baffdf98c61c38a9136eedc966ed129127e1b3eb23d3ee5ff0fea21e3b",
+      "blockHash": "0x0acbe7c0133d7e7c8b78cb793c191950fa23eeaeaa35f7678e6f9dda8ae564ef",
+      "stateRoot": "0xe85191a90ec7818ea0d624409eb5e4c58ede5f9fae3905a2e68480edcbba6242"
+    },
+    "market": {
+      "transaction": "0x2ca2febf03bb7a7089f4f3204a181516696928f3520f9581705f4fced4677380",
+      "blockHash": "0x16297aa87b83243b28f64cdbef91ac877c3236fcb597c46bc3b65b09a4cc7a08",
+      "stateRoot": "0x26e93d2d8d890604322e9e8f83b4b19664cab98908f2baa99c161619c4724f45"
+    },
+    "number": 512,
+    "checkpoint": "0xbc8c8f6f204941c9c5a802bfc2e356f834de68f22303f1cf29a8651a3b7ba1fa",
+    "exportSha256": "3ec78a4c77c0e067d4896e9428e03943961f2c65375947d35874605ab54b790f"
   }
 }

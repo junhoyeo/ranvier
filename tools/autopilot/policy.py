@@ -383,6 +383,19 @@ def settle_execution(rpc, out, key, values, proof, data, job, sender, call, send
 
 
 def process(path, args):
+    """Serialize resource-heavy jobs across stacks that share a prover machine."""
+    slot = os.environ.get("RANVIER_PROVER_LOCK")
+    if not slot or args.prepare_only:
+        return process_job(path, args)
+    lock = Path(slot)
+    check(lock.is_absolute(), "Use an absolute local prover lock path")
+    with lock.open("a") as lease:
+        # Leave the receipt queued, with no proving clock, until we own the slot.
+        fcntl.flock(lease, fcntl.LOCK_EX)
+        return process_job(path, args)
+
+
+def process_job(path, args):
     job = json.loads(path.read_text())
     kind = "execution" if args.execution else "policy"
     check(job["kind"] == kind, "Wrong proof job type")

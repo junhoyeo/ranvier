@@ -3,6 +3,9 @@
 """Isolation/fairness tests for fleet_worker; no prover, deployment, or Engine starts."""
 
 import json
+import fcntl
+import os
+import threading
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -25,6 +28,23 @@ def tenant(root, owner, *, sqlite_owner=None):
 
 
 class FleetTest(unittest.TestCase):
+    def test_shared_prover_slot_defers_work_without_marking_it_started(self):
+        with tempfile.TemporaryDirectory() as raw:
+            slot = Path(raw) / "machine.lock"
+            started = threading.Event()
+            args = SimpleNamespace(prepare_only=False)
+            with (
+                patch.dict(os.environ, RANVIER_PROVER_LOCK=str(slot)),
+                patch.object(fleet.policy, "process_job", side_effect=lambda *_: started.set()),
+            ):
+                with slot.open("a") as holder:
+                    fcntl.flock(holder, fcntl.LOCK_EX)
+                    task = threading.Thread(target=fleet.policy.process, args=(None, args), daemon=True)
+                    task.start()
+                    self.assertFalse(started.wait(0.15))
+                task.join(timeout=3)
+                self.assertTrue(started.is_set())
+
     def test_discovery_rejects_cross_owner_and_symlink(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

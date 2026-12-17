@@ -142,6 +142,24 @@ class Integration(unittest.TestCase):
             self.assertEqual(statement[78:110].hex(), job["txHash"][2:])
             self.assertEqual(int.from_bytes(statement[274:], "big"), 100_000_000)
             self.assertEqual(execution["kind"], "execution")
+            # Check receipt-to-statement binding separately from seal verification.
+            from verify import KEYS, statement as parse_statement
+
+            exported = api.receipt(2)
+            bundle = exported["proofs"]["execution"]
+            key = KEYS["execution"]
+            bundle.update(
+                status="proven",
+                programKey=key,
+                publicValues="0x" + statement.hex(),
+                proofBytes="0x" + "00" * 356,
+            )
+            self.assertEqual(parse_statement(exported, "execution", key)[0], statement)
+            for side, attr in [("before", "slippageBps"), ("after", "actionNonce"), ("before", "used")]:
+                altered = copy.deepcopy(exported)
+                altered[side][attr] += 1
+                with self.assertRaisesRegex(ValueError, "Wrong execution"):
+                    parse_statement(altered, "execution", key)
             self.assertEqual(api.receipt(2)["proof"]["kind"], "execution")
             self.assertEqual(api.receipt(2)["proofs"]["policy"]["status"], "queued")
             execution["event"]["txHash"] = "0x" + "00" * 32

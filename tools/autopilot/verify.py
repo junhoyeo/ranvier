@@ -59,19 +59,25 @@ def statement(receipt, kind, program_key):
             check(values[start:end].hex() == want.removeprefix("0x"), "Wrong execution identity")
         if before.get("vault"):
             check(before["vault"] == "0x" + values[142:174].hex(), "Wrong execution vault")
+        check(0 <= before["slippageBps"] <= 500, "Invalid execution slippage")
+        minimum = (event["amount"] * (10_000 - before["slippageBps"]) + 7_999_999) // 8_000_000
         for pos, num in (
             (226, event["executedAt"]),
             (234, before["epoch"]),
             (242, before["actionNonce"]),
             (250, event["amount"]),
             (258, event["output"]),
+            (266, minimum),
             (274, after["used"] * USDC),
         ):
             check(int.from_bytes(values[pos : pos + 8], "big") == num, "Wrong execution value")
         check(
             before["usdc"] - after["usdc"] == event["amount"]
-            and after["btc"] - before["btc"] == event["output"],
-            "Wrong balance delta",
+            and after["btc"] - before["btc"] == event["output"]
+            and after["actionNonce"] == before["actionNonce"] + 1
+            and (after["used"] - before["used"]) * USDC == event["amount"]
+            and all(after[k] == before[k] for k in ("epoch", "agent", "owner", "slippageBps")),
+            "Wrong execution ledger transition",
         )
     return values, seal, event["txHash"]
 

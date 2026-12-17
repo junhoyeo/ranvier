@@ -34,6 +34,8 @@ python3 tools/autopilot/stack.py --wallet-origin http://127.0.0.1:4321 --api-por
 
 Open [wallet sign-in](http://127.0.0.1:4321/app/?wallet) from the running website, select a test Ethereum account on chain 1 and sign the one-use **Ranvier Sign In** message. This establishes an in-memory 30-minute session for that wallet. It binds the app origin, gateway audience, wallet, timestamp and a random nonce expiring within five minutes. No transaction permission is created at sign-in. **Sign mandate** separately to authorize the agent. The local market is seeded once per wallet with non-redeemable test tokens.
 
+To use the [public app](https://ranvier-network.vercel.app/app/?wallet) with a local engine, run the same stack command with `--wallet-origin https://ranvier-network.vercel.app` instead of the development website origin. Leave the engine address set to `http://127.0.0.1:29815`. Allow local network access for this app in the browser. No public API or public testnet asset is required.
+
 The API accepts sessions only from the configured origin. With no allowlist, the first `--capacity` verified wallets can create a workspace. Repeat `--allow-wallet 0x…` to limit admission. Every wallet has separate agent keys, SQLite state, proof jobs, nonces, reserves and execution history under `DATA/vaults/<lowercase address without 0x>`. A single supervised prover processes wallets in turn, honoring the previous settlement in each ledger. `--execution` uses the full VM guest. The wallet gateway does not enable the separate single-owner ERC-20 reserve. Signing out invalidates the browser session but does not revoke or pause the agent. The API restores schedules on restart; sessions must be signed again.
 
 For a Vercel preview, set `--wallet-origin` to its exact HTTPS origin, keep the default loopback audience on the same computer or set `--audience` to the externally served HTTPS engine origin. Build the website with `RANVIER_WALLET_API` set to that same engine origin. See [the Linux and Caddy recipe](deploy/README.md). Keep the HTTP server and Anvil on loopback.
@@ -59,6 +61,8 @@ python3 tools/autopilot/stack.py --data target/paired --pair-origin https://your
 ```
 
 Open `/app/?connect` on that deployment. Select **Connect engine**, use `http://127.0.0.1:29813` and paste the contents of the generated file. The file is mode 0600. The browser keeps the key in memory and sends it only in the authorization header. Allow the browser's local network prompt. Reloading disconnects the UI; it does not stop a running agent. To rotate, stop the stack, move the old pairing file out of the way and restart. A private HTTPS reverse proxy must forward the exact browser origin and authorization header and set `Host` to the loopback upstream host:port. Keep the deployment single-user. Do not expose Anvil.
+
+When running several stacks on one prover machine, set `RANVIER_PROVER_LOCK` to the same absolute lock file in a private local directory for each process. Jobs remain queued until the previous proof and settlement finish. Keep the file in place while the workers are running. Prepare-only replays do not acquire it.
 
 The stack starts the API, Anvil 31337 and the supervised proof worker. `--api-port` and `--rpc-port` change the listening ports (defaults 29813 and 18545). Stop with Ctrl-C. Reuse the same data directory, RPC port, guest and funding mode to resume. If the proof worker exits, the API and Anvil stay up so the owner can inspect receipts and recover the settled reserve. A receipt reports elapsed proving time and its last update, not a completion estimate. Restart the stack to resume an interrupted proof; reconcile failed jobs and uncertain submissions before retrying.
 
@@ -123,7 +127,9 @@ This is an inclusion record, not an authenticated rollup predecessor, GRANDPA fi
 
 ### Check private receipt finality separately
 
-The optional [finality tool](finality.py) checks one direct legacy registry call per block against its signed submission journal. It uses this repository's [narrow private Frontier verifier](../../qualification/subtensor-frontier-receipt/README.md), not a public light client. Keep the matching `.submitted.json` beside the mined transaction. Use a new output directory for each verification attempt.
+The [archived policy settlement](../../docs/evidence/autopilot-swap/README.md#verify-the-private-policy-settlement-offline) can be checked without a running Subtensor node. Run `uv run --offline tools/autopilot/verify_archive.py` after the listed builds. It verifies the Groth16 proof and the signed transaction and event for each of blocks 32 and 290 against the same private GRANDPA checkpoint at block 512.
+
+The optional [finality tool](finality.py) checks one direct legacy registry or market call per block against its signed submission journal. It uses this repository's [narrow private Frontier verifier](../../qualification/subtensor-frontier-receipt/README.md), not a public light client. Keep the matching `.submitted.json` beside the mined transaction. Use a new output directory for each verification attempt.
 
 ```sh
 cargo build --locked --offline --manifest-path qualification/subtensor-frontier-receipt/Cargo.toml --bin subtensor-frontier-receipt-qualification --target-dir target/autopilot-frontier
