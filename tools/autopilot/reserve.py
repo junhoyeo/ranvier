@@ -5,14 +5,14 @@ import json
 from pathlib import Path
 import re
 
-from engine import ROOT, Engine, require
+from authorization import register, confirmed
+from engine import NATIVE, ROOT, Engine, require
 from policy import anvil_client, anvil_writer, run
 from proof_worker import atomic_json
 
 TOKEN_IN = 20_000_000_000
 TOKEN_OUT = 6_000_000
 LIQUIDITY = 30_000_000
-ZERO = "0x" + "00" * 32
 PROVER = ROOT / "target/autopilot-execution"
 
 
@@ -30,7 +30,7 @@ def funded_engine_factory(rpc, runner=None, elf=None):
     key = execution_key(runner, elf)
 
     def create(path, binary, packages):
-        reserve = Reserve(path, rpc, client=client, key=key)
+        reserve = Reserve(path, rpc, client=client, key=key, binary=binary)
         engine = Engine(path, binary, packages, reserve=reserve)
         try:
             head = engine._head()
@@ -46,8 +46,9 @@ def funded_engine_factory(rpc, runner=None, elf=None):
 
 
 class Reserve:
-    def __init__(self, data: Path, rpc: str, runner=None, elf=None, *, client=None, key=None):
+    def __init__(self, data: Path, rpc: str, runner=None, elf=None, *, client=None, key=None, binary=NATIVE):
         self.rpc = rpc
+        self.binary = binary
         self.path = data / "anvil-execution.json"
         self.started = data / "reserve-deploying.json"
         self.sender, self.call, self.send, self.deploy = client or anvil_client(rpc)
@@ -74,19 +75,14 @@ class Reserve:
 
         verifier = self.deploy("SP1VerifierGroth16", "SP1Verifier")
         market = create(
-            "AutopilotExecution",
-            "address,bytes32,bytes32,bytes32,address,uint8,bytes32,uint64,uint64,uint64,uint64",
+            "AutopilotMandatedExecution",
+            "address,bytes32,bytes32,bytes32,address,bytes32",
             verifier,
             self.key,
             state["vault"],
             state["agent"],
             owner,
-            4,
-            ZERO,
-            TOKEN_IN,
-            TOKEN_OUT,
-            0,
-            0,
+            state["instance"],
         )
         usdc, btc = [create("AutopilotTestToken", "address,address,uint8", owner, maker, d) for d in (6, 8)]
         reserve = create(
@@ -100,6 +96,7 @@ class Reserve:
         atomic_json(
             self.path,
             dict(
+                mandateVersion=1,
                 instance=state["instance"],
                 rpc=self.rpc,
                 market=market,
@@ -146,6 +143,12 @@ class Reserve:
             )
 
         frozen = flag(market, "frozen")
+        authorization = None
+        if cfg.get("mandateVersion") == 1 and state["enabled"] and not frozen:
+            if provision:
+                with anvil_writer(self.path.parent):
+                    register(self.path.parent, state, cfg, self.sender, self.call, self.binary)
+            authorization = confirmed(self.path.parent, market, state, self.call)
         funded = flag(reserve, "ownerFunded")
         maker = flag(reserve, "makerFunded")
         exited = flag(reserve, "ownerExited")
@@ -173,6 +176,7 @@ class Reserve:
             ownerExited=exited,
             balances=settled,
             pending=any(state[k] != settled[k] for k in ("usdc", "btc")),
+            **({"authorization": authorization} if authorization else {}),
         )
 
     def require_active(self, state):

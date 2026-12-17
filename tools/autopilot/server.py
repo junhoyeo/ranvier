@@ -420,7 +420,7 @@ def main():
     if args.reserve_rpc:
         from reserve import Reserve
 
-        reserve = Reserve(args.data.resolve(), args.reserve_rpc, args.runner, args.elf)
+        reserve = Reserve(args.data.resolve(), args.reserve_rpc, args.runner, args.elf, binary=args.binary)
     engine = Engine(args.data, args.binary, args.packages, reserve=reserve)
     if reserve:
         reserve.state(engine._head(), provision=True)

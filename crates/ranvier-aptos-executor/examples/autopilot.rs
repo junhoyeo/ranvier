@@ -18,7 +18,7 @@ use aptos_types::{
 };
 use move_core_types::{
     identifier::Identifier,
-    language_storage::{ModuleId, TypeTag},
+    language_storage::{ModuleId, StructTag, TypeTag},
 };
 use ranvier_aptos_executor::{
     apply_outputs, state_commitment,
@@ -579,6 +579,19 @@ fn vault_address(snapshot: &StateSnapshot, owner: &[u8]) -> Result<AccountAddres
     Ok(bcs::from_bytes(&value[0])?)
 }
 
+/// Hash the canonical BCS bytes of the vault resource in the supplied state.
+/// This deliberately reads the sealed VM state rather than a local package or
+/// a reconstructed policy projection, so callers can compare the full
+/// resource across transitions.
+fn vault_resource_sha256(snapshot: &StateSnapshot, vault: AccountAddress) -> Result<String> {
+    let tag: StructTag = "0x5a17::vault::Vault".parse()?;
+    let key = StateKey::resource(&vault, &tag)?;
+    let value = snapshot
+        .get(&key)
+        .with_context(|| format!("missing vault resource at {vault}"))?;
+    Ok(hex(&sha256::sha256(value.bytes())))
+}
+
 fn canonical_arg<T: serde::de::DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<T> {
     let value: T = bcs::from_bytes(bytes)?;
     ensure!(
@@ -733,6 +746,34 @@ fn initialize(
     Ok(receipt)
 }
 
+/// The laboratory advances Aptos time outside transaction execution. This
+/// extra checksum compares consecutive snapshots with only that one clock
+/// normalized. It is not a settlement root or part of the SP1 statement.
+fn without_lab_time(snapshot: &StateSnapshot) -> Result<String> {
+    let mut copy = snapshot.clone();
+    set_clock(&mut copy, 0)?;
+    Ok(hex(state_commitment(&copy)?.as_ref()))
+}
+
+fn strategy_modules(snapshot: &StateSnapshot) -> Result<BTreeMap<String, String>> {
+    let mut hashes = BTreeMap::new();
+    for (package, publisher, names) in [
+        ("strategy", STRATEGY, &["vault", "mandate"][..]),
+        ("assets", ASSETS, &["assets"][..]),
+        ("clmm", FLOWX, &["pool", "tick_math", "swap_math"][..]),
+    ] {
+        for &name in names {
+            let key = StateKey::module(&address(publisher)?, &Identifier::new(name)?);
+            let value = snapshot.get(&key).context("missing strategy module")?;
+            hashes.insert(
+                format!("{package}/bytecode_modules/{name}.mv"),
+                sha256::sha256_hex(value.bytes()),
+            );
+        }
+    }
+    Ok(hashes)
+}
+
 /// Re-run a single signed swap from its sealed parent. No local keys or clock edits.
 fn replay(dir: &Path) -> Result<Value> {
     let parent = fs::read(dir.join("parent.bcs"))?;
@@ -763,6 +804,7 @@ fn replay(dir: &Path) -> Result<Value> {
         "not a strategy swap operation"
     );
     let (version, mut snapshot) = snapshot_from_parent(&parent)?;
+    let previous = without_lab_time(&snapshot)?;
     let execution_compatible = execution_compatible(&snapshot)?;
     let root = state_commitment(&snapshot)?;
     let chain_id = InMemoryStateStore::new_with_state_values(snapshot.clone())
@@ -775,6 +817,7 @@ fn replay(dir: &Path) -> Result<Value> {
     );
     let before = balances_and_policy(&snapshot, &owner)?;
     let vault = vault_address(&snapshot, &owner)?;
+    let before_vault_resource_sha256 = vault_resource_sha256(&snapshot, vault)?;
     ensure!(
         recipient == vault,
         "swap recipient is not the isolated vault"
@@ -804,6 +847,7 @@ fn replay(dir: &Path) -> Result<Value> {
     );
     apply_outputs(&mut snapshot, &outputs);
     let after = balances_and_policy(&snapshot, &owner)?;
+    let after_vault_resource_sha256 = vault_resource_sha256(&snapshot, vault)?;
     let receipt = execution_receipt(&outputs[0])?;
     ensure!(receipt.vault == vault, "receipt vault mismatch");
     ensure!(receipt.agent == tx.sender(), "receipt agent mismatch");
@@ -872,14 +916,309 @@ fn replay(dir: &Path) -> Result<Value> {
         "preRoot":native.parent_root, "postRoot":native.final_root,
         "txHash":format!("0x{}", sha256::sha256_hex(&signed)),
         "amount":amount, "before":before, "after":after,
+        "beforeVaultResourceSha256": before_vault_resource_sha256,
+        "parentVersion": version, "previousSnapshot": previous, "nextSnapshot": without_lab_time(&snapshot)?,
+        "vault": hex(vault.as_ref()),
+        "afterVaultResourceSha256": after_vault_resource_sha256,
         "executionCompatible": execution_compatible,
         "executionPublic": hex(&execution_public), "executionPublicBytes": execution_public.len()
     }))
 }
 
+/// Replay both exact faucet calls from the first grant's post-state. The
+/// caller supplies no keys, clock changes, owner override or replacement gas.
+fn replay_seeds(
+    dir: &Path,
+    version: u64,
+    snapshot: &mut StateSnapshot,
+    vault: AccountAddress,
+) -> Result<Vec<String>> {
+    let publisher = address(ASSETS)?;
+    let mut hashes = Vec::new();
+    for (i, (filename, name, amount)) in [
+        ("seed-usdc.bcs", b"tUSDC".as_slice(), 20_000_000_000u64),
+        ("seed-btc.bcs", b"tBTC".as_slice(), 6_000_000u64),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let bytes = fs::read(dir.join(filename))?;
+        let tx: SignedTransaction = bcs::from_bytes(&bytes)?;
+        ensure!(
+            tx.sender() == publisher && bcs::to_bytes(&tx)? == bytes,
+            "unexpected test asset publisher"
+        );
+        tx.verify_signature()?;
+        let expected = entry(
+            "0xd3f1::assets",
+            "mint",
+            vec![
+                bcs::to_bytes(&create_object_address(publisher, name))?,
+                bcs::to_bytes(&vault)?,
+                bcs::to_bytes(&amount)?,
+            ],
+        )?;
+        ensure!(
+            matches!(tx.payload(),TransactionPayload::EntryFunction(call) if call==&expected),
+            "unexpected test funding call"
+        );
+        let v = version
+            .checked_add(i as u64 + 1)
+            .context("parent version overflow")?;
+        let parent = encode_parent(v, snapshot.clone())?;
+        let batch = encode_batch(v, state_commitment(snapshot)?, 4, std::slice::from_ref(&tx))?;
+        let native = ranvier_aptos_executor::wire::execute_serial_transition(&parent, &batch)?;
+        let outputs: Vec<TransactionOutput> = bcs::from_bytes(&native.outputs_bcs)?;
+        ensure!(
+            matches!(outputs.as_slice(),[o] if matches!(o.status(),TransactionStatus::Keep(ExecutionStatus::Success))),
+            "test funding did not succeed"
+        );
+        apply_outputs(snapshot, &outputs);
+        ensure!(
+            native.final_root == format!("{:x}", state_commitment(snapshot)?),
+            "test funding root mismatch"
+        );
+        hashes.push(hex(&sha256::sha256(&bytes)));
+    }
+    Ok(hashes)
+}
+
+/// Re-run a sealed EIP-712 mandate grant or revoke. This path only parses the original
+/// signed transaction and its sealed parent/output; it never initializes the
+/// local harness, reads identities, or signs a replacement transaction.
+fn replay_mandate(dir: &Path) -> Result<Value> {
+    let parent = fs::read(dir.join("parent.bcs"))?;
+    let signed = fs::read(dir.join("signed-transaction.bcs"))?;
+    let tx: SignedTransaction = bcs::from_bytes(&signed)?;
+    ensure!(bcs::to_bytes(&tx)? == signed, "noncanonical transaction");
+    let TransactionPayload::EntryFunction(call) = tx.payload() else {
+        bail!("expected a Move entry");
+    };
+    ensure!(
+        call.module() == &"0x5a17::vault".parse::<ModuleId>()?
+            && matches!(call.function().as_str(), "grant" | "revoke")
+            && call.ty_args().is_empty()
+            && call.args().len() == 8,
+        "not a strategy mandate"
+    );
+    let action = if call.function().as_str() == "grant" {
+        "Grant"
+    } else {
+        "Revoke"
+    };
+    let owner: Vec<u8> = canonical_arg(&call.args()[0])?;
+    ensure!(owner.len() == 20, "owner must be a raw 20-byte EVM address");
+    let agent: AccountAddress = canonical_arg(&call.args()[1])?;
+    let budget: u64 = canonical_arg(&call.args()[2])?;
+    let cap: u64 = canonical_arg(&call.args()[3])?;
+    let slippage_bps: u64 = canonical_arg(&call.args()[4])?;
+    let expires_at: u64 = canonical_arg(&call.args()[5])?;
+    let nonce: u64 = canonical_arg(&call.args()[6])?;
+    let signature: Vec<u8> = canonical_arg(&call.args()[7])?;
+    let (version, mut snapshot) = snapshot_from_parent(&parent)?;
+    let previous = without_lab_time(&snapshot)?;
+    let root = state_commitment(&snapshot)?;
+    let chain_id = InMemoryStateStore::new_with_state_values(snapshot.clone())
+        .get_chain_id()?
+        .id();
+    let batch = fs::read(dir.join("batch.bcs"))?;
+    ensure!(
+        encode_batch(version, root, chain_id, std::slice::from_ref(&tx))? == batch,
+        "signed batch mismatch"
+    );
+    let vault = vault_address(&snapshot, &owner)?;
+    let prior_resource = if nonce == 0 {
+        None
+    } else {
+        Some(vault_resource_sha256(&snapshot, vault)?)
+    };
+    let clock = StateKey::on_chain_config::<CurrentTimeMicroseconds>()?;
+    let time: CurrentTimeMicroseconds =
+        bcs::from_bytes(snapshot.get(&clock).context("clock")?.bytes())?;
+    let native = ranvier_aptos_executor::wire::execute_serial_transition(&parent, &batch)?;
+    ensure!(
+        native.parent_version == version,
+        "native parent version mismatch"
+    );
+    ensure!(native.chain_id == chain_id, "native chain id mismatch");
+    ensure!(
+        native.parent_root == format!("{root:x}"),
+        "native parent root mismatch"
+    );
+    ensure!(
+        native.outputs_bcs == fs::read(dir.join("output.bcs"))?,
+        "output mismatch"
+    );
+    let outputs: Vec<TransactionOutput> = bcs::from_bytes(&native.outputs_bcs)?;
+    ensure!(
+        matches!(outputs.as_slice(), [o] if matches!(o.status(), TransactionStatus::Keep(ExecutionStatus::Success))),
+        "not a successful mandate"
+    );
+    apply_outputs(&mut snapshot, &outputs);
+    let policy = balances_and_policy(&snapshot, &owner)?;
+    ensure!(
+        policy["epoch"] == nonce.checked_add(1).context("mandate overflow")?,
+        "wrong grant epoch"
+    );
+    ensure!(
+        policy["agent"] == evm_agent(agent),
+        "mandate agent mismatch"
+    );
+    if action == "Grant" {
+        ensure!(policy["budget"] == budget, "mandate budget mismatch");
+        ensure!(policy["cap"] == cap, "mandate cap mismatch");
+        ensure!(
+            policy["slippageBps"] == slippage_bps,
+            "mandate slippage mismatch"
+        );
+        ensure!(policy["expiresAt"] == expires_at, "mandate expiry mismatch");
+        ensure!(
+            policy["enabled"] == Value::Bool(true),
+            "mandate is not active"
+        );
+    } else {
+        ensure!(
+            policy["enabled"] == Value::Bool(false),
+            "mandate revoke did not disable the vault"
+        );
+    }
+    let post_root = state_commitment(&snapshot)?;
+    ensure!(
+        native.final_root == format!("{post_root:x}"),
+        "native final root mismatch"
+    );
+    let seeds = if action == "Grant"
+        && nonce == 0
+        && (dir.join("seed-usdc.bcs").exists() || dir.join("seed-btc.bcs").exists())
+    {
+        replay_seeds(dir, version, &mut snapshot, vault)?
+    } else {
+        Vec::new()
+    };
+    Ok(json!({
+        "parentVersion": version, "previousSnapshot": previous, "nextSnapshot": without_lab_time(&snapshot)?,
+        "funding": seeds, "head": hex(state_commitment(&snapshot)?.as_ref()),
+        "modules": strategy_modules(&snapshot)?, "policy": balances_and_policy(&snapshot, &owner)?,
+        "gasUsed": outputs[0].gas_used(),
+        "action": action, "owner": hex(&owner), "agent": evm_agent(agent), "vault": hex(vault.as_ref()),
+        "budget": budget, "cap": cap, "slippageBps": slippage_bps,
+        "expiresAt": expires_at, "nonce": nonce,
+        "epoch": policy["epoch"].clone(), "executedAt": time.microseconds / 1_000_000,
+        "txHash": format!("0x{}", sha256::sha256_hex(&signed)),
+        "preRoot": native.parent_root, "postRoot": native.final_root,
+        "vaultResourceSha256": vault_resource_sha256(&snapshot, vault)?,
+        "beforeVaultResourceSha256": prior_resource,
+        "signature": hex(&signature),
+    }))
+}
+
+/// Re-run a sealed rejected swap and prove that the vault itself was untouched.
+/// A kept Move abort still charges gas and advances the sender sequence, so the
+/// global state root may change; vault balances, policy, and resource bytes may not.
+fn replay_abort(dir: &Path) -> Result<Value> {
+    let parent = fs::read(dir.join("parent.bcs"))?;
+    let signed = fs::read(dir.join("signed-transaction.bcs"))?;
+    let tx: SignedTransaction = bcs::from_bytes(&signed)?;
+    ensure!(bcs::to_bytes(&tx)? == signed, "noncanonical transaction");
+    let TransactionPayload::EntryFunction(call) = tx.payload() else {
+        bail!("expected a Move entry");
+    };
+    ensure!(
+        call.module() == &"0x5a17::vault".parse::<ModuleId>()?
+            && call.function().as_str() == "execute_swap"
+            && call.ty_args().is_empty()
+            && call.args().len() == 8,
+        "not a strategy swap"
+    );
+    let owner: Vec<u8> = canonical_arg(&call.args()[0])?;
+    ensure!(owner.len() == 20, "owner must be a raw 20-byte EVM address");
+    let _: u64 = canonical_arg(&call.args()[1])?;
+    let _: u64 = canonical_arg(&call.args()[2])?;
+    let _: u8 = canonical_arg(&call.args()[3])?;
+    let _: AccountAddress = canonical_arg(&call.args()[4])?;
+    let amount: u64 = canonical_arg(&call.args()[5])?;
+    let _: u64 = canonical_arg(&call.args()[6])?;
+    let _: u64 = canonical_arg(&call.args()[7])?;
+    let (version, mut snapshot) = snapshot_from_parent(&parent)?;
+    let previous = without_lab_time(&snapshot)?;
+    let root = state_commitment(&snapshot)?;
+    let chain_id = InMemoryStateStore::new_with_state_values(snapshot.clone())
+        .get_chain_id()?
+        .id();
+    let batch = fs::read(dir.join("batch.bcs"))?;
+    ensure!(
+        encode_batch(version, root, chain_id, std::slice::from_ref(&tx))? == batch,
+        "signed batch mismatch"
+    );
+    let before = balances_and_policy(&snapshot, &owner)?;
+    let vault = vault_address(&snapshot, &owner)?;
+    let before_vault_resource_sha256 = vault_resource_sha256(&snapshot, vault)?;
+    let clock = StateKey::on_chain_config::<CurrentTimeMicroseconds>()?;
+    let time: CurrentTimeMicroseconds =
+        bcs::from_bytes(snapshot.get(&clock).context("clock")?.bytes())?;
+    let native = ranvier_aptos_executor::wire::execute_serial_transition(&parent, &batch)?;
+    ensure!(
+        native.parent_version == version,
+        "native parent version mismatch"
+    );
+    ensure!(native.chain_id == chain_id, "native chain id mismatch");
+    ensure!(
+        native.parent_root == format!("{root:x}"),
+        "native parent root mismatch"
+    );
+    ensure!(
+        native.outputs_bcs == fs::read(dir.join("output.bcs"))?,
+        "output mismatch"
+    );
+    let outputs: Vec<TransactionOutput> = bcs::from_bytes(&native.outputs_bcs)?;
+    let code = match outputs.as_slice() {
+        [output] => match output.status() {
+            TransactionStatus::Keep(ExecutionStatus::MoveAbort {
+                location: move_core_types::vm_status::AbortLocation::Module(module),
+                code,
+                ..
+            }) if module == call.module() => *code,
+            _ => bail!("expected a kept strategy vault abort"),
+        },
+        _ => bail!("expected one VM output"),
+    };
+    ensure!(
+        matches!(code, 6 | 9 | 10 | 11 | 20 | 21),
+        "abort is not a denied vault guard: {code}"
+    );
+    apply_outputs(&mut snapshot, &outputs);
+    let after = balances_and_policy(&snapshot, &owner)?;
+    let after_vault_resource_sha256 = vault_resource_sha256(&snapshot, vault)?;
+    ensure!(
+        before == after,
+        "aborted swap changed vault balances or policy"
+    );
+    ensure!(
+        before_vault_resource_sha256 == after_vault_resource_sha256,
+        "aborted swap changed vault resource"
+    );
+    let post_root = state_commitment(&snapshot)?;
+    ensure!(
+        native.final_root == format!("{post_root:x}"),
+        "native final root mismatch"
+    );
+    Ok(json!({
+        "parentVersion": version, "previousSnapshot": previous, "nextSnapshot": without_lab_time(&snapshot)?,
+        "amount": amount, "agent": evm_agent(tx.sender()), "executedAt": time.microseconds / 1_000_000,
+        "owner": hex(&owner), "vault": hex(vault.as_ref()), "code": format!("move_abort:{code}"),
+        "abortModule": abort_location(outputs[0].status()), "txHash": format!("0x{}", sha256::sha256_hex(&signed)),
+        "preRoot": native.parent_root, "postRoot": native.final_root, "root": native.final_root,
+        "policy": after, "gasUsed": outputs[0].gas_used(),
+        "vaultResourceSha256": after_vault_resource_sha256,
+    }))
+}
+
 fn run(data: PathBuf, artifacts: PathBuf, request: Request) -> Result<Value> {
-    if request.op == "replay" {
-        return replay(&data);
+    match request.op.as_str() {
+        "replay" => return replay(&data),
+        "replay-mandate" => return replay_mandate(&data),
+        "replay-abort" => return replay_abort(&data),
+        _ => {}
     }
     fs::create_dir_all(&data)?;
     fs::create_dir_all(&artifacts)?;

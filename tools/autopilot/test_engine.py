@@ -35,6 +35,49 @@ def signed(engine, action="Grant", amount=1000):
 
 
 class Integration(unittest.TestCase):
+    def test_replay_from_wallet_grant_through_funding_swap_and_revocation(self):
+        from audit_ledger import audit
+
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            api = Engine(data)
+            self.addCleanup(api.conn.close)
+            api.post("mandates", signed(api), "audit-grant")
+            for i, kind in enumerate(("limit", "swap", "transfer", "slip")):
+                s = api.state()
+                api.post(
+                    "actions",
+                    {"type": kind, "nonce": 1, "actionNonce": s["actionNonce"]},
+                    f"audit-action-{i}",
+                )
+            api.post("mandates", signed(api, "Revoke"), "audit-revoke")
+            api.post("actions", {"type": "swap", "nonce": 2, "actionNonce": 1}, "audit-revoked")
+            report = audit(data)
+            self.assertTrue(report["testFundingReplayed"])
+            self.assertEqual(report["head"], api.state()["head"])
+            self.assertEqual(len(report["records"][0]["testFunding"]), 2)
+            self.assertNotIn("signature", json.dumps(report))
+            self.assertEqual(
+                [row["code"] for row in report["records"]],
+                [
+                    "OK",
+                    "E_TRADE_CAP",
+                    "OK",
+                    "E_OUTBOUND_TRANSFER",
+                    "E_SLIPPAGE",
+                    "OK",
+                    "E_CAPABILITY_REVOKED",
+                ],
+            )
+            with api.conn:
+                api.conn.execute("DELETE FROM events WHERE id=2")
+            with self.assertRaisesRegex(Invalid, "Discontinuous"):
+                audit(data)
+            (seed,) = (data / "evidence").glob("*/seed-btc.bcs")
+            seed.write_bytes(seed.with_name("seed-usdc.bcs").read_bytes())
+            with self.assertRaisesRegex(Invalid, "evidence|replay"):
+                audit(data)
+
     def test_scheduled_order_preferences_partial_final_target_and_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             data = Path(directory)

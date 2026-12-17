@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 
 from engine import PROFILE, USDC
+from authorization import TERMS
 from policy import EVIDENCE_FILES, anvil_client, check, policy_statement, run, verify_export
 from stack import rpc_ready, stop, wait_ready
 
@@ -122,6 +123,8 @@ def verify_settlement(receipt, kind, key, rpc, market):
             "Wrong execution state",
         )
         registry = market
+        if "authorization" in record:
+            verify_grant(record["authorization"], event["before"], market, rpc, call, int(block))
     else:
         data = run("cast", "calldata", "settle(bytes)", public)
         digest = "0x" + values[:32].hex()
@@ -151,6 +154,46 @@ def verify_settlement(receipt, kind, key, rpc, market):
             "Settlement mismatch: " + field,
         )
     return mined["blockHash"]
+
+
+def verify_grant(grant, state, market, rpc, call, settlement_block):
+    """Check the on-chain grant for this fill at its own historical settlement block."""
+    check(
+        grant["epoch"] == state["epoch"] == state["nonce"]
+        and re.fullmatch("0x[0-9a-f]{64}", grant["txHash"])
+        and re.fullmatch("0x[0-9a-f]{64}", grant["digest"]),
+        "Invalid signed grant reference",
+    )
+    terms = [str(state[k]) for k in TERMS] + [str(state["epoch"] - 1)]
+    check(
+        call(market, "instance()(bytes32)") == state["instance"]
+        and call(market, "owner()(address)") == state["owner"]
+        and call(market, "agent()(bytes32)") == state["agent"]
+        and call(market, "vaultId()(bytes32)") == state["vault"]
+        and int(call(market, "authorizedEpoch()(uint64)"), 0) == state["epoch"]
+        and call(market, "digestFor(uint64,uint64,uint64,uint64,uint64)(bytes32)", *terms)
+        == call(market, "mandateDigest()(bytes32)")
+        == grant["digest"],
+        "Grant terms differ from the settlement ledger",
+    )
+    auth = json.loads(run("cast", "rpc", "--rpc-url", rpc, "eth_getTransactionReceipt", grant["txHash"]))
+    topics = [
+        run("cast", "keccak", "MandateAuthorized(uint64,bytes32)"),
+        f"0x{state['epoch']:064x}",
+        grant["digest"],
+    ]
+    check(
+        auth
+        and int(auth["status"], 0) == 1
+        and auth["transactionHash"] == grant["txHash"]
+        and auth["to"].lower() == market.lower()
+        and int(auth["blockNumber"], 0) <= settlement_block
+        and len(auth["logs"]) == 1
+        and auth["logs"][0]["address"].lower() == market.lower()
+        and auth["logs"][0]["topics"] == topics
+        and auth["logs"][0]["data"] == "0x",
+        "Unrelated mandate registration",
+    )
 
 
 def verify(receipt, kind="policy", expected_key=None):

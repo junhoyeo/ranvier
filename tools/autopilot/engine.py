@@ -87,7 +87,7 @@ def digest(value):
     return hashlib.sha256(encoded(value).encode()).hexdigest()
 
 
-def mandate(state, owner, action, budget, cap, slippage, expires):
+def mandate(state, owner, action, budget, cap, slippage, expires, *, at=None):
     require(isinstance(owner, str) and re.fullmatch("0x[0-9a-fA-F]{40}", owner), "Invalid owner")
     require(
         not state["owner"] or state["owner"] == owner.lower(), "Local vault belongs to a different wallet"
@@ -99,7 +99,7 @@ def mandate(state, owner, action, budget, cap, slippage, expires):
     if action == "Grant" and state["owner"]:
         require(budget * USDC <= state["usdc"], "Budget exceeds the available tUSDC balance")
     uint(slippage, "slippage", 0, 500)
-    now = int(time.time())
+    now = int(time.time()) if at is None else at
     uint(expires, "expiry", now + 1, now + 168 * 3600)
     return {
         "domain": {"name": "Ranvier Autopilot", "version": "1", "chainId": 1, "salt": state["instance"]},
@@ -316,6 +316,15 @@ class Engine:
                 evidence.parent.mkdir(mode=0o700, exist_ok=True)
                 if not source.is_dir() or receipt.get("id") != job_id:
                     raise RuntimeError("Missing signed execution evidence")
+                if request["op"] == "grant" and request["nonce"] == 0:
+                    # These two fixed lab mints follow the first grant in the same
+                    # VM commit. Keep the signed calls, not two duplicate snapshots.
+                    for asset, name in (("usdc", "seedReceipt"), ("btc", "seedBtcReceipt")):
+                        seed = receipt[name]
+                        digest = hexword(seed["txHash"])[2:]
+                        signed = (scratch / "receipts" / digest / "signed-transaction.bcs").read_bytes()
+                        require(hashlib.sha256(signed).hexdigest() == digest, "Test funding receipt mismatch")
+                        (source / f"seed-{asset}.bcs").write_bytes(signed)
                 for entry in source.iterdir():
                     with entry.open("rb") as f:
                         os.fsync(f.fileno())
@@ -760,6 +769,10 @@ class Engine:
                     if route == "actions" and body.get("type") == "swap":
                         self._require_proof_capacity()
                     req = parse_signed(previous, body) if route == "mandates" else action(previous, body)
+                    if self.reserve and req["op"] == "grant" and previous["owner"]:
+                        status = self.reserve.state(previous)
+                        require(not status["frozen"], "Cannot renew a closed reserve")
+                        require(not status["pending"], "Wait for settlement before replacing this mandate")
                     quote = body if route == "actions" and "expectedOutput" in body else None
                     index = self._execute(previous, req, False, quote=quote)
                 self.conn.execute("INSERT INTO requests VALUES(?,?,?)", (key, content, encoded(index)))

@@ -145,6 +145,7 @@ def build_prover(compiler: Path, offline: bool, execution=False):
             "src/AutopilotReceipts.sol",
             "src/AutopilotMarket.sol",
             "src/AutopilotExecution.sol",
+            "src/AutopilotMandatedExecution.sol",
             "src/AutopilotReserve.sol",
             "src/AutopilotTestToken.sol",
             "upstream/src/v6.1.0/SP1VerifierGroth16.sol",

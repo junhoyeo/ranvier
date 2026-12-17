@@ -15,6 +15,7 @@ import struct
 import subprocess
 import time
 
+from authorization import confirmed
 from engine import NATIVE, PROFILE, ROOT, USDC, encoded, hexword
 from proof_worker import atomic_json, proof_stage, sha256
 
@@ -299,12 +300,15 @@ def settle_execution(rpc, out, key, values, proof, data, job, sender, call, send
     before, after = (job["event"][side] for side in ("before", "after"))
     config_path = data / "anvil-execution.json"
     vault_id = "0x" + values[142:174].hex()
+    permission = None
     if config_path.exists():
         config = json.loads(config_path.read_text())
         check(config["rpc"] == rpc and config["instance"] == before["instance"], "Execution profile changed")
         verifier, market = config["verifier"], config["market"]
         if config.get("reserve"):
             check(call(market, "reserve()(address)") == config["reserve"], "Execution reserve changed")
+            if config.get("mandateVersion") == 1:
+                permission = confirmed(data, market, before, call)
     else:
         check(
             before["usdc"] == 20_000 * USDC
@@ -388,6 +392,7 @@ def settle_execution(rpc, out, key, values, proof, data, job, sender, call, send
         market=market,
         verifier=verifier,
         balances=settled,
+        **({"authorization": permission} if permission else {}),
     )
 
 

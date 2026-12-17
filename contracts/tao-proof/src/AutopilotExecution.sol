@@ -186,6 +186,8 @@ contract AutopilotExecution {
             }
         }
 
+        _beforeSettle(publicValues);
+
         usdc = postUsdc;
         btc = postBtc;
         spent = spentAfter;
@@ -198,6 +200,10 @@ contract AutopilotExecution {
         emit ExecutionSettled(receiptDigest, signedTransactionHash, postRoot, amountIn, amountOut);
     }
 
+    /// @dev Extension point for local profiles that add authorization checks.
+    /// The base profile intentionally has no additional authorization state.
+    function _beforeSettle(bytes calldata) internal view virtual {}
+
     function _u8(bytes calldata value, uint256 offset) private pure returns (uint8 result) {
         assembly ("memory-safe") { result := byte(0, calldataload(add(value.offset, offset))) }
     }
@@ -206,7 +212,7 @@ contract AutopilotExecution {
         assembly ("memory-safe") { result := calldataload(add(value.offset, offset)) }
     }
 
-    function _u64(bytes calldata value, uint256 offset) private pure returns (uint64 result) {
+    function _u64(bytes calldata value, uint256 offset) internal pure returns (uint64 result) {
         assembly ("memory-safe") { result := shr(192, calldataload(add(value.offset, offset))) }
     }
 
