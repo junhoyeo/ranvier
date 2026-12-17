@@ -309,6 +309,25 @@ class Engine:
                     atomic_json(path, json.loads(document))
                 self.conn.execute("UPDATE events SET sent=1 WHERE job_id=?", (job_id,))
 
+    def _proof_progress(self, tag, kind):
+        """Expose bounded, public lifecycle data, never process paths or raw logs."""
+        attempts = self.data / "attempts" / tag
+        current = max(attempts.glob(kind + "-*"), default=None)
+        if current is None:
+            return {}
+        try:
+            telemetry = current / "telemetry.jsonl"
+            with telemetry.open("rb") as stream:
+                stream.seek(max(0, telemetry.stat().st_size - 1024))
+                rows = stream.read().splitlines()
+            last = json.loads(rows[-1])
+            return {
+                "elapsedSeconds": int(last["elapsed_seconds"]),
+                "lastUpdate": int(telemetry.stat().st_mtime),
+            }
+        except (OSError, IndexError, KeyError, ValueError):
+            return {}
+
     def _event(self, item):
         row_id, job_id, payload = item
         result = {"id": row_id, **json.loads(payload)}
@@ -324,6 +343,8 @@ class Engine:
                     "Receipt identity mismatch",
                 )
                 proof = {"kind": kind, "status": job["status"]}
+                if job["status"] == "proving":
+                    proof.update(self._proof_progress(job_id, kind))
                 if job.get("error"):
                     proof["error"] = job["error"][:200]
                 for key in ("evidenceDigest", "publicValues", "programKey", "proofBytes", "settlement"):
@@ -338,6 +359,10 @@ class Engine:
                     if name
                     in ("parent.bcs", "batch.bcs", "output.bcs", "signed-transaction.bcs", "receipt.json")
                 }
+            if self.reserve:
+                proofs.setdefault("execution", {"status": "queued", "kind": "execution"})
+                if proofs.get("policy", {}).get("status") == "queued":
+                    proofs.pop("policy")
             if not proofs:
                 proofs["policy"] = {"status": "queued", "kind": "policy"}
         result["proofs"] = proofs

@@ -34,7 +34,7 @@ python3 tools/autopilot/stack.py --data target/paired --pair-origin https://your
 
 Open `/app/?connect` on that deployment. Select **Connect engine**, use `http://127.0.0.1:29813` and paste the contents of the generated file. The file is mode 0600. The browser keeps the key in memory and sends it only in the authorization header. Allow the browser's local network prompt. Reloading disconnects the UI; it does not stop a running agent. To rotate, stop the stack, move the old pairing file out of the way and restart. A private HTTPS reverse proxy must forward the exact browser origin and authorization header and set `Host` to the loopback upstream host:port. Keep the deployment single-user. Do not expose Anvil.
 
-The stack starts the API, Anvil 31337 and the supervised proof worker. `--api-port` and `--rpc-port` change the listening ports (defaults 29813 and 18545). Stop with Ctrl-C. Reuse the same data directory, RPC port, guest and funding mode to resume.
+The stack starts the API, Anvil 31337 and the supervised proof worker. `--api-port` and `--rpc-port` change the listening ports (defaults 29813 and 18545). Stop with Ctrl-C. Reuse the same data directory, RPC port, guest and funding mode to resume. If the proof worker exits, the API and Anvil stay up so the owner can inspect receipts and recover the settled reserve. A receipt reports elapsed proving time and its last update, not a completion estimate. Restart the stack to resume an interrupted proof; reconcile failed jobs and uncertain submissions before retrying.
 
 ## Prove and settle
 

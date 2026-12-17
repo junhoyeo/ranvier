@@ -184,9 +184,19 @@ def run(args):
         worker = subprocess.Popen(worker_command, start_new_session=True)
         processes.append(worker)
         print(f"Autopilot stack ready: http://127.0.0.1:{args.api_port}", flush=True)
-        while all(process.poll() is None for process in processes):
+        # Keep receipts and wallet exits reachable if proving stops. Price-sensitive
+        # reserve orders still require settlement of their predecessor in Engine.
+        reported = False
+        while all(process.poll() is None for process in processes[:-1]):
+            if worker.poll() is not None and not reported:
+                print(
+                    "Proof worker stopped. Inspect the receipt and worker log before restarting.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                reported = True
             time.sleep(0.25)
-        raise RuntimeError("A managed stack process exited")
+        raise RuntimeError("Anvil or the engine exited")
     except KeyboardInterrupt:
         return 0
     finally:
