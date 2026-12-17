@@ -75,6 +75,10 @@ Use `policy.py --execution --data DIR --prepare-only` to replay and inspect with
 
 The separate `proof_worker.py` imports **operator-pinned private v3 captures only**. It never converts Autopilot lab inputs to v3 and skips `kind: policy`. Use `python3 tools/autopilot/proof_worker.py --data target/v3-lab --print-contract` for the manifest. Supply a pre-authorized single-user Execute envelope (no deposits or forced prefix), the [private v3 capture](../v3-integration-native/src/main.rs), matching signed-transaction and execution digests, and the source-pinned [recursive runner](../../proofs/settlement-aggregator-host/README.md). Private submission additionally requires the original [checked private-chain deployment](../recursive-integration/README.md) and its Python dependencies. This adapter never claims GRANDPA finality. The strategy market, authenticated time and multi-asset exit policy require a separately qualified v3 profile before this path could settle real trades. Test-asset receipts cannot unlock TAO.
 
+## Replay the recorded swap
+
+After building with `--execution`, run `python3 tools/autopilot/replay.py`. This checks the [saved signed transaction](../../docs/evidence/autopilot-swap/README.md) in the native VM and SP1, including the complete public statement. Use `--native-only` to skip the SP1 host. This does not start a prover.
+
 ## Verify a downloaded receipt
 
 Use Foundry and the built SP1 verifier artifact (`forge build --root contracts/tao-proof upstream/src/v6.1.0/SP1VerifierGroth16.sol`). No running API, account, or external RPC is required.
