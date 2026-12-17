@@ -68,6 +68,37 @@ class Integration(unittest.TestCase):
             with self.assertRaises(Invalid):
                 api.post("actions", confirm, "replayed-quote")
 
+    def test_full_proof_queue_pauses_trading_but_allows_revoke(self):
+        from fleet import VaultFleet
+
+        with tempfile.TemporaryDirectory() as directory:
+            fleet = VaultFleet(directory)
+            try:
+                api = fleet.engine_for(OWNER)
+                self.assertEqual(api.state()["proofQueue"]["limit"], 8)
+                api.proof_queue_limit = 1
+                api.post("mandates", signed(api), "fleet-grant")
+                schedule = {"automatic": True, "intervalSeconds": 5, "nonce": 1}
+                api.post("agent", schedule, "fleet-enable")
+                trade = {"type": "swap", "nonce": 1, "actionNonce": 0}
+                fill = api.post("actions", trade, "fleet-fill")
+                self.assertTrue(fill["proofQueue"]["saturated"])
+                self.assertEqual(api.post("actions", trade, "fleet-fill")["used"], 100)
+                with api.conn:
+                    api.conn.execute("UPDATE vault SET next_run=0")
+                api.tick()
+                self.assertFalse(api.state()["automatic"])
+                self.assertIn("paused", api.state()["agentError"])
+                for route, payload in [("quotes", trade), ("actions", trade), ("agent", schedule)]:
+                    with self.assertRaisesRegex(Invalid, "Proof queue is full"):
+                        api.post(route, payload, "fleet-limit-" + route)
+                revoked = api.post("mandates", signed(api, "Revoke"), "fleet-revoke")
+                self.assertFalse(revoked["enabled"])
+                self.assertEqual(api.receipt(2)["after"]["used"], 100)
+                self.assertEqual(len(revoked["events"]), 3)
+            finally:
+                fleet.close()
+
     def test_signed_lifecycle(self):
         with tempfile.TemporaryDirectory() as directory:
             data = Path(directory)

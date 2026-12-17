@@ -10,3 +10,8 @@ publish = false
 libc = "=0.2.191"
 sha2 = "=0.10.9"
 sp1-verifier = { version = "=6.10.0", default-features = false }
+
+# The browser uses the same locked SP1 verifier, without the Unix CLI.
+[[example]]
+name = "autopilot"
+crate-type = ["cdylib"]

@@ -9,7 +9,7 @@ import re
 import threading
 import time
 
-from engine import ARTIFACTS, NATIVE, Engine, require
+from engine import ARTIFACTS, NATIVE, Engine, PROOF_QUEUE_LIMIT, require
 
 ADDRESS = re.compile(r"0x[0-9a-f]{40}")
 
@@ -90,6 +90,9 @@ class VaultFleet:
         try:
             with self.creating:
                 engine = self.factory(path, self.binary, self.packages)
+            # Factories may return Engine subclasses; opt in by property rather
+            # than changing their constructor contract.
+            engine.proof_queue_limit = PROOF_QUEUE_LIMIT
             if engine._head()["owner"] not in (None, owner):
                 engine.conn.close()
                 raise RuntimeError("Stored wallet and ledger owner differ")

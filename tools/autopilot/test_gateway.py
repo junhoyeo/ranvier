@@ -10,7 +10,9 @@ import unittest
 
 from engine import Invalid
 from fleet import VaultFleet
+from relay import Relay
 from server import serve
+from test_relay import NOW, SECRET, header
 from sessions import Sessions
 from test_sessions import OWNER, signature
 
@@ -33,8 +35,10 @@ class Gateway(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def request(self, route, body=None, token="", origin=ORIGIN):
+    def request(self, route, body=None, token="", origin=ORIGIN, relay=None):
         headers = {"Content-Type": "application/json", "Origin": origin, "Idempotency-Key": "gateway-test"}
+        if relay:
+            headers["X-Ranvier-Relay"] = relay
         if token:
             headers["Authorization"] = "Bearer " + token
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=60)
@@ -49,6 +53,33 @@ class Gateway(unittest.TestCase):
             return response.status, json.loads(response.read())
         finally:
             connection.close()
+
+    def test_relay_requires_fresh_signed_body_and_wallet_session(self):
+        self.server.relay = Relay(SECRET, now=lambda: NOW)
+        route = "session/challenge"
+        body = {"owner": OWNER}
+        signed = header(
+            path="/api/v1/" + route,
+            origin=ORIGIN,
+            body=json.dumps(body),
+            authorization="",
+            idempotency="gateway-test",
+        )
+        self.assertEqual(self.request(route, body)[0], 401)
+        self.assertEqual(self.request(route, {"owner": OTHER}, relay=signed)[0], 401)
+        self.assertEqual(self.request(route, body, relay=signed)[0], 200)
+        self.assertEqual(self.request(route, body, relay=signed)[0], 401)
+        read = header(
+            method="GET",
+            path="/api/v1/state",
+            origin=ORIGIN,
+            body="",
+            authorization="",
+            idempotency="gateway-test",
+            nonce="c" * 32,
+        )
+        self.assertEqual(self.request("state", relay=read), (401, {"error": "Sign in with your wallet"}))
+        self.assertEqual(list((self.root / "vaults").iterdir()), [])
 
     def test_owner_selection_and_logout(self):
         self.assertEqual(self.request("state")[0], 401)

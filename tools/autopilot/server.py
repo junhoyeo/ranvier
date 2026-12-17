@@ -151,11 +151,23 @@ class API(BaseHTTPRequestHandler):
         candidate = authorization[len(prefix) :] if authorization.startswith(prefix) else ""
         return bool(TOKEN.fullmatch(candidate)) and hmac.compare_digest(candidate, self.server.pair_token)
 
-    def body(self):
+    def read_body(self):
+        if self.command != "POST":
+            return b""
         require(self.headers.get_content_type() == "application/json", "Send JSON")
+        require(
+            not self.headers.get("Transfer-Encoding")
+            and len(self.headers.get_all("Content-Length", [])) == 1,
+            "Expected one content length",
+        )
         length = self.headers.get("Content-Length", "")
         require(length.isdigit() and 0 < int(length) <= 16384, "Invalid body length")
-        value = json.loads(self.rfile.read(int(length)))
+        body = self.rfile.read(int(length))
+        require(len(body) == int(length), "Incomplete body")
+        return body
+
+    def body(self):
+        value = json.loads(self.relay_body if self.server.relay else self.read_body())
         require(isinstance(value, dict), "Expected a JSON object")
         return value
 
@@ -215,6 +227,24 @@ class API(BaseHTTPRequestHandler):
         if self.server.sessions is not None:
             if origin != self.server.sessions.origin:
                 return self.send_json(401, {"error": "Use the configured wallet app"})
+            if self.server.relay:
+                signature = self.headers.get("X-Ranvier-Relay", "")
+                if not signature or any(
+                    len(self.headers.get_all(k, [])) > 1
+                    for k in ("X-Ranvier-Relay", "Origin", "Authorization", "Idempotency-Key")
+                ):
+                    return self.send_json(401, {"error": "Use the hosted wallet app"})
+                self.relay_body = self.read_body()
+                if not self.server.relay.accept(
+                    self.command,
+                    parsed.path,
+                    origin,
+                    self.headers.get("Authorization", ""),
+                    self.headers.get("Idempotency-Key", ""),
+                    self.relay_body,
+                    signature,
+                ):
+                    return self.send_json(401, {"error": "Hosted request rejected"})
             return self.wallet_request(parsed.path[len(BASE) :])
         if self.server.pair_token and (origin == self.server.pair_origin or origin is None):
             if not self.valid_pair_auth():
@@ -257,10 +287,14 @@ class API(BaseHTTPRequestHandler):
     do_GET = do_POST = do_OPTIONS = handle_api
 
 
-def serve(engine, port, origins, pair_origin=None, token=None, paired_only=False, *, sessions=None):
+def serve(
+    engine, port, origins, pair_origin=None, token=None, paired_only=False, *, sessions=None, relay=None
+):
+    require(relay is None or sessions is not None, "A relay requires wallet sessions")
     server = GatewayServer(("127.0.0.1", port), API)
     server.engine = engine
     server.sessions = sessions
+    server.relay = relay
     server.origins = set(origins)
     server.pair_origin = pair_origin
     server.pair_token = token
@@ -288,6 +322,9 @@ def main():
     parser.add_argument("--runner", type=Path)
     parser.add_argument("--elf", type=Path)
     parser.add_argument("--origin", help="Exact trusted local website origin")
+    parser.add_argument(
+        "--relay-file", type=Path, help="Require a signed preview relay for every wallet API request"
+    )
     parser.add_argument("--wallet-origin", type=app_origin, help="App origin for isolated wallet sessions")
     parser.add_argument("--audience", type=app_origin, help="Externally visible wallet API origin")
     parser.add_argument("--capacity", type=int, default=8)
@@ -317,10 +354,17 @@ def main():
             args.data, args.binary, args.packages, capacity=args.capacity, allowlist=args.allow_wallet
         )
         sessions = Sessions(args.wallet_origin, args.audience)
+        relay = None
+        if args.relay_file:
+            from relay import Relay
+
+            if args.wallet_origin != args.audience or not args.audience.startswith("https://"):
+                parser.error("Relay mode requires the same HTTPS wallet origin and audience")
+            relay = Relay(pair_token(args.relay_file))
         stopping = threading.Event()
         try:
             with serve(
-                fleet, args.port, {args.wallet_origin}, args.wallet_origin, sessions=sessions
+                fleet, args.port, {args.wallet_origin}, args.wallet_origin, sessions=sessions, relay=relay
             ) as server:
                 thread = threading.Thread(target=fleet.schedule, args=(stopping,), daemon=True)
                 thread.start()
@@ -335,7 +379,7 @@ def main():
         finally:
             fleet.close()
         return
-    if args.audience or args.allow_wallet or (args.data / "vaults").exists():
+    if args.relay_file or args.audience or args.allow_wallet or (args.data / "vaults").exists():
         parser.error("Use --wallet-origin for an isolated wallet gateway")
     if bool(args.pair_origin) != bool(args.pair_file):
         parser.error("--pair-origin and --pair-file must be supplied together")

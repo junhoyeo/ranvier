@@ -134,6 +134,8 @@ def commands(args):
     ]
     if args.wallet_origin:
         server_command += ["--wallet-origin", args.wallet_origin, "--capacity", str(args.capacity)]
+        if args.relay_file:
+            server_command += ["--relay-file", args.relay_file]
         if args.audience:
             server_command += ["--audience", args.audience]
         for owner in args.allow_wallet:
@@ -216,6 +218,7 @@ def main():
     )
     parser.add_argument("--api-port", type=int, default=29813)
     parser.add_argument("--rpc-port", type=int, default=18545)
+    parser.add_argument("--relay-file", type=Path, help="Wallet gateway relay key file")
     parser.add_argument("--wallet-origin", help="Use wallet-based API sessions from this exact web origin")
     parser.add_argument("--audience", help="Externally visible API origin (defaults to loopback)")
     parser.add_argument("--allow-wallet", action="append", default=[])
@@ -237,6 +240,8 @@ def main():
     parser.add_argument("--runner", type=Path, help="Override policy.py's selected prover runner")
     parser.add_argument("--elf", type=Path, help="Override policy.py's selected guest ELF")
     args = parser.parse_args()
+    if args.relay_file and not args.wallet_origin:
+        parser.error("Use --relay-file with --wallet-origin and --audience")
     if args.wallet_origin and (args.origin or args.pair_origin or args.reserve):
         parser.error("Choose a separate wallet gateway or a single paired engine")
     if args.reserve:

@@ -40,6 +40,10 @@ For a Vercel preview, set `--wallet-origin` to its exact HTTPS origin, keep the 
 
 To reproduce the two-wallet Chrome test, start a **disposable** `server.py` with `--wallet-origin https://ranvier.test --port 39715 --capacity 4 --data /path/to/new/data`. From the website run `npm run build` then `RANVIER_TEST_WALLET_API=http://127.0.0.1:39715 npm run check:wallet`. Use `fleet_worker.py --data /path/to/new/data --execution --prepare-only` to independently replay the first pending job of each wallet without launching a proof.
 
+For an isolated hosted session with no engine on the visitor's computer, use the [protected preview launcher](deploy/PREVIEW.md). The signed relay is available only in wallet mode with matching HTTPS origin and audience. Its temporary secret authenticates the deployment, not an owner: each user still signs in and separately grants permission to trade.
+
+A shared wallet gateway limits each wallet to eight unfinished proofs. A missing job file still counts. The next scheduled order pauses the agent at capacity. Resume with **Start agent** after a proof completes; signature revocation and receipt access remain available. This limit does not apply to a standalone lab.
+
 ### Preview and confirm an order
 
 In a connected vault, **Run swap** accepts a whole tUSDC amount up to the smaller of the per-trade cap, remaining budget and available balance. **Preview swap** runs the signed CLMM call against a disposable copy of the current Move state. No account sequence, ledger, retained transaction or proof job changes. The preview shows the actual simulated fill, the mandate price floor, gas units, new budget and expiry. Confirmation submits the reviewed amount only if the ledger head, grant nonce, action nonce and fill still match. A quote expires after 60 seconds or at the mandate expiry, whichever comes first.
@@ -139,6 +143,8 @@ The separate `proof_worker.py` imports **operator-pinned private v3 captures onl
 After building with `--execution`, run `python3 tools/autopilot/replay.py`. This checks the [saved signed transaction](../../docs/evidence/autopilot-swap/README.md) in the native VM and SP1, including the complete public statement. Use `--native-only` to skip the SP1 host. This does not start a prover.
 
 ## Verify a downloaded receipt
+
+The app also supports **Verify proof on this device** for completed swaps and the archived policy example. A [WebAssembly build](../../proofs/sp1-groth16-independent-a/README.md#autopilot-browser-verifier) of the already pinned SP1 verifier checks the public statement and proof locally, without trusting a green server response. Use the independent CLI below when checking a downloaded file outside the website.
 
 Use Foundry and the built SP1 verifier artifact (`forge build --root contracts/tao-proof upstream/src/v6.1.0/SP1VerifierGroth16.sol`). No running API, account, or external RPC is required.
 

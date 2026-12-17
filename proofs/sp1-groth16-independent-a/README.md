@@ -33,3 +33,26 @@ The retained AMM regression was run offline with no sandbox writes against
 the originally pinned AMM fixtures. No #205 proof was read or verified during
 preparation. Obtain explicit approval before using this tool with real A data;
 no result here is a settlement or finality claim.
+
+## Autopilot browser verifier
+
+The `autopilot` cdylib example uses this package's locked SP1 verifier for the
+two Autopilot programs. It is independent of the CLI's AMM and A modes.
+No imports, wallet, prover or network calls are needed. Each Web Worker
+creates an instance, copies a 356-byte proof followed by a 152-byte policy
+or 282-byte execution statement to `input()` and calls `verify(statement_len)`.
+Other lengths return false. The caller must independently match receipt
+fields to the public statement and treat any WebAssembly trap as a failure.
+Successful verification alone does not establish chain inclusion or settlement.
+
+Rebuild from the repository root (rustc 1.98.0, target `wasm32-unknown-unknown`):
+
+```sh
+env CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_PANIC=abort cargo +stable build --manifest-path proofs/sp1-groth16-independent-a/Cargo.toml --release --locked --offline --example autopilot --target wasm32-unknown-unknown --target-dir target/autopilot-browser -j 2
+shasum -a 256 target/autopilot-browser/wasm32-unknown-unknown/release/examples/autopilot.wasm
+```
+
+The resulting [website module](https://github.com/junhoyeo/ranvier-website/tree/feat/ranvier-autopilot/site/app)
+has SHA-256 `2a2cbb701e39c961bf23f47822492aa470c07d58bfcf316f8e937c234b8a9f72`.
+The worker checks this digest before instantiation. The reviewed source and
+program keys are the trust anchors; a page cannot authenticate its own publisher.

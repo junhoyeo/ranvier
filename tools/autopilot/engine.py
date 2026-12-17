@@ -54,6 +54,7 @@ META_KEYS = (
 USDC = 1_000_000
 START_AMOUNT = 20_000
 PROFILE = "lab-native-batch-v1"
+PROOF_QUEUE_LIMIT = 8
 
 
 class Invalid(ValueError):
@@ -208,6 +209,7 @@ class Engine:
 
     def __init__(self, data, binary=NATIVE, packages=ARTIFACTS, *, reserve=None):
         self.reserve = reserve
+        self.proof_queue_limit = None
         self.data = Path(data).resolve()
         self.binary, self.packages = Path(binary).resolve(), Path(packages).resolve()
         self.data.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -312,6 +314,60 @@ class Engine:
 
     def _head(self):
         return json.loads(self.conn.execute("SELECT state FROM vault").fetchone()[0])
+
+    def _proof_queue(self):
+        """Return the durable proof backlog for this one-owner vault.
+
+        The event/outbox row is the authority.  A missing job file can mean a
+        crash between the SQLite commit and outbox publication, so it consumes
+        capacity.  Likewise malformed or partially-written worker documents
+        remain outstanding rather than being silently discarded.
+        """
+        limit = self.proof_queue_limit
+        if limit is None:
+            return {"limit": None, "unfinished": 0, "saturated": False}
+        require(type(limit) is int and limit > 0, "Invalid proof queue limit")
+        unfinished = 0
+        for job_id, payload in self.conn.execute(
+            "SELECT job_id,payload FROM events WHERE proof_job IS NOT NULL ORDER BY id"
+        ):
+            event = json.loads(payload)
+            # In fleet execution mode policy.py materializes a distinct
+            # execution-jobs document while retaining jobs/<id>.json.  Once it
+            # exists, it is authoritative; do not mistake a policy proof for a
+            # proved execution receipt.
+            execution = self.data / "execution-jobs" / (job_id + ".json")
+            policy = self.data / "jobs" / (job_id + ".json")
+            path, kind = (execution, "execution") if execution.exists() else (policy, "policy")
+            try:
+                job = json.loads(path.read_text())
+                complete = (
+                    job["id"] == job_id
+                    and job["kind"] == kind
+                    and job["event"] == event
+                    and job["status"] == "proven"
+                    and isinstance(job.get("publicValues"), str)
+                    and isinstance(job.get("programKey"), str)
+                    and isinstance(job.get("proofBytes"), str)
+                )
+            except (OSError, KeyError, TypeError, ValueError):
+                complete = False
+            unfinished += not complete
+        return {"limit": limit, "unfinished": unfinished, "saturated": unfinished >= limit}
+
+    def _require_proof_capacity(self):
+        backlog = self._proof_queue()
+        require(
+            not backlog["saturated"],
+            f"Proof queue is full ({backlog['limit']} unfinished swaps). Wait for a proof to finish or settle.",
+        )
+        return backlog
+
+    def _pause_for_proof_backpressure(self):
+        self.conn.execute(
+            "UPDATE vault SET automatic=0,next_run=0,last_error=?",
+            (f"Automatic trades paused: proof queue has {self.proof_queue_limit} unfinished swaps.",),
+        )
 
     def flush(self):
         # Publishing a job twice after a crash must never undo worker progress.
@@ -439,6 +495,7 @@ class Engine:
                 "nextRun": due or None,
                 "agentError": error,
                 "profile": PROFILE,
+                **({"proofQueue": self._proof_queue()} if self.proof_queue_limit else {}),
                 "events": events,
             }
 
@@ -466,6 +523,7 @@ class Engine:
     def quote(self, body):
         """Run a real signed CLMM swap against a private copy. Never publish its outputs."""
         with self.lock:
+            self._require_proof_capacity()
             head = self._head()
             if self.reserve:
                 self.reserve.require_active(head)
@@ -582,6 +640,7 @@ class Engine:
                         if self.reserve:
                             self.reserve.require_active(previous)
                         require(self._can_run(previous), "No active mandate with available budget")
+                        self._require_proof_capacity()
                     self.conn.execute(
                         "UPDATE vault SET automatic=?, interval_seconds=?, next_run=?, last_error=NULL",
                         (start, delay, int(time.time()) + delay if start else 0),
@@ -589,6 +648,8 @@ class Engine:
                     index = None
                 else:
                     require(route in ("mandates", "actions"), "Unknown operation")
+                    if route == "actions" and body.get("type") == "swap":
+                        self._require_proof_capacity()
                     req = parse_signed(previous, body) if route == "mandates" else action(previous, body)
                     quote = body if route == "actions" and "expectedOutput" in body else None
                     index = self._execute(previous, req, False, quote=quote)
@@ -620,6 +681,9 @@ class Engine:
                 state = self._head()
                 if not self._can_run(state):
                     self.conn.execute("UPDATE vault SET automatic=0,next_run=0")
+                    return
+                if self._proof_queue()["saturated"]:
+                    self._pause_for_proof_backpressure()
                     return
                 if self.reserve:
                     reserve = self.reserve.state(state)
