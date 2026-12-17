@@ -93,6 +93,19 @@ uv run --offline tools/autopilot/native_receipts.py record "$CHAIN" "$RUN/regist
 
 This is an inclusion record, not an authenticated rollup predecessor, GRANDPA finality or a payout. The app's policy archive and the newer signed execution fixture use distinct trades. The [registry](../../contracts/tao-proof/src/AutopilotNativeReceipts.sol) cannot accept deposits or authorize transfers.
 
+### Check private receipt finality separately
+
+The optional [finality tool](finality.py) checks one direct legacy registry call per block against its signed submission journal. It uses this repository's [narrow private Frontier verifier](../../qualification/subtensor-frontier-receipt/README.md), not a public light client. Keep the matching `.submitted.json` beside the mined transaction. Use a new output directory for each verification attempt.
+
+```sh
+cargo build --locked --offline --manifest-path qualification/subtensor-frontier-receipt/Cargo.toml --bin subtensor-frontier-receipt-qualification --target-dir target/autopilot-frontier
+uv run --offline tools/autopilot/finality.py capture "$CHAIN" "$MINED" "$RUN/capture.json"
+uv run --offline qualification/subtensor-grandpa-finality/native_chain.py capture "$CHAIN" "$RUN/grandpa" --minimum "$BLOCK"
+uv run --offline tools/autopilot/finality.py verify "$MINED" "$ARCHIVE" "$RUN/capture.json" "$RUN/grandpa" "$RUN/verification" --registry "$REGISTRY" --kind policy --verifier target/autopilot-frontier/debug/subtensor-frontier-receipt-qualification
+```
+
+Use the original registration receipt (`MINED`), registered proof download (`ARCHIVE`), ledger block number (`BLOCK`), and independently pinned deployment address (`REGISTRY`). The GRANDPA export needs a stored justification at or beyond the registration block. An earlier checkpoint fails. Only a successful verify command writes `verification/verified.json`. This authenticates the receipt and exact event on the private development history; verifier deployment identity and proof validity must be checked separately.
+
 ## Full Move v3 boundary
 
 The separate `proof_worker.py` imports **operator-pinned private v3 captures only**. It never converts Autopilot lab inputs to v3 and skips `kind: policy`. Use `python3 tools/autopilot/proof_worker.py --data target/v3-lab --print-contract` for the manifest. Supply a pre-authorized single-user Execute envelope (no deposits or forced prefix), the [private v3 capture](../v3-integration-native/src/main.rs), matching signed-transaction and execution digests, and the source-pinned [recursive runner](../../proofs/settlement-aggregator-host/README.md). Private submission additionally requires the original [checked private-chain deployment](../recursive-integration/README.md) and its Python dependencies. This adapter never claims GRANDPA finality. The strategy market, authenticated time and multi-asset exit policy require a separately qualified v3 profile before this path could settle real trades. Test-asset receipts cannot unlock TAO.
