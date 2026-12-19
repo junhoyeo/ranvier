@@ -17,6 +17,37 @@ Use **Start agent** to buy once a minute while the gateway is running. Logout en
 
 For development use `--wallet-origin http://127.0.0.1:4321` with the sibling website's `npm run dev`. Default API port: 29817. Different data directories generate independent instances. Reusing this directory for the older single-swap gateway is unsupported.
 
+## Share a disposable local chain
+
+This is a separate test-credit service for the matching Ranvier website build. A visitor needs
+only the link and a browser wallet. No RPC port is exposed. The host runs the shared Move
+market, an isolated Anvil chain (31337), and a temporary HTTPS tunnel. The browser wallet
+uses chain ID 1 **only for signing**. Test credits have no cash value. Returning them removes
+the credits; it does not pay out tokens.
+
+Build the Native Market as above. Install the locked `examples/typed-actions` dependency,
+Foundry and cloudflared. Run `npm run build` in the matching website checkout and replace
+the paths below with absolute paths. The private session root must be outside the repository
+and website. The launcher copies the app into a snapshot and starts a new market each time.
+
+```sh
+forge build --root contracts/tao-proof --contracts src/LocalTestMarket.sol
+python3 tools/autopilot/deploy/share_market.py --site /absolute/website/public --state-root /absolute/private/ranvier-sessions --hours 24
+```
+
+Share the printed URL with testers. The browser-only planner is at `/app/`; the signed
+market is at `/app/?wallet&native`. Anyone with the URL can try a fresh wallet until the
+15 slots fill. Use disposable accounts. The tunnel terminates TLS. Anvil, signing material,
+and the ledger directory stay on the host. Stop with Ctrl+C. The session ends after the
+configured period (1 to 24 hours), if the host stops, or if either process fails. Restarting
+creates a new origin and ledger; it does not carry over test orders.
+
+For every committed Move outcome, the operator submits the Move hash, roots, version,
+and before/after balances to `LocalTestMarket`. The host reads back the resulting block,
+hash and balances. If the chain falls behind, new risk pauses while publication retries.
+This is an operator-posted test ledger, not an SP1 settlement or a bridge. For proof-backed
+test-token custody use the separate escrow profile below.
+
 ## Test-token escrow
 
 Use a new directory, a separate local chain, and an explicit list of up to 15 owners. The first participant is the fixed dev maker. For local testing the deployment distributes fixed supplies to the roster. Token approvals and payouts are Anvil 31337 wallet transactions; switch back to chain 1 only for EIP-712 signatures. Only disposable test assets are supported.

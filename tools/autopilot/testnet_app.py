@@ -1,0 +1,324 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["eth-account==0.13.7", "xxhash==3.6.0"]
+# ///
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Serve a disposable, credit-only Native Market behind one HTTPS app origin.
+
+This is intentionally a loopback backend for an HTTPS reverse proxy.  It has no
+public RPC, escrow, relay, or production assets. Anvil holds a test-only record.
+"""
+
+import argparse
+from collections import deque
+import os
+from pathlib import Path
+import signal
+import stat
+import threading
+from urllib.parse import urlsplit
+
+from engine import ROOT, Invalid, require
+from testnet_chain import LocalChainMarket
+from server import API, BASE, GatewayServer, paired_origin
+from sessions import Sessions
+
+APP_META = '<meta name="ranvier-test-market" content="self" />'
+MIME_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".wasm": "application/wasm",
+    ".woff2": "font/woff2",
+}
+PUBLIC_ASSETS = {
+    "/assets/ranvier.svg",
+    "/assets/ranvier-ink.svg",
+    "/assets/fonts/Geist.woff2",
+}
+
+
+def _inside(path, directory):
+    try:
+        path.relative_to(directory)
+        return True
+    except ValueError:
+        return False
+
+
+def validate_data_dir(value, *, site):
+    """Require a new private directory outside source and the public site."""
+    raw = Path(value)
+    require(raw.is_absolute(), "--data must be an absolute private directory")
+    data = raw.resolve(strict=False)
+    root, public = ROOT.resolve(), site.resolve()
+    require(not _inside(data, root), "--data must be outside the repository")
+    require(not _inside(data, public), "--data must be outside --site")
+    if data.exists():
+        require(
+            data.is_dir() and not data.is_symlink(), "--data must be a normal directory"
+        )
+        require(
+            not (stat.S_IMODE(data.stat().st_mode) & 0o077),
+            "--data must be private (0700)",
+        )
+        require(not any(data.iterdir()), "--data must be fresh and empty")
+    return data
+
+
+def public_files(site):
+    """Return exactly the regular compiled app files that may be served."""
+    site = Path(site)
+    require(
+        site.is_absolute() and site.is_dir() and not site.is_symlink(),
+        "--site must be an absolute directory",
+    )
+    root = site.resolve()
+    files = {"/app/": root / "app/index.html"}
+    app = root / "app"
+    require(
+        app.is_dir() and not app.is_symlink(), "--site needs a compiled app/index.html"
+    )
+    for path in app.rglob("*"):
+        require(not path.is_symlink(), "Compiled app files cannot contain symlinks")
+    require(
+        files["/app/"].is_file() and not files["/app/"].is_symlink(),
+        "--site needs a regular app/index.html",
+    )
+    for path in app.rglob("*"):
+        if not path.is_file() or any(
+            part.startswith(".") for part in path.relative_to(app).parts
+        ):
+            continue
+        if path.suffix.lower() not in MIME_TYPES:
+            continue
+        resolved = path.resolve()
+        require(_inside(resolved, app), "Compiled app files cannot escape --site")
+        files["/app/" + path.relative_to(app).as_posix()] = resolved
+    for route in PUBLIC_ASSETS:
+        path = root / route.lstrip("/")
+        parents = tuple(path.relative_to(root).parents)
+        if any((root / parent).is_symlink() for parent in parents) or path.is_symlink():
+            raise Invalid("Public assets cannot contain symlinks")
+        if path.is_file() and _inside(path.resolve(), root):
+            files[route] = path.resolve()
+    return files
+
+
+class TestMarketAPI(API):
+    """One-origin API plus a deliberately tiny static-file surface."""
+
+    def _plain(self, status, message):
+        data = message.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _secure_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; "
+            "connect-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; "
+            "style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; worker-src 'self'",
+        )
+
+    def _static(self, parsed):
+        if self.command != "GET":
+            return self._plain(405, "Method not allowed")
+        route = "/app/" if parsed.path in ("/", "/app") else parsed.path
+        path = self.server.public_files.get(route)
+        if path is None:
+            return self._plain(404, "Not found")
+        try:
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                raise OSError("unsafe static file")
+            contents = path.read_bytes()
+        except OSError:
+            return self._plain(404, "Not found")
+        is_html = path.suffix == ".html"
+        if is_html:
+            source = contents.decode("utf-8")
+            require(
+                source.count(APP_META) <= 1 and "</head>" in source, "Invalid app HTML"
+            )
+            if APP_META not in source:
+                source = source.replace("</head>", f"    {APP_META}\n  </head>", 1)
+            contents = source.encode("utf-8")
+        self.send_response(200)
+        self._secure_headers()
+        self.send_header(
+            "Cache-Control", "no-store" if is_html else "public, max-age=300"
+        )
+        self.send_header("Content-Type", MIME_TYPES[path.suffix.lower()])
+        self.send_header("Content-Length", str(len(contents)))
+        self.end_headers()
+        self.wfile.write(contents)
+
+    def wallet_request(self, target):
+        if self.command == "POST" and target in ("session/challenge", "session/login"):
+            if not self.server.sign_in_limiter.allow():
+                return self.send_json(429, {"error": "Try signing in again shortly"})
+        elif self.command == "POST" and target in {
+            "quotes",
+            "actions",
+            "deposits",
+            "mandates",
+            "withdrawals",
+            "agent",
+        }:
+            authorization = self.headers.get("Authorization", "")
+            token = authorization[7:] if authorization.startswith("Bearer ") else ""
+            try:
+                owner = self.server.sessions.owner(token)
+            except Invalid:
+                pass
+            else:
+                if not self.server.market_limiter.allow(owner):
+                    return self.send_json(
+                        429, {"error": "Slow down and refresh your market state"}
+                    )
+        return super().wallet_request(target)
+
+    def dispatch(self):
+        self.connection.settimeout(12)
+        port = self.server.server_port
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return self.send_json(403, {"error": "Loopback only"})
+        parsed = urlsplit(self.path)
+        if not parsed.path.startswith(BASE):
+            return self._static(parsed)
+        if parsed.query or parsed.fragment:
+            return self.send_json(404, {"error": "Unknown route"})
+        origin = self.headers.get("Origin")
+        if origin is not None and origin != self.server.sessions.origin:
+            return self.send_json(
+                403, {"error": "Origin not configured for this test market"}
+            )
+        if origin is None:
+            if (
+                self.command != "GET"
+                or self.headers.get("Sec-Fetch-Site") != "same-origin"
+            ):
+                return self.send_json(401, {"error": "Use the configured wallet app"})
+        if self.command == "OPTIONS":
+            return self.reject_preflight()
+        return self.wallet_request(parsed.path[len(BASE) :])
+
+
+class WindowLimiter:
+    """Small lock-protected bounds for expensive public requests."""
+
+    def __init__(self, *, count, seconds, per_key=False, now=None):
+        from time import monotonic
+
+        self.count, self.seconds, self.now = count, seconds, now or monotonic
+        self.per_key, self.events, self.lock = per_key, {}, threading.Lock()
+
+    def allow(self, key="global"):
+        with self.lock:
+            current = self.now()
+            bucket = self.events.setdefault(key if self.per_key else "global", deque())
+            while bucket and bucket[0] <= current - self.seconds:
+                bucket.popleft()
+            if len(bucket) >= self.count:
+                return False
+            bucket.append(current)
+            return True
+
+
+def make_server(market, *, port, origin, site):
+    """Construct a loopback-only test-credit gateway without starting it."""
+    files = public_files(site)
+    server = GatewayServer(("127.0.0.1", port), TestMarketAPI)
+    server.engine = market
+    server.sessions = Sessions(origin, origin)
+    server.relay = None
+    server.origins = {origin}
+    server.pair_origin = None
+    server.pair_token = None
+    server.paired_only = False
+    server.public_files = files
+    server.sign_in_limiter = WindowLimiter(count=20, seconds=60)
+    server.market_limiter = WindowLimiter(count=30, seconds=60, per_key=True)
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--data",
+        type=Path,
+        required=True,
+        help="Fresh absolute private directory outside this repo",
+    )
+    parser.add_argument(
+        "--site",
+        type=Path,
+        required=True,
+        help="Absolute compiled website public directory",
+    )
+    parser.add_argument(
+        "--origin", type=paired_origin, required=True, help="Exact public HTTPS origin"
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        required=True,
+        help="Loopback port for the HTTPS reverse proxy",
+    )
+    parser.add_argument(
+        "--chain-port",
+        type=int,
+        required=True,
+        help="Host-only Anvil port on 127.0.0.1",
+    )
+    parser.add_argument("--capacity", type=int, default=12)
+    args = parser.parse_args()
+    if args.chain_port == args.port or not all(
+        1024 <= p <= 65535 for p in (args.port, args.chain_port)
+    ):
+        parser.error("Use separate unprivileged app and chain ports")
+    if not 1 <= args.capacity <= 15:
+        parser.error("--capacity must be 1..15")
+    os.umask(0o077)
+    site = args.site.resolve()
+    data = validate_data_dir(args.data, site=site)
+    market = LocalChainMarket(data, port=args.chain_port, capacity=args.capacity)
+    stopping = threading.Event()
+    scheduler = threading.Thread(target=market.schedule, args=(stopping,), daemon=True)
+
+    def shutdown(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, shutdown)
+    server = None
+    try:
+        server = make_server(market, port=args.port, origin=args.origin, site=site)
+        scheduler.start()
+        print(
+            f"Test-credit Native Market: {args.origin}/app/?wallet&native", flush=True
+        )
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stopping.set()
+        if server is not None:
+            server.server_close()
+        if scheduler.is_alive():
+            scheduler.join()
+        market.close()
+
+
+if __name__ == "__main__":
+    main()
