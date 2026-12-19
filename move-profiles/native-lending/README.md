@@ -64,3 +64,32 @@ resource-account vault, withdrawal to that vault, post-revocation owner
 emergency recovery, and owner redemption. It also checks that an owner is not
 implicitly an agent, a cumulative cap rejects additional supply, revocation
 stops the agent, and direct Aave debt creation is rejected by the market.
+
+## Signed dashboard workflow
+
+Use the [test-credit gateway](../../tools/autopilot/NATIVE_MARKET.md#enable-the-lending-tab)
+with `--lending`. It publishes the compiled Aave packages, configures the test
+reserve with borrowing disabled, and copies only that initial ledger and metadata
+to each new account. A wallet session selects the owner. Owner and agent signing
+keys stay in the private host directory. The browser signs the operation, amount,
+origin, deployment, Ethereum and Move identities, vault, asset, fee ceiling, cap,
+deadlines, nonce and ledger head. The Move entry point fixes the recipient.
+
+For a full exercise use the following **integer base units**. The test asset
+`U_0` has eight decimals. One octa is 0.00000001 APT.
+
+1. Create the vault with a cumulative cap of 400 and a 24-hour delegation.
+   Creation seeds the local owner with 1,000 units of the test asset.
+2. Fund 500 units and 9 octas for Aave fees. Supply 400, then withdraw 250.
+   This leaves 350 available, 150 in aTokens, 3 octas and no unused supply
+   capacity. Withdrawing never restores the cap.
+3. Revoke the agent. Use the owner's emergency withdrawal for the remaining
+   150 (it can top up the APT fee), then return 500 to the owner. Revocation
+   is permanent for this vault. Returning principal does not create a wallet
+   payout or replenish trading credits.
+
+The authenticated routes are `GET /api/v1/lending/state`, `POST /api/v1/lending/prepare`,
+`POST /api/v1/lending/actions` and `GET /api/v1/lending/receipts/:id`. Retry the
+identical signed body with the same `Idempotency-Key` if the response is lost.
+The SQLite commit selects the new VM snapshot, receipt and replay result together.
+Each receipt reports the local signed transaction digest and before/after balances.

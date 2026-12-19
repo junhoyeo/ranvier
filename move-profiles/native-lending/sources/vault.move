@@ -237,6 +237,20 @@ module native_lending::vault {
         borrow_global<Vault>(vault_address(owner)).asset
     }
 
+    // Read-only local ledger balances for the fixed underlying and fee
+    // buffer. This is intentionally not an entry point and exposes no
+    // transfer authority.
+    #[view]
+    public fun balances(owner: address): (u64, u64, u64) acquires Vault {
+        let v = borrow_global<Vault>(vault_address(owner));
+        let asset = object::address_to_object<Metadata>(v.asset);
+        (
+            primary_fungible_store::balance(owner, asset),
+            primary_fungible_store::balance(vault_address(owner), asset),
+            coin::balance<AptosCoin>(vault_address(owner)),
+        )
+    }
+
     #[view]
     public fun policy(owner: address): (address, u64, u64, u64, u64, bool) acquires Vault {
         let v = borrow_global<Vault>(vault_address(owner));

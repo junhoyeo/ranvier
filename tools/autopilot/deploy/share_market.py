@@ -14,7 +14,18 @@ from preview import TUNNEL, command, private_directory, wait_for_url
 from stack import ROOT, api_ready, free_port, rpc_ready, stop, wait_ready
 
 
-def run(site, port, rpc_port, state_root, hours):
+def run(site, port, rpc_port, state_root, hours, lending=False):
+    if lending and not all(
+        p.is_file()
+        for p in (
+            site / "app/lending.js",
+            ROOT / "crates/ranvier-aptos-executor/target/debug/examples/lending",
+            ROOT / "tools/autopilot/lending_service.py",
+        )
+    ):
+        raise RuntimeError(
+            "Build the Lending executor and matching dashboard before sharing"
+        )
     if not (site / "app/environment.js").is_file():
         raise RuntimeError("Build the test-market website first")
     if not (
@@ -96,11 +107,17 @@ def run(site, port, rpc_port, state_root, hours):
                 str(rpc_port),
                 "--capacity",
                 "15",
+                *(["--lending"] if lending else []),
             ],
             cwd=ROOT,
         )
         processes.append(app)
-        wait_ready(app, lambda: api_ready(port), "Test-credit app")
+        wait_ready(
+            app,
+            lambda: api_ready(port),
+            "Test-credit app",
+            timeout=150 if lending else 20,
+        )
         (session / "origin.txt").write_text(origin + "\n")
         deadline = time.monotonic() + hours * 3600
         print(f"Ready for up to {hours}h: {origin}/app/", flush=True)
@@ -115,6 +132,9 @@ def run(site, port, rpc_port, state_root, hours):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path, required=True)
+    parser.add_argument(
+        "--lending", action="store_true", help="Serve isolated Aave supply vaults"
+    )
     parser.add_argument("--port", type=int, default=39817)
     parser.add_argument("--chain-port", type=int, default=39818)
     parser.add_argument("--state-root", type=Path, required=True)
@@ -132,7 +152,12 @@ def main():
     signal.signal(signal.SIGHUP, shutdown)
     try:
         run(
-            args.site.resolve(strict=True), args.port, args.chain_port, root, args.hours
+            args.site.resolve(strict=True),
+            args.port,
+            args.chain_port,
+            root,
+            args.hours,
+            args.lending,
         )
     except KeyboardInterrupt:
         pass

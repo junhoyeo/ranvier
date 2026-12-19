@@ -42,11 +42,36 @@ and the ledger directory stay on the host. Stop with Ctrl+C. The session ends af
 configured period (1 to 24 hours), if the host stops, or if either process fails. Restarting
 creates a new origin and ledger; it does not carry over test orders.
 
-For every committed Move outcome, the operator submits the Move hash, roots, version,
+For every committed Native Market trading outcome, the operator submits the Move hash, roots, version,
 and before/after balances to `LocalTestMarket`. The host reads back the resulting block,
 hash and balances. If the chain falls behind, new risk pauses while publication retries.
 This is an operator-posted test ledger, not an SP1 settlement or a bridge. For proof-backed
 test-token custody use the separate escrow profile below.
+
+## Enable the Lending tab
+
+Build the trading market, website and Anvil contract as above. The optional
+Aave Move executor uses a separate snapshot per wallet. From the core checkout:
+
+```sh
+python3 tools/native-lending/build.py --aptos /path/to/aptos-7.11.1
+cargo build --manifest-path crates/ranvier-aptos-executor/Cargo.toml --example lending
+RUN_REAL_LENDING=1 uv run tools/autopilot/test_lending_service.py
+python3 tools/autopilot/deploy/share_market.py --site /absolute/website/public --state-root /absolute/private/ranvier-sessions --hours 24 --lending
+```
+
+The builder needs the pinned Aptos source checkout (use `--upstream` if it is
+not in Cargo's cache). The launcher prepares the reserve before accepting
+traffic. Open `/app/?wallet&native&tab=lending` on the printed HTTPS origin.
+One wallet login covers all five tabs. The trading grant does not confer any
+lending permissions. The gateway validates a separate EIP-712 LendingAction for
+each request and uses its private local Move owner or agent key. This is a
+host-managed test account, not an Ethereum wallet signing a Move transaction.
+
+The [vault walkthrough](../../move-profiles/native-lending/README.md#signed-dashboard-workflow)
+explains amounts and recovery. Lending reports its own Move receipts, without an
+Anvil record or SP1 proof. The signed trading API can reconcile a lost response
+with `GET /api/v1/orders/:idempotencyKey` under the same wallet session.
 
 ## Test-token escrow
 

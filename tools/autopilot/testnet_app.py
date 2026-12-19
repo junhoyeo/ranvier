@@ -12,6 +12,7 @@ public RPC, escrow, relay, or production assets. Anvil holds a test-only record.
 import argparse
 from collections import deque
 import os
+import re
 from pathlib import Path
 import signal
 import stat
@@ -165,6 +166,23 @@ class TestMarketAPI(API):
         self.wfile.write(contents)
 
     def wallet_request(self, target):
+        if target == "capabilities" and self.command == "GET":
+            return self.send_json(
+                200,
+                {
+                    "profile": "ranvier-test-market-v1",
+                    "clmm": {
+                        "pair": ["tUSDC", "tBTC"],
+                        "feePpm": 500,
+                        "action": "exactIn",
+                    },
+                    "lending": self.server.lending.capabilities()
+                    if self.server.lending
+                    else None,
+                },
+            )
+        if target.startswith(("lending/", "orders/")):
+            return self.product_request(target)
         if self.command == "POST" and target in ("session/challenge", "session/login"):
             if not self.server.sign_in_limiter.allow():
                 return self.send_json(429, {"error": "Try signing in again shortly"})
@@ -188,6 +206,57 @@ class TestMarketAPI(API):
                         429, {"error": "Slow down and refresh your market state"}
                     )
         return super().wallet_request(target)
+
+    def product_request(self, target):
+        auth = self.headers.get("Authorization", "")
+        try:
+            owner = self.server.sessions.owner(
+                auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else ""
+            )
+        except Invalid:
+            return self.send_json(401, {"error": "Sign in with your wallet"})
+        if self.command == "GET" and (
+            match := re.fullmatch(r"orders/([a-zA-Z0-9_-]{8,100})", target)
+        ):
+            market = self.server.engine
+            with market.lock:
+                order = market.conn.execute(
+                    "SELECT result FROM requests WHERE owner=? AND id=?",
+                    (owner, match[1]),
+                ).fetchone()
+            return self.send_json(
+                200,
+                {
+                    "found": order is not None,
+                    "submittedId": order[0] if order else None,
+                },
+            )
+        service = self.server.lending
+        if service is None:
+            return self.send_json(
+                404, {"error": "Lending is not enabled on this market"}
+            )
+        # A login alone does not allocate a vault. Apply the same admission and
+        # capacity limit as Native Market, including for direct API clients.
+        self.server.engine.engine_for(owner).state()
+        if self.command == "GET":
+            if target == "lending/state":
+                return self.send_json(200, service.state(owner))
+            match = re.fullmatch(r"lending/receipts/([1-9][0-9]{0,14})", target)
+            if match:
+                return self.send_json(200, service.receipt(owner, int(match[1])))
+        if self.command == "POST" and target in {"lending/prepare", "lending/actions"}:
+            if not self.server.market_limiter.allow(owner):
+                return self.send_json(
+                    429, {"error": "Slow down and refresh your vault"}
+                )
+            body = self.body()
+            if target == "lending/prepare":
+                return self.send_json(200, service.prepare(owner, body))
+            return self.send_json(
+                200, service.execute(owner, body, self.headers.get("Idempotency-Key"))
+            )
+        return self.send_json(404, {"error": "Unknown route"})
 
     def dispatch(self):
         self.connection.settimeout(12)
@@ -236,11 +305,12 @@ class WindowLimiter:
             return True
 
 
-def make_server(market, *, port, origin, site):
+def make_server(market, *, port, origin, site, lending=None):
     """Construct a loopback-only test-credit gateway without starting it."""
     files = public_files(site)
     server = GatewayServer(("127.0.0.1", port), TestMarketAPI)
     server.engine = market
+    server.lending = lending
     server.sessions = Sessions(origin, origin)
     server.relay = None
     server.origins = {origin}
@@ -283,6 +353,11 @@ def main():
         help="Host-only Anvil port on 127.0.0.1",
     )
     parser.add_argument("--capacity", type=int, default=12)
+    parser.add_argument(
+        "--lending",
+        action="store_true",
+        help="Enable the isolated Aave Move test vaults",
+    )
     args = parser.parse_args()
     if args.chain_port == args.port or not all(
         1024 <= p <= 65535 for p in (args.port, args.chain_port)
@@ -301,9 +376,21 @@ def main():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, shutdown)
-    server = None
+    server = lending = None
     try:
-        server = make_server(market, port=args.port, origin=args.origin, site=site)
+        if args.lending:
+            from lending_service import LendingService
+
+            lending = LendingService(
+                data / "lending",
+                ROOT / "crates/ranvier-aptos-executor/target/debug/examples/lending",
+                ROOT / "target/native-lending-packages",
+                args.origin,
+            )
+            lending.prewarm()
+        server = make_server(
+            market, port=args.port, origin=args.origin, site=site, lending=lending
+        )
         scheduler.start()
         print(
             f"Test-credit Native Market: {args.origin}/app/?wallet&native", flush=True
@@ -317,6 +404,8 @@ def main():
             server.server_close()
         if scheduler.is_alive():
             scheduler.join()
+        if lending is not None:
+            lending.close()
         market.close()
 
 
