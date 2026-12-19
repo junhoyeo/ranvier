@@ -5,6 +5,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Loopback-only coverage for the disposable test-credit web gateway."""
 
+import base64
+from functools import cached_property
+import hashlib
 import http.client
 import json
 import os
@@ -17,8 +20,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/autopilot"))
+sys.path.insert(0, str(ROOT / "tools/autopilot/deploy"))
 
 from engine import Invalid  # noqa: E402
+from share_market import snapshot  # noqa: E402
 from testnet_app import (  # noqa: E402
     APP_META,
     WindowLimiter,
@@ -91,12 +96,16 @@ class TestMarketApp(unittest.TestCase):
         )
         (app / "bootstrap.js").write_text("console.log('ok')")
         (app / "verify.wasm").write_bytes(b"wasm")
-        self.server = make_server(Engine(), port=0, origin=ORIGIN, site=self.site)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-        self.addCleanup(self.thread.join)
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
+
+    @cached_property
+    def server(self):
+        server = make_server(Engine(), port=0, origin=ORIGIN, site=self.site)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
 
     def request(self, method, path, headers=None, body=None):
         connection = http.client.HTTPConnection(
@@ -114,11 +123,82 @@ class TestMarketApp(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body.decode().count(APP_META), 1)
         self.assertIn("wasm-unsafe-eval", headers["Content-Security-Policy"])
+        self.assertNotIn("sha256-", headers["Content-Security-Policy"])
         self.assertEqual(self.request("GET", "/")[0], 200)
         self.assertEqual(self.request("GET", "/app/../index.html")[0], 404)
         self.assertEqual(self.request("GET", "/assets/fonts/Geist.woff2")[0], 200)
         self.assertEqual(self.request("GET", "/assets/not-public.png")[0], 404)
         self.assertEqual(self.request("POST", "/app/")[0], 405)
+
+    def test_next_export_snapshot_and_script_policy(self):
+        init = " (self.__next_f=self.__next_f||[]).push([0]);\n"
+        data = 'self.__next_f.push([1,"대시보드 &amp; \\u003c"]);'
+        page = (
+            '<html><head><script async src="/_next/static/chunks/abc.js">ignored()</script>'
+            f"<script>{init}</script></head><body><script>{data}</script></body></html>"
+        )
+        (self.site / "app/index.html").write_text(page)
+        resources = {
+            "/app/sheets.css": "text/css",
+            "/app/lending.css": "text/css",
+            "/_next/static/chunks/abc.js": "text/javascript",
+            "/_next/static/chunks/abc.css": "text/css",
+            "/_next/static/media/next.woff2": "font/woff2",
+        }
+        excluded = (
+            "/index.html",
+            "/app/other.html",
+            "/app/index.txt",
+            "/_next/static/chunks/abc.js.map",
+            "/_next/static/.private/key.js",
+            "/_next/static/manifest.json",
+            "/_next/static/index.html",
+            "/_next/server/app.js",
+        )
+        for route in (*resources, *excluded):
+            path = self.site / route.lstrip("/")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(route)
+        target = self.root / "snapshot"
+        snapshot(self.site, target, lending=True)
+        self.assertEqual((target / "app/index.html").read_text(), page)
+        self.site = target
+        status, headers, body = self.request("GET", "/app/?wallet&native")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(body.decode(), page.replace("<head>", "<head>" + APP_META))
+        policy = headers["Content-Security-Policy"]
+        sources = policy.split("script-src ")[1].split(";")[0].split()
+        hashes = {
+            "'sha256-"
+            + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()
+            + "'"
+            for s in (init, data)
+        }
+        self.assertEqual(set(sources), {"'self'", "'wasm-unsafe-eval'", *hashes})
+        for route, mime in resources.items():
+            with self.subTest(route=route):
+                status, headers, body = self.request("GET", route + "?v=1")
+                self.assertEqual(status, 200)
+                self.assertEqual(body.decode(), route)
+                self.assertEqual(headers["Content-Type"].split(";")[0], mime)
+                self.assertNotIn("sha256-", headers["Content-Security-Policy"])
+        for route in excluded:
+            with self.subTest(route=route):
+                self.assertFalse((target / route.lstrip("/")).exists())
+                self.assertEqual(self.request("GET", route)[0], 404)
+
+    def test_snapshot_requires_dashboard_and_rejects_next_symlinks(self):
+        target = self.root / "snapshot"
+        with self.assertRaisesRegex(RuntimeError, "website"):
+            snapshot(self.site, target)
+        (self.site / "app/sheets.css").touch()
+        with self.assertRaisesRegex(RuntimeError, "Lending"):
+            snapshot(self.site, target, lending=True)
+        (self.site / "_next").symlink_to(self.root)
+        with self.assertRaises(Invalid):
+            snapshot(self.site, target)
+        self.assertFalse(target.exists())
 
     def test_api_requires_expected_origin_or_browser_same_origin_context(self):
         self.assertEqual(self.request("GET", "/api/v1/state")[0], 401)

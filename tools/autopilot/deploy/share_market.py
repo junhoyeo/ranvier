@@ -12,13 +12,26 @@ import time
 
 from preview import TUNNEL, command, private_directory, wait_for_url
 from stack import ROOT, api_ready, free_port, rpc_ready, stop, wait_ready
+from testnet_app import PUBLIC_ASSETS, public_files
+
+
+def snapshot(site, public, lending=False):
+    """Copy only gateway-visible files from a Next export or legacy build."""
+    files = public_files(site)
+    if "/app/sheets.css" not in files or not PUBLIC_ASSETS.issubset(files):
+        raise RuntimeError("Build the test-market website first")
+    if lending and "/app/lending.css" not in files:
+        raise RuntimeError("Build the matching Lending dashboard before sharing")
+    for route, path in files.items():
+        target = public / route.lstrip("/")
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
 
 
 def run(site, port, rpc_port, state_root, hours, lending=False):
     if lending and not all(
         p.is_file()
         for p in (
-            site / "app/lending.js",
             ROOT / "crates/ranvier-aptos-executor/target/debug/examples/lending",
             ROOT / "tools/autopilot/lending_service.py",
         )
@@ -26,8 +39,6 @@ def run(site, port, rpc_port, state_root, hours, lending=False):
         raise RuntimeError(
             "Build the Lending executor and matching dashboard before sharing"
         )
-    if not (site / "app/environment.js").is_file():
-        raise RuntimeError("Build the test-market website first")
     if not (
         ROOT / "contracts/tao-proof/out/LocalTestMarket.sol/LocalTestMarket.json"
     ).is_file():
@@ -43,11 +54,7 @@ def run(site, port, rpc_port, state_root, hours, lending=False):
     cloudflared, uv = command("cloudflared"), command("uv")
     session = private_directory(state_root)
     public = session / "public"
-    shutil.copytree(site / "app", public / "app", symlinks=True)
-    for asset in ["ranvier.svg", "ranvier-ink.svg", "fonts/Geist.woff2"]:
-        target = public / "assets" / asset
-        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        shutil.copyfile(site / "assets" / asset, target)
+    snapshot(site, public, lending)
     address = f"127.0.0.1:{port}"
     processes = []
     try:

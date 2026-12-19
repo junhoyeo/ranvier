@@ -26,13 +26,15 @@ uses chain ID 1 **only for signing**. Test credits have no cash value. Returning
 the credits; it does not pay out tokens.
 
 Build the Native Market as above. Install the locked `examples/typed-actions` dependency,
-Foundry and cloudflared. Run `npm run build` in the matching website checkout and replace
-the paths below with absolute paths. The private session root must be outside the repository
-and website. The launcher copies the app into a snapshot and starts a new market each time.
+Foundry and cloudflared. Run `npm run build` in the matching website checkout and pass
+the Next.js static export directory (`out/`; legacy builds use `public/`). Replace the paths
+below with absolute paths. The private session root must be outside the repository and
+website. The launcher snapshots the dashboard and its static resources and starts a new
+market each time. Only this gateway adds the test-market marker to the served dashboard.
 
 ```sh
 forge build --root contracts/tao-proof --contracts src/LocalTestMarket.sol
-python3 tools/autopilot/deploy/share_market.py --site /absolute/website/public --state-root /absolute/private/ranvier-sessions --hours 24
+python3 tools/autopilot/deploy/share_market.py --site /absolute/website/out --state-root /absolute/private/ranvier-sessions --hours 24
 ```
 
 Share the printed URL with testers. The browser-only planner is at `/app/`; the signed
@@ -57,7 +59,7 @@ Aave Move executor uses a separate snapshot per wallet. From the core checkout:
 python3 tools/native-lending/build.py --aptos /path/to/aptos-7.11.1
 cargo build --manifest-path crates/ranvier-aptos-executor/Cargo.toml --example lending
 RUN_REAL_LENDING=1 uv run tools/autopilot/test_lending_service.py
-python3 tools/autopilot/deploy/share_market.py --site /absolute/website/public --state-root /absolute/private/ranvier-sessions --hours 24 --lending
+python3 tools/autopilot/deploy/share_market.py --site /absolute/website/out --state-root /absolute/private/ranvier-sessions --hours 24 --lending
 ```
 
 The builder needs the pinned Aptos source checkout (use `--upstream` if it is

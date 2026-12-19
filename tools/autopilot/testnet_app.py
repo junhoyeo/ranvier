@@ -10,7 +10,10 @@ public RPC, escrow, relay, or production assets. Anvil holds a test-only record.
 """
 
 import argparse
+import base64
 from collections import deque
+import hashlib
+from html.parser import HTMLParser
 import os
 import re
 from pathlib import Path
@@ -20,7 +23,6 @@ import threading
 from urllib.parse import urlsplit
 
 from engine import ROOT, Invalid, require
-from testnet_chain import LocalChainMarket
 from server import API, BASE, GatewayServer, paired_origin
 from sessions import Sessions
 
@@ -39,6 +41,7 @@ PUBLIC_ASSETS = {
     "/assets/ranvier-ink.svg",
     "/assets/fonts/Geist.woff2",
 }
+NEXT_TYPES = {".js", ".css", ".woff2"}
 
 
 def _inside(path, directory):
@@ -77,27 +80,38 @@ def public_files(site):
         "--site must be an absolute directory",
     )
     root = site.resolve()
-    files = {"/app/": root / "app/index.html"}
     app = root / "app"
+    index = app / "index.html"
     require(
         app.is_dir() and not app.is_symlink(), "--site needs a compiled app/index.html"
     )
-    for path in app.rglob("*"):
-        require(not path.is_symlink(), "Compiled app files cannot contain symlinks")
     require(
-        files["/app/"].is_file() and not files["/app/"].is_symlink(),
+        index.is_file() and not index.is_symlink(),
         "--site needs a regular app/index.html",
     )
-    for path in app.rglob("*"):
-        if not path.is_file() or any(
-            part.startswith(".") for part in path.relative_to(app).parts
-        ):
-            continue
-        if path.suffix.lower() not in MIME_TYPES:
-            continue
-        resolved = path.resolve()
-        require(_inside(resolved, app), "Compiled app files cannot escape --site")
-        files["/app/" + path.relative_to(app).as_posix()] = resolved
+    files = {"/app/index.html": index}
+    for directory, types in (
+        (app, MIME_TYPES.keys() - {".html"}),
+        (root / "_next/static", NEXT_TYPES),
+    ):
+        require(
+            not directory.parent.is_symlink() and not directory.is_symlink(),
+            "Compiled app directories cannot be symlinks",
+        )
+        for path in directory.rglob("*"):
+            require(not path.is_symlink(), "Compiled app files cannot contain symlinks")
+            relative = path.relative_to(root)
+            if not path.is_file() or any(
+                part.startswith(".") for part in relative.parts
+            ):
+                continue
+            if path.suffix.lower() not in types:
+                continue
+            resolved = path.resolve()
+            require(
+                _inside(resolved, directory), "Compiled app files cannot escape --site"
+            )
+            files["/" + relative.as_posix()] = resolved
     for route in PUBLIC_ASSETS:
         path = root / route.lstrip("/")
         parents = tuple(path.relative_to(root).parents)
@@ -106,6 +120,46 @@ def public_files(site):
         if path.is_file() and _inside(path.resolve(), root):
             files[route] = path.resolve()
     return files
+
+
+class _InlineScripts(HTMLParser):
+    """Pin each script's raw text, including whitespace and escaped Next data."""
+
+    def __init__(self):
+        super().__init__()
+        self.script = None
+        self.hashes = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script" and "src" not in dict(attrs):
+            self.script = []
+
+    def handle_data(self, data):
+        if self.script is not None:
+            self.script.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self.script is not None:
+            if self.script:
+                digest = hashlib.sha256("".join(self.script).encode("utf-8")).digest()
+                self.hashes.add(f"'sha256-{base64.b64encode(digest).decode('ascii')}'")
+            self.script = None
+
+
+def _dashboard(path):
+    """Prepare the trusted export and its CSP together, once per market."""
+    source = path.read_text(encoding="utf-8")
+    require(
+        source.count(APP_META) <= 1 and "<head>" in source and "</head>" in source,
+        "Invalid app HTML",
+    )
+    if APP_META not in source:
+        # A cached async Next chunk can execute before the end of the head.
+        source = source.replace("<head>", "<head>" + APP_META, 1)
+    scripts = _InlineScripts()
+    scripts.feed(source)
+    scripts.close()
+    return source.encode("utf-8"), sorted(scripts.hashes)
 
 
 class TestMarketAPI(API):
@@ -121,42 +175,41 @@ class TestMarketAPI(API):
         self.end_headers()
         self.wfile.write(data)
 
-    def _secure_headers(self):
+    def _secure_headers(self, is_html):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Frame-Options", "DENY")
+        sources = ["'self'", "'wasm-unsafe-eval'"]
+        if is_html:
+            sources.extend(self.server.script_hashes)
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; "
-            "connect-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; "
+            f"connect-src 'self'; img-src 'self' data:; script-src {' '.join(sources)}; "
             "style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; worker-src 'self'",
         )
 
     def _static(self, parsed):
         if self.command != "GET":
             return self._plain(405, "Method not allowed")
-        route = "/app/" if parsed.path in ("/", "/app") else parsed.path
+        route = (
+            "/app/index.html" if parsed.path in ("/", "/app", "/app/") else parsed.path
+        )
         path = self.server.public_files.get(route)
         if path is None:
             return self._plain(404, "Not found")
-        try:
-            info = path.lstat()
-            if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-                raise OSError("unsafe static file")
-            contents = path.read_bytes()
-        except OSError:
-            return self._plain(404, "Not found")
-        is_html = path.suffix == ".html"
+        is_html = route == "/app/index.html"
         if is_html:
-            source = contents.decode("utf-8")
-            require(
-                source.count(APP_META) <= 1 and "</head>" in source, "Invalid app HTML"
-            )
-            if APP_META not in source:
-                source = source.replace("</head>", f"    {APP_META}\n  </head>", 1)
-            contents = source.encode("utf-8")
+            contents = self.server.dashboard
+        else:
+            try:
+                if not stat.S_ISREG(path.lstat().st_mode) or path.resolve() != path:
+                    raise OSError("unsafe static file")
+                contents = path.read_bytes()
+            except OSError:
+                return self._plain(404, "Not found")
         self.send_response(200)
-        self._secure_headers()
+        self._secure_headers(is_html)
         self.send_header(
             "Cache-Control", "no-store" if is_html else "public, max-age=300"
         )
@@ -308,6 +361,7 @@ class WindowLimiter:
 def make_server(market, *, port, origin, site, lending=None):
     """Construct a loopback-only test-credit gateway without starting it."""
     files = public_files(site)
+    dashboard, script_hashes = _dashboard(files["/app/index.html"])
     server = GatewayServer(("127.0.0.1", port), TestMarketAPI)
     server.engine = market
     server.lending = lending
@@ -318,6 +372,8 @@ def make_server(market, *, port, origin, site, lending=None):
     server.pair_token = None
     server.paired_only = False
     server.public_files = files
+    server.dashboard = dashboard
+    server.script_hashes = script_hashes
     server.sign_in_limiter = WindowLimiter(count=20, seconds=60)
     server.market_limiter = WindowLimiter(count=30, seconds=60, per_key=True)
     return server
@@ -335,7 +391,7 @@ def main():
         "--site",
         type=Path,
         required=True,
-        help="Absolute compiled website public directory",
+        help="Absolute website export directory (out/, or public/ for legacy builds)",
     )
     parser.add_argument(
         "--origin", type=paired_origin, required=True, help="Exact public HTTPS origin"
@@ -366,6 +422,8 @@ def main():
     if not 1 <= args.capacity <= 15:
         parser.error("--capacity must be 1..15")
     os.umask(0o077)
+    from testnet_chain import LocalChainMarket
+
     site = args.site.resolve()
     data = validate_data_dir(args.data, site=site)
     market = LocalChainMarket(data, port=args.chain_port, capacity=args.capacity)
