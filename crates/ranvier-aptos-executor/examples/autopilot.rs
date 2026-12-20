@@ -851,6 +851,105 @@ fn native_view(
     .map_err(|error| anyhow!("native view {function}: {error:?}"))
 }
 
+// Read-only BCS mirrors of the protected CLMM and native market resources.
+// Move I32 stores two's-complement bits in a u32; convert only at the JSON edge.
+#[derive(Deserialize)]
+struct NativePool {
+    _signer_ref: AccountAddress,
+    asset_x: AccountAddress,
+    asset_y: AccountAddress,
+    fee_rate: u64,
+    tick_spacing: u32,
+    _max_liquidity_per_tick: u128,
+    sqrt_price: u128,
+    tick: u32,
+    liquidity: u128,
+    fee_growth_x: u128,
+    fee_growth_y: u128,
+    _ticks: AccountAddress,
+    _bitmap: AccountAddress,
+    _observations: Vec<(u64, u64, [u8; 32], bool)>,
+    _observation_index: u64,
+    _observation_cardinality: u64,
+    _observation_cardinality_next: u64,
+    protected_owner: Option<AccountAddress>,
+    _protected_swappers: Vec<AccountAddress>,
+}
+
+#[derive(Deserialize)]
+struct NativeFactory {
+    _authority: AccountAddress,
+    _instance: Vec<u8>,
+    _maker: Vec<u8>,
+    _reporters: Vec<Vec<u8>>,
+    usdc: AccountAddress,
+    btc: AccountAddress,
+    _mint_and_burn_refs: [AccountAddress; 4],
+    pool: Option<AccountAddress>,
+    seed: Option<AccountAddress>,
+    usdc_is_x: bool,
+    _last_timestamp: u64,
+    _revision: u64,
+    _next_deposit: u64,
+}
+
+#[derive(Deserialize)]
+struct NativeSeedPosition {
+    pool: AccountAddress,
+    lower: u32,
+    upper: u32,
+    _liquidity: u128,
+    _fee_growth_inside_last: [u128; 2],
+    _coins_owed: [u64; 2],
+    _reward_infos: Vec<(u128, u64)>,
+    protected: bool,
+}
+
+fn native_resource<T: serde::de::DeserializeOwned>(
+    snapshot: &StateSnapshot,
+    at: AccountAddress,
+    tag: &str,
+) -> Option<T> {
+    let key = StateKey::resource(&at, &tag.parse().ok()?).ok()?;
+    bcs::from_bytes(snapshot.get(&key)?.bytes()).ok()
+}
+
+// These extra fields are optional: a different resource layout must not
+// prevent reading balances, reserving funds, or returning an execution receipt.
+fn protected_pool_metrics(snapshot: &StateSnapshot, address: AccountAddress) -> Option<Value> {
+    let pool: NativePool = native_resource(snapshot, address, "0xc1aa::pool::Pool")?;
+    let factory: NativeFactory = native_resource(
+        snapshot,
+        pool.protected_owner?,
+        "0x5a17::native_market::Factory",
+    )?;
+    let (x, y, input_growth) = if factory.usdc_is_x {
+        (factory.usdc, factory.btc, pool.fee_growth_x)
+    } else {
+        (factory.btc, factory.usdc, pool.fee_growth_y)
+    };
+    if factory.pool != Some(address) || (pool.asset_x, pool.asset_y) != (x, y) {
+        return None;
+    }
+    // Asset labels use display order. Price, tick and bounds use the pool's
+    // original order so clients can apply the correct decimal conversion.
+    let mut metrics = json!({
+        "assetX": hex(factory.usdc.as_ref()), "assetY": hex(factory.btc.as_ref()),
+        "usdcIsX": factory.usdc_is_x, "sqrtPriceX64": pool.sqrt_price.to_string(),
+        "liquidity": pool.liquidity.to_string(), "currentTick": pool.tick as i32,
+        "tickSpacing": pool.tick_spacing, "feeRate": pool.fee_rate,
+        "feeGrowthInputX64": input_growth.to_string(),
+    });
+    let seed: Option<NativeSeedPosition> = factory
+        .seed
+        .and_then(|at| native_resource(snapshot, at, "0xc1aa::pool::Position"));
+    if let Some(position) = seed.filter(|pos| pos.protected && pos.pool == address) {
+        metrics["lower"] = (position.lower as i32).into();
+        metrics["upper"] = (position.upper as i32).into();
+    }
+    Some(metrics)
+}
+
 fn native_market_state(snapshot: &StateSnapshot, owner: &[u8]) -> Result<Value> {
     let owner_arg = vec![bcs::to_bytes(&owner.to_vec())?];
     let balances = native_view(snapshot, "balances", owner_arg.clone())?;
@@ -871,6 +970,11 @@ fn native_market_state(snapshot: &StateSnapshot, owner: &[u8]) -> Result<Value> 
     let agent: AccountAddress = bcs::from_bytes(&policy[0])?;
     let pool_address: AccountAddress = bcs::from_bytes(&pool[0])?;
     let vault_address: AccountAddress = bcs::from_bytes(&vault[0])?;
+    let mut market = protected_pool_metrics(snapshot, pool_address).unwrap_or_else(|| json!({}));
+    market["pool"] = hex(pool_address.as_ref()).into();
+    market["usdc"] = bcs::from_bytes::<u64>(&pool[1])?.into();
+    market["btc"] = bcs::from_bytes::<u64>(&pool[2])?.into();
+    market["round"] = bcs::from_bytes::<u64>(&pool[3])?.into();
     Ok(json!({
         "agent":evm_agent(agent),
         "usdc":bcs::from_bytes::<u64>(&balances[0])?, "btc":bcs::from_bytes::<u64>(&balances[1])?,
@@ -881,7 +985,7 @@ fn native_market_state(snapshot: &StateSnapshot, owner: &[u8]) -> Result<Value> 
         "epoch":bcs::from_bytes::<u64>(&policy[9])?, "enabled":bcs::from_bytes::<bool>(&policy[10])?,
         "dayUsed":bcs::from_bytes::<u64>(&daily[0])? / 1_000_000, "dayStartsAt":bcs::from_bytes::<u64>(&daily[1])?,
         "withdrawNonce":bcs::from_bytes::<u64>(&withdrawal[0])?, "vault":hex(vault_address.as_ref()),
-        "market":{"pool":hex(pool_address.as_ref()), "usdc":bcs::from_bytes::<u64>(&pool[1])?, "btc":bcs::from_bytes::<u64>(&pool[2])?, "round":bcs::from_bytes::<u64>(&pool[3])?},
+        "market":market,
     }))
 }
 

@@ -27,6 +27,7 @@ from native_policy import (
     withdrawal,
 )
 from sessions import owner_address
+import pool_info
 
 PROFILE = "native-market-v1"
 PACKAGES = ROOT / "target/native-market-packages"
@@ -193,7 +194,7 @@ class Market:
         self.conn = sqlite3.connect(self.data / "native.sqlite", timeout=30, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         try:
-            self.conn.executescript(SCHEMA)
+            self.conn.executescript(SCHEMA + pool_info.SCHEMA)
             with self.write():
                 config = dict(
                     profile=PROFILE,
@@ -436,6 +437,9 @@ class Market:
                 "events": [self._public_event(e) for e in events],
             }
 
+    def pool_info(self):
+        return pool_info.pool_info(self)
+
     def receipt(self, owner, index):
         with self.lock:
             row = self.conn.execute("SELECT * FROM events WHERE id=? AND owner=?", (index, owner)).fetchone()
@@ -622,6 +626,8 @@ class Market:
                 now,
             ),
         )
+        if success and (maker or action == "swap"):
+            pool_info.sample(self.conn, pool, json.loads(head["pool"]) if head["pool"] else None, outcome, data["version"])
         proof = {"kind": "native", "status": "queued" if self.escrow else "executed"}
         event_id = self.conn.execute(
             "INSERT INTO events(owner,payload,proof,deposit_tx) VALUES(?,?,?,?)",

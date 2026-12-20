@@ -36,6 +36,9 @@ ORIGIN = "https://ranvier.test"
 
 
 class Engine:
+    def pool_info(self):
+        return {"pool": "protected", "feeRate": 500}
+
     def permitted(self, _owner):
         return True
 
@@ -262,6 +265,61 @@ class TestMarketApp(unittest.TestCase):
                 json.loads(body),
                 {"found": expected is not None, "submittedId": expected},
             )
+
+    def test_lp_pool_is_public_but_positions_and_actions_require_a_wallet(self):
+        self.server.sessions = Sessions()
+        origin = {"Origin": ORIGIN}
+        path = "/api/v1/"
+        self.assertEqual(
+            json.loads(self.request("GET", path + "clmm/pool", origin)[2])["feeRate"],
+            500,
+        )
+        self.assertEqual(self.request("GET", path + "clmm/liquidity", origin)[0], 404)
+
+        class Liquidity(Lending):
+            def capabilities(self):
+                return {"profile": "ranvier-liquidity-v1", "enabled": True}
+
+            def pool_info(self):
+                return {"feeRate": 3000}
+
+        self.server.liquidity = Liquidity()
+        self.assertTrue(
+            json.loads(self.request("GET", path + "capabilities", origin)[2])[
+                "liquidity"
+            ]["enabled"]
+        )
+        self.assertEqual(
+            json.loads(self.request("GET", path + "clmm/liquidity", origin)[2]),
+            {"feeRate": 3000},
+        )
+        for route in ("state", "prepare", "actions", "receipts/1"):
+            method = "POST" if route in ("prepare", "actions") else "GET"
+            payload = json.dumps({"op": "add"}) if method == "POST" else None
+            self.assertEqual(
+                self.request(method, path + "liquidity/" + route, origin, payload)[0],
+                401,
+            )
+            headers = {
+                **origin,
+                "Authorization": "Bearer good",
+                "Content-Type": "application/json",
+                "Idempotency-Key": "lp-test",
+            }
+            self.assertEqual(
+                self.request(method, path + "liquidity/" + route, headers, payload)[0],
+                200,
+            )
+        owner = Sessions().owner("good")
+        self.assertEqual(
+            self.server.liquidity.calls,
+            [
+                ("state", owner),
+                ("prepare", owner, {"op": "add"}),
+                ("execute", owner, {"op": "add"}, "lp-test"),
+                ("receipt", owner, 1),
+            ],
+        )
 
     def test_lending_routes_are_authenticated_and_capabilities_are_public(self):
         lending = Lending()

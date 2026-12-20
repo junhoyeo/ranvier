@@ -15,20 +15,32 @@ from stack import ROOT, api_ready, free_port, rpc_ready, stop, wait_ready
 from testnet_app import PUBLIC_ASSETS, public_files
 
 
-def snapshot(site, public, lending=False):
+def snapshot(site, public, lending=False, liquidity=False):
     """Copy only gateway-visible files from a Next export or legacy build."""
     files = public_files(site)
     if "/app/sheets.css" not in files or not PUBLIC_ASSETS.issubset(files):
         raise RuntimeError("Build the test-market website first")
     if lending and "/app/lending.css" not in files:
         raise RuntimeError("Build the matching Lending dashboard before sharing")
+    if liquidity and "/app/liquidity.css" not in files:
+        raise RuntimeError("Build the matching liquidity dashboard before sharing")
     for route, path in files.items():
         target = public / route.lstrip("/")
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         shutil.copyfile(path, target)
 
 
-def run(site, port, rpc_port, state_root, hours, lending=False):
+def run(site, port, rpc_port, state_root, hours, lending=False, liquidity=False):
+    if liquidity and not all(
+        p.is_file()
+        for p in (
+            ROOT / "crates/ranvier-aptos-executor/target/debug/examples/liquidity",
+            ROOT / "tools/autopilot/liquidity_service.py",
+        )
+    ):
+        raise RuntimeError(
+            "Build the Move liquidity executor and dashboard before sharing"
+        )
     if lending and not all(
         p.is_file()
         for p in (
@@ -54,7 +66,7 @@ def run(site, port, rpc_port, state_root, hours, lending=False):
     cloudflared, uv = command("cloudflared"), command("uv")
     session = private_directory(state_root)
     public = session / "public"
-    snapshot(site, public, lending)
+    snapshot(site, public, lending, liquidity)
     address = f"127.0.0.1:{port}"
     processes = []
     try:
@@ -115,6 +127,7 @@ def run(site, port, rpc_port, state_root, hours, lending=False):
                 "--capacity",
                 "15",
                 *(["--lending"] if lending else []),
+                *(["--liquidity"] if liquidity else []),
             ],
             cwd=ROOT,
         )
@@ -123,7 +136,7 @@ def run(site, port, rpc_port, state_root, hours, lending=False):
             app,
             lambda: api_ready(port),
             "Test-credit app",
-            timeout=150 if lending else 20,
+            timeout=200 if lending or liquidity else 20,
         )
         (session / "origin.txt").write_text(origin + "\n")
         deadline = time.monotonic() + hours * 3600
@@ -141,6 +154,11 @@ def main():
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument(
         "--lending", action="store_true", help="Serve isolated Aave supply vaults"
+    )
+    parser.add_argument(
+        "--liquidity",
+        action="store_true",
+        help="Serve the separate 0.30%% Move LP pool",
     )
     parser.add_argument("--port", type=int, default=39817)
     parser.add_argument("--chain-port", type=int, default=39818)
@@ -165,6 +183,7 @@ def main():
             root,
             args.hours,
             args.lending,
+            args.liquidity,
         )
     except KeyboardInterrupt:
         pass

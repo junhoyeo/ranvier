@@ -50,6 +50,40 @@ hash and balances. If the chain falls behind, new risk pauses while publication 
 This is an operator-posted test ledger, not an SP1 settlement or a bridge. For proof-backed
 test-token custody use the separate escrow profile below.
 
+## Pool analytics and LP positions
+
+The 0.05% maker position remains protected. The executor reads its actual CLMM
+resource, signed tick bounds, raw token ordering, Q64 square-root price and
+fee-growth counter. The gateway records the initial pool and successful swaps in
+the same SQLite transaction as each execution. Quotes, blocked attempts, credit
+deposits and withdrawals are excluded from trading volume.
+
+For personal LP positions, build the [independent 0.30% Move market](../../move-profiles/native-liquidity/README.md).
+Rebuild the `autopilot` example for the 0.05% metrics. After the trading and
+website prerequisites above, run:
+
+```sh
+uv run --offline tools/autopilot/test_liquidity_service.py
+python3 tools/autopilot/deploy/share_market.py --site /absolute/website/out --state-root /absolute/private/ranvier-sessions --hours 24 --liquidity
+```
+
+Add `--lending` to host all three products. Open `/app/?tab=clmm&pool=lp` to view
+the pool before connecting a wallet. Only the dedicated test gateway exposes
+the live feeds. The anonymous reads `GET /api/v1/clmm/pool` and
+`GET /api/v1/clmm/liquidity` return aggregate ranges and anonymized activity,
+without allocating owner slots. Historical charts are bounded to recent
+observations; 24-hour totals aggregate all committed swaps in that interval.
+
+LP actions use separate test credits and signed Move receipts. They neither
+consume the protected mandate nor produce Anvil records. EIP-712 `LiquidityAction`
+authorizes a single preview's pool, range, position, fees and token movements.
+The host runs the corresponding local Move signer. A changed shared head
+requires a new preview. Removing liquidity releases principal into the position;
+collecting credits that principal and any accrued fees to the owner's LP balance.
+See `GET /api/v1/liquidity/state`, `POST /api/v1/liquidity/prepare`,
+`POST /api/v1/liquidity/actions` and `GET /api/v1/liquidity/receipts/:id`.
+Retry the same signed request with its original idempotency key after a lost response.
+
 ## Enable the Lending tab
 
 Build the trading market, website and Anvil contract as above. The optional

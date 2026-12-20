@@ -169,6 +169,22 @@ class NativeEngineTest(unittest.TestCase):
         fresh_bob = self._quote(bob)
         self._swap(bob, fresh_bob, "bob-refreshed-fill")
 
+        # Only committed fills enter public history. Neither quote previews
+        # nor the rejected external transfer or stale fill count as trades.
+        pool = self.market.pool_info()
+        self.assertEqual((pool["feeRate"], pool["tickSpacing"]), (500, 10))
+        self.assertEqual(pool["ranges"], [{"lower": -100000, "upper": 100000, "liquidity": "10000000000"}])
+        self.assertEqual(len(pool["history"]), 3)
+        self.assertEqual(len(pool["transactions"]), 2)
+        self.assertAlmostEqual(float(pool["history"][0]["price"]), 80_000, places=6)
+        self.assertGreater(float(pool["price"]), 80_000)
+        self.assertEqual(pool["stats24h"]["swaps"], 2)
+        self.assertEqual(pool["stats24h"]["volumeX"], "200000000")
+        self.assertEqual(pool["stats24h"]["feeX"], "100000")
+        self.assertNotIn(alice, str(pool))
+        self.assertNotIn(bob, str(pool))
+        self.assertEqual(int(pool["reserveX"]), int(pool["history"][0]["reserveX"]) + 200_000_000)
+
         # Daily risk does not reset on a same-day replacement mandate.  The
         # next UTC day restores capacity, and the Move side rolls it on fill.
         spent = self.market.state(alice)
@@ -210,6 +226,9 @@ class NativeEngineTest(unittest.TestCase):
             clock=lambda: self.now,
         )
         restored = self.market.state(alice)
+        pool = self.market.pool_info()
+        self.assertEqual(len(pool["history"]), 4)
+        self.assertEqual(pool["stats24h"]["swaps"], 1)
         self.assertEqual(restored["head"], head)
         again = self._post(alice, "deposits", {"usdc": 500_000_000, "btc": 0}, "alice-fund")
         self.assertEqual(again["submittedId"], funded["submittedId"])

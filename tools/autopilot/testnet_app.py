@@ -229,12 +229,24 @@ class TestMarketAPI(API):
                         "feePpm": 500,
                         "action": "exactIn",
                     },
+                    "liquidity": self.server.liquidity.capabilities()
+                    if self.server.liquidity
+                    else None,
                     "lending": self.server.lending.capabilities()
                     if self.server.lending
                     else None,
                 },
             )
-        if target.startswith(("lending/", "orders/")):
+        # Reading the two anonymized pool snapshots does not consume a wallet slot.
+        if self.command == "GET" and target == "clmm/pool":
+            return self.send_json(200, self.server.engine.pool_info())
+        if self.command == "GET" and target == "clmm/liquidity":
+            if not self.server.liquidity:
+                return self.send_json(
+                    404, {"error": "Liquidity is not enabled on this market"}
+                )
+            return self.send_json(200, self.server.liquidity.pool_info())
+        if target.startswith(("lending/", "liquidity/", "orders/")):
             return self.product_request(target)
         if self.command == "POST" and target in ("session/challenge", "session/login"):
             if not self.server.sign_in_limiter.allow():
@@ -284,27 +296,31 @@ class TestMarketAPI(API):
                     "submittedId": order[0] if order else None,
                 },
             )
-        service = self.server.lending
+        product, _, route = target.partition("/")
+        service = {
+            "lending": self.server.lending,
+            "liquidity": self.server.liquidity,
+        }.get(product)
         if service is None:
             return self.send_json(
-                404, {"error": "Lending is not enabled on this market"}
+                404, {"error": "Product is not enabled on this market"}
             )
         # A login alone does not allocate a vault. Apply the same admission and
         # capacity limit as Native Market, including for direct API clients.
         self.server.engine.engine_for(owner).state()
         if self.command == "GET":
-            if target == "lending/state":
+            if route == "state":
                 return self.send_json(200, service.state(owner))
-            match = re.fullmatch(r"lending/receipts/([1-9][0-9]{0,14})", target)
+            match = re.fullmatch(r"receipts/([1-9][0-9]{0,14})", route)
             if match:
                 return self.send_json(200, service.receipt(owner, int(match[1])))
-        if self.command == "POST" and target in {"lending/prepare", "lending/actions"}:
+        if self.command == "POST" and route in {"prepare", "actions"}:
             if not self.server.market_limiter.allow(owner):
                 return self.send_json(
                     429, {"error": "Slow down and refresh your vault"}
                 )
             body = self.body()
-            if target == "lending/prepare":
+            if route == "prepare":
                 return self.send_json(200, service.prepare(owner, body))
             return self.send_json(
                 200, service.execute(owner, body, self.headers.get("Idempotency-Key"))
@@ -358,13 +374,14 @@ class WindowLimiter:
             return True
 
 
-def make_server(market, *, port, origin, site, lending=None):
+def make_server(market, *, port, origin, site, lending=None, liquidity=None):
     """Construct a loopback-only test-credit gateway without starting it."""
     files = public_files(site)
     dashboard, script_hashes = _dashboard(files["/app/index.html"])
     server = GatewayServer(("127.0.0.1", port), TestMarketAPI)
     server.engine = market
     server.lending = lending
+    server.liquidity = liquidity
     server.sessions = Sessions(origin, origin)
     server.relay = None
     server.origins = {origin}
@@ -414,6 +431,11 @@ def main():
         action="store_true",
         help="Enable the isolated Aave Move test vaults",
     )
+    parser.add_argument(
+        "--liquidity",
+        action="store_true",
+        help="Enable the separate 0.30%% Move LP market",
+    )
     args = parser.parse_args()
     if args.chain_port == args.port or not all(
         1024 <= p <= 65535 for p in (args.port, args.chain_port)
@@ -434,7 +456,7 @@ def main():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, shutdown)
-    server = lending = None
+    server = lending = liquidity = None
     try:
         if args.lending:
             from lending_service import LendingService
@@ -446,8 +468,23 @@ def main():
                 args.origin,
             )
             lending.prewarm()
+        if args.liquidity:
+            from liquidity_service import LiquidityService
+
+            liquidity = LiquidityService(
+                data / "liquidity",
+                ROOT / "crates/ranvier-aptos-executor/target/debug/examples/liquidity",
+                ROOT / "target/native-liquidity-packages",
+                args.origin,
+            )
+            liquidity.prewarm()
         server = make_server(
-            market, port=args.port, origin=args.origin, site=site, lending=lending
+            market,
+            port=args.port,
+            origin=args.origin,
+            site=site,
+            lending=lending,
+            liquidity=liquidity,
         )
         scheduler.start()
         print(
@@ -462,6 +499,8 @@ def main():
             server.server_close()
         if scheduler.is_alive():
             scheduler.join()
+        if liquidity is not None:
+            liquidity.close()
         if lending is not None:
             lending.close()
         market.close()

@@ -1,0 +1,63 @@
+    public fun local_state(pool: Object<Pool>): (u64, u32, u128, u32, u128) acquires Pool {
+        let state = borrow_global<Pool>(object::object_address(&pool));
+        (state.fee_rate, state.tick_spacing, state.sqrt_price, i32::as_u32(state.tick), state.liquidity)
+    }
+
+    public fun local_range(position: Object<Position>): (u32, u32, u128) acquires Position {
+        let pos = borrow_global<Position>(object::object_address(&position));
+        (i32::as_u32(pos.lower), i32::as_u32(pos.upper), position_accounting::liquidity(&pos.accounting))
+    }
+
+    public fun local_amounts(position: Object<Position>): (u64, u64, u64, u64) acquires Pool, Position {
+        let pos = borrow_global<Position>(object::object_address(&position));
+        let state = borrow_global<Pool>(pos.pool);
+        let liquidity = position_accounting::liquidity(&pos.accounting);
+        if (liquidity == 0) {
+            let (x, y) = position_accounting::coins_owed(&pos.accounting);
+            return (0, 0, x, y)
+        };
+        let (gx, gy, _) = tick::get_fee_and_reward_growths_inside(
+            &state.ticks, pos.lower, pos.upper, state.tick, state.fee_growth_x, state.fee_growth_y, vector::empty(),
+        );
+        let (owed_x, owed_y) = position_accounting::local_collectible(&pos.accounting, gx, gy);
+        let (x, y) = liquidity_math::get_amounts_for_liquidity(
+            state.sqrt_price, tick_math::get_sqrt_price_at_tick(pos.lower),
+            tick_math::get_sqrt_price_at_tick(pos.upper), liquidity, false,
+        );
+        (x, y, owed_x, owed_y)
+    }
+
+    // Exact-in X->Y only. Each step rounds independently. The caller checks
+    // the final price and output against the real swap before accepting fees.
+    public fun local_quote(pool: Object<Pool>, amount: u64, limit: u128): (u128, u64, u64) acquires Pool {
+        let state = borrow_global<Pool>(object::object_address(&pool));
+        let remaining = amount;
+        let price = state.sqrt_price;
+        let current = state.tick;
+        let liquidity = state.liquidity;
+        let fees = 0;
+        let output = 0;
+        while (remaining > 0 && price > limit) {
+            let (next, initialized) = tick_bitmap::next_initialized_tick_within_one_word(
+                &state.bitmap, current, state.tick_spacing, true,
+            );
+            if (i32::lt(next, tick_math::min_tick())) next = tick_math::min_tick();
+            let boundary = tick_math::get_sqrt_price_at_tick(next);
+            let (updated, input, received, fee) = swap_math::compute_swap_step(
+                price, full_math_u128::max(boundary, limit), liquidity, remaining, state.fee_rate, true,
+            );
+            fees = fees + fee;
+            output = output + received;
+            remaining = remaining - input - fee;
+            price = updated;
+            if (price == boundary) {
+                if (initialized) {
+                    let net = tick::get_liquidity_net(&state.ticks, next);
+                    liquidity = liquidity_math::add_delta(liquidity, i128::neg(net));
+                };
+                current = i32::sub(next, i32::from(1));
+            };
+        };
+        assert!(remaining == 0, E_PARTIAL_FILL);
+        (price, output, fees)
+    }
