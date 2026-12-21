@@ -12,6 +12,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 if importlib.util.find_spec("eth_account") is None:
     raise unittest.SkipTest("run with uv --with eth-account==0.13.7")
@@ -176,8 +177,8 @@ class NativeEngineTest(unittest.TestCase):
         self.assertEqual(pool["ranges"], [{"lower": -100000, "upper": 100000, "liquidity": "10000000000"}])
         self.assertEqual(len(pool["history"]), 3)
         self.assertEqual(len(pool["transactions"]), 2)
-        self.assertAlmostEqual(float(pool["history"][0]["price"]), 80_000, places=6)
-        self.assertGreater(float(pool["price"]), 80_000)
+        self.assertAlmostEqual(float(pool["history"][0]["price"]), 45_000, places=6)
+        self.assertGreater(float(pool["price"]), 45_000)
         self.assertEqual(pool["stats24h"]["swaps"], 2)
         self.assertEqual(pool["stats24h"]["volumeX"], "200000000")
         self.assertEqual(pool["stats24h"]["feeX"], "100000")
@@ -266,6 +267,16 @@ class NativeEngineTest(unittest.TestCase):
         materialize(bad, tampered)
         with self.assertRaises(Invalid):
             check_replay(str(BIN), bad, tampered["expected.bin"])
+
+    def test_refuses_packages_built_for_another_opening_price(self):
+        root = Path(tempfile.mkdtemp(prefix="ranvier-native-stale-"))
+        self.addCleanup(shutil.rmtree, root)
+        options = dict(binary=BIN, packages=ARTIFACTS, capacity=1, clock=lambda: self.now)
+        with (
+            patch("native_engine.OPENING_PRICE", 80_000),
+            self.assertRaisesRegex(Invalid, "Rebuild the Native Market packages"),
+        ):
+            Market(root, **options)
 
 
 if __name__ == "__main__":

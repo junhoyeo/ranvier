@@ -131,7 +131,11 @@ def price_digest(instance, round_id, observed, price):
     )
 
 
-def test_reports(keys, instance, round_id, now, price=80_000):
+# The local pools open at this tUSDC per tBTC. See PRICE_* in native_market.move.
+OPENING_PRICE = 45_000
+
+
+def test_reports(keys, instance, round_id, now, price=OPENING_PRICE):
     digest = price_digest(instance, round_id, now, price)
     signatures = ["0x" + Account.unsafe_sign_hash(digest, key).signature.hex() for key in keys]
     return dict(round=round_id, observed=now, prices=[price] * len(keys), signatures=signatures)
