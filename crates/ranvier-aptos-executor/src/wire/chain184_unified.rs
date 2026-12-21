@@ -396,6 +396,10 @@ mod tests {
 
     #[test]
     fn issuance_publication_and_context_mutations() {
+        // Issuance also loads Move modules into the process-wide verifier cache.
+        let _guard = crate::VERIFIER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let input =
             include_bytes!("../../../../fixtures/chain184-prepared-issuance/deposit-input.bcs");
         let witness =

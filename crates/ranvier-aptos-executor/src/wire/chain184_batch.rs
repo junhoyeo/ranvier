@@ -254,15 +254,10 @@ mod replay_sequence_tests {
             HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc")
                 .unwrap();
         let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
-        let pins_owner: AccountAddress =
-            "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
-                .parse()
-                .unwrap();
-        // Authenticated absence: a read of a shipped row never enters the
-        // missing ledger, whatever the row's value.
-        let mut present = WitnessState::new(root, 7, bytes).unwrap();
-        let keys = present.test_row_keys();
-        assert!(!keys.is_empty());
+        // The pinned profile admits a deferred agent account, so the committed
+        // witness ships that account row as an authenticated absence. Assert
+        // the fixture condition directly instead of skipping the control when
+        // the row is absent from the witness.
         let agent = {
             use aptos_types::account_config::AccountResource;
             StateKey::resource_typed::<AccountResource>(
@@ -272,25 +267,35 @@ mod replay_sequence_tests {
             )
         }
         .unwrap();
-        if keys.contains(&agent) {
-            assert!(present.get_state_slot(&agent).is_ok());
-            assert!(present.missing_keys().unwrap().is_empty());
-        }
-        // Missing opening: removing a shipped row turns the same read into a
-        // recorded missing opening, not an authenticated absence.
+        // Authenticated absence: a shipped row whose value is None reads as
+        // Ok(None) and never enters the missing ledger. A plain is_ok() also
+        // passes for a present value, so the value itself is checked.
+        let present = WitnessState::new(root, 7, bytes).unwrap();
+        assert!(
+            present.test_row_keys().contains(&agent),
+            "fixture must ship the agent account row"
+        );
+        assert!(
+            present.get_state_value(&agent).unwrap().is_none(),
+            "the shipped agent account row must authenticate absence"
+        );
+        assert!(present.missing_keys().unwrap().is_empty());
+        // Missing opening: dropping that same shipped row turns the identical
+        // read into an error and exactly one recorded missing opening, not an
+        // authenticated absence.
         let mut gapped = WitnessState::new(root, 7, bytes).unwrap();
-        let dropped = gapped.test_row_keys()[0].clone();
-        assert!(gapped.test_remove_row(&dropped));
-        assert!(gapped.get_state_slot(&dropped).is_err());
-        assert_eq!(gapped.missing_keys().unwrap().len(), 1);
-        assert!(gapped.ensure_no_extra().is_err());
-        // Unused rows: reading only one shipped row leaves the rest unused.
-        let mut partial = WitnessState::new(root, 7, bytes).unwrap();
-        let first = partial.test_row_keys()[0].clone();
-        assert!(partial.get_state_slot(&first).is_ok());
+        assert!(gapped.test_remove_row(&agent));
+        assert!(gapped.get_state_value(&agent).is_err());
+        let missing = gapped.missing_keys().unwrap();
+        assert_eq!(missing.len(), 1);
+        assert!(missing.contains(&agent));
+        let gap = gapped.ensure_no_extra().unwrap_err().to_string();
+        assert!(gap.contains("state witness read was missing"), "{gap}");
+        // Unused rows: reading one shipped row leaves the rest unused.
+        let partial = WitnessState::new(root, 7, bytes).unwrap();
+        assert!(partial.get_state_value(&agent).unwrap().is_none());
         let err = partial.ensure_no_extra().unwrap_err().to_string();
         assert!(err.contains("unused witness row"), "{err}");
-        let _ = pins_owner;
     }
 
     #[test]
@@ -303,7 +308,6 @@ mod replay_sequence_tests {
                 .unwrap();
         let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
         let signed = include_bytes!("../../fixtures/chain184-batch-warm/transactions.bcs");
-        let mut state = WitnessState::new(root, 7, bytes).unwrap();
         let pins = TrustedPins {
             parent_version: 7,
             parent_root: root,
@@ -337,20 +341,158 @@ mod replay_sequence_tests {
             epoch: 0,
             height: 1,
         };
-        // Drop one shipped row that execution reads, then run the full adapter:
-        // the result must be an error at the boundary, never an observation.
-        let dropped = state.test_row_keys()[0].clone();
-        assert!(state.test_remove_row(&dropped));
-        let outcome = execute_batch(&state, signed, &pins, &context);
-        match outcome {
-            Err(err) => assert!(err.to_string().len() > 0),
-            Ok(observation) => {
-                panic!(
-                    "gapped witness yielded an observation with final_root {:?}",
-                    observation.final_root
-                )
-            }
-        }
+        // Establish the fixture condition from a cold run: the committed
+        // witness yields an observation, and every row it ships is read.
+        // Without that, a dropped row would say nothing about a read path.
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let intact = WitnessState::new(root, 7, bytes).unwrap();
+        execute_batch(&intact, signed, &pins, &context)
+            .expect("intact witness must yield an observation");
+        let shipped = intact.test_row_keys();
+        let read = intact.accessed_keys().unwrap();
+        assert_eq!(
+            read.len(),
+            shipped.len(),
+            "intact run must read every shipped row"
+        );
+        // Remove the agent account row the run above read. The adapter reads it
+        // before execution, so the gap surfaces as a witness read failure and
+        // is never taken for the authenticated absence the profile tolerates.
+        let dropped = {
+            use aptos_types::account_config::AccountResource;
+            StateKey::resource_typed::<AccountResource>(&pins.agent).unwrap()
+        };
+        assert!(shipped.contains(&dropped));
+        assert!(read.contains(&dropped));
+        let mut gapped = WitnessState::new(root, 7, bytes).unwrap();
+        assert!(gapped.test_remove_row(&dropped));
+        let error = match execute_batch(&gapped, signed, &pins, &context) {
+            Ok(observation) => panic!(
+                "gapped witness yielded an observation with final_root {:?}",
+                observation.final_root
+            ),
+            Err(error) => error,
+        };
+        // The rejection must be the omitted opening itself, not an unrelated
+        // failure that merely leaves the batch without an observation.
+        let chain = format!("{error:#}");
+        assert!(chain.contains("state witness"), "{chain}");
+        assert!(
+            !chain.contains("witness closure at the adapter boundary"),
+            "the pre-read rejection must not be attributed to the boundary: {chain}"
+        );
+        let missing = gapped.missing_keys().unwrap();
+        assert_eq!(missing.len(), 1, "only the dropped row must be recorded");
+        assert!(missing.contains(&dropped));
+        // The closure predicate the adapter boundary enforces rejects the same
+        // state, so no caller can treat this witness as closed.
+        let closure = gapped
+            .ensure_no_extra()
+            .expect_err("gapped witness must not be closed");
+        assert!(closure
+            .to_string()
+            .contains("state witness read was missing"));
+    }
+
+    /// The pre-read control above never reaches the adapter boundary, so it
+    /// cannot show the final closure check is load-bearing. This control drops
+    /// a row the adapter's own pre-execution reads never touch and that the VM
+    /// only reads as an OPTIONAL on-chain config: the VM environment fetches
+    /// `0x1::reconfiguration::Configuration` through
+    /// `fetch_config_and_update_hash`, whose `ConfigStorage` read discards the
+    /// storage error, so the missing opening is recorded but execution still
+    /// completes. Reaching the observation is exactly the failure the boundary
+    /// exists to stop, and with the boundary check deleted this same witness
+    /// returned an observation with the intact run's final root.
+    #[test]
+    fn a_missing_witness_after_pre_read_is_rejected_at_the_adapter_boundary() {
+        let _guard = crate::VERIFIER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root =
+            HashValue::from_hex("093ca30c7397760039de7f22b83946b4273a4684578219bf7d54eae3ed7ca9cc")
+                .unwrap();
+        let bytes = include_bytes!("../../fixtures/chain184-batch-warm/witness.bcs");
+        let signed = include_bytes!("../../fixtures/chain184-batch-warm/transactions.bcs");
+        let pins = TrustedPins {
+            parent_version: 7,
+            parent_root: root,
+            framework_digest: String::new(),
+            owner: "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
+                .parse()
+                .unwrap(),
+            agent: "0x248a89f0f79a4fd6ed52f3e499ac714ad914f527f1dfa0b8796f7d32074a7b83"
+                .parse()
+                .unwrap(),
+            payer: "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6"
+                .parse()
+                .unwrap(),
+            provider: "0x39d9a7a255787180cb5622312c506b265b7ca3d08d6591d61859736e67cbbb68"
+                .parse()
+                .unwrap(),
+            fee_holding: "0x14732031863ebd5cb0da03c2d7225bba2aa6b854a6eb338c75596fd2ebba676d"
+                .parse()
+                .unwrap(),
+            fixture_module_sha3: HashValue::from_hex(
+                "636a4b6dc78035598db6a98826057fc1320d229d004c188377867ddd22f21a21",
+            )
+            .unwrap(),
+            vault_module_sha3: HashValue::from_hex(
+                "5f3aa2f0b053318889ae756074a252a6ec2f019a7506ec3ba26c635dfd21f6fb",
+            )
+            .unwrap(),
+        };
+        let context = BatchContext {
+            instance: [0; 32],
+            epoch: 0,
+            height: 1,
+        };
+        let dropped = {
+            use aptos_types::on_chain_config::ConfigurationResource;
+            StateKey::on_chain_config::<ConfigurationResource>().unwrap()
+        };
+        // Fixture conditions, established from a cold run: the committed
+        // witness yields an observation, ships the dropped row, and the intact
+        // execution reads it. Without that, the removal below would say
+        // nothing about either a read path or a tolerated absence.
+        move_vm_runtime::RuntimeEnvironment::flush_verified_module_cache();
+        let intact = WitnessState::new(root, 7, bytes).unwrap();
+        execute_batch(&intact, signed, &pins, &context)
+            .expect("intact witness must yield an observation");
+        assert!(
+            intact.test_row_keys().contains(&dropped),
+            "fixture must ship the reconfiguration config row"
+        );
+        assert!(
+            intact.accessed_keys().unwrap().contains(&dropped),
+            "intact execution must read the reconfiguration config row"
+        );
+        let mut gapped = WitnessState::new(root, 7, bytes).unwrap();
+        assert!(gapped.test_remove_row(&dropped));
+        // The gap is outside the replay guard's pre-execution reads: both
+        // sender sequence rows still resolve, so the batch reaches execution
+        // instead of failing the way the control above fails.
+        assert_eq!(parent_sequence_of(&gapped, &pins.agent).unwrap(), None);
+        assert!(parent_sequence_of(&gapped, &pins.owner).unwrap().is_some());
+        assert!(gapped.missing_keys().unwrap().is_empty());
+        let error = match execute_batch(&gapped, signed, &pins, &context) {
+            Ok(observation) => panic!(
+                "gapped witness yielded an observation with final_root {:?}",
+                observation.final_root
+            ),
+            Err(error) => error,
+        };
+        // The rejection must carry the boundary context AND the omitted opening
+        // that the VM tolerated, not a pre-read or VM status failure.
+        let chain = format!("{error:#}");
+        assert!(
+            chain.contains("witness closure at the adapter boundary"),
+            "{chain}"
+        );
+        assert!(chain.contains("state witness read was missing"), "{chain}");
+        let missing = gapped.missing_keys().unwrap();
+        assert_eq!(missing.len(), 1, "only the dropped row must be recorded");
+        assert!(missing.contains(&dropped));
     }
 
     #[test]
@@ -719,19 +861,20 @@ fn reject_profile_writes(outputs: &[TransactionOutput]) -> Result<()> {
     Ok(())
 }
 
+const RETAINED_ALPHA: &str = "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100";
+
 /// Validate both conversion directions and hook absence on each state boundary.
 /// Returned table keys are then forbidden in each output write set.
 fn checked_conversion_keys(
     state: &impl TStateView<Key = StateKey>,
     owner: AccountAddress,
+    alpha: AccountAddress,
 ) -> Result<[StateKey; 2]> {
     use aptos_types::{
         account_config::{ObjectGroupResource, TypeInfoResource},
         state_store::table::TableHandle,
     };
     use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
-    let alpha: AccountAddress =
-        "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
     ensure!(
         super::chain184_sparse_alpha::paired_metadata(
             state,
@@ -741,10 +884,11 @@ fn checked_conversion_keys(
         )? == Some(AccountAddress::TEN),
         "TAO conversion mapping changed"
     );
+    let found =
+        super::chain184_sparse_alpha::paired_metadata(state, &owner, "fixture_alpha", "Alpha")?;
     ensure!(
-        super::chain184_sparse_alpha::paired_metadata(state, &owner, "fixture_alpha", "Alpha")?
-            == Some(alpha),
-        "Alpha conversion mapping changed"
+        found == Some(alpha),
+        "Alpha conversion mapping changed: pinned {alpha:x}, found {found:?}"
     );
     let map_key = StateKey::resource(
         &AccountAddress::ONE,
@@ -809,6 +953,7 @@ fn reject_tao_authority_writes(
     expected_burn: u64,
     expected_alpha_increase: u64,
     conversion_keys: &[StateKey],
+    alpha_addr: AccountAddress,
 ) -> Result<()> {
     use aptos_types::{
         account_config::ObjectGroupResource, state_store::state_key::inner::StateKeyInner,
@@ -833,8 +978,6 @@ fn reject_tao_authority_writes(
     .collect::<Result<_, _>>()?;
     let metadata_key =
         StateKey::resource_group(&AccountAddress::TEN, &ObjectGroupResource::struct_tag());
-    let alpha_addr: AccountAddress =
-        "0xc91c5d4e02974d0926718d27587abca25253026a208d8a08671b14db3dd50100".parse()?;
     let alpha_key = StateKey::resource_group(&alpha_addr, &ObjectGroupResource::struct_tag());
     let refs: StructTag = "0x1::coin::PairedFungibleAssetRefs".parse()?;
     let supply: StructTag = "0x1::fungible_asset::ConcurrentSupply".parse()?;
@@ -951,7 +1094,40 @@ pub fn execute_batch(
     pins: &TrustedPins,
     context: &BatchContext,
 ) -> Result<BatchObservation> {
-    execute_batch_inner(witness, signed_bcs, pins, context, None)
+    execute_batch_inner(
+        witness,
+        signed_bcs,
+        pins,
+        context,
+        None,
+        RETAINED_ALPHA.parse()?,
+    )
+}
+
+/// Host diagnostics for the public test seed 00..1f. Neither normal execution
+/// nor the guest selects this identity from witness data.
+#[cfg(all(feature = "local-batch-fixtures", not(target_os = "zkvm")))]
+pub fn execute_fixture_batch(
+    witness: &WitnessState,
+    signed_bcs: &[u8],
+    pins: &TrustedPins,
+    context: &BatchContext,
+) -> Result<BatchObservation> {
+    ensure!(
+        pins.owner.to_hex_literal()
+            == "0x8874d5a0fa6e394c46f709b26157efdb7d69a7e928a490b6a30ed74b14cf7985"
+            && pins.payer.to_hex_literal()
+                == "0xebbc6aa94b99b4ba8e3cbf56bc19530d121acd4badb00e5bf81d6015c3d5ec82",
+        "wrong diagnostic fixture identity"
+    );
+    execute_batch_inner(
+        witness,
+        signed_bcs,
+        pins,
+        context,
+        None,
+        "0xfc6a8bc59eb9979d5e1fb4d02af086cd791c7e01466b6af2c98bbf2e09e4184c".parse()?,
+    )
 }
 
 /// Diagnostic only: the caller assumes authenticated parent modules passed
@@ -964,7 +1140,14 @@ pub fn execute_batch_assuming_verified_parent(
     context: &BatchContext,
     identity: move_vm_runtime::VerifierIdentity,
 ) -> Result<BatchObservation> {
-    execute_batch_inner(witness, signed_bcs, pins, context, Some(identity))
+    execute_batch_inner(
+        witness,
+        signed_bcs,
+        pins,
+        context,
+        Some(identity),
+        RETAINED_ALPHA.parse()?,
+    )
 }
 
 #[cfg(any(test, all(target_os = "zkvm", target_arch = "riscv64")))]
@@ -978,6 +1161,7 @@ fn execute_batch_inner(
     pins: &TrustedPins,
     context: &BatchContext,
     assumption: Option<DiagnosticIdentity>,
+    alpha: AccountAddress,
 ) -> Result<BatchObservation> {
     ensure!(
         witness.version() == pins.parent_version && witness.root() == pins.parent_root,
@@ -1132,7 +1316,7 @@ fn execute_batch_inner(
     reject_profile_writes(&outputs)?;
     let roots = witness.roots_after(&outputs)?;
     let mut state = CumulativeOverlay::new(witness);
-    let conversion_keys = checked_conversion_keys(&state, pins.owner)?;
+    let conversion_keys = checked_conversion_keys(&state, pins.owner, alpha)?;
     let mut fees = Vec::with_capacity(txns.len());
     let mut alpha_effects = Vec::with_capacity(txns.len());
     let mut capability_expirations = Vec::with_capacity(txns.len());
@@ -1172,6 +1356,7 @@ fn execute_batch_inner(
             expected_burn,
             expected_alpha_increase,
             &conversion_keys,
+            alpha,
         )?;
         let status = &statuses[index];
         let before = typed_grant(&state, pins, &payment_states[index])?;
@@ -1198,7 +1383,7 @@ fn execute_batch_inner(
                 &mut withdrawal,
             )?;
             ensure!(
-                checked_conversion_keys(&state, pins.owner)? == conversion_keys,
+                checked_conversion_keys(&state, pins.owner, alpha)? == conversion_keys,
                 "conversion keys changed"
             );
             continue;
@@ -1331,7 +1516,7 @@ fn execute_batch_inner(
         });
         state.apply(output)?;
         ensure!(
-            checked_conversion_keys(&state, pins.owner)? == conversion_keys,
+            checked_conversion_keys(&state, pins.owner, alpha)? == conversion_keys,
             "conversion keys changed"
         );
         payment_states.push(payment_state(&state, pins)?);
@@ -1553,6 +1738,22 @@ mod tao_authority_guard_tests {
     };
     use move_core_types::{language_storage::StructTag, move_resource::MoveStructType};
 
+    fn reject_tao_authority_writes(
+        state: &impl TStateView<Key = StateKey>,
+        output: &TransactionOutput,
+        burn: u64,
+        increase: u64,
+        keys: &[StateKey],
+    ) -> Result<()> {
+        super::reject_tao_authority_writes(
+            state,
+            output,
+            burn,
+            increase,
+            keys,
+            RETAINED_ALPHA.parse()?,
+        )
+    }
     fn output(key: StateKey, op: WriteOp) -> TransactionOutput {
         TransactionOutput::new_success_with_write_set(WriteSet::new(vec![(key, op)]).unwrap())
     }
@@ -1775,7 +1976,11 @@ mod tao_authority_guard_tests {
             );
         }
         let check = |values: StateSnapshot| {
-            checked_conversion_keys(&InMemoryStateStore::new_with_state_values(values), owner)
+            checked_conversion_keys(
+                &InMemoryStateStore::new_with_state_values(values),
+                owner,
+                RETAINED_ALPHA.parse().unwrap(),
+            )
         };
         let actual_keys = check(values.clone()).unwrap();
         let expected_keys = [

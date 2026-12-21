@@ -68,7 +68,7 @@ fn main() -> Result<()> {
         args.as_slice()
     else {
         bail!(
-            "usage: chain184_batch_fixture GENESIS DEPOSIT_INPUT SETUP_TXS SENDER_KEY SPONSOR_KEY OUT_DIR COUNT ABORT_INDEX(-1 for none) WITHDRAW(0 to disable) EXPIRY_SECS"
+            "usage: chain184_prepared_batch_fixture GENESIS DEPOSIT_INPUT SETUP_TXS SENDER_KEY SPONSOR_KEY OUT_DIR COUNT ABORT_INDEX(-1 for none) WITHDRAW(0 to disable) EXPIRY_SECS"
         );
     };
     let count: usize = count.parse().context("bad COUNT")?;
@@ -88,9 +88,16 @@ fn main() -> Result<()> {
     // the same 0x1::tao_withdraw::withdraw shape as the retained lineage.
     let withdraw_amount = 40_000u64;
     let withdraw_beneficiary = vec![1u8; 32];
+    let diagnostic = cfg!(feature = "local-batch-fixtures")
+        && std::env::var("RANVIER_CHAIN184_TESTLINEAGE").as_deref() == Ok("1");
+    let genesis_pin = if diagnostic {
+        "8c03d140dc9c2123d2922dea22b2150734f96e15535ade82ce2e27f8bd8c65f9"
+    } else {
+        GENESIS_SHA3
+    };
     let genesis_bytes = fs::read(genesis_path)?;
     ensure!(
-        format!("{:x}", HashValue::sha3_256_of(&genesis_bytes)) == GENESIS_SHA3,
+        format!("{:x}", HashValue::sha3_256_of(&genesis_bytes)) == genesis_pin,
         "unexpected genesis bytes"
     );
     let genesis: Parent = bcs::from_bytes(&genesis_bytes)?;
@@ -115,11 +122,20 @@ fn main() -> Result<()> {
     );
     let sender = account(Path::new(sender_key))?;
     let sponsor = account(Path::new(sponsor_key))?;
+    let (owner_pin, payer_pin) = if diagnostic {
+        (
+            "0x8874d5a0fa6e394c46f709b26157efdb7d69a7e928a490b6a30ed74b14cf7985",
+            "0xebbc6aa94b99b4ba8e3cbf56bc19530d121acd4badb00e5bf81d6015c3d5ec82",
+        )
+    } else {
+        (
+            "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554",
+            "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+        )
+    };
     ensure!(
-        sender.address().to_hex_literal()
-            == "0x76aaf2a5d183ad4395350f5e5c36908947caacea260d384e9348b9656419e554"
-            && sponsor.address().to_hex_literal()
-                == "0x9c385f8b49554d39896d49f162459554c20cc1bf64a609d7333d77bbaf54d3c6",
+        sender.address().to_hex_literal() == owner_pin
+            && sponsor.address().to_hex_literal() == payer_pin,
         "wrong local signers"
     );
     // Agent and provider use the deterministic tao_genesis fixture keys, as in
@@ -192,8 +208,10 @@ fn main() -> Result<()> {
         ..Default::default()
     })?;
     let setup_txs: Vec<SignedTransaction> = bcs::from_bytes(&fs::read(setup_tx_path)?)?;
-    let aptos_types::transaction::TransactionPayload::EntryFunction(upgrade) =
-        setup_txs[0].payload()
+    let aptos_types::transaction::TransactionPayload::EntryFunction(upgrade) = setup_txs
+        .first()
+        .context("empty setup transactions")?
+        .payload()
     else {
         bail!("setup publish transaction missing")
     };
