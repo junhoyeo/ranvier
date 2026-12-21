@@ -1,0 +1,30 @@
+# Install this site block through the host's Caddy configuration mechanism.
+# Replace both example names with canonical public DNS names before validation.
+engine.example {
+	# Caddy obtains and renews TLS certificates for this hostname.
+	encode zstd gzip
+
+	# Never configure an access log for this gateway: URLs may accidentally
+	# contain bearer material, and request bodies may contain raw signatures.
+	log {
+		output discard
+	}
+
+	@api path /api/v1/*
+	handle @api {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy 127.0.0.1:29815 {
+			# Deliberately do not pass the public Host to the loopback listener.
+			header_up Host 127.0.0.1:29815
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Host {host}
+		}
+	}
+
+	# No dashboard, reserve/Anvil RPC, catch-all API, or static file exposure.
+	handle {
+		respond "not found" 404
+	}
+}

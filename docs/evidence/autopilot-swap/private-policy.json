@@ -1,0 +1,153 @@
+{
+  "scope": "Private single-authority Subtensor test chain. Block 512 covers the worker registration and settlement. Storage proofs cover both sides of this test market and its contract code.",
+  "genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "runtimeWasmSha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "nodeSha256": "fb44b7106507a51d1d13047ac7eb33b60a586e275854bf9b801c0e93fb27942c",
+  "archiveSha256": "3348c4b0c41b67a4b1639b2cfd4544e5938f134547d1ab1b24c298cefbcbe948",
+  "runs": [
+    {
+      "path": "archive",
+      "status": "included-private",
+      "chainId": 42,
+      "runtime": 498,
+      "kind": "policy",
+      "transaction": "0x319e85c2ae11ac457a88cc3add6f3d8fe71146ff1ae4ac9b631a536cc1418c33",
+      "verifier": "0xc01ee7f10ea4af4673cfff62710e1d7792aba8f3",
+      "registry": "0x970951a12f975e6762482aca81e57d5a2a4e73f4",
+      "programKey": "0x00d4ec2fc1f2f6ced747e63944892dbc782cd62a8dea6e9e0f3c4062c27cf31d",
+      "id": "0x3199e592a96c0fb5eac07bb89da96031419bf13ab3616f6297fabd8dab5e60e8",
+      "statementSha256": "00354b09305cd20c746d31db1ab214c399e5914e6d720e4d357459f16c5e3c86",
+      "blockHash": "0x8f87ac80b1d56a12942ddecd324107d3b2775265149da1947f56235721ad207d",
+      "block": 14,
+      "txHash": "0x61260af2e6522926b4deadf10276c803a1fd428c7ced8d536d5335de016cf8a0",
+      "gasUsed": 274652,
+      "event": {
+        "address": "0x970951a12f975e6762482aca81e57d5a2a4e73f4",
+        "topics": [
+          "0xb24d3783539347a75bcf6160ad352f66dbf19b30b609ac584f7bfd1f186621e9",
+          "0x00d4ec2fc1f2f6ced747e63944892dbc782cd62a8dea6e9e0f3c4062c27cf31d",
+          "0x3199e592a96c0fb5eac07bb89da96031419bf13ab3616f6297fabd8dab5e60e8",
+          "0x00354b09305cd20c746d31db1ab214c399e5914e6d720e4d357459f16c5e3c86"
+        ],
+        "data": "0x",
+        "blockHash": "0x8f87ac80b1d56a12942ddecd324107d3b2775265149da1947f56235721ad207d",
+        "blockNumber": "0xe",
+        "transactionHash": "0x61260af2e6522926b4deadf10276c803a1fd428c7ced8d536d5335de016cf8a0",
+        "transactionIndex": "0x0",
+        "logIndex": "0x0",
+        "transactionLogIndex": "0x0",
+        "removed": false
+      }
+    },
+    {
+      "path": "worker",
+      "status": "included-private",
+      "chainId": 42,
+      "runtime": 498,
+      "kind": "policy",
+      "transaction": "0x319e85c2ae11ac457a88cc3add6f3d8fe71146ff1ae4ac9b631a536cc1418c33",
+      "verifier": "0x962c0940d72e7db6c9a5f81f1ca87d8db2b82a23",
+      "registry": "0x5cc307268a1393ab9a764a20dace848ab8275c46",
+      "programKey": "0x00d4ec2fc1f2f6ced747e63944892dbc782cd62a8dea6e9e0f3c4062c27cf31d",
+      "id": "0x3199e592a96c0fb5eac07bb89da96031419bf13ab3616f6297fabd8dab5e60e8",
+      "statementSha256": "00354b09305cd20c746d31db1ab214c399e5914e6d720e4d357459f16c5e3c86",
+      "blockHash": "0x5536fb7eca180ec238d6fa84988eff01875bb1657be1a77fcef0855a11f83c3e",
+      "block": 32,
+      "txHash": "0x7a2068baffdf98c61c38a9136eedc966ed129127e1b3eb23d3ee5ff0fea21e3b",
+      "gasUsed": 274652,
+      "event": {
+        "address": "0x5cc307268a1393ab9a764a20dace848ab8275c46",
+        "topics": [
+          "0xb24d3783539347a75bcf6160ad352f66dbf19b30b609ac584f7bfd1f186621e9",
+          "0x00d4ec2fc1f2f6ced747e63944892dbc782cd62a8dea6e9e0f3c4062c27cf31d",
+          "0x3199e592a96c0fb5eac07bb89da96031419bf13ab3616f6297fabd8dab5e60e8",
+          "0x00354b09305cd20c746d31db1ab214c399e5914e6d720e4d357459f16c5e3c86"
+        ],
+        "data": "0x",
+        "blockHash": "0x5536fb7eca180ec238d6fa84988eff01875bb1657be1a77fcef0855a11f83c3e",
+        "blockNumber": "0x20",
+        "transactionHash": "0x7a2068baffdf98c61c38a9136eedc966ed129127e1b3eb23d3ee5ff0fea21e3b",
+        "transactionIndex": "0x0",
+        "logIndex": "0x0",
+        "transactionLogIndex": "0x0",
+        "removed": false
+      }
+    }
+  ],
+  "settlement": {
+    "status": "settled-private",
+    "chainId": 42,
+    "runtime": 498,
+    "kind": "policy",
+    "market": "0x867fb76ba206040ea09e73f38eda307413d4966f",
+    "registry": "0x5cc307268a1393ab9a764a20dace848ab8275c46",
+    "txHash": "0x2ca2febf03bb7a7089f4f3204a181516696928f3520f9581705f4fced4677380",
+    "transaction": "0x319e85c2ae11ac457a88cc3add6f3d8fe71146ff1ae4ac9b631a536cc1418c33",
+    "statementSha256": "00354b09305cd20c746d31db1ab214c399e5914e6d720e4d357459f16c5e3c86",
+    "block": 290,
+    "blockHash": "0xba0c933e414eb8c78148dcc064754e2f8dad1091170b0518336179b538ad9534",
+    "gasUsed": 70297,
+    "balances": {
+      "usdc": 19900000000,
+      "btc": 6124937,
+      "epoch": 1,
+      "actionNonce": 1,
+      "used": 100
+    },
+    "makerBalances": {
+      "usdc": 100000000,
+      "btc": 29875063
+    },
+    "event": {
+      "address": "0x867fb76ba206040ea09e73f38eda307413d4966f",
+      "topics": [
+        "0xf5591160ed1c5cda9ebf0ee9f7f8caf600a1cbfa098dd101365c9e4a44e98e5b",
+        "0x3199e592a96c0fb5eac07bb89da96031419bf13ab3616f6297fabd8dab5e60e8",
+        "0x00354b09305cd20c746d31db1ab214c399e5914e6d720e4d357459f16c5e3c86"
+      ],
+      "data": "0x0000000000000000000000000000000000000000000000000000000005f5e100000000000000000000000000000000000000000000000000000000000001e809",
+      "blockHash": "0xba0c933e414eb8c78148dcc064754e2f8dad1091170b0518336179b538ad9534",
+      "blockNumber": "0x122",
+      "transactionHash": "0x2ca2febf03bb7a7089f4f3204a181516696928f3520f9581705f4fced4677380",
+      "transactionIndex": "0x0",
+      "logIndex": "0x0",
+      "transactionLogIndex": "0x0",
+      "removed": false
+    },
+    "inputSha256": "b922fcc528b3e533571bedebe53260890e4b1f498c70feee984f132d14814d0e",
+    "deployment": "0xa4eb3cca20be9ad010fef85f9bf817df89ceb6b1d5536f63501a9a6e12bcced5",
+    "openEpoch": "0x2deed699eb920a24d9c3a0e5fc73081120d551407168fd18a6cda2c7eeb9f636"
+  },
+  "finality": {
+    "registry": {
+      "transaction": "0x7a2068baffdf98c61c38a9136eedc966ed129127e1b3eb23d3ee5ff0fea21e3b",
+      "blockHash": "0x0acbe7c0133d7e7c8b78cb793c191950fa23eeaeaa35f7678e6f9dda8ae564ef",
+      "stateRoot": "0xe85191a90ec7818ea0d624409eb5e4c58ede5f9fae3905a2e68480edcbba6242"
+    },
+    "market": {
+      "transaction": "0x2ca2febf03bb7a7089f4f3204a181516696928f3520f9581705f4fced4677380",
+      "blockHash": "0x16297aa87b83243b28f64cdbef91ac877c3236fcb597c46bc3b65b09a4cc7a08",
+      "stateRoot": "0x26e93d2d8d890604322e9e8f83b4b19664cab98908f2baa99c161619c4724f45"
+    },
+    "number": 512,
+    "checkpoint": "0xbc8c8f6f204941c9c5a802bfc2e356f834de68f22303f1cf29a8651a3b7ba1fa",
+    "exportSha256": "3ec78a4c77c0e067d4896e9428e03943961f2c65375947d35874605ab54b790f",
+    "marketProof": {
+      "balances": {
+        "btc": 6124937,
+        "usdc": 19900000000
+      },
+      "codeSha256": {
+        "market": "8838706993a910c568ec8b9b86ce7105fcc81396dd55a2206bed0ff8c519a056",
+        "registry": "a43e44adaba2da24d1d146884a40dc8c0c0be4f9762b66ee05e5ea44e82e6d3e",
+        "verifier": "25d380eebcdcc05c2aede376985f46f5a8607b51e24ff197c0f207006fef5d34"
+      },
+      "makerBalances": {
+        "btc": 29875063,
+        "usdc": 100000000
+      },
+      "marketStateRoot": "0x26e93d2d8d890604322e9e8f83b4b19664cab98908f2baa99c161619c4724f45",
+      "registryStateRoot": "0xe85191a90ec7818ea0d624409eb5e4c58ede5f9fae3905a2e68480edcbba6242"
+    }
+  }
+}

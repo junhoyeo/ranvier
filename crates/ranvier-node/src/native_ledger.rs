@@ -60,6 +60,50 @@ pub struct CapturedWitness {
     pub bytes: Vec<u8>,
 }
 
+/// Portable evidence for one ordinary native-ledger execution.
+///
+/// This is deliberately not a v3 sparse request: it preserves the complete
+/// canonical parent, native batch (including signed transactions), and exact
+/// VM output vector that the coordinator executed. Consumers still need to
+/// authenticate the parent head and replay it under their own profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeExecutionWitnessV1 {
+    tag: [u8; 8],
+    pub parent_bcs: Vec<u8>,
+    pub batch_bcs: Vec<u8>,
+    pub outputs_bcs: Vec<u8>,
+}
+
+const NATIVE_EXECUTION_WITNESS_V1: [u8; 8] = *b"RVNWIT01";
+
+impl NativeExecutionWitnessV1 {
+    fn new(parent_bcs: Vec<u8>, batch_bcs: Vec<u8>, outputs_bcs: Vec<u8>) -> Self {
+        Self {
+            tag: NATIVE_EXECUTION_WITNESS_V1,
+            parent_bcs,
+            batch_bcs,
+            outputs_bcs,
+        }
+    }
+
+    /// Decode only the versioned native witness format; callers must still
+    /// bind it to a trusted ledger head and independently replay it.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let witness: Self = bcs::from_bytes(bytes)?;
+        ensure!(
+            witness.tag == NATIVE_EXECUTION_WITNESS_V1 && bcs::to_bytes(&witness)? == bytes,
+            "invalid canonical native execution witness"
+        );
+        ensure!(
+            !witness.parent_bcs.is_empty()
+                && !witness.batch_bcs.is_empty()
+                && !witness.outputs_bcs.is_empty(),
+            "empty native execution witness frame"
+        );
+        Ok(witness)
+    }
+}
+
 // Detect accidental changes to the stored capture or receipt. This is not
 // authentication; consumers must pin the spec and verify the witness and head.
 fn capture_checksum(witness: &CapturedWitness, receipt: &Receipt) -> Result<String> {
@@ -73,6 +117,59 @@ fn capture_checksum(witness: &CapturedWitness, receipt: &Receipt) -> Result<Stri
         receipt,
     ))?;
     Ok(wire::batch_digest(&bytes))
+}
+
+fn native_execution_witness(
+    parent_bcs: Vec<u8>,
+    batch_bcs: Vec<u8>,
+    receipt: &Receipt,
+    execution_spec_id: &str,
+) -> Result<CapturedWitness> {
+    let bytes = bcs::to_bytes(&NativeExecutionWitnessV1::new(
+        parent_bcs,
+        batch_bcs,
+        receipt.outputs_bcs.clone(),
+    ))?;
+    Ok(CapturedWitness {
+        parent_version: receipt.parent.version,
+        parent_root: receipt.parent.state_root.clone(),
+        batch_digest: receipt.batch_digest.clone(),
+        execution_spec_id: execution_spec_id.into(),
+        bytes,
+    })
+}
+
+fn check_native_execution_witness(
+    witness: &CapturedWitness,
+    receipt: &Receipt,
+    expected_spec_id: &str,
+    domain: &str,
+) -> Result<()> {
+    if !witness.bytes.starts_with(&NATIVE_EXECUTION_WITNESS_V1) {
+        // Preserve retrieval of older optional capture formats. New normal
+        // executions always use the self-describing format above.
+        return Ok(());
+    }
+    let captured = NativeExecutionWitnessV1::decode(&witness.bytes)?;
+    let (parent_version, parent_root) = match chain184_wallet::ledger_instance(domain)? {
+        Some(instance) => {
+            let parent = chain184_wallet::decode_snapshot(&captured.parent_bcs, &instance)?;
+            (parent.version, parent.root)
+        }
+        None => {
+            let parent = wire::decode_snapshot(&captured.parent_bcs)?;
+            (parent.version, parent.root)
+        }
+    };
+    ensure!(
+        witness.execution_spec_id == expected_spec_id
+            && parent_version == receipt.parent.version
+            && parent_root == receipt.parent.state_root
+            && wire::batch_digest(&captured.batch_bcs) == receipt.batch_digest
+            && captured.outputs_bcs == receipt.outputs_bcs,
+        "native execution witness does not match receipt"
+    );
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -404,6 +501,12 @@ impl Ledger {
                 && capture_checksum(&witness, &receipt)? == digest,
             "corrupt committed witness"
         );
+        check_native_execution_witness(
+            &witness,
+            &receipt,
+            build_id(&self.anchor.domain)?,
+            &self.anchor.domain,
+        )?;
         Ok(WitnessLookup::Captured(witness))
     }
 
@@ -434,14 +537,11 @@ impl Ledger {
         );
         let parent = snapshot.head;
         ensure!(parent == *expected, "stale native parent");
+        let parent_bcs = snapshot.parent.bytes().to_vec();
         let out = match chain184_wallet::ledger_instance(&self.anchor.domain)? {
-            Some(instance) => chain184_wallet::execute_native(
-                snapshot.parent.bytes(),
-                batch,
-                &instance,
-                mode,
-                workers,
-            )?,
+            Some(instance) => {
+                chain184_wallet::execute_native(&parent_bcs, batch, &instance, mode, workers)?
+            }
             None => {
                 let out = snapshot.parent.execute(batch, mode, workers)?;
                 ranvier_aptos_executor::profile::validate_ledger_domain(
@@ -478,13 +578,19 @@ impl Ledger {
             outputs_digest: out.outputs_digest,
             outputs_bcs: out.outputs_bcs,
         };
+        let witness = native_execution_witness(
+            parent_bcs,
+            batch.to_vec(),
+            &receipt,
+            build_id(&self.anchor.domain)?,
+        )?;
         Ok(Prepared {
             anchor: self.anchor.clone(),
             receipt,
             batch: batch.into(),
             changes: out.changes,
             execution_us: out.execution_us,
-            witness: None,
+            witness: Some(witness),
         })
     }
 
@@ -546,6 +652,12 @@ impl Ledger {
                     && !witness.bytes.is_empty(),
                 "invalid captured witness binding"
             );
+            check_native_execution_witness(
+                &witness,
+                &receipt,
+                build_id(&self.anchor.domain)?,
+                &self.anchor.domain,
+            )?;
             // The first capture installs the schema in the same transaction as
             // its receipt, so ordinary opens never need a writer transaction.
             if !witness_storage_ready(&tx)? {

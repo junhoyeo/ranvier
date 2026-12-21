@@ -1,0 +1,43 @@
+# Install as /etc/systemd/system/ranvier-wallet-gateway.service.
+#
+# This is a private test-asset gateway. It binds its HTTP API and local test
+# RPC only to loopback; Caddy is the sole TLS-facing process.
+[Unit]
+Description=Ranvier wallet-session gateway (private test assets)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ranvier
+Group=ranvier
+WorkingDirectory=/opt/ranvier
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/opt/ranvier/bin:/usr/local/bin:/usr/bin:/bin
+StateDirectory=ranvier
+StateDirectoryMode=0700
+KillMode=mixed
+# The checkout's prebuilt Python/ethers runtime must already exist. Do not
+# create virtualenvs or install packages from this unit.
+ExecStart=/opt/ranvier/.venv/bin/python3 tools/autopilot/stack.py --wallet-origin https://site.example --audience https://engine.example --data /var/lib/ranvier --api-port 29815 --rpc-port 18547 --capacity 8
+# Optional repeatable allow-list entries belong in the drop-in shown in README.
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/ranvier
+
+[Install]
+WantedBy=multi-user.target

@@ -57,6 +57,7 @@ use sp_core::{
 };
 use sp_trie::{LayoutV0, LayoutV1, TrieConfiguration};
 use std::collections::{HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
 const RELEASE_SHA256: &str = "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e";
@@ -73,18 +74,41 @@ fn unhex(s: &str) -> Vec<u8> {
     hex::decode(s.trim_start_matches("0x")).unwrap()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn fixture_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")
         .join(name)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn fixture_bytes(name: &str) -> Vec<u8> {
     std::fs::read(fixture_path(name)).unwrap()
 }
 
 fn fixture_str(name: &str) -> String {
     String::from_utf8(fixture_bytes(name)).unwrap()
+}
+
+/// Returns the pinned spec-498 runtime bytes after the caller has selected the
+/// fixed qualification profile. This is deliberately not caller-controlled:
+/// browser adapters use it only to expand the compact `@spec-498` proof node.
+#[cfg(target_arch = "wasm32")]
+pub fn spec_498_runtime_node() -> Vec<u8> {
+    fixture_bytes("subtensor.wasm")
+}
+
+/// The browser verifier carries the two immutable spec-498 anchors in its
+/// module, so verification never performs a filesystem read or accepts a
+/// caller-provided genesis/runtime substitute. Native qualification continues
+/// to load the same checked fixtures from disk.
+#[cfg(target_arch = "wasm32")]
+fn fixture_bytes(name: &str) -> Vec<u8> {
+    match name {
+        "subtensor.wasm" => include_bytes!("../fixtures/subtensor.wasm").to_vec(),
+        "genesis-top.json" => include_bytes!("../fixtures/genesis-top.json").to_vec(),
+        _ => panic!("unknown immutable finality fixture"),
+    }
 }
 
 /// Decode one `Compact<u64>` and require the canonical re-encoding.

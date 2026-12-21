@@ -1,0 +1,67 @@
+{
+  "domain": {
+    "name": "Ranvier Autopilot",
+    "version": "1",
+    "chainId": 1,
+    "salt": "0x6f39b3f35e42d84e1b1f9d8b1a449449bfcfdb6e26a6fdc906d0ecbd907e5df8"
+  },
+  "types": {
+    "Mandate": [
+      {
+        "name": "owner",
+        "type": "address"
+      },
+      {
+        "name": "agent",
+        "type": "bytes32"
+      },
+      {
+        "name": "vaultModule",
+        "type": "bytes32"
+      },
+      {
+        "name": "action",
+        "type": "string"
+      },
+      {
+        "name": "market",
+        "type": "string"
+      },
+      {
+        "name": "budgetUSDC",
+        "type": "uint64"
+      },
+      {
+        "name": "perTradeUSDC",
+        "type": "uint64"
+      },
+      {
+        "name": "slippageBps",
+        "type": "uint64"
+      },
+      {
+        "name": "expiresAt",
+        "type": "uint64"
+      },
+      {
+        "name": "nonce",
+        "type": "uint64"
+      }
+    ]
+  },
+  "primaryType": "Mandate",
+  "message": {
+    "owner": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+    "agent": "0x0000000000000000000000000000000000000000000000000000000000000b0b",
+    "vaultModule": "0x0000000000000000000000000000000000000000000000000000000000005a17",
+    "action": "Grant",
+    "market": "FlowX tUSDC/tBTC 0.05%",
+    "budgetUSDC": "1000",
+    "perTradeUSDC": "100",
+    "slippageBps": "50",
+    "expiresAt": "1900000000",
+    "nonce": "7"
+  },
+  "digest": "0xe9f37bab6106b520eba91b439bf7556a813d7d12b3bad511548bce1afc94e735",
+  "signature": "0xc81da5009974220d14adf0606502ff62c87399c385adf271adf9a307a1437cd2679f6c6bef62cfa31aab65f9ee1a44670080ee6e6691d537328eae0b1846648f1c"
+}

@@ -4,6 +4,7 @@ module flowx_clmm::pool {
     use std::signer;
     use std::vector;
     use std::bcs;
+    use std::option::{Self, Option};
     use aptos_framework::account;
     use aptos_framework::fungible_asset::{Self, Metadata};
     use aptos_framework::object::{Self, ExtendRef, Object};
@@ -40,6 +41,7 @@ module flowx_clmm::pool {
     const E_NOT_LISTED: u64 = 13;
     const E_NOT_ADMIN: u64 = 14;
     const E_NON_CANONICAL_PAIR: u64 = 15;
+    const E_PROTECTED_POOL: u64 = 16;
 
     struct AssetPolicy has key { approved: vector<address>, registry_cap: account::SignerCapability }
 
@@ -66,6 +68,7 @@ module flowx_clmm::pool {
         lower: I32,
         upper: I32,
         accounting: State,
+        protected: bool,
     }
 
     struct Pool has key {
@@ -86,11 +89,46 @@ module flowx_clmm::pool {
         observation_index: u64,
         observation_cardinality: u64,
         observation_cardinality_next: u64,
+        // `some(address)` denotes the single resource-account signer which
+        // may create, modify, or collect the sole protected seed position.
+        // Ordinary pools retain `none()` and their original public behavior.
+        protected_owner: Option<address>,
+        protected_swappers: vector<address>,
     }
 
     public fun create(
         creator: &signer, asset_x: Object<Metadata>, asset_y: Object<Metadata>,
         fee_rate: u64, tick_spacing: u32, sqrt_price: u128,
+    ): Object<Pool> acquires AssetPolicy {
+        create_inner(creator, asset_x, asset_y, fee_rate, tick_spacing, sqrt_price, option::none(), timestamp::now_seconds())
+    }
+
+    /// Create a pool whose LP surface is available only to `protected_owner`.
+    /// The address must be a resource account with no externally-held key.
+    /// This is deliberately a separate opt-in constructor: legacy FlowX mode
+    /// stays permissionless and its ABI stays unchanged.
+    public fun create_protected(
+        creator: &signer, asset_x: Object<Metadata>, asset_y: Object<Metadata>,
+        fee_rate: u64, tick_spacing: u32, sqrt_price: u128, protected_owner: address,
+    ): Object<Pool> acquires AssetPolicy {
+        assert!(signer::address_of(creator) == protected_owner, E_PROTECTED_POOL);
+        create_inner(creator, asset_x, asset_y, fee_rate, tick_spacing, sqrt_price, option::some(protected_owner), timestamp::now_seconds())
+    }
+
+    /// Explicit-clock counterpart used by a proven native execution profile.
+    /// Its caller owns the protected resource account, so no wall-clock value
+    /// can influence a protected market transition.
+    public fun create_protected_at(
+        creator: &signer, asset_x: Object<Metadata>, asset_y: Object<Metadata>, fee_rate: u64,
+        tick_spacing: u32, sqrt_price: u128, protected_owner: address, timestamp_s: u64,
+    ): Object<Pool> acquires AssetPolicy {
+        assert!(signer::address_of(creator) == protected_owner, E_PROTECTED_POOL);
+        create_inner(creator, asset_x, asset_y, fee_rate, tick_spacing, sqrt_price, option::some(protected_owner), timestamp_s)
+    }
+
+    fun create_inner(
+        creator: &signer, asset_x: Object<Metadata>, asset_y: Object<Metadata>,
+        fee_rate: u64, tick_spacing: u32, sqrt_price: u128, protected_owner: Option<address>, timestamp_s: u64,
     ): Object<Pool> acquires AssetPolicy {
         let expected_spacing = validate_pair_and_tier(asset_x, asset_y, fee_rate);
         let x_address = object::object_address(&asset_x);
@@ -112,7 +150,7 @@ module flowx_clmm::pool {
         let pool_signer = object::generate_signer(&constructor);
         let signer_ref = object::generate_extend_ref(&constructor);
         let observations = vector::empty<Observation>();
-        let (cardinality, cardinality_next) = oracle::initialize(&mut observations, timestamp::now_seconds());
+        let (cardinality, cardinality_next) = oracle::initialize(&mut observations, timestamp_s);
         move_to(&pool_signer, Pool {
             signer_ref, asset_x, asset_y, fee_rate, tick_spacing,
             max_liquidity_per_tick: tick::tick_spacing_to_max_liquidity_per_tick(tick_spacing),
@@ -120,6 +158,8 @@ module flowx_clmm::pool {
             ticks: table::new(), bitmap: table::new(), observations,
             observation_index: 0, observation_cardinality: cardinality,
             observation_cardinality_next: cardinality_next,
+            protected_owner,
+            protected_swappers: vector::empty(),
         });
         object::object_from_constructor_ref<Pool>(&constructor)
     }
@@ -156,12 +196,38 @@ module flowx_clmm::pool {
     }
 
     public fun open_position(owner: &signer, pool: Object<Pool>, lower: I32, upper: I32): Object<Position> acquires Pool {
+        assert!(option::is_none(&borrow_global<Pool>(object::object_address(&pool)).protected_owner), E_PROTECTED_POOL);
+        open_position_inner(owner, pool, lower, upper, false)
+    }
+
+    /// The protected constructor is atomic with its transfer lock. Direct
+    /// callers cannot open a second position once a protected pool exists.
+    public fun open_protected_position(owner: &signer, pool: Object<Pool>, lower: I32, upper: I32): Object<Position> acquires Pool {
+        let protected_owner = &borrow_global<Pool>(object::object_address(&pool)).protected_owner;
+        assert!(option::is_some(protected_owner) && *option::borrow(protected_owner) == signer::address_of(owner), E_PROTECTED_POOL);
+        open_position_inner(owner, pool, lower, upper, true)
+    }
+
+    /// Only the protected market account can register its deterministic vault
+    /// accounts as swap callers. There is no public removal/replacement path.
+    public fun authorize_protected_swapper(owner: &signer, pool: Object<Pool>, swapper: address) acquires Pool {
+        let state = borrow_global_mut<Pool>(object::object_address(&pool));
+        assert!(option::is_some(&state.protected_owner) && *option::borrow(&state.protected_owner) == signer::address_of(owner), E_PROTECTED_POOL);
+        assert!(!vector::contains(&state.protected_swappers, &swapper), E_PROTECTED_POOL);
+        vector::push_back(&mut state.protected_swappers, swapper);
+    }
+
+    fun open_position_inner(owner: &signer, pool: Object<Pool>, lower: I32, upper: I32, protected: bool): Object<Position> acquires Pool {
         let pool_address = object::object_address(&pool);
         let state = borrow_global<Pool>(pool_address);
         tick::check_ticks(lower, upper, state.tick_spacing);
         let constructor = object::create_object(signer::address_of(owner));
         let position_signer = object::generate_signer(&constructor);
-        move_to(&position_signer, Position { pool: pool_address, lower, upper, accounting: position_accounting::new() });
+        if (protected) {
+            let transfer_ref = object::generate_transfer_ref(&constructor);
+            object::disable_ungated_transfer(&transfer_ref);
+        };
+        move_to(&position_signer, Position { pool: pool_address, lower, upper, accounting: position_accounting::new(), protected });
         object::object_from_constructor_ref<Position>(&constructor)
     }
 
@@ -169,14 +235,30 @@ module flowx_clmm::pool {
         owner: &signer, pool: Object<Pool>, position: Object<Position>, amount: u128,
         add: bool, limit_x: u64, limit_y: u64,
     ): (u64, u64) acquires Pool, Position {
-        assert!(object::is_owner(position, signer::address_of(owner)) && !permissioned_signer::is_permissioned_signer(owner), E_NOT_POSITION_OWNER);
+        modify_liquidity_inner(owner, pool, position, amount, add, limit_x, limit_y, timestamp::now_seconds())
+    }
+
+    /// Explicit-clock liquidity mutation for the single protected seed. This
+    /// keeps every protected CLMM observation on the L1-bound timeline.
+    public fun modify_protected_liquidity_at(
+        owner: &signer, pool: Object<Pool>, position: Object<Position>, amount: u128,
+        add: bool, limit_x: u64, limit_y: u64, timestamp_s: u64,
+    ): (u64, u64) acquires Pool, Position {
+        assert!(option::is_some(&borrow_global<Pool>(object::object_address(&pool)).protected_owner), E_PROTECTED_POOL);
+        modify_liquidity_inner(owner, pool, position, amount, add, limit_x, limit_y, timestamp_s)
+    }
+
+    fun modify_liquidity_inner(
+        owner: &signer, pool: Object<Pool>, position: Object<Position>, amount: u128,
+        add: bool, limit_x: u64, limit_y: u64, timestamp_s: u64,
+    ): (u64, u64) acquires Pool, Position {
+        assert!(is_authorized_position_owner(owner, pool, position), E_NOT_POSITION_OWNER);
         assert!(amount > 0, E_ZERO_LIQUIDITY);
         let pool_address = object::object_address(&pool);
         let pos = borrow_global_mut<Position>(object::object_address(&position));
         assert!(pos.pool == pool_address, E_WRONG_POOL);
         let state = borrow_global_mut<Pool>(pool_address);
         let delta = if (add) { i128::from(amount) } else { i128::neg_from(amount) };
-        let timestamp_s = timestamp::now_seconds();
         let (tick_cumulative, seconds_per_liquidity) = oracle::observe_single(
             &state.observations, timestamp_s, 0, state.tick, state.observation_index,
             state.liquidity, state.observation_cardinality,
@@ -222,7 +304,7 @@ module flowx_clmm::pool {
     }
 
     public fun collect(owner: &signer, pool: Object<Pool>, position: Object<Position>, max_x: u64, max_y: u64): (u64, u64) acquires Pool, Position {
-        assert!(object::is_owner(position, signer::address_of(owner)) && !permissioned_signer::is_permissioned_signer(owner), E_NOT_POSITION_OWNER);
+        assert!(is_authorized_position_owner(owner, pool, position), E_NOT_POSITION_OWNER);
         let pool_address = object::object_address(&pool);
         let pos = borrow_global_mut<Position>(object::object_address(&position));
         assert!(pos.pool == pool_address, E_WRONG_POOL);
@@ -250,6 +332,17 @@ module flowx_clmm::pool {
         assert!(fungible_asset::balance(destination) - before == amount, E_BALANCE_MISMATCH);
     }
 
+    fun is_authorized_position_owner(owner: &signer, pool: Object<Pool>, position: Object<Position>): bool acquires Pool, Position {
+        let address = signer::address_of(owner);
+        let pos = borrow_global<Position>(object::object_address(&position));
+        let protected_owner = &borrow_global<Pool>(object::object_address(&pool)).protected_owner;
+        if (pos.protected) {
+            option::is_some(protected_owner) && *option::borrow(protected_owner) == address
+        } else {
+            option::is_none(protected_owner) && object::is_owner(position, address) && !permissioned_signer::is_permissioned_signer(owner)
+        }
+    }
+
     public fun grow_observations(pool: Object<Pool>, next: u64) acquires Pool {
         let state = borrow_global_mut<Pool>(object::object_address(&pool));
         state.observation_cardinality_next = oracle::grow(&mut state.observations, state.observation_cardinality_next, next);
@@ -265,15 +358,37 @@ module flowx_clmm::pool {
         user: &signer, pool: Object<Pool>, x_for_y: bool, exact_in: bool,
         amount: u64, sqrt_price_limit: u128, amount_limit: u64,
     ): (u64, u64) acquires Pool {
+        swap_inner(user, pool, x_for_y, exact_in, amount, sqrt_price_limit, amount_limit, timestamp::now_seconds(), false)
+    }
+
+    /// Exact swap used by protected markets. It binds the CLMM observation
+    /// to the externally authenticated execution clock. The native-market
+    /// module gates its callers to registered vaults before reaching here;
+    /// LP authority stays exclusively with `protected_owner`.
+    public fun swap_protected_at(
+        user: &signer, pool: Object<Pool>, x_for_y: bool, exact_in: bool, amount: u64,
+        sqrt_price_limit: u128, amount_limit: u64, timestamp_s: u64,
+    ): (u64, u64) acquires Pool {
+        swap_inner(user, pool, x_for_y, exact_in, amount, sqrt_price_limit, amount_limit, timestamp_s, true)
+    }
+
+    fun swap_inner(
+        user: &signer, pool: Object<Pool>, x_for_y: bool, exact_in: bool, amount: u64,
+        sqrt_price_limit: u128, amount_limit: u64, timestamp_s: u64, require_protected: bool,
+    ): (u64, u64) acquires Pool {
         assert!(amount > 0, E_ZERO_LIQUIDITY);
         let address = object::object_address(&pool);
         let state = borrow_global_mut<Pool>(address);
+        if (require_protected) {
+            assert!(option::is_some(&state.protected_owner) && vector::contains(&state.protected_swappers, &signer::address_of(user)), E_PROTECTED_POOL);
+        } else {
+            assert!(option::is_none(&state.protected_owner), E_PROTECTED_POOL);
+        };
         if (x_for_y) {
             assert!(sqrt_price_limit < state.sqrt_price && sqrt_price_limit > tick_math::min_sqrt_price(), E_PRICE_LIMIT);
         } else {
             assert!(sqrt_price_limit > state.sqrt_price && sqrt_price_limit < tick_math::max_sqrt_price(), E_PRICE_LIMIT);
         };
-        let timestamp_s = timestamp::now_seconds();
         let (tick_cumulative, seconds_per_liquidity) = oracle::observe_single(
             &state.observations, timestamp_s, 0, state.tick, state.observation_index,
             state.liquidity, state.observation_cardinality,

@@ -260,13 +260,14 @@ jobs:
           python3 tools/clmm-fuzz/emit_move.py tools/clmm-reference/vectors.json "$RUNNER_TEMP/clmm-fuzz-vectors.move"
           cmp "$RUNNER_TEMP/clmm-fuzz-vectors.move" move-packages/ranvier-clmm/sources/fuzz_vectors.move
           "$aptos" move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-latest-git-deps
+          "$aptos" move test --package-dir move-packages/strategy-vault --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-packages/ranvier-clmm --skip-fetch-latest-git-deps --save-metadata
       - name: Test the standalone executor and integration suite
         shell: bash .github/ci/loopback-only {0}
         run: |
           CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --tests -j 2 -- --test-threads=1
           cargo build --locked --offline --manifest-path crates/ranvier-aptos-executor/Cargo.toml \
-            --example amm_guest_fixture --example minimal_amm_fixture --example amm_independent_observation
+            --example amm_guest_fixture --example minimal_amm_fixture --example amm_independent_observation --example autopilot
       - name: Test compressed-proof aggregation input framing
         shell: bash .github/ci/loopback-only {0}
         run: |

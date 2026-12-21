@@ -1,0 +1,14 @@
+[package]
+name = "RanvierStrategy"
+version = "0.1.0"
+license = "AGPL-3.0-or-later"
+
+[addresses]
+strategy = "0x5a17"
+flowx_clmm = "0xc1aa"
+defi_local = "0xd3f1"
+
+[dependencies]
+AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+RanvierCLMM = { local = "../ranvier-clmm" }
+RanvierDefiLocal = { local = "../../move-profiles/defi-local" }

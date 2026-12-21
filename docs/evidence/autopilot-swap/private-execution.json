@@ -1,0 +1,38 @@
+{
+  "scope": "Private single-authority Subtensor test chain. Block 1024 covers the execution proof registration and test market settlement. Storage proofs cover both sides of the market and its contract code.",
+  "genesis": "0x3b583a9dd0bc8348551c8595b88b0b9da166f2c6a78383cd2a268abd61133650",
+  "runtimeWasmSha256": "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e",
+  "archiveSha256": "e4a799767acce36cd08d41d4a9f488404cc9631c719f92d950b66499fd07a70c",
+  "finality": {
+    "number": 1024,
+    "checkpoint": "0x336a5132abe2fd5cb6ff3f08cbdb46bdb71ae5db6ce2da6e8d7408d9feb8d75f",
+    "exportSha256": "4861f22e3fa80561ab102b339c4ab2cae1a50f2ce768986aac7b818d6e1428df",
+    "registry": {
+      "transaction": "0xe332979e65977dbc760ef4c822b0e0be1f213714597deff2cf288adcc24c5fd2",
+      "blockHash": "0xc099acfe2683f497cbe1fbecbf01ca1f8a921b1d90199dad1c14e6c14e43d3b8",
+      "stateRoot": "0x87adcf485b73e6b087804f03cb4e1be6a567b0f8fc1d76b105f94b7ee5c48170"
+    },
+    "market": {
+      "transaction": "0x5874cf0311a3ff915a1b44873b2e4376cf85971b6ead98acde2226e7d527175c",
+      "blockHash": "0xb39f78390098fbe2ec536f99548472dd75bdb8dc8e4c78cb48ad163c935bec24",
+      "stateRoot": "0x05d777983cb18216e8bc4c0cd0019c66226d1ea53786f4a0140a42d0133c6f1f"
+    },
+    "marketProof": {
+      "registryStateRoot": "0x87adcf485b73e6b087804f03cb4e1be6a567b0f8fc1d76b105f94b7ee5c48170",
+      "marketStateRoot": "0x05d777983cb18216e8bc4c0cd0019c66226d1ea53786f4a0140a42d0133c6f1f",
+      "codeSha256": {
+        "registry": "080a80942d9e63830b13cd6db73f813d41cf1c80e2d63cf44145947f85ee42ab",
+        "verifier": "25d380eebcdcc05c2aede376985f46f5a8607b51e24ff197c0f207006fef5d34",
+        "market": "d0f5f66f9885ba59362f4f7c755ce1b0ae239a34c71738560dd046de29e68a7e"
+      },
+      "balances": {
+        "usdc": 19900000000,
+        "btc": 6124937
+      },
+      "makerBalances": {
+        "usdc": 100000000,
+        "btc": 29875063
+      }
+    }
+  }
+}

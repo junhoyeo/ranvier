@@ -33,3 +33,38 @@ The retained AMM regression was run offline with no sandbox writes against
 the originally pinned AMM fixtures. No #205 proof was read or verified during
 preparation. Obtain explicit approval before using this tool with real A data;
 no result here is a settlement or finality claim.
+
+## Autopilot browser verifier
+
+The `autopilot` cdylib example uses this package's locked SP1 verifier for the
+two Autopilot programs. It is independent of the CLI's AMM and A modes.
+No imports, wallet, prover or network calls are needed. Each Web Worker
+creates an instance, copies a 356-byte proof followed by a 152-byte policy
+or 282-byte execution statement to `input()` and calls `verify(statement_len)`.
+Other lengths return false. The caller must independently match receipt
+fields to the public statement and treat any WebAssembly trap as a failure.
+Successful verification alone does not establish chain inclusion or settlement.
+
+Rebuild from the repository root (rustc 1.98.0, target `wasm32-unknown-unknown`):
+
+```sh
+env RUSTFLAGS="--remap-path-prefix=$HOME=/build" CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_PANIC=abort cargo +stable build --manifest-path proofs/sp1-groth16-independent-a/Cargo.toml --release --locked --offline --example autopilot --target wasm32-unknown-unknown --target-dir target/autopilot-browser -j 2
+shasum -a 256 target/autopilot-browser/wasm32-unknown-unknown/release/examples/autopilot.wasm
+```
+
+The resulting [website module](https://github.com/junhoyeo/ranvier-website/tree/feat/ranvier-autopilot/site/app)
+has SHA-256 `2a93518cea2a63a83dca89811de469311df0cea1efac0c0f59ac1e6cafc3b181`.
+The worker checks this digest before instantiation. The reviewed source and
+program keys are the trust anchors; a page cannot authenticate its own publisher.
+
+## Native Market browser verifier
+
+The separate `native-market` example pins the RVNM key
+`0x00851406273fdc93ca000efec792d59fbc20cd1c6dadde825dfed0df00004b5b`.
+Use the recipe above with `--example native-market`. The output is
+`native_market.wasm` (website: `verify-native.wasm`), SHA-256
+`394e4a7cade1ef9ac64c95d983dbdf6c905eed9a5d2734e5271157c9c53dc18d`.
+The input is a 356-byte seal followed by exactly 112 + 117 × count public bytes.
+Only RVNM v1, Move chain 4 and 1–16 records are admitted. The website separately
+checks the selected transaction, market, owner, time and settlement delta.
+It does not infer L1 acceptance from a valid proof.

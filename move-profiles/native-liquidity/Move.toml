@@ -1,0 +1,10 @@
+[package]
+name = "NativeLiquidity"
+version = "0.1.0"
+license = "AGPL-3.0-or-later"
+
+[addresses]
+native_liquidity = "0x51"
+
+[dependencies]
+RanvierCLMM = { local = "../../move-packages/ranvier-clmm" }

@@ -33,6 +33,14 @@ A local fixture anchor describes a simulated genesis, not a chain checkpoint.
   and receipt are committed even if the asset operation aborts. A kept abort
   retains the Aptos fee, event, and account sequence effects. Discards have no
   state writes, and `Retry` or epoch transitions fail the entire attempt.
+- Each newly committed ordinary native execution also stores an `RVNWIT01`
+  capture in the companion witness tables. It contains the exact canonical
+  parent, batch and complete VM output vector used by the coordinator; it is
+  not a v3 sparse-request witness and cannot select a v3 profile. Consumers
+  must bind the stored parent to the trusted receipt head and replay it under
+  the pinned ledger domain before using it as execution evidence. Older ledger
+  windows without this optional capture remain retriable and report capture
+  unavailable.
 - The logical batch sequence increases once per accepted **nonempty batch**.
   The local Aptos version increases once per kept transaction, including kept
   aborts; discarded transactions do not advance it. An all-discard window

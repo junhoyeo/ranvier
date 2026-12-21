@@ -6,6 +6,9 @@ publish = false
 
 [workspace]
 
+[lib]
+crate-type = ["rlib", "cdylib"]
+
 [dependencies]
 subtensor-grandpa-finality-qualification = { path = "../subtensor-grandpa-finality" }
 ethereum = { version = "=0.18.2", features = ["with-scale"] }

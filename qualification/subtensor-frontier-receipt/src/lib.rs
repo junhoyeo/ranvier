@@ -9,6 +9,8 @@ use sp_trie::{read_trie_value, LayoutV1, StorageProof};
 use subtensor_grandpa_finality_qualification::{verify_block_body, verify_export_with_ancestor};
 
 const RUNTIME_SHA256: &str = "7521dae347c93a9d380c9216afc260ff7a272afd10331f734305c9eb95f04f1e";
+#[cfg(target_arch = "wasm32")]
+mod browser;
 
 pub struct Evidence<'a> {
     pub export: &'a [u8],

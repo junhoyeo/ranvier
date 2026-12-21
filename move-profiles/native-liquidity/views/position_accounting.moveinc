@@ -1,0 +1,12 @@
+    // Read the same checkpoint as collect, on a disposable accounting value.
+    public fun local_collectible(self: &State, growth_x: u128, growth_y: u128): (u64, u64) {
+        let preview = State {
+            liquidity: self.liquidity,
+            fee_growth_inside_x_last: self.fee_growth_inside_x_last,
+            fee_growth_inside_y_last: self.fee_growth_inside_y_last,
+            coins_owed_x: self.coins_owed_x, coins_owed_y: self.coins_owed_y,
+            reward_infos: self.reward_infos,
+        };
+        update(&mut preview, i128::zero(), growth_x, growth_y, vector::empty());
+        coins_owed(&preview)
+    }

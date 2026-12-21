@@ -1,0 +1,16 @@
+[package]
+name = "RanvierNativeLending"
+version = "0.1.0"
+license = "AGPL-3.0-or-later"
+authors = ["Ranvier contributors"]
+
+[addresses]
+native_lending = "0x50"
+
+[dependencies]
+AptosFramework = { git = "https://github.com/aptos-labs/aptos-core.git", subdir = "aptos-move/framework/aptos-framework", rev = "e33e3c1b9e8c4780b488df66fed58ee990de8b16" }
+AaveAcl = { local = "../../move-vendor/aave/aave-acl" }
+AaveConfig = { local = "../../move-vendor/aave/aave-config" }
+AaveMath = { local = "../../move-vendor/aave/aave-math" }
+AaveOracle = { local = "../../move-vendor/aave/aave-oracle" }
+AavePool = { local = "../../move-vendor/aave/aave-pool" }
