@@ -66,9 +66,9 @@ module native_liquidity::market {
     public entry fun seed(maker: &signer) acquires Assets {
         assert!(signer::address_of(maker) == MAKER, E_ADMIN);
         let assets = borrow_global<Assets>(@native_liquidity);
-        // floor(2^64 * sqrt(10^8 / (80_000 * 10^6))).
-        let pool = pool::create(maker, assets.x, assets.y, 3000, 60, 652190891266639110);
-        let position = pool::open_position(maker, pool, i32::neg_from(73800), i32::neg_from(60000));
+        // floor(2^64 * sqrt(10^8 / (45_000 * 10^6))).
+        let pool = pool::create(maker, assets.x, assets.y, 3000, 60, 869587855022185480);
+        let position = pool::open_position(maker, pool, i32::neg_from(68040), i32::neg_from(54240));
         pool::modify_liquidity(maker, pool, position, 60000000000, true, MAX, MAX);
         let entries = vector[Entry { position, removed_x: 0, removed_y: 0 }];
         move_to(maker, Market { pool, entries, last_fee: 0 });

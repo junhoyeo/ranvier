@@ -18,6 +18,7 @@ import time
 from eth_account import Account
 from engine import NATIVE, ROOT, USDC, Invalid, digest, encoded, hexword, require, uint
 from native_policy import (
+    OPENING_PRICE,
     mandate,
     minimum,
     read_reports,
@@ -213,6 +214,8 @@ class Market:
                     "Restart with original market configuration",
                 )
                 self.instance = self.config["instance"]
+                # Ledgers created before this field opened their pool at 80,000.
+                self.opening_price = self.config.get("openingPrice", 80_000)
                 if self.mode == "local" and self.ledger()["deposits"] == 0:
                     self._deposit(self.maker, 1, *SEED, self.now())
         except BaseException:
@@ -256,6 +259,7 @@ class Market:
             "instance": instance,
             "reporters": reporters,
             "fixtureKeys": keys,
+            "openingPrice": OPENING_PRICE,
             "genesisRoot": root,
             "genesisVersion": version,
             "agents": result["agents"],
@@ -332,7 +336,9 @@ class Market:
         if self.prices:
             report = read_reports(self.prices)
         else:
-            report = test_reports(self.config["fixtureKeys"], self.instance, previous + 1, now)
+            report = test_reports(
+                self.config["fixtureKeys"], self.instance, previous + 1, now, self.opening_price
+            )
         price = verified_reports(report, self.instance, self.config["reporters"], previous, now)
         return report, price
 
@@ -402,7 +408,7 @@ class Market:
                 _, price = self._reports(now)
                 valid = True
             except (Invalid, OSError, ValueError, TypeError):
-                price = market.get("price", 80_000)
+                price = market.get("price", self.opening_price)
                 valid = False
             pending = self.conn.execute(
                 "SELECT count(*) FROM events WHERE owner=? AND json_extract(proof,'$.status') NOT IN ('settled','executed')",
@@ -613,7 +619,7 @@ class Market:
                 now,
             )
         elif head["pool"]:
-            pool["price"] = json.loads(head["pool"]).get("price", 80_000)
+            pool["price"] = json.loads(head["pool"]).get("price", self.opening_price)
         if action == "deposit":
             require(index == head["deposits"] + 1, "Non-contiguous deposit")
         self.conn.execute(
@@ -645,13 +651,22 @@ class Market:
             require(owner == self.maker and (usdc, btc) == SEED, "Unexpected seed")
         else:
             require(self.permitted(owner), "Unexpected deposit owner")
-        return self._execute(
+        result = self._execute(
             owner,
             "deposit",
             dict(op="native_deposit", index=index, usdc=usdc, btc=btc),
             now,
             deposit_tx=tx_hash,
         )
+        if index == 1:
+            # The seed opens the pool at a price compiled into Move. A stale build would
+            # leave it far from the reference price, and every quote would be rejected.
+            opened = pool_info.spot(json.loads(self.ledger()["pool"]))
+            require(
+                opened is None or round(float(opened)) == self.opening_price,
+                "Rebuild the Native Market packages: the pool opened at another price",
+            )
+        return result
 
     def attach(self, escrow):
         with self.write():

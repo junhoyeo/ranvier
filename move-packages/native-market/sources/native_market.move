@@ -45,9 +45,10 @@ module strategy::native_market {
     const MIN_SEED_USDC: u64 = 1_000_000_000_000;
     const MIN_SEED_BTC: u64 = 1_250_000_000;
     const BPS: u128 = 10_000;
-    const PRICE_USDC_X_BTC_Y: u128 = 652190891266639104;
-    const PRICE_BTC_X_USDC_Y: u128 = 521752713013311307776;
-    // Fits the first 1,000,000 tUSDC + 12.5 tBTC deposit at the fixed 80k
+    // floor(2^64 * sqrt(raw price)) at 45,000 tUSDC per tBTC, for each token order.
+    const PRICE_USDC_X_BTC_Y: u128 = 869587855022185480;
+    const PRICE_BTC_X_USDC_Y: u128 = 391314534759983466370;
+    // Fits the first 1,000,000 tUSDC + 12.5 tBTC deposit at the fixed 45k
     // initial price with a modest reserve for CLMM rounding.
     const SEED_LIQUIDITY: u128 = 10_000_000_000;
     const MARKET: vector<u8> = b"Ranvier tUSDC/tBTC 0.05%";

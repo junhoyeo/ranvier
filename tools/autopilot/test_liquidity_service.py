@@ -280,7 +280,7 @@ class NativeLiquidityTests(unittest.TestCase):
         service.prewarm()
         a, b = Account.create(), Account.create()
         genesis = service.pool_info()
-        self.assertAlmostEqual(float(genesis["price"]), 80_000)
+        self.assertAlmostEqual(float(genesis["price"]), 45_000)
 
         def act(account, request, key):
             nonlocal now
@@ -293,7 +293,9 @@ class NativeLiquidityTests(unittest.TestCase):
             self.assertNotEqual(result["head"], quote["state"]["head"])
             return result
 
-        added = act(a, ADD, "mint")
+        # Straddles the opening tick of the real Move pool, -61096.
+        band = ADD | dict(lower=-61140, upper=-59940)
+        added = act(a, band, "mint")
         position_id = added["positions"][0]["positionId"]
         with self.assertRaisesRegex(Invalid, "does not belong"):
             service.prepare(b.address, dict(op="collect", positionId=position_id))
@@ -307,7 +309,7 @@ class NativeLiquidityTests(unittest.TestCase):
         self.assertEqual(sold["stats24h"]["swaps"], 1)
         self.assertEqual(sold["stats24h"]["feeX"], sold["events"][0]["feeX"])
         self.assertEqual(sold["stats24h"]["volumeX"], SWAP["amount"])
-        self.assertLess(sold["currentTick"], ADD["lower"])
+        self.assertLess(sold["currentTick"], band["lower"])
         self.assertEqual(sold["liquidity"], genesis["liquidity"])
         position = service.state(a.address)["positions"][0]
         self.assertGreater(int(position["feesX"]), 0)

@@ -3,7 +3,7 @@
 This profile publishes an independent instance of the repository CLMM to an
 in-process Aptos VM. Its only market is tUSDC (6 decimals) / tBTC (8 decimals),
 3,000 millionths in fees and 60 ticks per step. A separate maker seeds the
-initial range at 80,000 tUSDC per tBTC. The assets and keys are local test
+initial range at 45,000 tUSDC per tBTC. The assets and keys are local test
 fixtures, with no connection to an external network.
 
 From the repository root, use Python 3.11+, Aptos CLI 7.11.1, and the pinned

@@ -55,7 +55,7 @@ class Market(unittest.TestCase):
             ledger = Path(self.directory) / "ledger.bcs"
             public = self.invoke("genesis")
             self.assertEqual((public["feeRate"], public["tickSpacing"]), (3000, 60))
-            self.assertEqual(int(public["sqrtPriceX64"]), math.isqrt((1 << 128) // 800))
+            self.assertEqual(int(public["sqrtPriceX64"]), math.isqrt((1 << 128) // 450))
             self.assertNotIn("owner", public)
             self.assertEqual(public["ranges"][0]["liquidity"], public["liquidity"])
             original = ledger.read_bytes()
@@ -69,10 +69,10 @@ class Market(unittest.TestCase):
                 (first["balanceX"], first["balanceY"]), (100_000_000_000, 200_000_000)
             )
             args = dict(
-                lower=-66900, upper=-65700, liquidity=2_000_000_000, maxX=MAX, maxY=MAX
+                lower=-61140, upper=-59940, liquidity=2_000_000_000, maxX=MAX, maxY=MAX
             )
             self.invoke("add", A, **(args | {"maxX": 0}), fails=True)
-            self.invoke("add", A, **(args | {"lower": -66901}), fails=True)
+            self.invoke("add", A, **(args | {"lower": -61141}), fails=True)
             self.assertEqual(original, ledger.read_bytes())
             added = self.invoke("add", A, **args)
             self.assertEqual(added["owner"], first["owner"])

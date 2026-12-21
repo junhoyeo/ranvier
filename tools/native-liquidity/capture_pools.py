@@ -81,16 +81,16 @@ def exercise_lp(service, accounts):
         return result["events"][0]
 
     # Signer, lower/upper tick and liquidity in billions. The pair uses
-    # inverse price ticks: these bands span roughly 55k–100k tUSDC/tBTC.
+    # inverse price ticks: these bands span roughly 31k–56k tUSDC/tBTC.
     bands = (
-        (3, -67320, -65940, 21),
-        (0, -65400, -63120, 13),
-        (1, -65940, -64140, 24),
-        (2, -66720, -65400, 31),
-        (0, -67560, -66420, 32),
-        (2, -67980, -67020, 28),
-        (1, -69060, -67800, 17),
-        (3, -68580, -66600, 16),
+        (3, -61560, -60180, 21),
+        (0, -59640, -57360, 13),
+        (1, -60180, -58380, 24),
+        (2, -60960, -59640, 31),
+        (0, -61800, -60660, 32),
+        (2, -62220, -61260, 28),
+        (1, -63300, -62040, 17),
+        (3, -62820, -60840, 16),
     )
     for i, (signer, lower, upper, size) in enumerate(bands):
         added = act(signer, op="add", lower=lower, upper=upper, liquidity=size * 10**9)
