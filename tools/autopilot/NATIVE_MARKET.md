@@ -125,7 +125,9 @@ In a second terminal set `TEST_OWNER` to an Anvil test address with test gas, di
 uv run tools/autopilot/native_server.py --data target/native-funded --wallet-origin https://ranvier-network.vercel.app --rpc http://127.0.0.1:18549 --allow-wallet "$TEST_OWNER" --deploy --prove --window 300
 ```
 
-`--deploy` creates or resumes a journaled deployment. `--prove` opts into a long CPU job. Omitting it exercises escrow, signing, Move and recovery only: unanchored orders expire after ten minutes. Never delete a submitted journal or reinitialize a chain to retry a call. Use `RANVIER_PROVER_LOCK` with the same absolute path across all local proof workers. Wait for the machine to have a free prover before collecting orders.
+`--deploy` creates or resumes a journaled deployment. `--prove` opts into a long CPU job. Omitting it exercises escrow, signing, Move and recovery only: unanchored orders expire after ten minutes. Never delete a submitted journal or reinitialize a chain to retry a call. Use `RANVIER_PROVER_LOCK` with the same absolute path across all local proof workers. Wait for the machine to have a free prover before collecting orders. Set `RANVIER_PROVER_THREADS` to give one proof more than the default four CPU threads.
+
+To stop a run and resume it later, start Anvil with `--preserve-historical-states` as well. Without it the restarted chain cannot trace the original deposits, and the sealed batch fails its deposit check. An interrupted proof starts again from the beginning.
 
 Save the recovery card. The wallet verifies the tokens, escrow and verifier bytecode plus immutable fields before approving exact amounts. The first escrow deposit seeds a single nontransferable range. After that only roster owners can deposit. A valid Move deposit must match the next finalized escrow event, including sender, input and both transfer deltas.
 

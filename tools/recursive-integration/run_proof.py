@@ -50,7 +50,9 @@ def main():
     pins = {str(path): {"bytes": path.stat().st_size, "sha256": sha256(path)} for path in paths}
     args.attempt.mkdir(parents=True, exist_ok=False)
     env = {name: os.environ[name] for name in ("HOME", "PATH", "TMPDIR") if name in os.environ}
-    env.update(RAYON_NUM_THREADS="4", TOKIO_WORKER_THREADS="4", GOMAXPROCS="4",
+    # Memory follows the single worker slots below, so extra threads only shorten each stage.
+    env.update(RAYON_NUM_THREADS=os.environ.get("RANVIER_PROVER_THREADS", "4"),
+               TOKIO_WORKER_THREADS="4", GOMAXPROCS="4",
                GOPROXY="off", GOSUMDB="off", RUST_LOG="info")
     for name in ["NUM_CORE_WORKERS", "CORE_BUFFER_SIZE", "NUM_SPLICING_WORKERS",
                  "SPLICING_BUFFER_SIZE", "NUMBER_OF_SEND_SPLICE_WORKERS_PER_SPLICE",
