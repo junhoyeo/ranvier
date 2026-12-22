@@ -647,5 +647,5 @@ class LendingService:
             "operations": sorted(OPS),
             "proof": "none",
             "settlement": "local-test-only",
-            "asset": "U_0",
+            "asset": "tUSDC",
         }

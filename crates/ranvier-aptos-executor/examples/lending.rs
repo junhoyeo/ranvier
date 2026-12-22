@@ -31,7 +31,12 @@ use std::{
 
 const ASSET_PUBLISHER: &str = "0x49";
 const NATIVE: &str = "0x50";
-const FEE: u64 = 3;
+/// 0.001 APT, charged to the vault by each supply or withdrawal.
+const FEE: u64 = 100_000;
+/// The test asset every new owner starts with. Its object address follows from the symbol.
+const ASSET_SYMBOL: &str = "tUSDC";
+const ASSET_DECIMALS: u8 = 6;
+const OWNER_SEED: u64 = 1_000 * 10u64.pow(ASSET_DECIMALS as u32);
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -355,7 +360,7 @@ fn initialize(root: &Path, packages: &Path) -> Result<()> {
     ] {
         publish_chunked(&vm, &mut snapshot, &mut meta, signer, &packages.join(name))?;
     }
-    let asset = create_object_address(addr(ASSET_PUBLISHER)?, b"U_0");
+    let asset = create_object_address(addr(ASSET_PUBLISHER)?, ASSET_SYMBOL.as_bytes());
     let calls: Vec<(&Account, &str, &str, Vec<Vec<u8>>)> = vec![
         (
             &acl,
@@ -369,9 +374,9 @@ fn initialize(root: &Path, packages: &Path) -> Result<()> {
             "create_token",
             vec![
                 bcs::to_bytes(&0u128)?,
-                bcs::to_bytes(&"Ranvier local lending asset")?,
-                bcs::to_bytes(&"U_0")?,
-                bcs::to_bytes(&8u8)?,
+                bcs::to_bytes(&"Ranvier Test USD Coin")?,
+                bcs::to_bytes(&ASSET_SYMBOL)?,
+                bcs::to_bytes(&ASSET_DECIMALS)?,
                 bcs::to_bytes(&"")?,
                 bcs::to_bytes(&"")?,
             ],
@@ -384,9 +389,9 @@ fn initialize(root: &Path, packages: &Path) -> Result<()> {
                 bcs::to_bytes(&vec![asset])?,
                 bcs::to_bytes(&vec![*pool.address()])?,
                 bcs::to_bytes(&vec!["Ranvier receipt"])?,
-                bcs::to_bytes(&vec!["aU_0"])?,
+                bcs::to_bytes(&vec![format!("a{ASSET_SYMBOL}")])?,
                 bcs::to_bytes(&vec!["Ranvier debt"])?,
-                bcs::to_bytes(&vec!["vU_0"])?,
+                bcs::to_bytes(&vec![format!("v{ASSET_SYMBOL}")])?,
                 bcs::to_bytes(&vec![Option::<AccountAddress>::None])?,
                 bcs::to_bytes(&vec![amount256(400)])?,
                 bcs::to_bytes(&vec![amount256(100)])?,
@@ -444,11 +449,11 @@ fn response(
     agent: &Account,
     tx: Option<String>,
 ) -> Result<Value> {
-    let asset = create_object_address(addr(ASSET_PUBLISHER)?, b"U_0");
+    let asset = create_object_address(addr(ASSET_PUBLISHER)?, ASSET_SYMBOL.as_bytes());
     let vault = create_resource_address(*owner.address(), b"ranvier-native-lending-v1");
     let mut out = json!({
         "owner":hex32(*owner.address()), "agent":hex32(*agent.address()),
-        "vault":hex32(vault), "asset":hex32(asset), "symbol":"U_0", "decimals":8,
+        "vault":hex32(vault), "asset":hex32(asset), "symbol":ASSET_SYMBOL, "decimals":ASSET_DECIMALS,
         "created":false, "active":false, "expiresAt":0, "cap":0, "supplied":0,
         "ownerBalance":0, "available":0, "receipts":"0", "feeBalance":0,
         "feeSpent":0, "feePerAction":FEE, "txHash":tx,
@@ -528,7 +533,7 @@ fn run(root: PathBuf, packages: PathBuf, request: Request) -> Result<Value> {
         );
         set_clock(&mut snapshot, timestamp)?;
         let vm = AptosExecutor::new(ExecutionSettings::default())?;
-        let asset = create_object_address(addr(ASSET_PUBLISHER)?, b"U_0");
+        let asset = create_object_address(addr(ASSET_PUBLISHER)?, ASSET_SYMBOL.as_bytes());
         let (signer, module, function, args) = match request.op.as_str() {
             "create" => {
                 let cap = request.cap.context("cap is required")?;
@@ -546,7 +551,7 @@ fn run(root: PathBuf, packages: PathBuf, request: Request) -> Result<Value> {
                     "mint",
                     vec![
                         bcs::to_bytes(owner.address())?,
-                        bcs::to_bytes(&1_000u64)?,
+                        bcs::to_bytes(&OWNER_SEED)?,
                         bcs::to_bytes(&asset)?,
                     ],
                 )?;

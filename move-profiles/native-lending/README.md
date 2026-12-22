@@ -75,13 +75,14 @@ keys stay in the private host directory. The browser signs the operation, amount
 origin, deployment, Ethereum and Move identities, vault, asset, fee ceiling, cap,
 deadlines, nonce and ledger head. The Move entry point fixes the recipient.
 
-For a full exercise use the following **integer base units**. The test asset
-`U_0` has eight decimals. One octa is 0.00000001 APT.
+The test asset is `tUSDC` with six decimals, so the signed message and the API
+carry 400 tUSDC as `400000000`. APT fees are in octas, 0.00000001 APT each. The
+dashboard takes and shows token amounts. For a full exercise:
 
-1. Create the vault with a cumulative cap of 400 and a 24-hour delegation.
-   Creation seeds the local owner with 1,000 units of the test asset.
-2. Fund 500 units and 9 octas for Aave fees. Supply 400, then withdraw 250.
-   This leaves 350 available, 150 in aTokens, 3 octas and no unused supply
+1. Create the vault with a cumulative cap of 400 tUSDC and a 24-hour delegation.
+   Creation seeds the local owner with 1,000 tUSDC.
+2. Fund 500 tUSDC and 0.003 APT for Aave fees. Supply 400, then withdraw 250.
+   This leaves 350 available, 150 in aTokens, 0.001 APT and no unused supply
    capacity. Withdrawing never restores the cap.
 3. Revoke the agent. Use the owner's emergency withdrawal for the remaining
    150 (it can top up the APT fee), then return 500 to the owner. Revocation
