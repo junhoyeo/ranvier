@@ -34,12 +34,15 @@ MIME_TYPES = {
     ".json": "application/json",
     ".svg": "image/svg+xml",
     ".wasm": "application/wasm",
+    ".webp": "image/webp",
     ".woff2": "font/woff2",
 }
 PUBLIC_ASSETS = {
     "/assets/ranvier.svg",
     "/assets/ranvier-ink.svg",
     "/assets/fonts/Geist.woff2",
+    "/assets/logos/btc.webp",
+    "/assets/logos/usdc.webp",
 }
 NEXT_TYPES = {".js", ".css", ".woff2"}
 
