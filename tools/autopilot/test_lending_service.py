@@ -32,7 +32,7 @@ elif op=='revoke': s['active']=False
 if op in ('supply','withdraw','emergency'): s['feeSpent'] += 3
 if op!='state': s['version']+=1
 if min(s['ownerBalance'],s['available'],s['receipts'],s['feeBalance'])<0 or s['supplied']>s['cap']: print(json.dumps({'error':'native rejection'}));sys.exit()
-p.write_text(json.dumps(s)); base='0x'+hashlib.sha256(q['evmOwner'].encode()).hexdigest(); out=dict(s,owner=base,agent='0x'+'11'*32,vault='0x'+'22'*32,asset='0x'+'33'*32,symbol='U_0',decimals=0,head='0x'+hashlib.sha256(p.read_bytes()).hexdigest(),txHash=None if op=='state' else '0x'+hashlib.sha256((op+str(s['version'])).encode()).hexdigest());print(json.dumps(out))
+p.write_text(json.dumps(s)); base='0x'+hashlib.sha256(q['evmOwner'].encode()).hexdigest(); out=dict(s,owner=base,agent='0x'+'11'*32,vault='0x'+'22'*32,asset='0x'+'33'*32,symbol='tUSDC',decimals=6,head='0x'+hashlib.sha256(p.read_bytes()).hexdigest(),txHash=None if op=='state' else '0x'+hashlib.sha256((op+str(s['version'])).encode()).hexdigest());print(json.dumps(out))
 """
 
 FAKE_GENESIS = FAKE.replace("'version':0", "'version':7")
@@ -373,6 +373,9 @@ class LendingTests(unittest.TestCase):
         os.environ.get("RUN_REAL_LENDING") == "1", "set RUN_REAL_LENDING=1"
     )
     def test_real_vm_signed_supply_and_withdraw_lifecycle(self):
+        def usdc(amount):
+            return str(amount * 10**6)
+
         root = Path(__file__).resolve().parents[2]
         binary = root / "crates/ranvier-aptos-executor/target/debug/examples/lending"
         packages = root / "target/native-lending-packages"
@@ -402,7 +405,7 @@ class LendingTests(unittest.TestCase):
                 "op": "create",
                 "amount": "0",
                 "feeBuffer": "0",
-                "cap": "400",
+                "cap": usdc(400),
                 "duration": 1,
             },
             "create",
@@ -410,8 +413,8 @@ class LendingTests(unittest.TestCase):
         act(
             {
                 "op": "fund",
-                "amount": "500",
-                "feeBuffer": "9",
+                "amount": usdc(500),
+                "feeBuffer": "300000",
                 "cap": "0",
                 "duration": 0,
             },
@@ -420,7 +423,7 @@ class LendingTests(unittest.TestCase):
         act(
             {
                 "op": "supply",
-                "amount": "400",
+                "amount": usdc(400),
                 "feeBuffer": "0",
                 "cap": "0",
                 "duration": 0,
@@ -430,7 +433,7 @@ class LendingTests(unittest.TestCase):
         state = act(
             {
                 "op": "withdraw",
-                "amount": "250",
+                "amount": usdc(250),
                 "feeBuffer": "0",
                 "cap": "0",
                 "duration": 0,
@@ -439,9 +442,13 @@ class LendingTests(unittest.TestCase):
         )
         self.assertEqual(
             (state["available"], state["receipts"], state["feeBalance"]),
-            ("350", "150", "3"),
+            (usdc(350), usdc(150), "100000"),
         )
         self.assertEqual(state["cap"], state["supplied"])
+        self.assertEqual(
+            (state["symbol"], state["decimals"], state["ownerBalance"]),
+            ("tUSDC", 6, usdc(500)),
+        )
         with self.assertRaises(Invalid):
             act({"op": "supply", "amount": "1"}, "over-cap")
         self.assertEqual(real.state(owner), state)
@@ -458,11 +465,11 @@ class LendingTests(unittest.TestCase):
         act({"op": "revoke"}, "revoke")
         with self.assertRaises(Invalid):
             act({"op": "withdraw", "amount": "1"}, "revoked")
-        act({"op": "emergency", "amount": "150"}, "emergency")
-        final = act({"op": "redeem", "amount": "500"}, "redeem")
+        act({"op": "emergency", "amount": usdc(150)}, "emergency")
+        final = act({"op": "redeem", "amount": usdc(500)}, "redeem")
         self.assertEqual(
             (final["ownerBalance"], final["available"], final["feeSpent"]),
-            ("1000", "0", "9"),
+            (usdc(1000), "0", "300000"),
         )
         self.assertEqual(len(final["events"]), 7)
         self.assertEqual(
