@@ -93,6 +93,9 @@ class TestMarketApp(unittest.TestCase):
         (self.site / "assets/ranvier.svg").write_text("<svg/>")
         (self.site / "assets/ranvier-ink.svg").write_text("<svg/>")
         (self.site / "assets/fonts/Geist.woff2").write_bytes(b"font")
+        (self.site / "assets/logos").mkdir()
+        for logo in ("btc", "usdc", "aave"):
+            (self.site / f"assets/logos/{logo}.webp").write_bytes(b"logo")
         app.mkdir()
         (app / "index.html").write_text(
             "<html><head><title>Test</title></head><body>ok</body></html>"
@@ -130,6 +133,9 @@ class TestMarketApp(unittest.TestCase):
         self.assertEqual(self.request("GET", "/")[0], 200)
         self.assertEqual(self.request("GET", "/app/../index.html")[0], 404)
         self.assertEqual(self.request("GET", "/assets/fonts/Geist.woff2")[0], 200)
+        status, headers, _ = self.request("GET", "/assets/logos/usdc.webp")
+        self.assertEqual((status, headers["Content-Type"]), (200, "image/webp"))
+        self.assertEqual(self.request("GET", "/assets/logos/aave.webp")[0], 404)
         self.assertEqual(self.request("GET", "/assets/not-public.png")[0], 404)
         self.assertEqual(self.request("POST", "/app/")[0], 405)
 
