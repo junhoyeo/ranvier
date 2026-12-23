@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 bittensor = ["bittensor>=11.3.7,<12"]
+subnet = ["bittensor>=11.3.7,<12", "py-ecc>=8,<9"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

@@ -102,6 +102,8 @@ modules come from Cetus integer-mate, under MIT. The tick math is first-party co
 
 - cryptography: Apache License, Version 2.0 and BSD 3-Clause
 - pytest: MIT License (test environment only)
+- bittensor: Apache License, Version 2.0 (optional, for the subnet and the testnet tools)
+- py-ecc: MIT License (optional, for the subnet)
 
 ## MIT License text
 
