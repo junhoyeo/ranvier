@@ -98,8 +98,8 @@ weights in every epoch, and the chain paid exactly those shares one epoch later.
 | | A | B | C | Copier | Too slow | Burned |
 | --- | --- | --- | --- | --- | --- | --- |
 | Speed | 1 | 2 | 4 | no GPU | misses every deadline | |
-| Tasks finished in the whole run | 38 of 39 | 61 of 61 | 97 of 98 | 0 of 36 | 0 of 37 | |
-| Share of the miners' reward on chain | 11.8% | 27.4% | 44.7% | 0% | 0% | 16.1% |
+| Tasks finished in the whole run | 36 of 37 | 58 of 59 | 94 of 95 | 0 of 36 | 0 of 35 | |
+| Share of the miners' reward on chain | 12.6% | 28.6% | 37.5% | 0% | 0% | 21.4% |
 
 ## Run it for real
 
