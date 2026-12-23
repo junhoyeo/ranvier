@@ -21,7 +21,7 @@ import threading
 import time
 
 from . import beacon
-from .ledger import FILES, Broken, Ledger, Rules, nonce_value, published, require, round_after
+from .ledger import FILES, Broken, Ledger, Rules, nonce_value, published, require
 from .proofs import GUEST, Checker
 
 RECENT = 20  # a miner takes part in a draw if it asked for work this many seconds ago or less
@@ -47,7 +47,7 @@ class Board:
             ledger.trusted = False
             self.log = log.open("a")
 
-    def _prepare(self, now: float) -> None:
+    def prepare(self, now: float) -> None:
         """Fetch a random round that is due. Call it before taking the lock, because the network can be slow."""
         pending = self.ledger.pending
         if pending and now >= published(pending[0]):
@@ -77,7 +77,7 @@ class Board:
         store = self.keep if self.folder else lambda content: sha256(content).hexdigest()
         names = {name: store(files[name]) for name in FILES}
         job = self.ledger.job_id(statement.hex(), names)
-        self._prepare(now)
+        self.prepare(now)
         with self.lock:
             if job not in self.ledger.jobs:
                 self._append(now, "job", statement=statement.hex(), files=names)
@@ -85,14 +85,14 @@ class Board:
 
     def poll(self, hotkey: str, now: float):
         """A miner asks for its work. Asking also says that it is still there."""
-        self._prepare(now)
+        self.prepare(now)
         with self.lock:
             self.seen[hotkey] = now
             self.ledger.advance(now)
             return self.ledger.current(hotkey, now)
 
     def submit(self, job: str, hotkey: str, proof: bytes, now: float) -> dict:
-        self._prepare(now)
+        self.prepare(now)
         with self.lock:
             task = self.ledger.current(hotkey, now)
             require(task and task.job.id == job, "this batch was not given to this miner, or it is too late")
@@ -106,7 +106,7 @@ class Board:
 
     def tick(self, now: float) -> None:
         """Replace silent miners, then share out what is waiting. Call it every second or so."""
-        self._prepare(now)
+        self.prepare(now)
         with self.lock:
             ledger = self.ledger
             ledger.advance(now)
@@ -126,7 +126,7 @@ class Board:
                 or any(ledger.takers(plan, job, now) for job in plan.first)
                 or any(ledger.takers(plan, job, now, extra=True) for job in plan.extra)
             ):
-                self._append(now, "draw", round=round_after(now), **{"from": names})
+                self._append(now, "draw", **{"from": names})
 
 
 class Server:
@@ -158,7 +158,8 @@ class Server:
     def _run(self):
         while not self.stopping.wait(0.5):
             try:
-                self.board.tick(time.time())
+                self.board.prepare(time.time())
+                self.board.tick(time.time())  # look at the clock again, because that may have taken a while
             except Exception:
                 logging.exception("The board skipped a turn")
 

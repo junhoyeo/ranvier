@@ -171,7 +171,10 @@ class Ledger:
 
     def event(self, t: float, name: str, /, **fields) -> dict:
         """The next event. It changes nothing until it is applied."""
-        return {"n": self.n, "t": round(1000 * max(t, self.t)), "prev": self.head, "type": name, **fields}
+        event = {"n": self.n, "t": round(1000 * max(t, self.t)), "prev": self.head, "type": name, **fields}
+        if name == "draw":
+            event["round"] = round_after(event["t"] / 1000)
+        return event
 
     def apply(self, event: dict) -> dict:
         require(event["n"] == self.n and event["prev"] == self.head, "the log does not continue here")

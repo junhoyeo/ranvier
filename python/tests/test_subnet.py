@@ -321,6 +321,15 @@ def test_a_slow_beacon_does_not_hold_up_the_board():
     assert free.is_set() and world.ledger.pending
 
 
+def test_a_draw_matches_the_time_it_is_logged_with():
+    # The board reads its clock and waits for the lock. Meanwhile a request that came in later is logged.
+    world = World("a", known=False)
+    world.wait(1)
+    world.board.post(statement("batch"), INPUTS, world.now + 4)
+    world.board.tick(world.now)
+    assert world.board.events[-1]["type"] == "draw"
+
+
 def test_events_cannot_be_dropped_or_reordered():
     events = busy_world().board.events
     n = find(events, "proof")
