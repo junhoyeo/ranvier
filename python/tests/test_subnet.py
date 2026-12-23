@@ -292,6 +292,7 @@ def find(events, kind, last=False):
         ("draw", {"from": []}, "sorted and unique"),
         ("job", {"statement": "00"}, "not a batch"),
         ("proof", {"t": 0}, "backwards"),
+        ("proof", {"type": "silent", "hotkey": "somebody"}, "not given"),
         ("proof", {"type": "gift"}, "unknown event"),
     ],
 )
