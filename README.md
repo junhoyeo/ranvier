@@ -1,6 +1,26 @@
 # Ranvier
 
-**[Run Autopilot](tools/autopilot/README.md)** · [Try the demo](https://ranvier-network.vercel.app/app/), [follow an agent trade from deposit to withdrawal](https://ranvier-network.vercel.app/app/#funded), [verify a signed swap and its private settlement](https://ranvier-network.vercel.app/app/#execution), or pair the [web app](https://github.com/junhoyeo/ranvier-website/tree/feat/ranvier-autopilot) with your private engine. Sign an EIP-712 mandate, schedule Move CLMM swaps and inspect SP1 receipts. The optional Anvil test-token reserve supports wallet deposits and owner withdrawals, separate from the Subtensor rollup.
+Ranvier is the MoveVM execution layer for Bittensor. Move apps run off chain: swaps, lending, and vaults that an AI agent can use within limits its owner signs. SP1 proves a batch of their transactions, so a contract can check one small proof instead of running the batch again.
+
+**[Watch the demo](https://youtu.be/VHXzRPXpRuE)** (1:33), or **[open the app](https://ranvier-network.vercel.app/app/)** and try the simulation in your browser.
+
+| To do this | Start here |
+| --- | --- |
+| Run the signed market from the demo with your own test wallet | [Native Market guide](tools/autopilot/NATIVE_MARKET.md#local-wallet-demo) |
+| Run a vault with one owner and one agent | [Autopilot guide](tools/autopilot/README.md#start-a-lab) |
+| Check a recorded swap and its private settlement | [Execution example](https://ranvier-network.vercel.app/app/#execution) |
+| Run the payment service from the command line | [Getting started](#getting-started) |
+| Read the source of the web app | [ranvier-website](https://github.com/junhoyeo/ranvier-website) |
+
+## 2026 Bittensor Global Hackathon
+
+Track 1, Build a Subnet.
+
+- **New work.** The hackathon opened on November 27, 2026. Development of Ranvier started on December 2 with [this commit](https://github.com/junhoyeo/ranvier/commit/fa69ba13).
+- **Code from other projects.** Ranvier executes on the Aptos Move VM and proves with SP1. The liquidity pool is a port of FlowX CLMM, and lending uses the Aave V3 source for Aptos. [Third party notices](THIRD_PARTY_NOTICES.md) lists the copies in this repository with their versions and licenses.
+- **Subnet.** The miner, the validator and the latency scoring run locally; see the [reference subnet model](#legacy-reference-subnet-model). There is no testnet NetUID yet. [Issue #4](https://github.com/junhoyeo/ranvier/issues/4) tracks it.
+
+## Project status
 
 Ranvier is a research prototype of a Move-VM validity rollup for Bittensor's Subtensor. Signed Move transactions execute off-chain on the pinned Aptos Move VM. The v3 proving path requires serial execution; the legacy native service also has a Block-STM experiment. The same pinned VM, built with patched guest dependencies, is compiled into an SP1 6.10.0 RV64 guest, and Solidity contracts for the Subtensor EVM are written to accept a Groth16 proof of that execution before a settlement head advances. TAO deposits are meant to enter through an L1 inbox contract.
 
