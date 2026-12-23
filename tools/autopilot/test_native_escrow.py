@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 if importlib.util.find_spec("eth_abi") is None:
     raise unittest.SkipTest("run with uv --with eth-account==0.13.7 --with xxhash==3.6.0")
@@ -23,7 +24,9 @@ native = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(native)
 
 
-class NativeEscrowAnvilTest(unittest.TestCase):
+class EscrowCase(unittest.TestCase):
+    """A disposable chain with the escrow on it, and a funded market when a test asks for one."""
+
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="ranvier-native-escrow-"))
         with socket.socket() as sock:
@@ -106,24 +109,6 @@ class NativeEscrowAnvilTest(unittest.TestCase):
         self.assertEqual(int(receipt["status"], 16), 1)
         return receipt
 
-    def test_anchor_restart_recovers_intent_without_sending_twice(self):
-        digest = "0x" + "77" * 32
-        receipt = self.adapter.anchor(digest)
-        journal = self.dir / ("native-anchor-" + digest[2:] + ".json")
-        journal.unlink()  # crash after a signed broadcast, before writing the mined receipt
-        nonce = native._rpc(self.rpc, "eth_getTransactionCount", self.maker.address, "latest")
-        resumed = native.escrow(self.dir, rpc=self.rpc)
-        self.assertEqual(resumed.anchor(digest), receipt)
-        self.assertEqual(
-            native._rpc(self.rpc, "eth_getTransactionCount", self.maker.address, "latest"), nonce
-        )
-        intent = journal.with_suffix(".submitted.json")
-        body = json.loads(intent.read_text())
-        body["value"] = 1
-        intent.write_text(json.dumps(body))
-        with self.assertRaisesRegex(ValueError, "intent mismatch"):
-            resumed.anchor(digest)
-
     def _market(self):
         """A funded one-wallet market on this chain, or a skip when the native binaries are not built."""
         from native_engine import Market, NATIVE, PACKAGES, SEED
@@ -191,6 +176,36 @@ class NativeEscrowAnvilTest(unittest.TestCase):
         order.update(round=q["round"], quoteExpiresAt=q["expiresAt"], expectedOutput=q["output"])
         return m.post(owner, "actions", order, f"swap-order-{s['actionNonce']}")
 
+    def _accept_any_proof(self):
+        """Deploy a verifier that accepts everything, so that a test needs no prover."""
+        load, accept = native.load_artifact, "0x6001600c60003960016000f300"
+        stub = {"abi": [], "bytecode": {"object": accept}, "deployedBytecode": {"object": "0x00"}}
+        patcher = patch.object(
+            native, "load_artifact", lambda path: stub if path.name == "SP1Verifier.json" else load(path)
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class NativeEscrowAnvilTest(EscrowCase):
+    def test_anchor_restart_recovers_intent_without_sending_twice(self):
+        digest = "0x" + "77" * 32
+        receipt = self.adapter.anchor(digest)
+        journal = self.dir / ("native-anchor-" + digest[2:] + ".json")
+        journal.unlink()  # crash after a signed broadcast, before writing the mined receipt
+        nonce = native._rpc(self.rpc, "eth_getTransactionCount", self.maker.address, "latest")
+        resumed = native.escrow(self.dir, rpc=self.rpc)
+        self.assertEqual(resumed.anchor(digest), receipt)
+        self.assertEqual(
+            native._rpc(self.rpc, "eth_getTransactionCount", self.maker.address, "latest"), nonce
+        )
+        intent = journal.with_suffix(".submitted.json")
+        body = json.loads(intent.read_text())
+        body["value"] = 1
+        intent.write_text(json.dumps(body))
+        with self.assertRaisesRegex(ValueError, "intent mismatch"):
+            resumed.anchor(digest)
+
     def test_interrupted_proof_resumes_the_same_batch_and_keeps_exit_available(self):
         from native_engine import Invalid
         from native_worker import resume, serve_worker
@@ -231,27 +246,10 @@ class NativeEscrowAnvilTest(unittest.TestCase):
     def test_orders_run_and_later_batches_are_proved_while_the_first_proof_is_made(self):
         """Real Move execution and the real contract. Only the proofs are replaced, so no prover is needed."""
         from native_engine import Invalid
-        from native_worker import Settlement
-        from unittest.mock import patch
+        from native_worker import KEY, Settlement
         import threading
 
-        load = native.load_artifact
-        accept_all = {
-            "abi": [],
-            "bytecode": {"object": "0x6001600c60003960016000f300"},
-            "deployedBytecode": {"object": "0x00"},
-        }
-        for patcher in (
-            patch.object(
-                native,
-                "load_artifact",
-                lambda path: accept_all if path.name == "SP1Verifier.json" else load(path),
-            ),
-            patch("native_worker.verify", lambda root, public: bytes(356)),
-        ):
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
+        self._accept_any_proof()
         m, e, alice, _, reopen = self._market()
         ready, started = {}, []
 
@@ -261,7 +259,11 @@ class NativeEscrowAnvilTest(unittest.TestCase):
             while not gate.wait(0.05):
                 if stopped.is_set():
                     raise InterruptedError
-            (root / "verified").mkdir(exist_ok=True)
+            out = root / "verified"
+            out.mkdir()
+            (out / "public-values.bin").write_bytes((root / "expected.bin").read_bytes())
+            (out / "solidity-proof.bin").write_bytes(bytes(356))
+            (out / "solidity-vk.txt").write_text(KEY)
 
         def chain(name):
             return e.chain.call(e.info["escrow"], e.contract, name)[0]

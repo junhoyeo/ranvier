@@ -6,13 +6,14 @@
 """Serve one local shared Move market through origin-bound authenticated wallets."""
 
 import argparse
+from functools import partial
 import os
 from pathlib import Path
 import signal
 import threading
 
 from engine import NATIVE, require
-from native_engine import MAKER, PACKAGES, SEED, Market
+from native_engine import MAKER, MAX_WAITING, PACKAGES, SEED, Market
 from server import app_origin, serve
 from sessions import Sessions
 
@@ -34,8 +35,14 @@ def main():
     parser.add_argument(
         "--deploy", action="store_true", help="Deploy a fresh, test-only escrow for this genesis"
     )
-    parser.add_argument(
+    proofs = parser.add_mutually_exclusive_group()
+    proofs.add_argument(
         "--prove", action="store_true", help="Prove sealed windows and submit them to the bound test escrow"
+    )
+    proofs.add_argument(
+        "--await-proofs",
+        action="store_true",
+        help="Settle with proofs that another program puts into the batch folders, such as the subnet's app",
     )
     parser.add_argument(
         "--window", type=int, default=60, help="Seconds to collect actions before anchoring a batch"
@@ -44,7 +51,7 @@ def main():
     os.umask(0o077)
     funded = bool(args.rpc or args.chain)
     maker = MAKER
-    if (args.deploy or args.prove) and not funded:
+    if (args.deploy or args.prove or args.await_proofs) and not funded:
         parser.error("Select one test settlement network")
     if not 1 <= args.window <= 480:
         parser.error("Window must be 1..480 seconds")
@@ -75,7 +82,7 @@ def main():
     signal.signal(signal.SIGTERM, shutdown)
     try:
         if funded:
-            from native_worker import program_key, publishing, serve_worker
+            from native_worker import await_proof, program_key, publishing, serve_worker
 
             key = program_key()
             if args.deploy and not (data / "native-escrow.json").exists():
@@ -96,9 +103,11 @@ def main():
             escrow = Escrow(data, rpc=args.rpc, chain=args.chain)
             require(escrow.info["programKey"] == key, "Deployment program key mismatch")
             market.attach(escrow)
-            if args.prove:
+            if args.prove or args.await_proofs:
+                elsewhere = dict(prove=await_proof, parallel=MAX_WAITING, waiting=MAX_WAITING)
+                worker = partial(serve_worker, **elsewhere) if args.await_proofs else serve_worker
                 threads.append(
-                    threading.Thread(target=serve_worker, args=(market, stopping, args.window), daemon=True)
+                    threading.Thread(target=worker, args=(market, stopping, args.window), daemon=True)
                 )
         audience = f"http://127.0.0.1:{args.port}"
         sessions = Sessions(args.wallet_origin, audience)
