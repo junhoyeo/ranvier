@@ -76,6 +76,7 @@ CODES = {
     20: "E_BUDGET_EXHAUSTED",
 }
 KINDS = {"deposit": 1, "grant": 2, "revoke": 3, "swap": 4, "withdraw": 5}
+MAX_WAITING = 16  # NativeStrategy.MAX_ANCHORS
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=FULL;
@@ -178,6 +179,8 @@ class Market:
         self.lease = (self.data / "native.lock").open("a")
         fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.clock, self.escrow, self.prices = clock, None, prices
+        # The proof worker lowers the limit if its proofs are slow, and halts the market when it stops on an error.
+        self.waiting_limit, self.halted = MAX_WAITING, False
         self.capacity = uint(capacity, "capacity", 1, 15)
         self.maker = owner_address(maker)
         self.allow = tuple(sorted(owner_address(a) for a in owners))
@@ -432,7 +435,7 @@ class Market:
                     "priceSource": "signed" if self.prices else "fixture",
                     "priceValid": valid,
                     "pending": pending,
-                    "settlementPending": self._sealed(),
+                    "settlementPending": self._blocked(),
                 },
                 "automatic": bool(row["automatic"]),
                 "intervalSeconds": row["cadence"],
@@ -689,17 +692,19 @@ class Market:
             if not escrow.state(self.maker)["frozen"]:
                 self._sync()
 
-    def _sealed(self):
-        return bool(
-            self.escrow
-            and self.conn.execute("SELECT 1 FROM batches WHERE status!='settled' LIMIT 1").fetchone()
-        )
+    def _blocked(self):
+        """Orders keep running while earlier batches are proved. They stop when too many are waiting, because a batch
+        that is not anchored within ten minutes, or not proved within 48 hours after that, can never settle."""
+        if not self.escrow:
+            return False
+        waiting = self.conn.execute("SELECT count(*) FROM batches WHERE status!='settled'").fetchone()[0]
+        return self.halted or waiting >= self.waiting_limit
 
     def _room(self):
         return 16 - self.conn.execute("SELECT count(*) FROM events WHERE batch IS NULL").fetchone()[0]
 
     def _sync(self):
-        if self._sealed():
+        if self._blocked():
             return
         available = max(0, self._room() - 2)
         if not available:
@@ -825,10 +830,10 @@ class Market:
         if self.escrow:
             require(not self.escrow.state(owner)["frozen"], "Market is frozen; use the L1 recovery path")
             require(
-                not self._sealed(),
-                "Settlement in progress. Pause the agent now, or use direct wallet recovery.",
+                not self._blocked(),
+                "Settlement is behind. Pause the agent now, or use direct wallet recovery.",
             )
-            require(self._room() > (2 if risk else 0), "Proof window full; wait for settlement")
+            require(self._room() > (2 if risk else 0), "This batch is full; try again in a few seconds")
 
     def post(self, owner, route, body, key):
         require(self.permitted(owner) and isinstance(body, dict), "Use your own wallet session")
@@ -879,7 +884,7 @@ class Market:
 
     def tick(self):
         with self.lock:
-            if self._sealed():
+            if self._blocked():
                 return
             due = [
                 r[0]
@@ -893,8 +898,10 @@ class Market:
                 with self.write():
                     row = self._register(owner)
                     now = self.escrow.touch() if self.escrow else self.now()
-                    if not row["automatic"] or now < row["due"] or self._sealed():
+                    if not row["automatic"] or now < row["due"] or self._blocked():
                         continue
+                    if self.escrow and self._room() <= 2:
+                        continue  # the worker is about to close this batch; the order goes into the next one
                     s = self._snapshot(owner, now)
                     size = min(row["size"], self._remaining(s))
                     if (

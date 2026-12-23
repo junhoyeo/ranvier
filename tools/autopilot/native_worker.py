@@ -1,7 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""One ordered, resumable RVNM proof stream per NativeStrategy deployment."""
+"""One ordered, resumable RVNM settlement line per NativeStrategy deployment.
 
+Batches are ordered on chain and settled one after another. The proofs in between are independent, so any number of
+them can be made at the same time, and new orders keep running meanwhile.
+"""
+
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from dataclasses import dataclass
 import fcntl
 import hashlib
 import json
@@ -11,12 +17,13 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from eth_abi import encode
 from eth_utils import keccak
 from engine import ROOT, encoded, require
-from native_frames import check_replay, inputs, materialize, order_digest, raw
+from native_frames import MAX_BATCH, check_replay, inputs, materialize, order_digest, raw
 from native_queue import publisher_lock
 
 RUNNER = ROOT / "target/native-market/native-market"
@@ -26,6 +33,7 @@ KEY = "0x00851406273fdc93ca000efec792d59fbc20cd1c6dadde825dfed0df00004b5b"
 GUEST_HASH = "3da5f39a1f36a2812b43f199ec6cb7ceaac924f70bf9ce180a24110f0256bd7f"
 ATTEMPT_LIMIT = 40 * 3600
 CHAIN_TTL = 48 * 3600
+CPU_WAITING = 4  # one proof takes about seven hours on an M1 Max, and all of them have to fit into CHAIN_TTL
 
 
 def program_key():
@@ -46,62 +54,92 @@ def _save(market, batch_id, status, **changes):
         return details
 
 
-def reserve(market, window):
-    """Seal one range before any external calls. Restart always selects the same range."""
+@dataclass
+class Batch:
+    id: int
+    root: Path
+    public: bytes
+    details: dict
+    anchored: bool = False
+    receipt: dict | None = None  # set once the contract has accepted the proof
+
+    @property
+    def start(self):
+        return int.from_bytes(self.public[40:48], "big")
+
+    @property
+    def end(self):
+        """Where the next batch has to begin: version, state root and consumed deposits."""
+        return (
+            self.start + int.from_bytes(self.public[6:8], "big"),
+            self.public[80:112],
+            self.details["consumedDeposits"],
+        )
+
+
+def _frames(market, first, last):
+    frames = inputs(market.conn, first, last, market.instance)
+    public = frames["expected.bin"]
+    root = market.data / "proofs" / hashlib.sha256(public).hexdigest()
+    materialize(root, frames)
+    return root, public
+
+
+def seal(market, window):
+    """Close the open window when it is due. Earlier batches may still be waiting for their proofs."""
     with market.write():
-        row = market.conn.execute(
-            "SELECT * FROM batches WHERE status!='settled' ORDER BY id LIMIT 1"
-        ).fetchone()
-        if row:
-            first, last = row["first_event"], row["last_event"]
-        else:
-            if market.escrow.state(market.maker)["frozen"]:
-                return
-            market._sync()
-            queued = market.conn.execute(
-                "SELECT id,payload FROM events WHERE batch IS NULL ORDER BY id LIMIT 16"
-            ).fetchall()
-            if not queued:
-                return
-            first, last = queued[0]["id"], queued[-1]["id"]
-            events = [json.loads(q["payload"]) for q in queued]
-            elapsed = market.escrow.touch() - events[0]["executedAt"]
-            if (len(queued) < 14 and elapsed < window) or not any(ev["ok"] for ev in events):
-                return
-        frames = inputs(market.conn, first, last, market.instance)
-        public = frames["expected.bin"]
-        digest = hashlib.sha256(public).hexdigest()
-        root = market.data / "proofs" / digest
-        materialize(root, frames)
-        if not row:
-            details = dict(
-                kind="native",
-                status="queued",
-                programKey=KEY,
-                statementSha256=digest,
-                firstEvent=first,
-                lastEvent=last,
-                orderDigest=order_digest(public),
-            )
-            batch_id = market.conn.execute(
-                "INSERT INTO batches(first_event,last_event,digest,status,details) VALUES(?,?,?,?,?)",
-                (first, last, digest, "queued", encoded(details)),
-            ).lastrowid
-            market.conn.execute(
-                "UPDATE events SET batch=?,proof=? WHERE id BETWEEN ? AND ?",
-                (batch_id, encoded(details), first, last),
-            )
-        else:
-            require(digest == row["digest"], "Journal changed after sealing")
-            batch_id = row["id"]
+        if market.escrow.state(market.maker)["frozen"] or market._blocked():
+            return
+        market._sync()
+        queued = market.conn.execute(
+            "SELECT id,payload FROM events WHERE batch IS NULL ORDER BY id LIMIT ?", (MAX_BATCH,)
+        ).fetchall()
+        if not queued:
+            return
+        first, last = queued[0]["id"], queued[-1]["id"]
+        events = [json.loads(q["payload"]) for q in queued]
+        elapsed = market.escrow.touch() - events[0]["executedAt"]
+        if (len(queued) < MAX_BATCH - 2 and elapsed < window) or not any(ev["ok"] for ev in events):
+            return
+        root, public = _frames(market, first, last)
+        details = dict(
+            kind="native",
+            status="queued",
+            programKey=KEY,
+            statementSha256=root.name,
+            firstEvent=first,
+            lastEvent=last,
+            orderDigest=order_digest(public),
+        )
+        batch_id = market.conn.execute(
+            "INSERT INTO batches(first_event,last_event,digest,status,details) VALUES(?,?,?,?,?)",
+            (first, last, root.name, "queued", encoded(details)),
+        ).lastrowid
+        market.conn.execute(
+            "UPDATE events SET batch=?,proof=? WHERE id BETWEEN ? AND ?",
+            (batch_id, encoded(details), first, last),
+        )
+        return Batch(batch_id, root, public, details)
+
+
+def resume(market):
+    """Rebuild every sealed, unsettled batch from the journal. A restart always selects the same ranges."""
+    line = []
+    with market.write():
+        for row in market.conn.execute(
+            "SELECT * FROM batches WHERE status!='settled' ORDER BY id"
+        ).fetchall():
+            root, public = _frames(market, row["first_event"], row["last_event"])
+            require(root.name == row["digest"], "Journal changed after sealing")
             details = json.loads(row["details"])
             require(
-                details["statementSha256"] == digest
+                details["statementSha256"] == root.name
                 and details["orderDigest"] == order_digest(public)
                 and details["programKey"] == KEY,
                 "Sealed batch mismatch",
             )
-        return batch_id, root, public, details
+            line.append(Batch(row["id"], root, public, details))
+    return line
 
 
 def _call(escrow, method, *args):
@@ -116,15 +154,25 @@ def _on_chain(escrow, public):
     return _call(escrow, "acceptedBatches", hashlib.sha256(public).digest())
 
 
-def anchor(market, public, digest):
+def _slot(escrow, digest):
+    """Position and contents of this order among the anchors that wait for settlement."""
+    first = _call(escrow, "nextAnchor")
+    for index in range(first, _call(escrow, "anchorEnd")):
+        fixed, stamp, block = escrow.chain.call(escrow.info["escrow"], escrow.contract, "anchors", [index])
+        if fixed == raw(digest):
+            return index - first, stamp, block
+
+
+def anchor(market, public, digest, before, position):
+    """Fix this batch's order on chain. `before` is the end of the previous batch, settled or not."""
     e = market.escrow
-    state = e.state(market.maker)
-    start = int.from_bytes(public[40:48], "big")
+    version, root, consumed = before
     require(
-        not state["frozen"] and state["headVersion"] == start and raw(state["headRoot"]) == public[48:80],
+        not e.state(market.maker)["frozen"]
+        and int.from_bytes(public[40:48], "big") == version
+        and public[48:80] == root,
         "Settlement no longer extends this checkpoint",
     )
-    consumed = state["consumedDepositCount"]
     pending = {entry["index"]: entry for entry in e.deposits(consumed)}
     for offset in range(112, len(public), 117):
         owner = "0x" + public[offset + 1 : offset + 21].hex()
@@ -138,20 +186,16 @@ def anchor(market, public, digest):
                 and encode_record(row) == public[offset + 21 : offset + 45],
                 "Deposit differs from finalized escrow",
             )
-    if not _call(e, "anchorOrderDigest").strip(b"\0"):
-        require(e.touch() <= int.from_bytes(public[157:165], "big") + 580, "Expired before precommit")
+    first, last = (int.from_bytes(public[at : at + 8], "big") for at in (157, len(public) - 72))
+    if not _slot(e, digest):
+        require(e.touch() <= first + 580, "Expired before precommit")
     with publishing(getattr(e.chain, "directory", None)):
         receipt = e.anchor(digest)
-    stamp = _call(e, "anchorAt")
+    place, stamp, block = _slot(e, digest) or (None, 0, None)
     require(
-        _call(e, "anchorOrderDigest") == raw(digest)
-        and _call(e, "anchorRoot") == public[48:80]
-        and _call(e, "anchorVersion") == start
-        and _call(e, "anchorBlock") == receipt["block"]
-        and stamp - 600
-        <= int.from_bytes(public[157:165], "big")
-        <= int.from_bytes(public[-72:-64], "big")
-        <= stamp
+        place == position
+        and block == receipt["block"]
+        and stamp - 600 <= first <= last <= stamp
         and e.now() < stamp + CHAIN_TTL,
         "Anchor disagrees with proof window or expired",
     )
@@ -270,69 +314,132 @@ def _confirmed(escrow, tx):
     return True
 
 
-def process(market, stopping, window=60):
-    pending = reserve(market, window)
-    if pending is None:
-        return
-    batch_id, root, public, details = pending
-    e = market.escrow
-    require(e.info["programKey"] == KEY, "Wrong deployment program key")
-    try:
-        check_replay(market.binary, root, public)
-        if not _on_chain(e, public):
-            fixed = anchor(market, public, details["orderDigest"])
-            details = _save(market, batch_id, "proving", **fixed)
-            if not (root / "verified").is_dir():
-                _prove(root, stopping)
-        proof = verify(root, public)
-        details = _save(market, batch_id, "proven", proofSha256=hashlib.sha256(proof).hexdigest())
-        receipt = settle(market, public, proof, details["consumedDeposits"])
-        if e.info["chainId"] == 42:
-            _save(market, batch_id, "included", **receipt)
-            while not _confirmed(e, receipt):
-                if stopping.wait(3):
-                    return
-        return _save(
-            market,
-            batch_id,
-            "settled",
-            **receipt,
-            confirmation="private-node" if e.info["chainId"] == 42 else "local-block",
-        )
-    except InterruptedError:
-        _save(market, batch_id, "held")
-        raise
-    except Exception:
-        _save(market, batch_id, "failed")
-        raise
-
-
-def serve_worker(market, stopping, window, *, once=False):
+def prove_here(root, stopping):
+    """Prove on this machine's CPU. Every market on it shares one slot."""
     slot = Path(os.environ.get("RANVIER_PROVER_LOCK", ROOT / "target/native-market/prover.lock"))
     require(slot.is_absolute(), "Use an absolute prover lock path")
     slot.parent.mkdir(parents=True, exist_ok=True)
     with slot.open("a") as lease:
-        while not stopping.is_set():
+        while True:
             try:
                 fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
             except BlockingIOError:
-                if once:
-                    raise RuntimeError("Prover is busy; retry this exact window later") from None
-                stopping.wait(3)
-                continue
-            try:
-                result = process(market, stopping, window)
-                if once:
-                    return result
-            except InterruptedError:
-                if not stopping.is_set():
-                    raise
-                return
-            except Exception:
-                if once:
-                    raise
-                logging.exception("RVNM settlement paused: reconcile sealed inputs and restart to resume")
-                return
-            finally:
-                fcntl.flock(lease, fcntl.LOCK_UN)
+                if stopping.wait(3):
+                    raise InterruptedError("Stopping proof worker") from None
+        try:
+            _prove(root, stopping)
+        finally:
+            fcntl.flock(lease, fcntl.LOCK_UN)
+
+
+class Settlement:
+    """Order, prove and settle a market's batches. Only the proofs run on other threads."""
+
+    def __init__(self, market, prove=prove_here, parallel=1):
+        require(market.escrow.info["programKey"] == KEY, "Wrong deployment program key")
+        self.market, self.escrow, self.prove = market, market.escrow, prove
+        self.pool = ThreadPoolExecutor(max_workers=parallel)
+        self.stop_proofs = threading.Event()
+        self.proofs = {}
+        self.line = resume(market)
+
+    def _save(self, batch, status, **changes):
+        batch.details = _save(self.market, batch.id, status, **changes)
+
+    def _anchor(self, batch):
+        """Fix the order of a sealed batch behind the ones before it."""
+        if batch.anchored:
+            return
+        if not _on_chain(self.escrow, batch.public):
+            check_replay(self.market.binary, batch.root, batch.public)
+            earlier = self.line[: self.line.index(batch)]
+            if earlier:
+                before = earlier[-1].end
+            else:
+                head = self.escrow.state(self.market.maker)
+                before = head["headVersion"], raw(head["headRoot"]), head["consumedDepositCount"]
+            position = sum(not _on_chain(self.escrow, other.public) for other in earlier)
+            fixed = anchor(self.market, batch.public, batch.details["orderDigest"], before, position)
+            self._save(batch, "proving", **fixed)
+        batch.anchored = True
+
+    def _proof(self, batch):
+        if not (batch.root / "verified").is_dir():
+            self.prove(batch.root, self.stop_proofs)
+        return verify(batch.root, batch.public)
+
+    def _settle(self, batch):
+        """Settle the first batch in line. True once the chain has confirmed it."""
+        if batch.receipt is None:
+            proof = self.proofs[batch.id].result()
+            self._save(batch, "proven", proofSha256=hashlib.sha256(proof).hexdigest())
+            batch.receipt = settle(self.market, batch.public, proof, batch.details["consumedDeposits"])
+            if self.escrow.info["chainId"] == 42:
+                self._save(batch, "included", **batch.receipt)
+        if not _confirmed(self.escrow, batch.receipt):
+            return False
+        confirmation = "private-node" if self.escrow.info["chainId"] == 42 else "local-block"
+        self._save(batch, "settled", **batch.receipt, confirmation=confirmation)
+        return True
+
+    def order(self, window):
+        """Fix every sealed order on chain, then the open window if it is due."""
+        for batch in self.line:
+            self._guard(batch, self._anchor)
+        new = seal(self.market, window)
+        if new:
+            self.line.append(new)
+            self._guard(new, self._anchor)
+
+    def step(self, window):
+        """Do whatever is possible now without waiting for a proof."""
+        self.order(window)
+        for batch in self.line:
+            if batch.id not in self.proofs:
+                self.proofs[batch.id] = self.pool.submit(self._proof, batch)
+            if self.proofs[batch.id].done():
+                self._guard(batch, lambda batch: self.proofs[batch.id].result())
+        while self.line and self.proofs[self.line[0].id].done():
+            if not self._guard(self.line[0], self._settle):
+                break
+            del self.proofs[self.line.pop(0).id]
+
+    def _guard(self, batch, action):
+        """No later batch can settle once one has failed, so name the one that did."""
+        try:
+            return action(batch)
+        except InterruptedError:
+            raise
+        except Exception:
+            self._save(batch, "failed")
+            raise
+
+    def close(self, *, clean):
+        """Stop the proofs. A clean stop first fixes the open orders, so they still settle after a long pause."""
+        try:
+            if clean:
+                self.order(0)
+        except Exception:
+            logging.exception("Open orders are not anchored: restart within ten minutes to settle them")
+        finally:
+            self.stop_proofs.set()
+            self.pool.shutdown(cancel_futures=True)
+            for batch in self.line:
+                if batch.details["status"] in ("queued", "proving"):
+                    self._save(batch, "held")
+
+
+def serve_worker(market, stopping, window, *, prove=prove_here, parallel=1, waiting=CPU_WAITING):
+    settlement, market.waiting_limit = None, waiting
+    try:
+        settlement = Settlement(market, prove, parallel)
+        while not stopping.is_set():
+            settlement.step(window)
             stopping.wait(3)
+    except Exception:
+        market.halted = True
+        logging.exception("RVNM settlement paused: reconcile sealed inputs and restart to resume")
+    finally:
+        if settlement:
+            settlement.close(clean=stopping.is_set() and not market.halted)
