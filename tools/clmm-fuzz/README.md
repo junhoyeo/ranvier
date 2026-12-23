@@ -15,6 +15,8 @@ aptos move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-late
 aptos move compile --package-dir move-packages/ranvier-clmm --skip-fetch-latest-git-deps --save-metadata
 ```
 
+`aptos move test` needs about 37 GB of memory and swap to compile the corpus.
+
 The generator reports selected and excluded model-only cases. Each of three test wallets receives 100,000,000,000,000,000 units of each uncapped local fixture asset. Three wallets total 300,000,000,000,000,000 units per asset, below the u64 maximum. This is fixture funding, not an economic assumption or backed asset.
 
 ## Current corpus and checks
