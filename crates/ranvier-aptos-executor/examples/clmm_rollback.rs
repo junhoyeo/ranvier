@@ -398,6 +398,8 @@ struct PoolState {
     observation_index: u64,
     observation_cardinality: u64,
     observation_cardinality_next: u64,
+    protected_owner: Option<AccountAddress>,
+    protected_swappers: Vec<AccountAddress>,
 }
 
 fn check_exported_swap(
@@ -480,6 +482,7 @@ struct Position {
     owed_x: u64,
     owed_y: u64,
     rewards: Vec<(u128, u64)>,
+    protected: bool,
 }
 
 fn position(state: &InMemoryStateStore, address: AccountAddress) -> Result<Position> {
@@ -889,6 +892,7 @@ fn router_smoke(vm: &AptosExecutor, state: &InMemoryStateStore, user: &Account) 
             owed_x,
             owed_y,
             rewards: vec![],
+            protected: false,
         };
         ensure!(
             balances == expected_balances,
