@@ -248,8 +248,8 @@ module flowx_clmm::fuzz_vectors {
 """
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: emit_move.py vectors.json output.move")
+    if len(sys.argv) not in (3, 4):
+        raise SystemExit("usage: emit_move.py vectors.json output.move [part/parts]")
     def reject_float(value):
         raise ValueError(f"floating-point JSON is not supported: {value}")
     data = json.loads(Path(sys.argv[1]).read_text(), parse_float=reject_float, parse_constant=reject_float)
@@ -290,6 +290,11 @@ def main():
         if case["operations"][-1]["expected"]["status"] == "abort":
             emitted.append(emit_case(case, prefix_only=True))
         emitted.append(emit_case(case))
+    if len(sys.argv) == 4:  # "2/8" is every eighth test from the second one on
+        part, parts = map(int, sys.argv[3].split("/"))
+        if not 1 <= part <= parts:
+            raise ValueError("no such part")
+        emitted = emitted[part - 1::parts]
     Path(sys.argv[2]).write_text(HEADER + "\n\n".join(emitted) + "\n}\n")
 
 if __name__ == "__main__":

@@ -250,13 +250,6 @@ jobs:
           "$aptos" move compile --package-dir target/aave-profile-staging --skip-fetch-latest-git-deps --save-metadata
           cargo run --locked --manifest-path crates/ranvier-aptos-executor/Cargo.toml --example publish_size_profile -- --aave "$PWD"
 
-      - name: Add swap for the CLMM tests
-        run: |
-          # Compiling the generated replay vectors takes 37 GB. The runner has 16 GB of memory and 3 GB of swap.
-          sudo fallocate -l 24G /clmm-swap
-          sudo chmod 600 /clmm-swap
-          sudo mkswap /clmm-swap
-          sudo swapon /clmm-swap
       - name: Compile and test the CLMM package
         shell: bash .github/ci/loopback-only {0}
         run: |
@@ -268,8 +261,17 @@ jobs:
           cmp "$RUNNER_TEMP/clmm-vectors.json" tools/clmm-reference/vectors.json
           python3 tools/clmm-fuzz/emit_move.py tools/clmm-reference/vectors.json "$RUNNER_TEMP/clmm-fuzz-vectors.move"
           cmp "$RUNNER_TEMP/clmm-fuzz-vectors.move" move-packages/ranvier-clmm/sources/fuzz_vectors.move
-          "$aptos" move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-latest-git-deps
-          "$aptos" move test --package-dir move-packages/strategy-vault --skip-fetch-latest-git-deps
+          # Compiling all generated tests at once takes 37 GB, and the runner has 16. In six parts it takes 9.
+          copy="$RUNNER_TEMP/clmm-parts"
+          mkdir "$copy"
+          cp -R move-packages move-profiles "$copy"
+          vectors="$copy/move-packages/ranvier-clmm/sources/fuzz_vectors.move"
+          for part in 1 2 3 4 5 6; do
+            python3 tools/clmm-fuzz/emit_move.py tools/clmm-reference/vectors.json "$vectors" "$part/6"
+            "$aptos" move test --package-dir "$copy/move-packages/ranvier-clmm" --dev --skip-fetch-latest-git-deps
+          done
+          rm "$vectors" # The vault does not use them, but would compile them again.
+          "$aptos" move test --package-dir "$copy/move-packages/strategy-vault" --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-packages/ranvier-clmm --skip-fetch-latest-git-deps --save-metadata
       - name: Test the standalone executor and integration suite
         shell: bash .github/ci/loopback-only {0}
