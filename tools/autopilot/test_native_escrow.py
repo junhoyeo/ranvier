@@ -124,11 +124,10 @@ class NativeEscrowAnvilTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "intent mismatch"):
             resumed.anchor(digest)
 
-    def test_real_move_batch_survives_interrupted_proof_and_keeps_exit_available(self):
-        from native_engine import Market, NATIVE, PACKAGES, SEED, Invalid
-        from native_worker import KEY, process, reserve
-        from unittest.mock import patch
-        import threading
+    def _market(self):
+        """A funded one-wallet market on this chain, or a skip when the native binaries are not built."""
+        from native_engine import Market, NATIVE, PACKAGES, SEED
+        from native_worker import KEY
 
         binary = Path(os.environ.get("RANVIER_NATIVE_BINARY", NATIVE))
         packages = Path(os.environ.get("RANVIER_NATIVE_PACKAGES", PACKAGES))
@@ -136,20 +135,18 @@ class NativeEscrowAnvilTest(unittest.TestCase):
             self.skipTest("Build the native market first")
         data = self.dir / "rvnm"
         alice = self.alice.address.lower()
+        # One second per block, so quotes do not run out on a slow machine.
+        native._rpc(self.rpc, "anvil_setBlockTimestampInterval", 1)
 
         def reopen():
-            return Market(
-                data,
-                binary,
-                packages,
-                capacity=1,
-                maker=self.maker.address.lower(),
-                owners=[alice],
-                escrow=True,
-            )
+            maker = self.maker.address.lower()
+            m = Market(data, binary, packages, capacity=1, maker=maker, owners=[alice], escrow=True)
+            self.addCleanup(m.close)
+            if (data / "native-escrow.json").exists():
+                m.attach(native.escrow(data, rpc=self.rpc))
+            return m
 
         m = reopen()
-        self.addCleanup(m.close)
         native.deploy(
             data,
             rpc=self.rpc,
@@ -175,30 +172,154 @@ class NativeEscrowAnvilTest(unittest.TestCase):
         )
         s = m.post(alice, "deposits", {"txHash": deposit["transactionHash"]}, "deposit-a")
         self.assertEqual(s["usdc"], 200000000)
-        with patch("native_worker._prove", side_effect=InterruptedError):
-            with self.assertRaises(InterruptedError):
-                process(m, threading.Event(), 0)
+        return m, e, alice, deposit, reopen
+
+    def _grant(self, m, owner):
+        from eth_account.messages import encode_typed_data
+
+        terms = dict(action="Grant", budget=200, cap=50, daily=200, slippageBps=50, duration=24, owner=owner)
+        typed = m.post(owner, "mandates/prepare", terms, None)["typedData"]
+        signed = self.alice.sign_message(encode_typed_data(full_message=typed)).signature.hex()
+        return m.post(owner, "mandates", {"typedData": typed, "signature": "0x" + signed}, "grant-one")
+
+    def _swap(self, m, owner, amount):
+        s = m.state(owner)
+        order = dict(
+            type="swap", amount=amount, nonce=s["nonce"], actionNonce=s["actionNonce"], head=s["head"]
+        )
+        q = m.post(owner, "quotes", order, None)
+        order.update(round=q["round"], quoteExpiresAt=q["expiresAt"], expectedOutput=q["output"])
+        return m.post(owner, "actions", order, f"swap-order-{s['actionNonce']}")
+
+    def test_interrupted_proof_resumes_the_same_batch_and_keeps_exit_available(self):
+        from native_engine import Invalid
+        from native_worker import resume, serve_worker
+        import threading
+
+        m, e, alice, deposit, reopen = self._market()
+        stopping = threading.Event()
+
+        def prove(root, stopped):
+            stopping.set()
+            stopped.wait()
+            raise InterruptedError
+
+        serve_worker(m, stopping, 0, prove=prove)
         self.assertEqual(m.state(alice)["events"][0]["proof"]["status"], "held")
         checkpoint = m.ledger()["head"]
         m.close()
         resumed = reopen()
-        self.addCleanup(resumed.close)
-        resumed.attach(native.escrow(data, rpc=self.rpc))
-        _, root, public, details = reserve(resumed, 0)
-        self.assertEqual((details["firstEvent"], details["lastEvent"]), (1, 2))
+        [batch] = resume(resumed)
+        self.assertEqual((batch.details["firstEvent"], batch.details["lastEvent"]), (1, 2))
         self.assertEqual(resumed.ledger()["head"], checkpoint)
         self.assertEqual(e.state(alice)["consumedDepositCount"], 0)
         self.assertEqual(
             resumed.post(alice, "deposits", {"txHash": deposit["transactionHash"]}, "deposit-a")["usdc"],
             200000000,
         )
-        with self.assertRaisesRegex(Invalid, "Settlement in progress"):
+        # Nothing settles without a worker, so new orders wait. Stopping the agent and leaving still work.
+        resumed.halted = True
+        self.assertTrue(resumed.state(alice)["market"]["settlementPending"])
+        with self.assertRaisesRegex(Invalid, "Settlement is behind"):
             resumed.post(alice, "deposits", {"txHash": deposit["transactionHash"]}, "deposit-b")
         resumed.post(alice, "agent", {"automatic": False, "nonce": 0}, "stop-local")
         self._send_as(self.alice, native.call_data(e.contract, "requestRecovery", []), e.info["escrow"])
-        (root / "expected.bin").write_bytes(public[:-1])
+        (batch.root / "expected.bin").write_bytes(batch.public[:-1])
         with self.assertRaisesRegex(Invalid, "Sealed proof inputs changed"):
-            reserve(resumed, 0)
+            resume(resumed)
+
+    def test_orders_run_and_later_batches_are_proved_while_the_first_proof_is_made(self):
+        """Real Move execution and the real contract. Only the proofs are replaced, so no prover is needed."""
+        from native_engine import Invalid
+        from native_worker import Settlement
+        from unittest.mock import patch
+        import threading
+
+        load = native.load_artifact
+        accept_all = {
+            "abi": [],
+            "bytecode": {"object": "0x6001600c60003960016000f300"},
+            "deployedBytecode": {"object": "0x00"},
+        }
+        for patcher in (
+            patch.object(
+                native,
+                "load_artifact",
+                lambda path: accept_all if path.name == "SP1Verifier.json" else load(path),
+            ),
+            patch("native_worker.verify", lambda root, public: bytes(356)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        m, e, alice, _, reopen = self._market()
+        ready, started = {}, []
+
+        def prove(root, stopped):
+            started.append(root.name)
+            gate = ready.setdefault(root.name, threading.Event())
+            while not gate.wait(0.05):
+                if stopped.is_set():
+                    raise InterruptedError
+            (root / "verified").mkdir(exist_ok=True)
+
+        def chain(name):
+            return e.chain.call(e.info["escrow"], e.contract, name)[0]
+
+        def finish(line, *batches):
+            for batch in batches:
+                ready.setdefault(batch.root.name, threading.Event()).set()
+                line.proofs[batch.id].result(30)
+            line.step(3600)
+
+        line = Settlement(m, prove, parallel=4)
+        line.step(0)  # the two deposits
+        self._grant(m, alice)
+        line.step(0)
+        self._swap(m, alice, 20)
+        line.step(0)
+        first, second, third = line.line
+        self.assertEqual((chain("nextAnchor"), chain("anchorEnd")), (0, 3))
+        while len(started) < 3:
+            time.sleep(0.05)
+        self.assertEqual({b.details["status"] for b in line.line}, {"proving"})
+        self.assertFalse(m.state(alice)["market"]["settlementPending"])
+
+        # Later proofs may finish first. Nothing settles until the first one is there.
+        finish(line, third, second)
+        self.assertEqual((len(line.line), chain("headVersion")), (3, m.config["genesisVersion"]))
+        finish(line, first)
+        self.assertEqual(line.line, [])
+        self.assertEqual("0x" + chain("headRoot").hex(), m.ledger()["head"])
+        state = m.state(alice)
+        self.assertEqual(state["market"]["settled"], {"usdc": state["usdc"], "btc": state["btc"]})
+
+        # A clean stop anchors the open order, and the next process settles it after a longer pause.
+        self._swap(m, alice, 10)
+        line.step(0)
+        self._swap(m, alice, 5)
+        line.close(clean=True)
+        self.assertEqual((chain("nextAnchor"), chain("anchorEnd")), (3, 5))
+        m.close()
+        native._rpc(self.rpc, "evm_setNextBlockTimestamp", e.now() + 3600)
+        native._rpc(self.rpc, "evm_mine")
+        m = reopen()
+        line = Settlement(m, prove, parallel=4)
+        line.step(0)
+        finish(line, *line.line)
+        self.assertEqual("0x" + chain("headRoot").hex(), m.ledger()["head"])
+        self.assertEqual(chain("nextAnchor"), 5)
+
+        # Orders stop only when one more batch could not be anchored.
+        m.waiting_limit = 1
+        self._swap(m, alice, 5)
+        line.step(0)
+        self.assertTrue(m.state(alice)["market"]["settlementPending"])
+        with self.assertRaisesRegex(Invalid, "Settlement is behind"):
+            self._swap(m, alice, 5)
+        finish(line, *line.line)
+        self._swap(m, alice, 5)
+        line.close(clean=False)
 
     def test_two_wallet_exact_approvals_deposits_and_canonical_receipt_index(self):
         for account, usdc, btc in ((self.alice, 100_000_000, 0), (self.bob, 0, 200_000)):

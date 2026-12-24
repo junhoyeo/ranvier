@@ -68,6 +68,21 @@ class NativeFinalityTest(unittest.TestCase):
             [int.from_bytes(payload[slot * 32 : (slot + 1) * 32], "big") for slot in (0, 1, 2)], [8, 1234, 88]
         )
 
+    def test_anchor_behind_unsettled_batches_names_the_settled_head(self):
+        def check(version, root):
+            head = version, bytes.fromhex(root * 32)
+            return native.expected(
+                self.contract, self.values(), b"", "anchor", anchored_at=1234, anchor_block=88, head=head
+            )[2][0]
+
+        log = check(5, "77")
+        self.assertEqual(log["topics"][2], "0x" + "77" * 32)
+        self.assertEqual(int(log["data"][2:66], 16), 5)
+        check(8, "22")
+        for version, root in ((8, "77"), (9, "22")):
+            with self.assertRaisesRegex(ValueError, "cannot build on"):
+                check(version, root)
+
     def test_rejects_wrong_rvnm_layout(self):
         with self.assertRaisesRegex(ValueError, "RVNM"):
             native.statement(b"bad")

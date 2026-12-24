@@ -22,6 +22,14 @@ contract NativeStrategy {
     /// @dev Proof generation can take hours; this is intentionally separate
     /// from the much shorter authenticated Move-action time window.
     uint64 public constant ANCHOR_LIFETIME = 48 hours;
+    /// @dev Batches whose order is fixed but not settled yet. Their proofs can be made at the same time.
+    uint64 public constant MAX_ANCHORS = 16;
+
+    struct Anchor {
+        bytes32 orderDigest;
+        uint64 timestamp;
+        uint64 blockNumber;
+    }
 
     struct Deposit {
         address owner;
@@ -61,11 +69,10 @@ contract NativeStrategy {
     uint64 public lastAcceptedAt;
     uint64 public recoveryRequestedAt;
     bool public frozen;
-    uint64 public anchorAt;
-    uint64 public anchorBlock;
-    bytes32 public anchorOrderDigest;
-    bytes32 public anchorRoot;
-    uint64 public anchorVersion;
+    /// @notice Anchors from `nextAnchor` up to, not including, `anchorEnd` wait for settlement in that order.
+    mapping(uint64 => Anchor) public anchors;
+    uint64 public nextAnchor;
+    uint64 public anchorEnd;
 
     uint64 public makerUsdc;
     uint64 public makerBtc;
@@ -81,6 +88,7 @@ contract NativeStrategy {
     mapping(bytes32 => bool) public acceptedBatches;
 
     event Deposited(uint64 indexed depositId, address indexed owner, uint64 usdc, uint64 btc);
+    /// @dev `root` and `version` are the settled head when the order was fixed. Earlier anchors may still be waiting.
     event Anchored(
         bytes32 indexed orderDigest, bytes32 indexed root, uint64 version, uint64 timestamp, uint64 blockNumber
     );
@@ -189,20 +197,17 @@ contract NativeStrategy {
     }
 
     /// @notice Commits one exact signed-transition order before proof generation.
+    /// @dev Several batches can wait at once, so proving one does not stop the next from being ordered.
+    /// Each batch builds on the one before it. Once the first has expired, none of the others can settle either.
     function anchor(bytes32 orderDigest) external {
         if (msg.sender != operator) revert Unauthorized();
-        if (
-            frozen || orderDigest == bytes32(0)
-                || (anchorOrderDigest != bytes32(0) && block.timestamp <= anchorAt + ANCHOR_LIFETIME)
-        ) {
-            revert InvalidAnchor();
+        if (frozen || orderDigest == bytes32(0)) revert InvalidAnchor();
+        if (nextAnchor != anchorEnd && block.timestamp > anchors[nextAnchor].timestamp + ANCHOR_LIFETIME) {
+            nextAnchor = anchorEnd;
         }
-        anchorOrderDigest = orderDigest;
-        anchorRoot = headRoot;
-        anchorVersion = headVersion;
-        anchorAt = uint64(block.timestamp);
-        anchorBlock = uint64(block.number);
-        emit Anchored(orderDigest, headRoot, headVersion, anchorAt, anchorBlock);
+        if (anchorEnd - nextAnchor == MAX_ANCHORS) revert InvalidAnchor();
+        anchors[anchorEnd++] = Anchor(orderDigest, uint64(block.timestamp), uint64(block.number));
+        emit Anchored(orderDigest, headRoot, headVersion, uint64(block.timestamp), uint64(block.number));
     }
 
     /// @notice Verifies and applies an RVNM batch. No caller may set a root or balances directly.
@@ -216,13 +221,15 @@ contract NativeStrategy {
         }
         if (
             _u32(values, 0) != 0x52564e4d || _u8(values, 4) != 1 || _u8(values, 5) != 4 || _word(values, 8) != instance
-                || _u64(values, 40) != headVersion || _word(values, 48) != headRoot || _u64(values, 40) != anchorVersion
-                || _word(values, 48) != anchorRoot || block.timestamp > anchorAt + ANCHOR_LIFETIME
+                || _u64(values, 40) != headVersion || _word(values, 48) != headRoot
         ) revert InvalidBatch();
         bytes32 postRoot = _word(values, 80);
         if (postRoot == bytes32(0) || _u64(values, 40) + count < _u64(values, 40)) revert InvalidBatch();
-        bytes32 orderDigest = _orderDigest(values, count);
-        if (anchorOrderDigest == bytes32(0) || orderDigest != anchorOrderDigest) revert InvalidAnchor();
+        Anchor memory first = anchors[nextAnchor];
+        if (
+            nextAnchor == anchorEnd || block.timestamp > first.timestamp + ANCHOR_LIFETIME
+                || _orderDigest(values, count) != first.orderDigest
+        ) revert InvalidAnchor();
         verifier.verifyProof(programKey, values, proof);
         bytes32 batchDigest = sha256(values);
         if (acceptedBatches[batchDigest]) revert InvalidBatch();
@@ -231,7 +238,9 @@ contract NativeStrategy {
         for (uint256 i; i < count; ++i) {
             uint256 offset = HEADER_BYTES + i * RECORD_BYTES;
             uint64 timestamp = _u64(values, offset + 45);
-            if (timestamp < priorTimestamp || timestamp > anchorAt || timestamp + ANCHOR_WINDOW < anchorAt) {
+            if (
+                timestamp < priorTimestamp || timestamp > first.timestamp || timestamp + ANCHOR_WINDOW < first.timestamp
+            ) {
                 revert InvalidRecord();
             }
             priorTimestamp = timestamp;
@@ -241,7 +250,7 @@ contract NativeStrategy {
         headVersion += count;
         lastAcceptedAt = uint64(block.timestamp);
         acceptedBatches[batchDigest] = true;
-        delete anchorOrderDigest;
+        delete anchors[nextAnchor++];
         emit Accepted(batchDigest, postRoot, headVersion, consumedDepositCount);
     }
 
@@ -262,7 +271,7 @@ contract NativeStrategy {
         }
         if (block.timestamp < due) revert RecoveryNotDue();
         frozen = true;
-        delete anchorOrderDigest;
+        nextAnchor = anchorEnd;
         emit Frozen(headRoot, headVersion, consumedDepositCount);
     }
 

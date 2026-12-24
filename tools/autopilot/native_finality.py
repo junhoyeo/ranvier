@@ -80,10 +80,17 @@ def statement(values):
     }
 
 
-def expected(contract, values, proof, mode, *, consumed=None, anchored_at=None, anchor_block=None):
+def expected(contract, values, proof, mode, *, consumed=None, anchored_at=None, anchor_block=None, head=None):
+    """`head` is the settled version and root that an anchor names. Without earlier batches in line it is where this
+    batch starts."""
     s = statement(values)
     if mode == "anchor":
         check(anchored_at is not None and anchor_block is not None, "missing anchor block context")
+        version, root = head or (s["startVersion"], s["preRoot"])
+        check(
+            version < s["startVersion"] or (version, root) == (s["startVersion"], s["preRoot"]),
+            "anchor names a head this batch cannot build on",
+        )
         data = call_data(contract, "anchor", [_hx(s["orderDigest"])])
         logs = [
             {
@@ -91,11 +98,9 @@ def expected(contract, values, proof, mode, *, consumed=None, anchored_at=None, 
                 "topics": [
                     _topic("Anchored(bytes32,bytes32,uint64,uint64,uint64)"),
                     _hx(s["orderDigest"]),
-                    _hx(s["preRoot"]),
+                    _hx(root),
                 ],
-                "data": _hx(
-                    encode(["uint64", "uint64", "uint64"], [s["startVersion"], anchored_at, anchor_block])
-                ),
+                "data": _hx(encode(["uint64", "uint64", "uint64"], [version, anchored_at, anchor_block])),
             }
         ]
     else:
@@ -192,10 +197,11 @@ def verify(args):
         "GRANDPA receipt mismatch",
     )
     logs = [normalized_log(log) for log in actual["logs"]]
-    stamp = None
+    stamp = head = None
     if args.mode == "anchor":
         check(len(logs) == 1, "Missing authenticated anchor")
         stamp = int.from_bytes(raw(logs[0]["data"])[32:64], "big")
+        head = int.from_bytes(raw(logs[0]["data"])[:32], "big"), raw(logs[0]["topics"][2])
         times = [_u64(values, i + 45) for i in range(HEADER, len(values), RECORD)]
         check(
             times == sorted(times) and times and stamp - 600 <= times[0] <= times[-1] <= stamp,
@@ -209,6 +215,7 @@ def verify(args):
         consumed=args.consumed_deposits,
         anchored_at=stamp,
         anchor_block=int(receipt["blockNumber"], 16),
+        head=head,
     )
     escrow = args.escrow.lower()
     signed_intent(tx, identity, escrow, calldata)

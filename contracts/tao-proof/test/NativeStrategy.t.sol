@@ -119,6 +119,82 @@ contract NativeStrategyTest {
         strategy.submit(good, PROOF);
     }
 
+    function testLaterOrdersAreFixedWhileAnEarlierBatchIsStillBeingProved() public {
+        _deposit(MAKER, 400_000_000, 800_000);
+        _deposit(ALICE, 100_000_000, 0);
+        bytes32 h1 = bytes32(uint256(101));
+        bytes32 h2 = bytes32(uint256(102));
+        bytes32 h3 = bytes32(uint256(103));
+        bytes memory first = _batch(
+            ROOT0,
+            ROOT1,
+            _records(_record(1, MAKER, 1, 400_000_000, 800_000, h1), _record(1, ALICE, 2, 100_000_000, 0, h2))
+        );
+        strategy.anchor(_order(h1, h2));
+        // A later order, more than one action window after the first batch was fixed.
+        vm.warp(block.timestamp + 3600);
+        bytes memory second =
+            _batchAt(ROOT1, ROOT2, 102, _records(_record(4, ALICE, 0, 100_000_000, 120_000, h3), bytes("")));
+        strategy.anchor(_order(h3, bytes32(0)));
+        require(strategy.nextAnchor() == 0 && strategy.anchorEnd() == 2, "both wait");
+        // The second proof may be ready first. It still settles second.
+        vm.expectRevert(NativeStrategy.InvalidBatch.selector);
+        strategy.submit(second, PROOF);
+        strategy.submit(first, PROOF);
+        strategy.submit(second, PROOF);
+        (uint64 aliceUsdc, uint64 aliceBtc,) = strategy.balances(ALICE);
+        require(aliceUsdc == 0 && aliceBtc == 120_000, "trade settled");
+        require(strategy.headRoot() == ROOT2 && strategy.headVersion() == 103, "head");
+        require(strategy.nextAnchor() == 2 && strategy.anchorEnd() == 2, "nothing waits");
+    }
+
+    function testABatchCannotUseTheOrderFixedForAnother() public {
+        _deposit(MAKER, 400_000_000, 800_000);
+        bytes32 h1 = bytes32(uint256(101));
+        bytes32 h2 = bytes32(uint256(102));
+        strategy.anchor(_order(h2, bytes32(0)));
+        strategy.anchor(_order(h1, bytes32(0)));
+        bytes memory values = _batch(ROOT0, ROOT1, _records(_record(1, MAKER, 1, 400_000_000, 800_000, h1), bytes("")));
+        vm.expectRevert(NativeStrategy.InvalidAnchor.selector);
+        strategy.submit(values, PROOF);
+    }
+
+    function testWaitingBatchesAreBoundedAndOnlyTheOperatorAddsThem() public {
+        vm.prank(OTHER);
+        vm.expectRevert(NativeStrategy.Unauthorized.selector);
+        strategy.anchor(bytes32(uint256(1)));
+        for (uint256 i = 1; i <= strategy.MAX_ANCHORS(); ++i) {
+            strategy.anchor(bytes32(i));
+        }
+        vm.expectRevert(NativeStrategy.InvalidAnchor.selector);
+        strategy.anchor(bytes32(uint256(99)));
+    }
+
+    function testAnExpiredBatchTakesTheOnesBuiltOnItWithIt() public {
+        _deposit(MAKER, 400_000_000, 800_000);
+        bytes32 h1 = bytes32(uint256(101));
+        bytes memory values = _batch(ROOT0, ROOT1, _records(_record(1, MAKER, 1, 400_000_000, 800_000, h1), bytes("")));
+        strategy.anchor(_order(h1, bytes32(0)));
+        vm.warp(block.timestamp + 1 hours);
+        strategy.anchor(bytes32(uint256(2)));
+        vm.warp(block.timestamp + 47 hours + 1);
+        vm.expectRevert(NativeStrategy.InvalidAnchor.selector);
+        strategy.submit(values, PROOF);
+        strategy.anchor(bytes32(uint256(3)));
+        require(strategy.nextAnchor() == 2 && strategy.anchorEnd() == 3, "only the new order waits");
+    }
+
+    function testFreezeDropsEveryWaitingBatch() public {
+        _deposit(MAKER, 400_000_000, 800_000);
+        strategy.anchor(bytes32(uint256(1)));
+        strategy.anchor(bytes32(uint256(2)));
+        vm.warp(block.timestamp + 100);
+        strategy.freeze();
+        require(strategy.nextAnchor() == strategy.anchorEnd(), "nothing waits");
+        vm.expectRevert(NativeStrategy.InvalidAnchor.selector);
+        strategy.anchor(bytes32(uint256(3)));
+    }
+
     function testOnlyPreRegisteredRosterCanDepositAndMakerSeedsExactlyOnce() public {
         vm.prank(OTHER);
         vm.expectRevert(NativeStrategy.InvalidDeposit.selector);
