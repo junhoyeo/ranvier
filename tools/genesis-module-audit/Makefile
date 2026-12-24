@@ -10,8 +10,9 @@ REPORT ?= $(CURDIR)/report.json
 
 .PHONY: lock graph test run abi
 
+# `cargo metadata` would also need the crates of every other platform, which CI does not fetch.
 lock:
-	$(CARGO) metadata --locked --offline --format-version 1 > /dev/null
+	$(CARGO) tree --locked --offline > /dev/null
 
 graph: lock
 	@graph=$$($(CARGO) tree --locked --offline -e normal,build,features) || exit $$?; \

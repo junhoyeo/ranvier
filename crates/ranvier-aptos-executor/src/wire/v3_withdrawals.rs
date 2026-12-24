@@ -8,7 +8,9 @@ use aptos_types::{
     transaction::{ExecutionStatus, TransactionOutput, TransactionStatus},
 };
 use move_core_types::{account_address::AccountAddress, language_storage::TypeTag};
-use ranvier_core::tao_statement::{withdrawal_intent, withdrawal_request_digest, Kind, Obligation};
+use ranvier_core::tao_statement::{
+    deposit_refund_intent, withdrawal_intent, withdrawal_request_digest, Kind, Obligation,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -51,6 +53,32 @@ impl WithdrawalOutbox {
     }
     pub fn amount(&self) -> u128 {
         self.amount
+    }
+
+    /// Append the native refund owed for a deposit whose Move issuance could
+    /// not commit. `amount` intentionally continues to count withdrawals only:
+    /// refund liabilities are tracked by the authenticated boundary instead.
+    pub fn deposit_refund(
+        &mut self,
+        deposit_index: u64,
+        amount: u64,
+        beneficiary: [u8; 32],
+    ) -> Result<()> {
+        ensure!(
+            amount > 0 && beneficiary != [0; 32],
+            "undeliverable deposit refund"
+        );
+        self.leaves.push(Obligation {
+            instance: self.instance,
+            epoch: self.epoch,
+            height: self.height,
+            index: u64::try_from(self.leaves.len()).context("outbox index overflow")?,
+            intent: deposit_refund_intent(&self.instance, deposit_index),
+            kind: Kind::DepositRefund,
+            amount,
+            beneficiary,
+        });
+        Ok(())
     }
 
     /// All state views must correspond to this exact output's immediate

@@ -110,7 +110,7 @@ jobs:
             git -C "$aave_upstream" cat-file blob "$aave_rev:$pkg/Move.toml" > /dev/null
           done
           sudo apt-get update -q
-          sudo apt-get install --no-install-recommends -y protobuf-compiler cmake pkg-config libssl-dev libclang-dev
+          sudo apt-get install --no-install-recommends -y protobuf-compiler libprotobuf-dev cmake pkg-config libssl-dev libclang-dev
           archive="$RUNNER_TEMP/aptos.zip"
           curl --fail --location --retry 3 --output "$archive" \
             https://github.com/aptos-labs/aptos-core/releases/download/aptos-cli-v7.11.1/aptos-cli-7.11.1-Ubuntu-24.04-x86_64.zip
@@ -125,6 +125,8 @@ jobs:
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ranvier-aptos-executor/Cargo.toml
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path proofs/settlement-aggregator-host/Cargo.toml
+          # SP1 builds its Groth16 library from Go sources, and Go fetches their modules itself.
+          (cd "$HOME"/.cargo/registry/src/index.crates.io-*/sp1-recursion-gnark-ffi-6.10.0/go && go mod download)
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path tools/aa-context-probe/Cargo.toml
           # The two v3 host tools use sources already fetched by these locks.
           # Their local aptos-vm path does not exist until the offline overlay step.
@@ -259,8 +261,17 @@ jobs:
           cmp "$RUNNER_TEMP/clmm-vectors.json" tools/clmm-reference/vectors.json
           python3 tools/clmm-fuzz/emit_move.py tools/clmm-reference/vectors.json "$RUNNER_TEMP/clmm-fuzz-vectors.move"
           cmp "$RUNNER_TEMP/clmm-fuzz-vectors.move" move-packages/ranvier-clmm/sources/fuzz_vectors.move
-          "$aptos" move test --package-dir move-packages/ranvier-clmm --dev --skip-fetch-latest-git-deps
-          "$aptos" move test --package-dir move-packages/strategy-vault --skip-fetch-latest-git-deps
+          # Compiling all generated tests at once takes 37 GB, and the runner has 16. In six parts it takes 9.
+          copy="$RUNNER_TEMP/clmm-parts"
+          mkdir "$copy"
+          cp -R move-packages move-profiles "$copy"
+          vectors="$copy/move-packages/ranvier-clmm/sources/fuzz_vectors.move"
+          for part in 1 2 3 4 5 6; do
+            python3 tools/clmm-fuzz/emit_move.py tools/clmm-reference/vectors.json "$vectors" "$part/6"
+            "$aptos" move test --package-dir "$copy/move-packages/ranvier-clmm" --dev --skip-fetch-latest-git-deps
+          done
+          rm "$vectors" # The vault does not use them, but would compile them again.
+          "$aptos" move test --package-dir "$copy/move-packages/strategy-vault" --skip-fetch-latest-git-deps
           "$aptos" move compile --package-dir move-packages/ranvier-clmm --skip-fetch-latest-git-deps --save-metadata
       - name: Test the standalone executor and integration suite
         shell: bash .github/ci/loopback-only {0}
@@ -271,7 +282,9 @@ jobs:
       - name: Test compressed-proof aggregation input framing
         shell: bash .github/ci/loopback-only {0}
         run: |
-          CARGO_PROFILE_TEST_DEBUG=0 cargo test --offline --locked --manifest-path proofs/settlement-aggregator-host/Cargo.toml -j 2
+          # These tests never run a guest. Without an override, SP1 would build its runner here, which needs the network.
+          SP1_CORE_RUNNER_OVERRIDE_BINARY=/bin/true CARGO_PROFILE_TEST_DEBUG=0 \
+            cargo test --offline --locked --manifest-path proofs/settlement-aggregator-host/Cargo.toml -j 2
       - name: Export signed A/B payments and independent serial oracle
         shell: bash .github/ci/loopback-only {0}
         run: |

@@ -34,10 +34,11 @@ def main():
     # The standalone executor's dev graph normally resolves upstream aptos-vm.
     # Resolve *its own* alternate lock only in the disposable checkout. The
     # untouched host and RV64 replay locks do not include these dev dependencies.
+    # `cargo tree` resolves for this machine only. `cargo metadata` would also need the crates of every other platform.
     executor = stage / "crates/ranvier-aptos-executor"
     override = 'patch."https://github.com/aptos-labs/aptos-core".aptos-vm.path=' + json.dumps(str(stage / ".v3-guest/aptos-vm"))
     flags = ["--offline", "--config", override, "--features", "v3-escrow-vm"]
-    subprocess.run(["cargo", "metadata", "--format-version", "1", *flags], cwd=executor,
+    subprocess.run(["cargo", "tree", *flags], cwd=executor,
                    env=env, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["cargo", "test", "--locked", *flags, "--lib", "publication_evidence::",
                     "--", "--include-ignored", "--test-threads=1"], cwd=executor, env=env, check=True)

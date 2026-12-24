@@ -47,7 +47,7 @@ The [documentation index](docs/README.md) lists the design notes, evidence files
 - **Execution measurements are not proofs.** The December 6 batch numbers are RV64 execution steps. The later private v3 runs separately produced and submitted aggregate proofs for their pinned inputs; these records do not establish a general prover cost.
 - **No public custody.** There is no funded public deployment, public TAO escrow, or enforceable public withdrawal, forced-inclusion or terminal-exit claim. No local balance is redeemable TAO or Alpha.
 - **No public consensus or data availability.** The local coordinator chooses the head.
-- **Hosted CI is not running.** GitHub Actions jobs have not started since an account budget block in early December 2026; see [status](docs/STATUS.md#verification-and-open-settlement-work). Merges since then rely on local gate runs.
+- **Hosted CI did not run for most of December.** An account budget block stopped GitHub Actions from December 4, 2026 until the repository became public on December 23; see [status](docs/STATUS.md#verification-and-open-settlement-work). Merges in between rely on local gate runs.
 - **DeFi packages are local ports.** The CLMM, lending and Ethereum typed-action code is unaudited and not production-ready.
 
 ## Gas and service assets
@@ -389,9 +389,9 @@ Compile and test the Move package with the Aptos CLI.
 
 ## Tests
 
-The workflow defines two GitHub Actions jobs for every pull request. Hosted runs have not started since an account budget block in early December 2026, so recent merges rely on local runs of the same steps; local runs do not replace hosted CI. **Rust / Python parity** checks the committed goldens without updating them, executes both language suites, and fails on any mismatch in the tested corpus. A passing job is not proof of equivalence for untested inputs. **Signed Move payments survive restart** compiles the pinned Move package, exports signed batches and a sequential oracle, and runs the coordinator, miner and validator on loopback. After the restart and historical retry, it compares the entire state exported from SQLite with the oracle. The same job now also tests the typed-action, local lending and CLMM Move packages and the standalone executor's default test suite.
+The workflow defines three GitHub Actions jobs for every pull request. They did not start between December 4 and 23, 2026 because of an account budget block, so merges from that time rely on local runs of the same steps; local runs do not replace hosted CI. **Solidity settlement and proof tests** runs the Forge suites of the v3 settlement and tao-proof contracts. **Rust / Python parity** checks the committed goldens without updating them, executes both language suites, and fails on any mismatch in the tested corpus. A passing job is not proof of equivalence for untested inputs. **Signed Move payments survive restart** compiles the pinned Move package, exports signed batches and a sequential oracle, and runs the coordinator, miner and validator on loopback. After the restart and historical retry, it compares the entire state exported from SQLite with the oracle. The same job now also tests the typed-action, local lending and CLMM Move packages and the standalone executor's default test suite.
 
-Both jobs use disposable GitHub-hosted runners and read-only repository permissions. Setup downloads toolchains and pinned upstream sources; the build and test steps then run in a separate Linux network namespace with only loopback enabled. CI does not use wallet secrets, a faucet, a Subtensor RPC endpoint or a public chain.
+All three jobs use disposable GitHub-hosted runners and read-only repository permissions. Setup downloads toolchains and pinned upstream sources; the build and test steps then run in a separate Linux network namespace with only loopback enabled. CI does not use wallet secrets, a faucet, a Subtensor RPC endpoint or a public chain.
 
 The Rust suite covers the canonical encoding, the state machine, the executor, the
 trace, the hint scheduler including conflicting schedules, the transport including

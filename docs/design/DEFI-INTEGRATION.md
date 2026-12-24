@@ -167,8 +167,8 @@ toolchain and Foundry 1.5.1. The standalone executor runs with
 `--test-threads=1`, matching CI, because cache-miss diagnostic counters are
 process-global. Results and proof-scope limits are recorded in
 [the local validation report](../evidence/defi-pr324-local-validation.md).
-Hosted CI remains blocked by the account's Actions budget; local checks must
-not be described as a hosted CI pass.
+Hosted CI was blocked by the account's Actions budget at the time; these local
+checks must not be described as a hosted CI pass.
 
 The final architecture is one general serial Move VM execution guest. Payments,
 lending, swaps and new contract publication must use that same guest program
