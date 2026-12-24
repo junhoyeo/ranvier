@@ -11,6 +11,7 @@ summaries here.
 | --- | --- |
 | [Root README](../README.md) | Project summary, the legacy subnet model, and how to run the native payment check. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Historical December 6 component and transaction-lifecycle map, PR states and glossary. |
+| [Proof subnet](../python/ranvier/subnet/README.md) | How miners prove the market's batches, how they are paid, and how to rehearse it on a local Bittensor chain. |
 | [STATUS.md](STATUS.md) | Later private-chain settlement records, followed by the December 6 measurements and draft status. |
 | [Proposed DeFi audit scope](audit/DEFI-REVIEW-BASELINE.md) | Pinned application, execution and settlement inputs for owner review; not a commissioned audit. |
 

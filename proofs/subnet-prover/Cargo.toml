@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The subnet miner's prover for one NVIDIA GPU (Linux x86_64, 24 GB). See python/ranvier/subnet/README.md.
+[workspace]
+
+[package]
+name = "ranvier-subnet-prover"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The release that built the guest. crates.io has no sp1-cuda 6.10.0, so the SDK comes from that release's tag.
+sp1-sdk = { git = "https://github.com/succinctlabs/sp1", tag = "v6.10.0", default-features = false, features = ["blocking", "native-gnark", "cuda"] }

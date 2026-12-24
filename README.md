@@ -8,6 +8,7 @@ Ranvier is the MoveVM execution layer for Bittensor. Move apps run off chain: sw
 | --- | --- |
 | Run the signed market from the demo with your own test wallet | [Native Market guide](tools/autopilot/NATIVE_MARKET.md#local-wallet-demo) |
 | Run a vault with one owner and one agent | [Autopilot guide](tools/autopilot/README.md#start-a-lab) |
+| Read how the subnet works, or rehearse it on a local Bittensor chain | [Subnet guide](python/ranvier/subnet/README.md) |
 | Check a recorded swap and its private settlement | [Execution example](https://ranvier-network.vercel.app/app/#execution) |
 | Run the payment service from the command line | [Getting started](#getting-started) |
 | Read the source of the web app | [ranvier-website](https://github.com/junhoyeo/ranvier-website) |
@@ -18,7 +19,7 @@ Track 1, Build a Subnet.
 
 - **New work.** The hackathon opened on November 27, 2026. Development of Ranvier started on December 2 with [this commit](https://github.com/junhoyeo/ranvier/commit/fa69ba13).
 - **Code from other projects.** Ranvier executes on the Aptos Move VM and proves with SP1. The liquidity pool is a port of FlowX CLMM, and lending uses the Aave V3 source for Aptos. [Third party notices](THIRD_PARTY_NOTICES.md) lists the copies in this repository with their versions and licenses.
-- **Subnet.** The miner, the validator and the latency scoring run locally; see the [reference subnet model](#legacy-reference-subnet-model). There is no testnet NetUID yet. [Issue #4](https://github.com/junhoyeo/ranvier/issues/4) tracks it.
+- **Subnet.** Miners sell SP1 proofs of the market's batches, and validators check every proof before they set weights. Several batches are proved at the same time, and the market keeps taking orders meanwhile. It runs on a local Bittensor chain with stand-in proofs; see the [subnet guide](python/ranvier/subnet/README.md). There is no testnet NetUID yet. [Issue #4](https://github.com/junhoyeo/ranvier/issues/4) tracks it.
 
 ## Project status
 
@@ -34,6 +35,7 @@ The repository started as a Bittensor subnet reference model: a coordinator, min
 | --- | --- | --- |
 | **Rollup path** (current work): sparse-witness SP1 guests, proof-binding and settlement contracts, L1 inbox | Private v2 and v3 fixtures reached settlement and payout. This does not qualify production accounting, forced inclusion, data availability or exits. | [Status](docs/STATUS.md), [architecture](docs/ARCHITECTURE.md), [`proofs/chain184-settlement-draft`](proofs/chain184-settlement-draft/README.md), [`contracts/tao-proof`](contracts/tao-proof/README.md) |
 | **Native payment service**: signed Move payments under scoped spending grants, with a durable SQLite ledger, a Block-STM miner and an independent serial validator on loopback | Runs locally with test assets. These service runs do not produce a witness or proof; rollup guest experiments are separate. | [Native process guide](crates/ranvier-node/NATIVE_HTTP.md), [ledger guide](crates/ranvier-node/NATIVE_LEDGER.md), [standalone VM execution](crates/ranvier-node/NATIVE_EXECUTION.md) |
+| **Proof subnet**: job board, miner, validator and GPU prover for the market's batches | Runs on a local Bittensor chain with stand-in proofs. The miner's prover has not run on a GPU yet. | [Subnet guide](python/ranvier/subnet/README.md) |
 | **Legacy reference subnet model**: Rust and Python reference executors, hinted replay, latency scoring, unsigned Subtensor call encoding | Kept for protocol and incentive experiments. It does not run the Aptos VM or Block-STM. | [Legacy reference subnet model](#legacy-reference-subnet-model) |
 
 The [documentation index](docs/README.md) lists the design notes, evidence files and operator guides.
@@ -263,6 +265,7 @@ rule, in Python as well.
       pyproject.toml
       ranvier/                        models, archive, state, worker, coordinator,
                                       miner, validator, benchmark
+      ranvier/subnet/                 the subnet that proves the market's batches
       tests/                          pytest suite and compiled-worker integration tests
     fixtures/parity_batch.json        cross language parity fixture
     tools/generate_parity_fixture.py  fixture generator

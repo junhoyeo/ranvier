@@ -673,6 +673,11 @@ class Escrow:
             )
         )
 
+    def check_proof(self, values: bytes, proof: bytes):
+        """Ask the deployed verifier, as `submit` will. Raises if it refuses."""
+        args = [raw(self.info["programKey"]), values, proof]
+        self.chain.call(self.info["verifier"], _artifact("ISP1Verifier"), "verifyProof", args)
+
     def submit(self, values: bytes, proof: bytes):
         name = "native-submit-" + hashlib.sha256(values).hexdigest()
         return _receipt_view(

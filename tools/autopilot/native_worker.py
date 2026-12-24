@@ -241,18 +241,27 @@ def _prove(root, stopping):
     return out
 
 
-def verify(root, public):
+def await_proof(root, stopping):
+    """Wait until another program has put the proof into the batch's folder, as python/ranvier/subnet/app.py does."""
+    while not (root / "verified").is_dir():
+        if stopping.wait(1):
+            raise InterruptedError("Stopping proof worker")
+
+
+def verify(escrow, root, public):
     out = root / "verified"
     require(
         (root / "expected.bin").read_bytes() == public == (out / "public-values.bin").read_bytes()
         and (out / "solidity-vk.txt").read_text().strip() == KEY,
         "Wrong proven statement",
     )
-    subprocess.run(
-        [RUNNER, "--verify", GUEST, root / "expected.bin", out / "proof.bin"], check=True, timeout=300
-    )
+    if (out / "proof.bin").exists():  # made on this machine, so there is a copy in the SDK's own format
+        subprocess.run(
+            [RUNNER, "--verify", GUEST, root / "expected.bin", out / "proof.bin"], check=True, timeout=300
+        )
     proof = (out / "solidity-proof.bin").read_bytes()
     require(len(proof) == 356, "Invalid Groth16 envelope")
+    escrow.check_proof(public, proof)
     return proof
 
 
@@ -367,7 +376,7 @@ class Settlement:
     def _proof(self, batch):
         if not (batch.root / "verified").is_dir():
             self.prove(batch.root, self.stop_proofs)
-        return verify(batch.root, batch.public)
+        return verify(self.escrow, batch.root, batch.public)
 
     def _settle(self, batch):
         """Settle the first batch in line. True once the chain has confirmed it."""

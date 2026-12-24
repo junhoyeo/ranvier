@@ -5,8 +5,12 @@ canonical encoding and models, the reference state machine, the coordinator,
 miner and validator roles, a content-addressed archive, and clients for the
 execution worker.
 
-This is the **reference model**, not the native path. It does not run the
-Aptos Move VM, does not use the SQLite ledger, and produces no proof. The
+[`ranvier.subnet`](ranvier/subnet/README.md) is the subnet in which miners sell
+SP1 proofs of real Move batches. It has its own guide. Everything below is about
+the older parts of the package.
+
+They are a **reference model**, not the native path. They do not run the
+Aptos Move VM, do not use the SQLite ledger, and produce no proof. The
 native service is documented under
 [`crates/ranvier-node`](../crates/ranvier-node/README.md). The root
 [`README.md`](../README.md) describes the protocol this package models.
