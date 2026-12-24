@@ -1,0 +1,66 @@
+--- a/crates/prover/src/worker/node/full/mod.rs
++++ b/crates/prover/src/worker/node/full/mod.rs
+@@ -25,6 +25,23 @@
+         VkeyMapControllerInput, VkeyMapControllerOutput, WorkerClient,
+     },
+ };
++
++/// Build the controller input list in the order `ControllerInputs::try_from` expects.
++/// The empty cycle-limit slot is required so `proof_nonce` lands at index 4.
++fn controller_inputs(
++    elf: Artifact,
++    stdin: Artifact,
++    mode: ProofMode,
++    proof_nonce: Artifact,
++) -> Vec<Artifact> {
++    vec![
++        elf,
++        stdin,
++        Artifact((mode as i32).to_string()),
++        Artifact(String::new()),
++        proof_nonce,
++    ]
++}
+ 
+ pub(crate) struct SP1NodeInner {
+     artifact_client: InMemoryArtifactClient,
+@@ -193,14 +210,13 @@
+                 .upload_with_type(&stdin_artifact, ArtifactType::Stdin, stdin)
+                 .await?;
+ 
+-            let mode_artifact = Artifact((mode as i32).to_string());
+             let request = RawTaskRequest {
+-                inputs: vec![
++                inputs: controller_inputs(
+                     elf_artifact.clone(),
+                     stdin_artifact.clone(),
+-                    mode_artifact,
++                    mode,
+                     proof_nonce_artifact.clone(),
+-                ],
++                ),
+                 outputs: vec![output_artifact.clone()],
+                 context: TaskContext {
+                     proof_id: proof_id.clone(),
+@@ -325,6 +341,21 @@
+     };
+ 
+     use super::*;
++
++    #[test]
++    fn controller_inputs_preserve_proof_nonce() {
++        let proof_nonce = Artifact("nonce-artifact".to_string());
++        let inputs = controller_inputs(
++            Artifact("elf-artifact".to_string()),
++            Artifact("stdin-artifact".to_string()),
++            ProofMode::Groth16,
++            proof_nonce.clone(),
++        );
++        let parsed = crate::worker::ControllerInputs::try_from(inputs.as_slice())
++            .expect("controller inputs should parse");
++        assert_eq!(parsed.cycle_limit, None);
++        assert_eq!(parsed.proof_nonce, Some(proof_nonce));
++    }
+ 
+     async fn run_e2e_node_test(
+         builder: SP1WorkerBuilder<CpuSP1ProverComponents>,
