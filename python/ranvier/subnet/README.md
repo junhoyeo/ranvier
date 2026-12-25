@@ -131,8 +131,9 @@ python -m ranvier.subnet.app --market DATA --board http://HOST:8791 --board-hotk
 ## What is still open
 
 - There is no testnet NetUID yet, see [issue #4](https://github.com/junhoyeo/ranvier/issues/4).
-- One batch was proved on a rented NVIDIA A40 in 8 minutes 38 seconds, by hand and before the subnet existed. The
-  miner's own prover compiles, but has not run on a GPU yet.
+- The miner's own prover has run on one rented A40 against a local board: a 10-order batch produced a 356-byte
+  proof, the board accepted it, and the local Anvil settlement replay passed. A public testnet run has not happened
+  yet.
 - One board serves the subnet, and if it stops, so does the subnet. Validators also take its word for who asked for work
   and when, within two minutes. So it could favour a miner by leaving others out of a draw, or lose somebody's proof, and
   only the miners it wrongs would notice.
